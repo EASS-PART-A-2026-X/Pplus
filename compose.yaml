@@ -1,0 +1,62 @@
+# Local stack: db, api and (profile "tools") the seed one-shot.
+# Configuration comes from backend/.env (copy backend/.env.example). Paths in `env_file` are
+# relative to this file, so the stack behaves the same from the repo root
+# (`docker compose -f compose.yaml up`) and from backend/ (`make up`, `-f ../compose.yaml`).
+# Package-mirror build secrets are optional and not referenced here; to use them pass
+# `docker build --secret id=ca_cert,src=... --secret id=uv_env,src=...` yourself.
+name: pplus
+
+services:
+  db:
+    image: ${BASE_REGISTRY:-}postgres:16-alpine
+    environment:
+      POSTGRES_USER: pplus_migrator
+      POSTGRES_DB: pplus
+    env_file:
+      - ./backend/.env # supplies POSTGRES_PASSWORD
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pplus_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pplus_migrator -d pplus"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ./backend
+      args:
+        BASE_REGISTRY: "${BASE_REGISTRY:-}"
+        GIT_SHA: "${GIT_SHA:-}"
+    image: pplus-api:local
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ./backend/.env
+    environment:
+      RUN_MIGRATIONS: "true"
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+
+  seed:
+    image: pplus-api:local
+    profiles: ["tools"]
+    depends_on:
+      api:
+        condition: service_healthy
+    env_file:
+      - ./backend/.env
+    environment:
+      RUN_MIGRATIONS: "false"
+    command: ["python", "-m", "app.seed"]
+    restart: "no"
+
+volumes:
+  pplus_pgdata:
+    name: pplus_pgdata # fixed Docker name, independent of the compose project name
