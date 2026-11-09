@@ -1,0 +1,105 @@
+# Pplus backend Makefile. Recipes are POSIX sh (Git-Bash on Windows, /bin/sh on Linux).
+# Targets whose phase has not arrived exit 1 with a message.
+.DEFAULT_GOAL := help
+BASE_URL ?= http://localhost:8000
+.PHONY: help install lock dev env-check db-up db-down migrate migration seed seed-local lint type lint-imports coverage-gate test test-fast check	openapi-snapshot openapi-check build up down down-volumes logs restart-check purge
+
+help:
+	@echo "Targets: install lock dev db-up db-down migrate migration seed seed-local lint type test test-fast check"
+	@echo "         openapi-snapshot openapi-check build up down down-volumes logs restart-check purge"
+
+install:
+	uv sync --frozen
+
+# Prints the off-network procedure; deliberately does not run `uv lock` against the configured index.
+lock:
+	@echo "uv.lock must be resolved against public PyPI, off the private network."
+	@echo "Option A: GitHub Actions -> 'lock' workflow -> download artifact 'uv-lock' -> copy to backend/uv.lock -> commit."
+	@echo "Option B: UV_NO_CONFIG=1 uv lock --default-index https://pypi.org/simple   (PowerShell: \$$env:UV_NO_CONFIG=1 first)"
+	@echo "See README.md, section 'Regenerating uv.lock'."
+
+dev:
+	uv run uvicorn app.main:app --reload --port 8000
+
+lint:
+	uv run ruff check . && uv run ruff format --check .
+
+type:
+	uv run mypy
+
+test:
+	uv run pytest --cov=app --cov-report=term-missing --cov-report=json --cov-fail-under=85
+
+test-fast:
+	uv run pytest tests/unit
+
+lint-imports:
+	uv run lint-imports
+
+# Needs coverage.json from `make test`; ledger and documents must each reach 90 %.
+coverage-gate:
+	uv run python scripts/coverage_gate.py coverage.json
+
+check: lint type lint-imports test coverage-gate openapi-check
+
+build:
+	docker build -t pplus-api ./
+
+# The compose file lives at the repository root and reads backend/.env (copy .env.example first).
+COMPOSE = docker compose -f ../compose.yaml --env-file .env
+
+env-check:
+	@test -f .env || { echo "backend/.env is missing: copy .env.example to .env first" >&2; exit 1; }
+
+db-up: env-check
+	$(COMPOSE) up -d --wait db
+
+db-down: env-check
+	$(COMPOSE) stop db
+
+# Runs as MIGRATION_DATABASE_URL (pplus_migrator); 0001 takes the pplus_app password from DATABASE_URL.
+migrate:
+	uv run alembic upgrade head
+
+migration:
+	@test -n "$(name)" || { echo "usage: make migration name=<short_description>" >&2; exit 1; }
+	uv run alembic revision --autogenerate -m "$(name)"
+	@echo "Review the new revision before committing: RLS, triggers, grants and functions are hand-written."
+
+# Grader path (spec 9.4): runs the compose seed service. Needs `make up` first.
+seed: env-check
+	$(COMPOSE) --profile tools run --rm seed
+
+# Runs as DATABASE_URL (pplus_app), never as the migrator; idempotent by natural key.
+seed-local:
+	uv run python -m app.seed
+
+# Rewrites openapi.snapshot.json; re-run after every route or schema change.
+openapi-snapshot:
+	uv run python scripts/openapi_snapshot.py
+
+openapi-check:
+	uv run python scripts/openapi_snapshot.py --check
+
+up: env-check
+	$(COMPOSE) up -d --build --wait api
+
+down: env-check
+	$(COMPOSE) down
+
+# DESTRUCTIVE: the only command that deletes the pplus_pgdata volume (all database data).
+down-volumes: env-check
+	@printf '\033[1mWARNING: this deletes the pplus_pgdata volume - all data will be lost.\033[0m\n'
+	$(COMPOSE) down -v
+
+logs: env-check
+	$(COMPOSE) logs -f api
+
+# Spec 9.4 as a script: needs `make up && make seed`. Creates an item, runs compose down/up
+# (the pplus_pgdata volume survives), reads the item back; exits 1 on any mismatch.
+restart-check: env-check
+	uv run --no-project python scripts/restart_check.py
+
+# Deletes idempotency keys older than IDEMPOTENCY_TTL_HOURS; needs the API running (override BASE_URL if needed).
+purge:
+	curl -fsS -X POST $(BASE_URL)/api/v1/admin/idempotency/purge

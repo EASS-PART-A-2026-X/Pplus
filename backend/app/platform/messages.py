@@ -1,0 +1,160 @@
+from __future__ import annotations
+
+# ruff: noqa: RUF001
+# code -> (Hebrew, English). Every code in spec Appendix C must be present.
+MESSAGES: dict[str, tuple[str, str]] = {
+    "request.malformed": ("הבקשה אינה תקינה", "The request is malformed."),
+    "not_found": ("הפריט המבוקש לא נמצא", "The requested resource was not found."),
+    "capability.off": ("היכולת אינה פעילה עבור הדייר", "This capability is not active."),
+    "version.conflict": (
+        "הרשומה שונתה בינתיים על ידי משתמש אחר",
+        "The record was changed by someone else; reload and retry.",
+    ),
+    "stock.busy": (
+        "יתרת המלאי נעולה כרגע, נסו שוב",
+        "The stock balance is busy; please retry.",
+    ),
+    "idempotency.in_progress": (
+        "בקשה עם אותו מפתח עדיין מתבצעת",
+        "A request with the same idempotency key is still running.",
+    ),
+    "document.not_draft": ("המסמך אינו במצב טיוטה", "The document is not a draft."),
+    "document.immutable": ("לא ניתן לשנות מסמך שנרשם", "A posted document cannot be changed."),
+    "document.already_reversed": ("המסמך כבר בוטל", "The document has already been reversed."),
+    "document.already_posted": ("המסמך כבר נרשם", "The document has already been posted."),
+    "receipt.duplicate_external_ref": (
+        "קבלה עם אותה אסמכתא חיצונית כבר קיימת",
+        "A receipt with this external reference already exists.",
+    ),
+    "item.in_use": ("הפריט בשימוש ולא ניתן למחיקה", "The item is in use and cannot be deleted."),
+    "item.sku_locked": (
+        "לא ניתן לשנות מק״ט של פריט שיש לו תנועות",
+        "The SKU cannot be changed once the item has activity.",
+    ),
+    "category.in_use": (
+        "הקטגוריה בשימוש ולא ניתנת למחיקה",
+        "The category is in use and cannot be deleted.",
+    ),
+    "uom.in_use": (
+        "יחידת המידה בשימוש ולא ניתנת למחיקה",
+        "The unit of measure is in use and cannot be deleted.",
+    ),
+    "customer.in_use": (
+        "הלקוח בשימוש ולא ניתן למחיקה",
+        "The customer is in use and cannot be deleted.",
+    ),
+    "supplier.in_use": (
+        "הספק בשימוש ולא ניתן למחיקה",
+        "The supplier is in use and cannot be deleted.",
+    ),
+    "adjustment_reason.in_use": (
+        "סיבת ההתאמה בשימוש ולא ניתנת למחיקה",
+        "The adjustment reason is in use and cannot be deleted.",
+    ),
+    "validation.failed": ("הנתונים שנשלחו אינם תקינים", "Request validation failed."),
+    "stock.negative": (
+        "הפעולה תגרום ליתרת מלאי שלילית",
+        "The operation would make the stock balance negative.",
+    ),
+    "uom.not_defined_for_item": (
+        "יחידת המידה אינה מוגדרת עבור הפריט",
+        "The unit of measure is not defined for this item.",
+    ),
+    "uom.cycle": ("היררכיית יחידות המידה יוצרת מעגל", "The unit hierarchy contains a cycle."),
+    "uom.parent_missing": (
+        "יחידת האב של יחידת המידה חסרה",
+        "The parent unit of measure is missing.",
+    ),
+    "uom.base_missing": (
+        "יחידת הבסיס של הפריט חסרה",
+        "The item has no base unit of measure.",
+    ),
+    "uom.weight_not_countable": (
+        "יחידת משקל אינה ניתנת לספירה",
+        "A weight unit cannot be used as a countable unit.",
+    ),
+    "uom.factor_invalid": (
+        "מקדם ההמרה של יחידת המידה אינו תקין",
+        "The unit conversion factor is invalid.",
+    ),
+    "document.no_lines": ("למסמך אין שורות", "The document has no lines."),
+    "document.item_inactive": (
+        "המסמך מכיל פריט שאינו פעיל",
+        "The document contains an inactive item.",
+    ),
+    "document.partner_mismatch": (
+        "הלקוח או הספק אינם מתאימים לסוג המסמך",
+        "The partner does not match the document type.",
+    ),
+    "adjustment.reason_note_required": (
+        "סיבת ההתאמה דורשת הערה",
+        "This adjustment reason requires a note.",
+    ),
+    "adjustment.reason_unknown": ("סיבת ההתאמה אינה מוכרת", "The adjustment reason is unknown."),
+    "document.approval_required": (
+        "המסמך דורש אישור לפני רישום",
+        "The document requires approval before posting.",
+    ),
+    "capability.dependency_missing": (
+        "חסרה יכולת נדרשת שהיכולת תלויה בה",
+        "A required capability dependency is missing.",
+    ),
+    "capability.unknown": ("היכולת אינה מוכרת", "The capability is unknown."),
+    "idempotency.mismatch": (
+        "אותו מפתח שימש עם גוף בקשה שונה",
+        "The idempotency key was already used with a different request body.",
+    ),
+    "idempotency.required": (
+        "חסר מפתח אידמפוטנטיות תקין",
+        "A valid Idempotency-Key header is required.",
+    ),
+    "auth.not_implemented": (
+        "מצב האימות המבוקש עדיין אינו נתמך",
+        "The requested authentication mode is not implemented yet.",
+    ),
+    "duplicate": ("הערך כבר קיים", "This value already exists."),
+    "unknown": ("הערך אינו מוכר", "This value is not known."),
+    "not_ready": ("השירות אינו מוכן", "The service is not ready."),
+    "internal": ("אירעה שגיאה פנימית", "An internal error occurred."),
+}
+
+# Sub-codes that appear only as `errors[].code`, never as a top-level problem `code` (D15).
+ERROR_ITEM_CODES: frozenset[str] = frozenset({"duplicate", "unknown"})
+
+
+DEFAULT_TERMINOLOGY: dict[str, str] = {
+    "item": "מוצר",
+    "sku": "מק״ט",
+    "receipt": "קבלה",
+    "shipment": "משלוח",
+    "adjustment": "התאמה",
+    "customer": "לקוח",
+    "supplier": "ספק",
+}
+
+# Row labels of `GET /items/{id}/explain` (spec 6.3).
+EXPLAIN_LABELS: dict[str, str] = {"on_hand": "במלאי", "reserved": "שמור", "available": "זמין"}
+
+# (kind, name, is_default, is_system): the locations every tenant starts with (spec §5.3).
+DEFAULT_LOCATIONS: tuple[tuple[str, str, bool, bool], ...] = (
+    ("internal", "מחסן ראשי", True, False),
+    ("supplier", "ספקים", False, True),
+    ("customer", "לקוחות", False, True),
+    ("adjustment", "התאמות", False, True),
+)
+
+# (code, name_he, requires_note, sort): the adjustment reasons every tenant starts with
+# (spec §5.4; backfilled for existing tenants by 0006, D22).
+DEFAULT_ADJUSTMENT_REASONS: tuple[tuple[str, str, bool, int], ...] = (
+    ("shrinkage", "פחת", False, 1),
+    ("damage", "נזק", False, 2),
+    ("count_error", "טעות ספירה", False, 3),
+    ("typing_error", "טעות הקלדה", False, 4),
+    ("samples", "דוגמאות ללקוח", False, 5),
+    ("other", "אחר", True, 6),
+)
+
+
+def message(code: str) -> tuple[str, str]:
+    """Return (Hebrew, English) for an error code; unknown codes fall back to `internal`."""
+    return MESSAGES.get(code, MESSAGES["internal"])

@@ -1,0 +1,124 @@
+[project]
+name = "pplus-backend"
+version = "0.1.0"
+description = "Pplus EX1 backend (FastAPI)"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]",
+    "pydantic>=2",
+    "pydantic-settings",
+    "sqlalchemy[asyncio]>=2.0",
+    "asyncpg",
+    "alembic",
+    "uuid-utils",
+    "structlog",
+    "pyyaml",
+]
+
+[dependency-groups]
+dev = [
+    "ruff",
+    "mypy",
+    "pytest",
+    "pytest-asyncio",
+    "pytest-cov",
+    "httpx",
+    "testcontainers[postgres]",
+    "hypothesis",
+    "import-linter",
+    "pip-audit",
+    "types-pyyaml",
+]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["app", "tests"]
+
+[tool.ruff.lint]
+select = ["E","F","W","I","N","UP","B","A","C4","DTZ","T10","T20","SIM","PTH","RUF","ERA","PL","ASYNC","S","ANN","TRY","PERF","FBT","ISC","PIE","RET","ARG","TID"]
+ignore = ["ANN401","PLR0913","TRY003","S101","FBT001","FBT002"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S","PLR2004","ANN","ARG"]
+"alembic/**" = ["ERA001","ANN"]
+"app/platform/**" = ["A005"]  # D1: package is deliberately named platform
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+required-imports = ["from __future__ import annotations"]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"datetime.datetime.now".msg = "use app.platform.clock.utcnow()"
+"datetime.datetime.utcnow".msg = "use app.platform.clock.utcnow()"
+"uuid.uuid4".msg = "use app.platform.ids.uuid7()"
+
+[tool.mypy]
+strict = true
+plugins = ["pydantic.mypy"]
+warn_unreachable = true
+files = ["app", "tests"]
+
+[[tool.mypy.overrides]]
+module = "tests.*"
+disallow_untyped_decorators = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+markers = ["integration: tests that need a real PostgreSQL (testcontainers)"]
+
+[tool.coverage.run]
+source = ["app"]
+# SQLAlchemy's asyncio layer runs through greenlets; without this, lines executed after
+# a greenlet switch (e.g. inside request dependencies) are not recorded.
+concurrency = ["greenlet", "thread"]
+
+[tool.importlinter]
+root_package = "app"
+
+[[tool.importlinter.contracts]]
+name = "API -> modules -> platform"
+type = "layers"
+layers = ["app.api", "app.modules", "app.platform"]
+
+[[tool.importlinter.contracts]]
+name = "modules never import api"
+type = "forbidden"
+source_modules = ["app.modules"]
+forbidden_modules = ["app.api"]
+
+# app.modules.registry imports every models module on purpose and is not listed here.
+[[tool.importlinter.contracts]]
+name = "module models are independent"
+type = "independence"
+modules = [
+    "app.modules.tenant.models",
+    "app.modules.identity.models",
+    "app.modules.catalog.models",
+    "app.modules.partners.models",
+    "app.modules.documents.models",
+    "app.modules.ledger.models",
+    "app.modules.audit.models",
+    "app.modules.outbox.models",
+    "app.modules.idempotency.models",
+]
+
+# Guards D10/R39: the ledger imports no business module (outbox/audit/identity.schemas OK).
+[[tool.importlinter.contracts]]
+name = "ledger imports no other module"
+type = "forbidden"
+source_modules = ["app.modules.ledger"]
+forbidden_modules = [
+    "app.modules.documents",
+    "app.modules.catalog",
+    "app.modules.partners",
+    "app.modules.tenant",
+]

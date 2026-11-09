@@ -1,0 +1,211 @@
+# CI for the Pplus backend. Runs on GitHub-hosted runners against public PyPI.
+# No secrets are used. The Postgres password below is a CI-only literal for a
+# throwaway service container that exists only for the duration of the job.
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request: {}
+
+concurrency:
+  group: "ci-${{ github.ref }}"
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: backend
+
+env:
+  MIGRATION_DATABASE_URL: postgresql+asyncpg://pplus_migrator:ci-only-password@localhost:5432/pplus
+  DATABASE_URL: postgresql+asyncpg://pplus_app:ci-only-app-password@localhost:5432/pplus
+
+jobs:
+  lock-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/check_lock.py
+
+  lint:
+    needs: lock-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            backend/pyproject.toml
+            backend/uv.lock
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - run: make lint
+      - run: make lint-imports
+
+  type:
+    needs: lock-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            backend/pyproject.toml
+            backend/uv.lock
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - run: make type
+
+  test:
+    needs: lock-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pplus_migrator
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: pplus
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pplus_migrator -d pplus"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            backend/pyproject.toml
+            backend/uv.lock
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - run: make test coverage-gate
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://pplus_migrator:ci-only-password@localhost:5432/pplus
+          # The suite truncates tables between tests; opt in for this throwaway DB.
+          TEST_DATABASE_ALLOW_TRUNCATE: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage
+          path: backend/coverage.json
+          if-no-files-found: ignore
+
+  migrations:
+    needs: lock-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pplus_migrator
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: pplus
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pplus_migrator -d pplus"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            backend/pyproject.toml
+            backend/uv.lock
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - run: uv run alembic upgrade head && uv run alembic downgrade base && uv run alembic upgrade head
+
+  docker:
+    needs: lock-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: pplus_migrator
+          POSTGRES_PASSWORD: ci-only-password
+          POSTGRES_DB: pplus
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pplus_migrator -d pplus"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            backend/pyproject.toml
+            backend/uv.lock
+          python-version: "3.12"
+      - run: uv sync --frozen
+      # The app role is created by migration 0001, so migrate before starting the container.
+      - name: Migrate service database
+        run: uv run alembic upgrade head
+      - name: Build image
+        run: docker build --build-arg GIT_SHA=${{ github.sha }} -t pplus-api:ci .
+      - name: Run image and probe readiness
+        run: |
+          docker run -d --network host             -e DATABASE_URL="$DATABASE_URL"             -e MIGRATION_DATABASE_URL="$MIGRATION_DATABASE_URL"             --name api pplus-api:ci
+          for _ in $(seq 1 60); do
+            curl -fsS localhost:8000/api/v1/readyz && exit 0
+            sleep 1
+          done
+          docker logs api
+          exit 1
+
+  audit:
+    needs: lock-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            backend/pyproject.toml
+            backend/uv.lock
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - run: uv export --frozen --no-dev --no-hashes --format requirements-txt -o requirements.txt
+      - run: uv run pip-audit -r requirements.txt --strict
+
+  openapi:
+    needs: lock-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            backend/pyproject.toml
+            backend/uv.lock
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - run: make openapi-check

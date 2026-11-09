@@ -1,0 +1,405 @@
+"""Spec Appendix C completeness (Task 5.1, §5 Done-when "shape + Hebrew message").
+
+One test per Appendix C code, triggered through the real API. `assert_problem` checks the
+status, `application/problem+json`, every RFC 9457 key plus `message_he`/`message_en` (D23),
+the exact `code` and its Hebrew/English text; each test then checks the code's extras.
+`tests/unit/test_problem_catalogue.py` asserts that the `assert_problem(r, <status>, "<code>")`
+calls in this module cover exactly the Appendix C (status, code) pairs.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+from uuid import UUID
+
+import httpx
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.modules.catalog.schemas import ItemOut
+from app.modules.documents.schemas import DocumentOutT
+from app.platform.db import UnitOfWork
+from app.platform.ids import uuid7
+from tests.conftest import ClientFactory, key
+from tests.factories import (
+    HIER_CARTON,
+    ensure_uoms,
+    lines_json,
+    make_adjustment,
+    make_customer,
+    make_item,
+    make_receipt,
+    make_shipment,
+    make_supplier,
+    make_uom,
+    post_doc,
+    stock_in,
+)
+from tests.helpers import admin_id, assert_problem
+
+UowFactory = Callable[[UUID | None], UnitOfWork]
+CAPS = "/api/v1/tenant/capabilities"
+RULES = "/api/v1/tenant/rules"
+
+
+async def _tenant_id(app_engine: AsyncEngine) -> UUID:
+    async with app_engine.connect() as conn:
+        found = (await conn.execute(text("SELECT tenant_id_by_slug('pplus')"))).scalar_one()
+    assert isinstance(found, UUID)
+    return found
+
+
+async def _draft(client: httpx.AsyncClient) -> tuple[ItemOut, DocumentOutT]:
+    item = await make_item(client)
+    sup = await make_supplier(client)
+    return item, await make_receipt(client, sup.id, [(item.id, "1", "carton")])
+
+
+async def _posted(client: httpx.AsyncClient) -> dict[str, Any]:
+    _, doc = await _draft(client)
+    r = await post_doc(client, doc)
+    assert r.status_code == 200, r.text
+    body: dict[str, Any] = r.json()
+    return body
+
+
+async def _put_units(client: httpx.AsyncClient, units: list[dict[str, Any]]) -> httpx.Response:
+    item = await make_item(client, display="unit", units=None)
+    await ensure_uoms(client, "roll", "carton", "pallet")
+    return await client.put(
+        f"/api/v1/items/{item.id}/units", json={"version": 1, "units": units}, headers=key()
+    )
+
+
+# --- 400 / 404 ------------------------------------------------------------------------
+
+
+async def test_request_malformed(client: httpx.AsyncClient) -> None:
+    bad_json = await client.post(
+        "/api/v1/customers",
+        content=b'{"name": ',
+        headers={**key(), "content-type": "application/json"},
+    )
+    bad_uuid = await client.get("/api/v1/items/not-a-uuid")
+    bad_cursor = await client.get("/api/v1/items", params={"cursor": "not*a*cursor"})
+    for r in (bad_json, bad_uuid, bad_cursor):
+        assert_problem(r, 400, "request.malformed")
+
+
+async def test_not_found(client: httpx.AsyncClient) -> None:
+    body = assert_problem(await client.get(f"/api/v1/items/{uuid7()}"), 404, "not_found")
+    assert body["detail"] == "item"
+
+
+async def test_capability_off(client: httpx.AsyncClient) -> None:
+    body = assert_problem(await client.get("/api/v1/lots"), 404, "capability.off")
+    assert body["detail"] == body["capability"] == "lots"
+
+
+# --- 409 ------------------------------------------------------------------------------
+
+
+async def test_version_conflict(client: httpx.AsyncClient, migrator_engine: AsyncEngine) -> None:
+    _, doc = await _draft(client)
+    r = await client.post(f"/api/v1/documents/{doc.id}/post", json={"version": 7}, headers=key())
+    body = assert_problem(r, 409, "version.conflict")
+    assert body["current_version"] == 1
+    assert body["changed_by"] == str(await admin_id(migrator_engine))
+    assert body["changed_at"]
+
+
+async def test_stock_busy(
+    client: httpx.AsyncClient, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    item = await make_item(client)
+    cus = await make_customer(client)
+    await stock_in(client, item.id, "1", "carton")
+    shp = await make_shipment(client, cus.id, [(item.id, "1", "roll")])
+    async with uow_factory(await _tenant_id(app_engine)) as holder:
+        await holder.session.execute(
+            text("SELECT on_hand FROM stock_balance WHERE item_id = :i FOR UPDATE"),
+            {"i": item.id},
+        )
+        assert_problem(await post_doc(client, shp), 409, "stock.busy")
+        await holder.session.rollback()
+
+
+async def test_idempotency_in_progress(
+    client: httpx.AsyncClient,
+    app_engine: AsyncEngine,
+    migrator_engine: AsyncEngine,
+    uow_factory: UowFactory,
+) -> None:
+    k = uuid7()
+    async with uow_factory(await _tenant_id(app_engine)) as uow:
+        await uow.session.execute(
+            text(
+                "INSERT INTO idempotency (tenant_id, user_id, key, request_hash, created_at)"
+                " VALUES (:t, :u, :k, '\\x00', now())"
+            ),
+            {"t": await _tenant_id(app_engine), "u": await admin_id(migrator_engine), "k": k},
+        )
+    r = await client.post(
+        "/api/v1/customers", json={"name": "x"}, headers={"Idempotency-Key": str(k)}
+    )
+    assert_problem(r, 409, "idempotency.in_progress")
+
+
+async def test_document_not_draft(client: httpx.AsyncClient) -> None:
+    d = await _posted(client)
+    r = await client.patch(
+        f"/api/v1/documents/{d['id']}", json={"version": d["version"], "notes": "x"}, headers=key()
+    )
+    assert_problem(r, 409, "document.not_draft")
+
+
+async def test_document_immutable(client: httpx.AsyncClient) -> None:
+    d = await _posted(client)
+    assert_problem(await client.delete(f"/api/v1/documents/{d['id']}"), 409, "document.immutable")
+
+
+async def test_document_already_reversed(client: httpx.AsyncClient) -> None:
+    d = await _posted(client)
+    url = f"/api/v1/documents/{d['id']}/reverse"
+    assert (await client.post(url, headers=key())).status_code == 200
+    assert_problem(await client.post(url, headers=key()), 409, "document.already_reversed")
+
+
+async def test_document_already_posted(client: httpx.AsyncClient) -> None:
+    d = await _posted(client)
+    r = await client.post(
+        f"/api/v1/documents/{d['id']}/post", json={"version": d["version"]}, headers=key()
+    )
+    assert_problem(r, 409, "document.already_posted")
+
+
+async def test_receipt_duplicate_external_ref(client: httpx.AsyncClient) -> None:
+    sup = await make_supplier(client)
+    first = await make_receipt(client, sup.id, [], external_ref="DN-1")
+    r = await client.post(
+        "/api/v1/receipts",
+        json={"supplier_id": str(sup.id), "external_ref": "DN-1", "lines": []},
+        headers=key(),
+    )
+    body = assert_problem(r, 409, "receipt.duplicate_external_ref")
+    assert body["existing_document_id"] == str(first.id)
+
+
+async def test_partner_reason_and_item_in_use(client: httpx.AsyncClient) -> None:
+    item = await make_item(client)
+    sup = await make_supplier(client)
+    cus = await make_customer(client)
+    await make_receipt(client, sup.id, [(item.id, "1", "carton")])
+    await make_shipment(client, cus.id, [(item.id, "1", "carton")])
+    await make_adjustment(client, "damage", [(item.id, "-1", "unit")])
+    assert_problem(await client.delete(f"/api/v1/items/{item.id}"), 409, "item.in_use")
+    assert_problem(await client.delete(f"/api/v1/suppliers/{sup.id}"), 409, "supplier.in_use")
+    assert_problem(await client.delete(f"/api/v1/customers/{cus.id}"), 409, "customer.in_use")
+    assert_problem(
+        await client.delete("/api/v1/adjustment-reasons/damage"), 409, "adjustment_reason.in_use"
+    )
+
+
+async def test_item_sku_locked(client: httpx.AsyncClient) -> None:
+    item = await make_item(client)
+    await stock_in(client, item.id, "1", "carton")
+    version = (await client.get(f"/api/v1/items/{item.id}")).json()["version"]
+    r = await client.patch(
+        f"/api/v1/items/{item.id}", json={"version": version, "sku": "NEW-SKU"}, headers=key()
+    )
+    assert_problem(r, 409, "item.sku_locked")
+
+
+async def test_category_and_uom_in_use(client: httpx.AsyncClient) -> None:
+    item = await make_item(client)  # references category items-auto and unit/roll/carton
+    r = await client.delete(f"/api/v1/categories/{item.category_id}")
+    assert_problem(r, 409, "category.in_use")
+    assert_problem(await client.delete("/api/v1/uoms/roll"), 409, "uom.in_use")
+
+
+# --- 422 ------------------------------------------------------------------------------
+
+
+async def test_validation_failed(client: httpx.AsyncClient) -> None:
+    body = assert_problem(
+        await client.post("/api/v1/customers", json={}, headers=key()), 422, "validation.failed"
+    )
+    assert body["errors"]
+    assert {"loc", "code", "message_he", "message_en"} <= set(body["errors"][0])
+
+
+async def test_stock_negative(client: httpx.AsyncClient) -> None:
+    item = await make_item(client)
+    cus = await make_customer(client)
+    await stock_in(client, item.id, "1", "carton")  # 250 units
+    shp = await make_shipment(client, cus.id, [(item.id, "2", "carton")])
+    body = assert_problem(await post_doc(client, shp), 422, "stock.negative")
+    internal = next(
+        row["id"]
+        for row in (await client.get("/api/v1/locations")).json()["items"]
+        if row["kind"] == "internal"
+    )
+    assert (body["item_id"], body["location_id"], body["resulting_on_hand"]) == (
+        str(item.id),
+        internal,
+        "-250",
+    )
+
+
+async def test_uom_not_defined_for_item(client: httpx.AsyncClient) -> None:
+    item = await make_item(client)  # HIER_CARTON has no pallet
+    await ensure_uoms(client, "pallet")
+    sup = await make_supplier(client)
+    r = await client.post(
+        "/api/v1/receipts",
+        json={"supplier_id": str(sup.id), "lines": lines_json((item.id, "1", "pallet"))},
+        headers=key(),
+    )
+    assert assert_problem(r, 422, "uom.not_defined_for_item")["detail"] == "pallet"
+
+
+async def test_uom_cycle(client: httpx.AsyncClient) -> None:
+    units = [
+        {"uom_code": "unit"},
+        {"uom_code": "roll", "parent_uom_code": "carton", "factor_to_parent": "2"},
+        {"uom_code": "carton", "parent_uom_code": "roll", "factor_to_parent": "3"},
+    ]
+    assert_problem(await _put_units(client, units), 422, "uom.cycle")
+
+
+async def test_uom_parent_missing(client: httpx.AsyncClient) -> None:
+    units = [
+        {"uom_code": "unit"},
+        {"uom_code": "carton", "parent_uom_code": "pallet", "factor_to_parent": "10"},
+    ]
+    assert_problem(await _put_units(client, units), 422, "uom.parent_missing")
+
+
+async def test_uom_base_missing(client: httpx.AsyncClient) -> None:
+    units = [{"uom_code": "roll", "parent_uom_code": "carton", "factor_to_parent": "1"}]
+    assert_problem(await _put_units(client, units), 422, "uom.base_missing")
+
+
+async def test_uom_factor_invalid(client: httpx.AsyncClient) -> None:
+    # Plan header override of D17: a cumulative factor overflowing NUMERIC(18,6).
+    units = [
+        {"uom_code": "unit"},
+        {"uom_code": "roll", "parent_uom_code": "unit", "factor_to_parent": "1000000"},
+        {"uom_code": "carton", "parent_uom_code": "roll", "factor_to_parent": "1000000"},
+    ]
+    assert_problem(await _put_units(client, units), 422, "uom.factor_invalid")
+
+
+async def test_uom_weight_not_countable(client: httpx.AsyncClient) -> None:
+    await make_uom(client, code="kg", name_he="kg", precision=3, is_weight=True)
+    item = await make_item(client, units=HIER_CARTON)
+    sup = await make_supplier(client)
+    r = await client.post(
+        "/api/v1/receipts",
+        json={"supplier_id": str(sup.id), "lines": lines_json((item.id, "1", "kg"))},
+        headers=key(),
+    )
+    assert_problem(r, 422, "uom.weight_not_countable")
+
+
+async def test_document_no_lines(client: httpx.AsyncClient) -> None:
+    sup = await make_supplier(client)
+    r = await post_doc(client, await make_receipt(client, sup.id, []))
+    assert_problem(r, 422, "document.no_lines")
+
+
+async def test_document_item_inactive(client: httpx.AsyncClient) -> None:
+    item = await make_item(client, is_active=False)
+    sup = await make_supplier(client)
+    r = await client.post(
+        "/api/v1/receipts",
+        json={"supplier_id": str(sup.id), "lines": lines_json((item.id, "1", "unit"))},
+        headers=key(),
+    )
+    assert assert_problem(r, 422, "document.item_inactive")["item_id"] == str(item.id)
+
+
+async def test_document_partner_mismatch(client: httpx.AsyncClient) -> None:
+    cus = await make_customer(client)
+    r = await client.post(
+        "/api/v1/receipts", json={"supplier_id": str(cus.id), "lines": []}, headers=key()
+    )
+    assert_problem(r, 422, "document.partner_mismatch")
+
+
+async def test_adjustment_reason_note_required(client: httpx.AsyncClient) -> None:
+    item = await make_item(client)
+    r = await client.post(
+        "/api/v1/adjustments",
+        json={"reason_code": "other", "lines": lines_json((item.id, "1", "unit"))},
+        headers=key(),
+    )
+    assert_problem(r, 422, "adjustment.reason_note_required")
+
+
+async def test_adjustment_reason_unknown(client: httpx.AsyncClient) -> None:
+    item = await make_item(client)
+    r = await client.post(
+        "/api/v1/adjustments",
+        json={"reason_code": "no_such_reason", "lines": lines_json((item.id, "1", "unit"))},
+        headers=key(),
+    )
+    assert_problem(r, 422, "adjustment.reason_unknown")
+
+
+async def test_document_approval_required(client: httpx.AsyncClient) -> None:
+    r = await client.patch(RULES, json={"require_approval_before_post": True}, headers=key())
+    assert r.status_code == 200, r.text
+    _, doc = await _draft(client)
+    assert_problem(await post_doc(client, doc), 422, "document.approval_required")
+
+
+async def test_capability_dependency_missing(client: httpx.AsyncClient) -> None:
+    r = await client.patch(CAPS, json={"on": ["lots"]}, headers=key())
+    body = assert_problem(r, 422, "capability.dependency_missing")
+    assert (body["capability"], body["missing"]) == ("lots", "locations")
+
+
+async def test_capability_unknown(client: httpx.AsyncClient) -> None:
+    r = await client.patch(CAPS, json={"on": ["telepathy"]}, headers=key())
+    body = assert_problem(r, 422, "capability.unknown")
+    assert body["detail"] == body["capability"] == "telepathy"
+
+
+async def test_idempotency_mismatch(client: httpx.AsyncClient) -> None:
+    k = key()
+    assert (
+        await client.post("/api/v1/customers", json={"name": "a", "kind": "other"}, headers=k)
+    ).is_success
+    r = await client.post("/api/v1/customers", json={"name": "b", "kind": "other"}, headers=k)
+    assert_problem(r, 422, "idempotency.mismatch")
+
+
+# --- 428 / 501 / 503 / 500 ------------------------------------------------------------
+
+
+async def test_idempotency_required(client: httpx.AsyncClient) -> None:
+    missing = await client.post("/api/v1/customers", json={"name": "a"})
+    invalid = await client.post(
+        "/api/v1/customers", json={"name": "a"}, headers={"Idempotency-Key": "nope"}
+    )
+    for r in (missing, invalid):
+        assert_problem(r, 428, "idempotency.required")
+
+
+async def test_auth_not_implemented(client_factory: ClientFactory) -> None:
+    r = await client_factory(auth_mode="session").get("/api/v1/tenant/shape")
+    assert_problem(r, 501, "auth.not_implemented")
+
+
+async def test_not_ready(client_nodb: httpx.AsyncClient) -> None:
+    body = assert_problem(await client_nodb.get("/api/v1/readyz"), 503, "not_ready")
+    assert body["detail"] == body["check"] == "database"
+
+
+async def test_internal(client_boom: httpx.AsyncClient) -> None:
+    r = await client_boom.get("/api/v1/boom")
+    body = assert_problem(r, 500, "internal")
+    assert body["detail"] == r.headers["X-Request-Id"]
+    assert "secret" not in r.text

@@ -1,0 +1,269 @@
+{
+  "CategoryIn": [
+    {
+      "name_en": "Trash bags",
+      "name_he": "שקיות אשפה",
+      "slug": "trash-bags",
+      "sort": 1
+    }
+  ],
+  "CategoryPatch": [
+    {
+      "name_en": "Garbage bags",
+      "sort": 2
+    }
+  ],
+  "UomIn": [
+    {
+      "code": "kg",
+      "is_weight": true,
+      "name_en": "Kilogram",
+      "name_he": "ק״ג",
+      "precision": 3
+    }
+  ],
+  "UomPatch": [
+    {
+      "name_en": "Kilogram",
+      "precision": 3
+    }
+  ],
+  "ItemIn": [
+    {
+      "barcode": "7290000000011",
+      "base_uom_code": "unit",
+      "category_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+      "display_uom_code": "carton",
+      "lead_time_days": 7,
+      "name_en": "Trash bag 75x90 cm, 28 micron, LD, black",
+      "name_he": "שקית אשפה 75x90, 28 מיקרון, LD שחורה",
+      "reorder_point": "5000",
+      "sku": "BAG-75x90-28-LD",
+      "spec": {
+        "material": "LDPE",
+        "micron": "28",
+        "size_h_cm": "90",
+        "size_w_cm": "75"
+      },
+      "units": [
+        {
+          "uom_code": "unit"
+        },
+        {
+          "factor_to_parent": "25",
+          "parent_uom_code": "unit",
+          "uom_code": "roll"
+        },
+        {
+          "factor_to_parent": "10",
+          "parent_uom_code": "roll",
+          "uom_code": "carton"
+        }
+      ]
+    }
+  ],
+  "ItemPatch": [
+    {
+      "name_en": "Trash bag 75x90 cm, 28 micron, black",
+      "reorder_point": "6000",
+      "version": 1
+    }
+  ],
+  "UnitsPut": [
+    {
+      "units": [
+        {
+          "uom_code": "unit"
+        },
+        {
+          "factor_to_parent": "25",
+          "parent_uom_code": "unit",
+          "uom_code": "roll"
+        },
+        {
+          "factor_to_parent": "10",
+          "parent_uom_code": "roll",
+          "uom_code": "carton"
+        },
+        {
+          "factor_to_parent": "48",
+          "parent_uom_code": "carton",
+          "uom_code": "pallet"
+        }
+      ],
+      "version": 1
+    }
+  ],
+  "CustomerIn": [
+    {
+      "addresses": [
+        {
+          "city": "חולון",
+          "is_default": true,
+          "label": "משרדים",
+          "street": "סוקולוב 58"
+        }
+      ],
+      "contacts": [
+        {
+          "is_primary": true,
+          "name": "דנה לוי",
+          "phone": "03-5555555",
+          "role": "רכש"
+        }
+      ],
+      "default_quote_validity_days": 30,
+      "kind": "municipality",
+      "name": "עיריית חולון",
+      "payment_terms": "net60",
+      "tax_id": "510000003"
+    }
+  ],
+  "CustomerPatch": [
+    {
+      "is_active": true,
+      "payment_terms": "net30"
+    }
+  ],
+  "SupplierIn": [
+    {
+      "contacts": [
+        {
+          "email": "avi@plastopack.example",
+          "is_primary": true,
+          "name": "Avi Cohen"
+        }
+      ],
+      "lead_time_days": 7,
+      "name": "פלסטופק"
+    }
+  ],
+  "SupplierPatch": [
+    {
+      "lead_time_days": 10
+    }
+  ],
+  "CapabilitiesPatch": [
+    {
+      "off": [
+        "tenders"
+      ],
+      "on": [
+        "lots",
+        "locations"
+      ]
+    }
+  ],
+  "RulesPatch": [
+    {
+      "allow_negative_stock": false,
+      "picking_policy": "fefo",
+      "vat_rate": "18"
+    }
+  ],
+  "AdjustmentReasonIn": [
+    {
+      "code": "expired",
+      "name_en": "Expired stock",
+      "name_he": "פג תוקף",
+      "requires_note": false,
+      "sort": 7
+    }
+  ],
+  "AdjustmentReasonPatch": [
+    {
+      "is_active": true,
+      "name_en": "Expired goods",
+      "sort": 8
+    }
+  ],
+  "ReceiptIn": [
+    {
+      "external_ref": "PO-2026-0412",
+      "lines": [
+        {
+          "expected_qty": "50",
+          "item_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
+          "note": "משטח אחד",
+          "qty": "48",
+          "uom_code": "carton",
+          "weight_kg": "1250.5"
+        }
+      ],
+      "notes": "קבלה מפלסטופק",
+      "occurred_at": "2026-11-07T08:30:00Z",
+      "supplier_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a61"
+    }
+  ],
+  "ShipmentIn": [
+    {
+      "customer_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a62",
+      "external_ref": "ORD-7781",
+      "lines": [
+        {
+          "item_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
+          "qty": "20",
+          "uom_code": "carton"
+        }
+      ],
+      "notes": "משלוח לעיריית חולון",
+      "occurred_at": "2026-11-07T10:00:00Z"
+    }
+  ],
+  "AdjustmentIn": [
+    {
+      "lines": [
+        {
+          "item_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
+          "note": "קרטון קרוע",
+          "qty": "-3",
+          "uom_code": "carton"
+        }
+      ],
+      "notes": "ספירת מלאי חודשית",
+      "occurred_at": "2026-11-07T12:00:00Z",
+      "reason_code": "damage"
+    }
+  ],
+  "DocumentPatch": [
+    {
+      "lines": [
+        {
+          "item_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
+          "qty": "30",
+          "uom_code": "carton"
+        }
+      ],
+      "notes": "עודכן לאחר ספירה",
+      "version": 1
+    }
+  ],
+  "VersionIn": [
+    {
+      "version": 1
+    }
+  ],
+  "ProblemOut": [
+    {
+      "code": "validation.failed",
+      "detail": null,
+      "errors": [
+        {
+          "code": "string_pattern_mismatch",
+          "loc": [
+            "body",
+            "sku"
+          ],
+          "message_en": "String should match pattern",
+          "message_he": "הקלט אינו תקין"
+        }
+      ],
+      "instance": "/api/v1/items",
+      "message_en": "Request validation failed.",
+      "message_he": "הנתונים שנשלחו אינם תקינים",
+      "status": 422,
+      "title": "Request validation failed.",
+      "type": "https://pplus.local/problems/validation.failed"
+    }
+  ]
+}

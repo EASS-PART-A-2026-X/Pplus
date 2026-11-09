@@ -1,0 +1,243 @@
+"""Request dependencies: settings, principal, actor, unit of work, tenant context and
+
+idempotency (§6.7, §7.5)."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Awaitable, Callable
+from typing import Annotated, Any, Final
+from uuid import UUID
+
+import anyio
+import structlog
+from fastapi import Depends, Header, Request
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.modules.idempotency.service import IdempotencyService, request_hash
+from app.modules.identity.schemas import Actor, Principal
+from app.modules.identity.service import IdentityService
+from app.modules.tenant.capabilities import Capability
+from app.modules.tenant.context import TenantContext
+from app.modules.tenant.service import TenantService
+from app.platform.db import UnitOfWork
+from app.platform.errors import (
+    AppError,
+    NotImplementedYet,
+    PreconditionRequired,
+    ServiceUnavailable,
+)
+from app.platform.settings import Settings
+
+log = structlog.get_logger()
+
+IDEMPOTENCY_KEY_HEADER: Final = "Idempotency-Key"
+IDEMPOTENCY_REPLAYED_HEADER: Final = "Idempotency-Replayed"
+
+
+def get_settings_dep(request: Request) -> Settings:
+    settings: Settings = request.app.state.settings
+    return settings
+
+
+def _sessions(request: Request) -> async_sessionmaker[AsyncSession]:
+    sessions: async_sessionmaker[AsyncSession] = request.app.state.sessions
+    return sessions
+
+
+async def get_principal(
+    request: Request, settings: Annotated[Settings, Depends(get_settings_dep)]
+) -> Principal:
+    """AUTH_MODE=dev: the configured user of the configured tenant; session: 501 (EX2)."""
+    cached: Principal | None = getattr(request.state, "principal", None)
+    if cached is not None:
+        return cached
+    if settings.auth_mode == "session":
+        raise NotImplementedYet("auth.not_implemented")
+    sessions = _sessions(request)
+    async with UnitOfWork(sessions, None) as uow:
+        tenant_id = await TenantService.id_by_slug(uow, settings.dev_tenant_slug)
+    principal: Principal | None = None
+    if tenant_id is not None:
+        async with UnitOfWork(sessions, tenant_id) as uow:
+            principal = await IdentityService.principal_for(uow, settings.dev_user_email)
+    if principal is None:
+        # The seed has not run (or names another tenant/user): not ready to serve.
+        raise ServiceUnavailable("not_ready", check="dev_principal")
+    request.state.principal = principal
+    return principal
+
+
+async def get_uow(
+    request: Request, principal: Annotated[Principal, Depends(get_principal)]
+) -> AsyncIterator[UnitOfWork]:
+    """One tenant-bound transaction per request: commit on success, roll back on error."""
+    async with UnitOfWork(_sessions(request), principal.tenant_id) as uow:
+        yield uow
+
+
+# scope="function": the transaction commits (or rolls back) before the response is sent,
+# so a client never sees 2xx for a write that then fails to commit.
+UowDep = Annotated[UnitOfWork, Depends(get_uow, scope="function")]
+
+
+async def get_tenant_ctx(request: Request, uow: UowDep) -> TenantContext:
+    cached: TenantContext | None = getattr(request.state, "tenant_ctx", None)
+    if cached is not None:
+        return cached
+    ctx = await TenantService.context(uow)
+    request.state.tenant_ctx = ctx
+    return ctx
+
+
+TenantCtxDep = Annotated[TenantContext, Depends(get_tenant_ctx)]
+PrincipalDep = Annotated[Principal, Depends(get_principal)]
+
+
+def require_capability(cap: Capability) -> Callable[..., Awaitable[None]]:
+    """Route dependency: 404 `capability.off` unless the tenant has `cap` resolved on."""
+
+    async def _require(ctx: TenantCtxDep) -> None:
+        if cap not in ctx.capabilities:
+            raise AppError("capability.off", 404, detail=cap.value, extra={"capability": cap.value})
+
+    return _require
+
+
+def get_actor(principal: PrincipalDep, request: Request) -> Actor:
+    """The principal plus the request id (D8), for `AuditService.record` and services."""
+    raw = getattr(request.state, "request_id", None)
+    request_id: UUID | None = None
+    if raw:
+        try:
+            request_id = UUID(str(raw))
+        except ValueError:
+            request_id = None
+    return Actor(principal=principal, request_id=request_id)
+
+
+ActorDep = Annotated[Actor, Depends(get_actor)]
+
+
+# --------------------------------------------------------------------------------------
+# Idempotency (spec §4.4, §7.5, plan D4)
+# --------------------------------------------------------------------------------------
+
+
+def stored_response(status: int, body: Any, headers: dict[str, str]) -> Response:
+    """The response `Idempotency.respond` builds, and a replay rebuilds, from stored parts."""
+    if body is None:
+        return Response(status_code=status, headers=headers)
+    return JSONResponse(body, status_code=status, headers=headers)
+
+
+class Idempotency:
+    """A claimed `Idempotency-Key`; keyed routes finish with `await idem.respond(...)`."""
+
+    def __init__(self, principal: Principal, key: UUID) -> None:
+        self.principal = principal
+        self.key = key
+        self.responded = False
+
+    async def respond(
+        self,
+        uow: UnitOfWork,
+        model: BaseModel | None,
+        *,
+        status_code: int,
+        headers: dict[str, str] | None = None,
+    ) -> Response:
+        """Store status, body and headers in `uow` (so they commit with the handler) and
+        build the response. A replay returns the same plus `Idempotency-Replayed: true`."""
+        if uow.tenant_id != self.principal.tenant_id:
+            msg = "Idempotency.respond needs the request's tenant-bound UnitOfWork"
+            raise RuntimeError(msg)
+        body = None if model is None else model.model_dump(mode="json")
+        stored_headers = dict(headers or {})
+        await IdempotencyService.complete(
+            uow,
+            user_id=self.principal.user_id,
+            key=self.key,
+            status=status_code,
+            body=body,
+            headers=stored_headers,
+        )
+        self.responded = True
+        return stored_response(status_code, body, stored_headers)
+
+
+def _parse_key(raw: str | None) -> UUID:
+    if raw:
+        try:
+            return UUID(raw.strip())
+        except ValueError:
+            pass
+    raise PreconditionRequired("idempotency.required")
+
+
+async def _release(sessions: async_sessionmaker[AsyncSession], idem: Idempotency) -> None:
+    """Delete the in-flight claim in its own transaction; never masks the original error."""
+    with anyio.CancelScope(shield=True):
+        try:
+            async with UnitOfWork(sessions, idem.principal.tenant_id) as uow:
+                await IdempotencyService.release(uow, user_id=idem.principal.user_id, key=idem.key)
+        except Exception:
+            log.exception("idempotency_release_failed", key=str(idem.key))
+
+
+async def get_idempotency(
+    request: Request,
+    principal: PrincipalDep,
+    settings: Annotated[Settings, Depends(get_settings_dep)],
+    # Documentation only: the key is read from `request.headers` below, so a missing or
+    # malformed value stays a 428 (not FastAPI's 422); this just lists it in OpenAPI.
+    _idempotency_key: Annotated[
+        str | None,
+        Header(
+            alias=IDEMPOTENCY_KEY_HEADER,
+            description=(
+                "Required UUID that makes the request safely retryable: a retry with the same "
+                "key and body replays the stored response (`Idempotency-Replayed: true`). "
+                "Missing or malformed: 428 `idempotency.required`."
+            ),
+            examples=["0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"],
+        ),
+    ] = None,
+) -> AsyncIterator[Idempotency]:
+    """Validate the key (428), hash the request, claim the key in its own committed
+    transaction (409 in flight / 422 mismatch / `Replay`); release it if the request fails.
+
+    Request-scoped on purpose: its exit runs after the function-scoped UnitOfWork has
+    committed or rolled back, so a failed commit also releases the claim. A handler that
+    returns without `idem.respond()` keeps the claim in flight (its effect committed, so a
+    retry must not re-run it) and is logged as an error; the claim expires after the TTL.
+    """
+    key = _parse_key(request.headers.get(IDEMPOTENCY_KEY_HEADER))
+    digest = request_hash(request.method, request.url.path, await request.body())
+    sessions = _sessions(request)
+    async with UnitOfWork(sessions, principal.tenant_id) as claim_uow:
+        await IdempotencyService.claim(
+            claim_uow,
+            user_id=principal.user_id,
+            key=key,
+            request_hash=digest,
+            ttl_hours=settings.idempotency_ttl_hours,
+        )
+    idem = Idempotency(principal, key)
+    try:
+        yield idem
+    except BaseException:
+        await _release(sessions, idem)
+        raise
+    if not idem.responded:
+        route = request.scope.get("route")
+        log.error(
+            "idempotency_not_responded",
+            route=getattr(route, "path", request.url.path),
+            method=request.method,
+            key=str(key),
+        )
+
+
+IdempotencyDep = Annotated[Idempotency, Depends(get_idempotency)]

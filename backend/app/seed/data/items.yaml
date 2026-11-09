@@ -1,0 +1,238 @@
+# EX1 starter catalog (spec §10). Re-running the seed skips rows whose natural key exists
+# (uom code, category slug, item sku). Quantities are base units (D14); a comment on a
+# reorder point gives the same figure in display units.
+uoms:
+  - {code: unit, name_he: "יח׳", name_en: "Unit", precision: 0}
+  - {code: roll, name_he: "גליל", name_en: "Roll", precision: 0}
+  - {code: carton, name_he: "קרטון", name_en: "Carton", precision: 0}
+  - {code: pallet, name_he: "משטח", name_en: "Pallet", precision: 0}
+  - {code: kg, name_he: "ק״ג", name_en: "Kilogram", precision: 3, is_weight: true}
+
+categories:
+  - {slug: trash-bags, name_he: "שקיות אשפה", name_en: "Trash bags", sort: 1}
+  - {slug: dog-waste-bags, name_he: "שקיות לצואת כלבים", name_en: "Dog waste bags", sort: 2}
+  - {slug: nylon-rolls, name_he: "גלילי ניילון", name_en: "Nylon rolls", sort: 3}
+  - {slug: other, name_he: "אחר", name_en: "Other", sort: 4}
+
+items:
+  - sku: BAG-75x90-28-LD
+    name_he: "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה"
+    name_en: "Trash bag 75x90 cm, 28 micron, LD, black"
+    category_slug: trash-bags
+    base_uom_code: unit
+    display_uom_code: carton
+    barcode: "7290000000011"
+    spec: {size_w_cm: 75, size_h_cm: 90, micron: 28, material: "LDPE", color: "שחור"}
+    reorder_point: "5000"  # 20 cartons
+    units:
+      - {uom_code: unit}
+      - {uom_code: roll, parent_uom_code: unit, factor_to_parent: "25"}
+      - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "10"}
+      - {uom_code: pallet, parent_uom_code: carton, factor_to_parent: "48"}
+    published: true
+
+  - sku: BAG-75x90-40-HD
+    name_he: "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה"
+    name_en: "Trash bag 75x90 cm, 40 micron, HD, black"
+    category_slug: trash-bags
+    base_uom_code: unit
+    display_uom_code: carton
+    barcode: "7290000000021"
+    spec: {size_w_cm: 75, size_h_cm: 90, micron: 40, material: "HDPE", color: "שחור"}
+    reorder_point: "4000"  # 20 cartons
+    units:
+      - {uom_code: unit}
+      - {uom_code: roll, parent_uom_code: unit, factor_to_parent: "20"}
+      - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "10"}
+      - {uom_code: pallet, parent_uom_code: carton, factor_to_parent: "40"}
+    published: true
+
+  - sku: BAG-50x60-20-LD
+    name_he: "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה"
+    name_en: "Trash bag 50x60 cm, 20 micron, LD, clear"
+    category_slug: trash-bags
+    base_uom_code: unit
+    display_uom_code: carton
+    barcode: "7290000000031"
+    spec: {size_w_cm: 50, size_h_cm: 60, micron: 20, material: "LDPE", color: "שקוף"}
+    reorder_point: "6000"  # 10 cartons
+    units:
+      - {uom_code: unit}
+      - {uom_code: roll, parent_uom_code: unit, factor_to_parent: "30"}
+      - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "20"}
+      - {uom_code: pallet, parent_uom_code: carton, factor_to_parent: "60"}
+    published: false
+
+  - sku: BAG-90x110-50-LD
+    name_he: "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה"
+    name_en: "Trash bag 90x110 cm, 50 micron, LD, black"
+    category_slug: trash-bags
+    base_uom_code: unit
+    display_uom_code: carton
+    barcode: "7290000000041"
+    spec: {size_w_cm: 90, size_h_cm: 110, micron: 50, material: "LDPE", color: "שחור"}
+    reorder_point: "2000"  # 20 cartons
+    units:
+      - {uom_code: unit}
+      - {uom_code: roll, parent_uom_code: unit, factor_to_parent: "10"}
+      - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "10"}
+      - {uom_code: pallet, parent_uom_code: carton, factor_to_parent: "36"}
+    published: true
+
+  - sku: BAG-100x120-60-HD
+    name_he: "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה"
+    name_en: "Trash bag 100x120 cm, 60 micron, HD, black"
+    category_slug: trash-bags
+    base_uom_code: unit
+    display_uom_code: carton
+    barcode: "7290000000051"
+    spec: {size_w_cm: 100, size_h_cm: 120, micron: 60, material: "HDPE", color: "שחור"}
+    reorder_point: "800"  # 10 cartons
+    units:
+      - {uom_code: unit}
+      - {uom_code: roll, parent_uom_code: unit, factor_to_parent: "10"}
+      - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "8"}
+    published: false
+
+  - sku: BAG-60x70-25-BLUE
+    name_he: "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה"
+    name_en: "Trash bag 60x70 cm, 25 micron, blue"
+    category_slug: trash-bags
+    base_uom_code: unit
+    display_uom_code: carton
+    barcode: "7290000000061"
+    spec: {size_w_cm: 60, size_h_cm: 70, micron: 25, material: "LDPE", color: "כחול"}
+    reorder_point: "3000"  # 10 cartons
+    units:
+      - {uom_code: unit}
+      - {uom_code: roll, parent_uom_code: unit, factor_to_parent: "25"}
+      - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "12"}
+    published: false
+
+  - sku: BAG-120x140-80-LD
+    name_he: "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה"
+    name_en: "Trash bag 120x140 cm, 80 micron, LD, black"
+    category_slug: trash-bags
+    base_uom_code: unit
+    display_uom_code: carton
+    barcode: "7290000000071"
+    spec: {size_w_cm: 120, size_h_cm: 140, micron: 80, material: "LDPE", color: "שחור"}
+    reorder_point: "600"  # 10 cartons
+    units:
+      - {uom_code: unit}
+      - {uom_code: roll, parent_uom_code: unit, factor_to_parent: "10"}
+      - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "6"}
+    published: false
+
+  - sku: DOG-20x30-15-BIO
+    name_he: "שקית לצואת כלבים 20×30 ס״מ, מתכלה"
+    name_en: "Dog waste bag 20x30 cm, biodegradable"
+    category_slug: dog-waste-bags
+    base_uom_code: unit
+    display_uom_code: carton
+    barcode: "7290000000081"
+    spec: {size_w_cm: 20, size_h_cm: 30, micron: 15, material: "PLA", color: "ירוק"}
+    reorder_point: "8000"  # 10 cartons
+    units:
+      - {uom_code: unit}
+      - {uom_code: roll, parent_uom_code: unit, factor_to_parent: "20"}
+      - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "40"}
+    published: true
+
+  - sku: DOG-22x33-18-HD
+    name_he: "שקית לצואת כלבים 22×33 ס״מ, HD"
+    name_en: "Dog waste bag 22x33 cm, HD"
+    category_slug: dog-waste-bags
+    base_uom_code: unit
+    display_uom_code: carton
+    barcode: "7290000000091"
+    spec: {size_w_cm: 22, size_h_cm: 33, micron: 18, material: "HDPE", color: "שחור"}
+    reorder_point: "5000"  # 5 cartons
+    units:
+      - {uom_code: unit}
+      - {uom_code: roll, parent_uom_code: unit, factor_to_parent: "20"}
+      - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "50"}
+    published: false
+
+  - sku: DOG-DISP-BOX
+    name_he: "מתקן לשקיות לצואת כלבים"
+    name_en: "Dog waste bag dispenser"
+    category_slug: dog-waste-bags
+    base_uom_code: unit
+    display_uom_code: unit
+    spec: {material: "PP", color: "ירוק"}
+    reorder_point: "20"
+    published: false
+
+  - sku: NYL-200x100-100
+    name_he: "גליל ניילון 200×100 ס״מ, 100 מיקרון"
+    name_en: "Nylon roll 200x100 cm, 100 micron"
+    category_slug: nylon-rolls
+    base_uom_code: roll
+    display_uom_code: roll
+    barcode: "7290000000101"
+    spec: {size_w_cm: 200, size_h_cm: 100, micron: 100, material: "LDPE", color: "שקוף"}
+    reorder_point: "10"
+    published: true
+
+  - sku: NYL-150x80-80
+    name_he: "גליל ניילון 150×80 ס״מ, 80 מיקרון"
+    name_en: "Nylon roll 150x80 cm, 80 micron"
+    category_slug: nylon-rolls
+    base_uom_code: roll
+    display_uom_code: roll
+    barcode: "7290000000111"
+    spec: {size_w_cm: 150, size_h_cm: 80, micron: 80, material: "LDPE", color: "שקוף"}
+    reorder_point: "10"
+    published: false
+
+  - sku: STR-50-23
+    name_he: "ניילון מתיחה 50 ס״מ, 23 מיקרון"
+    name_en: "Stretch film 50 cm, 23 micron"
+    category_slug: nylon-rolls
+    base_uom_code: roll
+    display_uom_code: carton
+    barcode: "7290000000121"
+    spec: {size_w_cm: 50, micron: 23, material: "LLDPE", color: "שקוף"}
+    reorder_point: "60"  # 10 cartons
+    units:
+      - {uom_code: roll}
+      - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "6"}
+    published: true
+
+  - sku: TIE-300-BLK
+    name_he: "קשירות ניילון 300 מ״מ, שחור"
+    name_en: "Cable ties 300 mm, black"
+    category_slug: other
+    base_uom_code: unit
+    display_uom_code: carton
+    barcode: "7290000000131"
+    spec: {material: "PA66", color: "שחור"}
+    reorder_point: "1000"  # 10 cartons
+    units:
+      - {uom_code: unit}
+      - {uom_code: carton, parent_uom_code: unit, factor_to_parent: "100"}
+    published: false
+
+# One opening-balance adjustment (spec §10), posted once: re-running the seed skips it when a
+# document with source "seed" exists (D21). Quantities are in each item's display unit; all
+# items end at or above their reorder point except BAG-50x60-20-LD and TIE-300-BLK, so the
+# low-stock list is not empty on first run.
+opening:
+  reason_code: count_error
+  notes: "יתרת פתיחה"
+  lines:
+    - {sku: BAG-75x90-28-LD, qty: "30", uom: carton}    # 7500 units, reorder 5000
+    - {sku: BAG-75x90-40-HD, qty: "30", uom: carton}    # 6000 units, reorder 4000
+    - {sku: BAG-50x60-20-LD, qty: "6", uom: carton}     # 3600 units, reorder 6000 (low)
+    - {sku: BAG-90x110-50-LD, qty: "30", uom: carton}   # 3000 units, reorder 2000
+    - {sku: BAG-100x120-60-HD, qty: "15", uom: carton}  # 1200 units, reorder 800
+    - {sku: BAG-60x70-25-BLUE, qty: "15", uom: carton}  # 4500 units, reorder 3000
+    - {sku: BAG-120x140-80-LD, qty: "15", uom: carton}  # 900 units, reorder 600
+    - {sku: DOG-20x30-15-BIO, qty: "15", uom: carton}   # 12000 units, reorder 8000
+    - {sku: DOG-22x33-18-HD, qty: "8", uom: carton}     # 8000 units, reorder 5000
+    - {sku: DOG-DISP-BOX, qty: "40", uom: unit}         # reorder 20
+    - {sku: NYL-200x100-100, qty: "25", uom: roll}      # reorder 10
+    - {sku: NYL-150x80-80, qty: "20", uom: roll}        # reorder 10
+    - {sku: STR-50-23, qty: "15", uom: carton}          # 90 rolls, reorder 60
+    - {sku: TIE-300-BLK, qty: "4", uom: carton}         # 400 units, reorder 1000 (low)
