@@ -1,0 +1,66 @@
+from __future__ import annotations
+
+import re
+from functools import lru_cache
+from typing import Literal, Self
+
+from pydantic import SecretStr, ValidationError, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings.exceptions import SettingsError
+
+
+class Settings(BaseSettings):
+    """Process configuration, read from environment variables (and an optional .env file)."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
+
+    app_env: Literal["development", "test", "production"] = "development"
+    auth_mode: Literal["dev", "session"] = "dev"
+    dev_user_email: str = "admin@pplus.local"
+    dev_tenant_slug: str = "pplus"
+    database_url: SecretStr
+    migration_database_url: SecretStr
+    db_pool_size: int = 5
+    log_level: str = "INFO"
+    log_format: Literal["console", "json"] = "console"
+    cors_origins: list[str] = ["http://localhost:3000"]
+    idempotency_ttl_hours: int = 48
+
+    @model_validator(mode="after")
+    def _refuse_dev_auth_in_production(self) -> Self:
+        if self.auth_mode == "dev" and self.app_env == "production":
+            msg = "AUTH_MODE=dev is not allowed when APP_ENV=production"
+            raise ValueError(msg)
+        return self
+
+
+class ConfigError(Exception):
+    """Startup configuration is invalid; the message is a single line."""
+
+
+def load_settings(*, _env_file: str | None = ".env") -> Settings:
+    """Build Settings, turning a validation failure into a one-line ConfigError."""
+    try:
+        return Settings(_env_file=_env_file)  # required fields come from the environment
+    except SettingsError as exc:
+        # e.g. malformed JSON in a complex env var (message names the field)
+        found = re.search(r'field "([^"]+)"', str(exc))
+        where = found.group(1).upper() if found else "SETTINGS"
+        msg = f"Invalid setting {where}: could not parse the value"
+        raise ConfigError(msg) from None
+    except ValidationError as exc:
+        errors = exc.errors()
+        for err in errors:
+            if err["type"] == "missing" and err["loc"]:
+                msg = f"Missing required setting: {str(err['loc'][0]).upper()}"
+                raise ConfigError(msg) from None
+        first = errors[0]
+        where = ".".join(str(p) for p in first["loc"]).upper() or "SETTINGS"
+        reason = " ".join(str(first["msg"]).split())
+        msg = f"Invalid setting {where}: {reason}"
+        raise ConfigError(msg) from None
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return load_settings()

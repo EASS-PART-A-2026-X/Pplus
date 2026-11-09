@@ -1,0 +1,25 @@
+# The EX1 tenant and its admin user (spec §10). Validated by TenantSeed / UserSeed.
+# Re-running the seed updates these rows by natural key (tenant slug, user email).
+tenant:
+  slug: pplus
+  name_he: "פלאס פלוס"  # placeholder: confirm the business's Hebrew name before Phase 7
+  name_en: Pplus
+  profile: business
+  capabilities_on: []
+  capabilities_off: []
+  rules: {}            # every field takes its spec default (Rules)
+  business_hours:
+    timezone: Asia/Jerusalem
+    week:
+      sun: [{start: "08:00", end: "17:00"}]
+      mon: [{start: "08:00", end: "17:00"}]
+      tue: [{start: "08:00", end: "17:00"}]
+      wed: [{start: "08:00", end: "17:00"}]
+      thu: [{start: "08:00", end: "17:00"}]
+    holidays: []
+  terminology: {}      # overrides only; the defaults fill in every other term
+
+users:
+  - email: admin@pplus.local
+    display_name: Admin
+    role: owner

@@ -1,0 +1,35 @@
+# Regenerates backend/uv.lock against public PyPI on a GitHub-hosted runner.
+# To use: GitHub -> Actions -> "lock" -> Run workflow. When it finishes, download the
+# artifact "uv-lock" from the run page, copy the uv.lock inside it to backend/uv.lock,
+# and commit it. ci.yml and the Dockerfile install with --frozen from that file.
+name: lock
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+env:
+  UV_NO_CONFIG: "1"
+
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+      - name: Resolve against public PyPI
+        working-directory: backend
+        run: uv lock --default-index https://pypi.org/simple
+      - name: Verify every registry source is public PyPI
+        working-directory: backend
+        run: uv run --no-project python scripts/check_lock.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uv-lock
+          path: backend/uv.lock
+          if-no-files-found: error

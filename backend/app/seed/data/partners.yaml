@@ -1,0 +1,11 @@
+# EX1 starter partners (spec §10). Re-running the seed skips a partner whose name exists.
+customers:
+  - name: "עיריית חולון"
+    kind: municipality
+    payment_terms: net60
+  - name: "בית חולים וולפסון"
+    kind: healthcare
+    payment_terms: net30
+suppliers:
+  - name: "פלסטופק"
+    lead_time_days: 7
