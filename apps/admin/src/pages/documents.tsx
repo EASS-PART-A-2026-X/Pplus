@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowLeftRight,
   ArrowDownToLine,
   Check,
   Download,
@@ -73,12 +74,14 @@ const KIND_ICON: Record<DocKind, ReactNode> = {
   receipt: <ArrowDownToLine className="size-4" />,
   shipment: <Truck className="size-4" />,
   adjustment: <SlidersHorizontal className="size-4" />,
+  transfer: <ArrowLeftRight className="size-4" />,
 };
 
 const EMPTY_TEXT: Record<DocKind, string> = {
   receipt: 'עדיין אין קבלות. רשום את הראשונה כשמגיעה סחורה מספק.',
   shipment: 'עדיין אין משלוחים. משלוח מוריד מהמלאי כשהסחורה יוצאת ללקוח.',
   adjustment: 'עדיין אין התאמות. התאמה מתקנת יתרה אחרי פחת, נזק או טעות ספירה.',
+  transfer: 'עדיין אין העברות. העברה מזיזה סחורה בין מדפים במחסן.',
 };
 
 function DocumentsList({ kind }: { kind: DocKind }) {

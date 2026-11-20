@@ -11,6 +11,7 @@ import { BidiText } from '@/components/bidi';
 import { FlowBars, StepChart } from '@/components/charts';
 import { Button, Chip, EmptyState, ErrorState, Field, Input, Select, Skeleton, Stamp } from '@/components/ui';
 import { ItemSpecLine, Qty, shortName, unitFactor } from '@/features/explain';
+import { ProductLookEditor } from '@/features/product-look-editor';
 import { cx } from '@/lib/cx';
 import {
   fmtDate,
@@ -385,6 +386,8 @@ function SpecTab({ item }: { item: ItemFull }) {
       volume_l: item.spec.volume_l ?? '',
       material: item.spec.material ?? '',
       color: item.spec.color ?? '',
+      color_hex: item.spec.color_hex ?? null,
+      icon: item.spec.icon ?? null,
       recycled_pct: item.spec.recycled_pct ?? '',
     }),
     [item],
@@ -409,6 +412,8 @@ function SpecTab({ item }: { item: ItemFull }) {
         volume_l: nul(String(f.volume_l)),
         material: nul(f.material),
         color: nul(f.color),
+        color_hex: f.color_hex,
+        icon: f.icon,
         recycled_pct: nul(String(f.recycled_pct)),
       },
     });
@@ -420,6 +425,16 @@ function SpecTab({ item }: { item: ItemFull }) {
           השינוי יופיע באתר ובמפרט ה-PDF אחרי שמירה.
         </p>
       )}
+      <section aria-label="מראה המוצר" className="mb-6">
+        <h3 className="mb-2 text-title-s font-semibold">מראה</h3>
+        <ProductLookEditor
+          value={{ icon: f.icon, color: f.color, color_hex: f.color_hex }}
+          onChange={(v) => setF((x) => ({ ...x, ...v }))}
+          size={{ size_w_cm: String(f.size_w_cm), size_h_cm: String(f.size_h_cm), micron: String(f.micron) }}
+          categorySlug={categories.find((c) => c.id === f.category_id)?.slug}
+          name={f.name_he}
+        />
+      </section>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field label="שם" htmlFor="s-name" className="sm:col-span-2">
           <Input id="s-name" value={f.name_he} onChange={set('name_he')} />

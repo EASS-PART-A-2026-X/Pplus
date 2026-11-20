@@ -56,6 +56,23 @@ export interface Pick {
   ref: SlotRef | null;
 }
 
+/** One touch gesture on the map, from the first finger down to the last finger up. */
+interface TouchGesture {
+  pts: Map<number, { x: number; y: number }>;
+  t0: number;
+  start: { x: number; y: number };
+  moved: boolean;
+  maxPts: number;
+  /** Two fingers: decided after a little movement, 'tilt' (both slide up or down) or 'free'. */
+  mode: 'tilt' | 'free' | null;
+  acc: number;
+  long: ReturnType<typeof setTimeout>;
+  longFired: boolean;
+  /** Pan speed of a one-finger swipe (floor metres per ms), for the fling after release. */
+  vel: THREE.Vector3;
+  lastT: number;
+}
+
 /**
  * Extension point for the optional map features (src/features/warehouse/labs/). Each feature
  * attaches one of these with `scene.use()` and detaches it with the returned function, so a
@@ -78,6 +95,13 @@ export interface SceneExt {
   pointerUp?(e: PointerEvent): boolean | void;
   /** A right click that was not a pan. */
   contextMenu?(e: PointerEvent, pick: Pick): void;
+  /** A touch held still on the map (~0.5 s). Return true to take it (no tap follows). */
+  longPress?(pick: Pick): boolean | void;
+  /**
+   * A second finger arrived while this extension owns a touch: drop the stroke without applying it,
+   * so the two fingers become a pinch/twist. Without it, the second finger is ignored.
+   */
+  pointerCancel?(): void;
   /** Canvas cursor while hovering (e.g. 'grab' over furniture); undefined leaves the core's choice. */
   cursor?(e: PointerEvent, pick: Pick): string | undefined;
   dispose?(): void;
@@ -303,6 +327,9 @@ export class WarehouseScene {
     this.controls.maxDistance = 95;
     this.controls.screenSpacePanning = false;
     this.controls.zoomToCursor = true;
+    // Touch belongs to the scene's own map gestures (one finger pans, pinch zooms, twist turns,
+    // two fingers up/down tilt, double tap zooms in), not to OrbitControls' orbit-on-one-finger.
+    this.controls.touches = { ONE: -1, TWO: -1 } as unknown as typeof this.controls.touches;
     // Any orbit, pan or zoom by the person means the view is theirs now.
     this.controls.addEventListener('start', () => (this.atHome = false));
 
@@ -347,6 +374,7 @@ export class WarehouseScene {
     el.addEventListener('pointerup', this.onUp);
     el.addEventListener('pointerleave', this.onLeave);
     el.addEventListener('contextmenu', this.onContext);
+    el.addEventListener('pointercancel', this.onCancel);
 
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(host);
@@ -540,10 +568,14 @@ export class WarehouseScene {
 
   focusZone(id: string) {
     const z = this.layout?.zones.find((x) => x.id === id);
-    if (!z) return;
-    const target = new THREE.Vector3(z.x + z.w / 2, 0, z.z + z.d / 2);
+    if (z) this.focusArea(z.x, z.z, z.x + z.w, z.z + z.d);
+  }
+
+  /** Frames a floor rectangle (a zone, a group of racks). */
+  focusArea(minX: number, minZ: number, maxX: number, maxZ: number) {
+    const target = new THREE.Vector3((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
     const { aspect, frac } = this.frame();
-    const span = Math.max(z.w / aspect, z.d) / frac;
+    const span = Math.max((maxX - minX) / aspect, maxZ - minZ, 4) / frac;
     const pos =
       this.view === 'top'
         ? new THREE.Vector3(target.x, span * 1.6 + 6, target.z + 0.01)
@@ -557,6 +589,15 @@ export class WarehouseScene {
     this.flyTo(this.controls.target.clone().add(off.setLength(len)), this.controls.target.clone(), true, 260);
   }
 
+  /** Zooms by `factor` towards (or away from) the floor point under a screen position. */
+  zoomAt(clientX: number, clientY: number, factor: number) {
+    const m = this.floorAt(clientX, clientY) ?? this.controls.target.clone();
+    const k = this.clampZoom(factor);
+    const pos = m.clone().add(this.camera.position.clone().sub(m).multiplyScalar(k));
+    const target = m.clone().add(this.controls.target.clone().sub(m).multiplyScalar(k));
+    this.flyTo(pos, target, true, 280);
+  }
+
   dispose() {
     cancelAnimationFrame(this.raf);
     for (const e of this.exts) e.dispose?.();
@@ -564,6 +605,8 @@ export class WarehouseScene {
     this.resizeObs.disconnect();
     const el = this.renderer.domElement;
     el.removeEventListener('pointerdown', this.onDown);
+    el.removeEventListener('pointercancel', this.onCancel);
+    if (this.touch) clearTimeout(this.touch.long);
     el.removeEventListener('pointermove', this.onMove);
     el.removeEventListener('pointerup', this.onUp);
     el.removeEventListener('pointerleave', this.onLeave);
@@ -1141,6 +1184,7 @@ export class WarehouseScene {
       this.controls.target.lerpVectors(this.flight.from[1], this.flight.to[1], k);
       if (t === 1) this.flight = null;
     }
+    this.stepFling();
     this.controls.update();
     if (this.exts.length) {
       const now = performance.now();
@@ -1159,7 +1203,9 @@ export class WarehouseScene {
   /** Grows with the floor, so the labels of a large warehouse stay up at its whole-floor view. */
   private lodScale = 1;
   private levelOfDetail() {
-    const d = this.camera.position.distanceTo(this.controls.target) / this.lodScale;
+    const { clientWidth: w, clientHeight: h } = this.host;
+    const portrait = w && h ? Math.max(1, Math.sqrt(1.4 / (w / h))) : 1;
+    const d = this.camera.position.distanceTo(this.controls.target) / (this.lodScale * portrait);
     const far = this.far ? d > 62 : d > 70; // a little hysteresis so labels don't flicker at the edge
     if (far === this.far) return;
     this.far = far;
@@ -1209,11 +1255,26 @@ export class WarehouseScene {
       return;
     }
     if (e.button !== 0) return;
+    const touch = e.pointerType === 'touch';
+    if (touch) {
+      this.touchAt.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.touch) {
+        this.addTouch(e); // another finger joins the gesture
+        return;
+      }
+      // A second finger during a tool's stroke or a rack drag becomes a pinch when the tool can let
+      // go; otherwise the tool keeps its stroke and the extra finger is ignored.
+      if (this.claimed || this.drag) {
+        this.handOver(e);
+        return;
+      }
+    }
     this.setPointer(e);
     if (this.exts.length) {
       const pick = this.pickNow();
       for (const x of this.exts)
         if (x.pointerDown?.(e, pick)) {
+          if (touch) this.claimed = { id: e.pointerId, ext: x };
           this.controls.enabled = false;
           this.renderer.domElement.setPointerCapture(e.pointerId);
           this.down = null;
@@ -1225,11 +1286,20 @@ export class WarehouseScene {
         }
     }
     this.down = { x: e.clientX, y: e.clientY, id: e.pointerId };
-    if (!this.editing) return;
+    if (!this.editing) {
+      if (touch) this.startTouch(e);
+      return;
+    }
     const id = this.hitRack();
     const p = this.floorPoint();
     const g = id ? this.rackGroups.get(id) : undefined;
-    if (!id || !p || !g) return;
+    // On touch a finger on an unselected rack pans the map, as in any map app; only the selected
+    // rack (or a selected group) follows the finger. A tap still selects it.
+    const grabbable = !!id && (!touch || this.isSelectedRack(id));
+    if (!id || !p || !g || !grabbable) {
+      if (touch) this.startTouch(e);
+      return;
+    }
     this.controls.enabled = false;
     this.renderer.domElement.setPointerCapture(e.pointerId);
     this.drag = { id, offset: g.position.clone().sub(p), start: g.position.clone(), problem: null };
@@ -1240,6 +1310,13 @@ export class WarehouseScene {
   };
 
   private onMove = (e: PointerEvent) => {
+    if (e.pointerType === 'touch') {
+      if (this.touchAt.has(e.pointerId)) this.touchAt.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.touch?.pts.has(e.pointerId)) {
+        this.moveTouch(e);
+        return;
+      }
+    }
     for (const x of this.exts) if (x.pointerMove?.(e)) return;
     if (this.drag) {
       this.setPointer(e);
@@ -1324,6 +1401,14 @@ export class WarehouseScene {
       }
       return;
     }
+    if (e.pointerType === 'touch') {
+      this.touchAt.delete(e.pointerId);
+      if (this.touch?.pts.has(e.pointerId)) {
+        this.endTouch(e);
+        return;
+      }
+      if (this.claimed?.id === e.pointerId) this.claimed = null;
+    }
     for (const x of this.exts)
       if (x.pointerUp?.(e)) {
         this.controls.enabled = true;
@@ -1352,6 +1437,11 @@ export class WarehouseScene {
       return;
     }
     if (!down || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return; // that was an orbit, not a click
+    this.clickAt(e);
+  };
+
+  /** A click or a tap: select what is under the pointer (a slot, a rack, or nothing). */
+  private clickAt(e: PointerEvent) {
     this.setPointer(e);
     if (this.editing) {
       const id = this.hitRack();
@@ -1365,7 +1455,293 @@ export class WarehouseScene {
     }
     const id = this.hitRack();
     this.cb.onPick(id ? { kind: 'rack', id } : null);
+  }
+
+  /* ── Touch: map gestures ────────────────────────────────────────────── */
+
+  /** Last known position of every finger on the canvas (also those a tool or a drag owns). */
+  private touchAt = new Map<number, { x: number; y: number }>();
+  /** A finger an extension took (a box selection, a drawing stroke). */
+  private claimed: { id: number; ext: SceneExt } | null = null;
+  private touch: TouchGesture | null = null;
+  private fling: { v: THREE.Vector3; t: number } | null = null;
+  private lastTap: { x: number; y: number; t: number } | null = null;
+
+  private isSelectedRack(id: string) {
+    const sel = this.selection;
+    if (sel?.kind === 'rack' && sel.id === id) return true;
+    for (const x of this.exts) {
+      const g = x.dragGroup?.(id);
+      if (g && g.length > 1) return true;
+    }
+    return false;
+  }
+
+  private startTouch(e: { pointerId: number; clientX: number; clientY: number }) {
+    this.flight = null;
+    this.fling = null;
+    const el = this.renderer.domElement;
+    if (!el.hasPointerCapture(e.pointerId)) {
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {
+        // a synthetic hand-over pointer may already be gone; the gesture still works without capture
+      }
+    }
+    const p = { x: e.clientX, y: e.clientY };
+    const now = performance.now();
+    const t: TouchGesture = {
+      pts: new Map([[e.pointerId, p]]),
+      t0: now,
+      start: p,
+      moved: false,
+      maxPts: 1,
+      mode: null,
+      acc: 0,
+      longFired: false,
+      vel: new THREE.Vector3(),
+      lastT: now,
+      long: setTimeout(() => {
+        if (this.touch !== t || t.moved || t.pts.size !== 1) return;
+        this.setPointerXY(p.x, p.y);
+        const pick = this.pickNow();
+        for (const x of this.exts)
+          if (x.longPress?.(pick)) {
+            t.longFired = true;
+            navigator.vibrate?.(12);
+            return;
+          }
+      }, 480),
+    };
+    this.touch = t;
+    this.atHome = false;
+  }
+
+  private addTouch(e: PointerEvent) {
+    const t = this.touch!;
+    if (t.pts.size >= 2) return; // a third finger changes nothing
+    this.renderer.domElement.setPointerCapture(e.pointerId);
+    t.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    t.maxPts = Math.max(t.maxPts, t.pts.size);
+    t.mode = null;
+    t.acc = 0;
+    clearTimeout(t.long);
+  }
+
+  /** A second finger during a tool's stroke or a rack drag: undo that, and start a two-finger gesture. */
+  private handOver(e: PointerEvent) {
+    let firstId: number | null = null;
+    if (this.claimed) {
+      const ext = this.claimed.ext;
+      if (!ext.pointerCancel) return false;
+      ext.pointerCancel();
+      firstId = this.claimed.id;
+      this.claimed = null;
+    } else if (this.drag) {
+      this.cancelDrag();
+      firstId = this.down?.id ?? null;
+    }
+    this.down = null;
+    this.controls.enabled = true;
+    const first = firstId !== null ? this.touchAt.get(firstId) : undefined;
+    if (firstId === null || !first) return false;
+    this.startTouch({ pointerId: firstId, clientX: first.x, clientY: first.y });
+    this.addTouch(e);
+    this.touch!.moved = true; // whatever happens next, it is not a tap
+    return true;
+  }
+
+  private cancelDrag() {
+    if (!this.drag) return;
+    const g = this.rackGroups.get(this.drag.id);
+    if (g) g.position.copy(this.drag.start);
+    this.drag = null;
+    this.dragShadow.visible = false;
+    this.cb.onDragState(null);
+    for (const x of this.exts) x.dragEnd?.();
+    this.applySelection();
+    this.controls.enabled = true;
+  }
+
+  private moveTouch(e: PointerEvent) {
+    const t = this.touch!;
+    const prev = new Map(t.pts);
+    const now = { x: e.clientX, y: e.clientY };
+    if (t.pts.size === 1) {
+      if (!t.moved) {
+        if (Math.hypot(now.x - t.start.x, now.y - t.start.y) < 8) return; // still a tap
+        t.moved = true;
+        clearTimeout(t.long);
+      }
+      const a = prev.get(e.pointerId)!;
+      t.pts.set(e.pointerId, now);
+      const d = this.panBy(a.x, a.y, now.x, now.y);
+      const ts = performance.now();
+      const dt = Math.max(1, ts - t.lastT);
+      if (d) t.vel.lerp(d.divideScalar(dt), 0.5);
+      t.lastT = ts;
+      return;
+    }
+    t.pts.set(e.pointerId, now);
+    const [ia, ib] = [...t.pts.keys()] as [number, number];
+    const a0 = prev.get(ia)!;
+    const b0 = prev.get(ib)!;
+    const a1 = t.pts.get(ia)!;
+    const b1 = t.pts.get(ib)!;
+    const step = Math.hypot(a1.x - a0.x, a1.y - a0.y) + Math.hypot(b1.x - b0.x, b1.y - b0.y);
+    if (step > 0.5) t.moved = true;
+    if (!t.mode) {
+      t.acc += step;
+      if (t.acc < 14) return;
+      // Both fingers sliding the same way up or down, keeping their distance: tilt, as in map apps.
+      const parallel =
+        this.view === '3d' &&
+        Math.sign(a1.y - a0.y) === Math.sign(b1.y - b0.y) &&
+        Math.abs(a1.y - a0.y) > 2 * Math.abs(a1.x - a0.x) &&
+        Math.abs(b1.y - b0.y) > 2 * Math.abs(b1.x - b0.x) &&
+        Math.abs(Math.hypot(b1.x - a1.x, b1.y - a1.y) - Math.hypot(b0.x - a0.x, b0.y - a0.y)) < 4;
+      t.mode = parallel ? 'tilt' : 'free';
+    }
+    if (t.mode === 'tilt') {
+      const dy = (a1.y - a0.y + (b1.y - b0.y)) / 2;
+      this.tiltBy(-dy * 0.006);
+      return;
+    }
+    // Free: the midpoint pans, the spread zooms around it, the turn rotates around it — all at once.
+    const m0 = { x: (a0.x + b0.x) / 2, y: (a0.y + b0.y) / 2 };
+    const m1 = { x: (a1.x + b1.x) / 2, y: (a1.y + b1.y) / 2 };
+    this.panBy(m0.x, m0.y, m1.x, m1.y);
+    const pivot = this.floorAt(m1.x, m1.y);
+    if (!pivot) return;
+    const d0 = Math.hypot(b0.x - a0.x, b0.y - a0.y);
+    const d1 = Math.hypot(b1.x - a1.x, b1.y - a1.y);
+    if (d0 > 0 && d1 > 0) {
+      const k = this.clampZoom(d0 / d1);
+      this.camera.position.sub(pivot).multiplyScalar(k).add(pivot);
+      this.controls.target.sub(pivot).multiplyScalar(k).add(pivot);
+    }
+    if (this.view === '3d') {
+      let da = Math.atan2(b1.y - a1.y, b1.x - a1.x) - Math.atan2(b0.y - a0.y, b0.x - a0.x);
+      if (da > Math.PI) da -= 2 * Math.PI;
+      if (da < -Math.PI) da += 2 * Math.PI;
+      // Fingers turning clockwise turn the floor clockwise under them: the camera turns the other way.
+      const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), da);
+      this.camera.position.sub(pivot).applyQuaternion(q).add(pivot);
+      this.controls.target.sub(pivot).applyQuaternion(q).add(pivot);
+    }
+  }
+
+  private endTouch(e: PointerEvent) {
+    const t = this.touch!;
+    const at = t.pts.get(e.pointerId)!;
+    t.pts.delete(e.pointerId);
+    if (this.renderer.domElement.hasPointerCapture(e.pointerId)) this.renderer.domElement.releasePointerCapture(e.pointerId);
+    if (t.pts.size > 0) {
+      // One finger stays: it keeps panning from where it is.
+      t.mode = null;
+      t.acc = 0;
+      t.vel.set(0, 0, 0);
+      t.lastT = performance.now();
+      return;
+    }
+    clearTimeout(t.long);
+    this.touch = null;
+    this.down = null;
+    if (t.longFired) return;
+    const now = performance.now();
+    const quick = now - t.t0 < 400;
+    if (!t.moved && quick && t.maxPts >= 2) {
+      this.zoomAt(at.x, at.y, 1.6); // two-finger tap: zoom out
+      return;
+    }
+    if (!t.moved && quick) {
+      const last = this.lastTap;
+      if (last && now - last.t < 320 && Math.hypot(at.x - last.x, at.y - last.y) < 32) {
+        this.lastTap = null;
+        this.zoomAt(at.x, at.y, 0.5); // double tap: zoom in where tapped
+        return;
+      }
+      this.lastTap = { x: at.x, y: at.y, t: now };
+      this.clickAt(e);
+      return;
+    }
+    // A swipe keeps gliding for a moment and slows down, like any map.
+    if (t.maxPts === 1 && now - t.lastT < 80 && t.vel.length() > 0.004) this.fling = { v: t.vel.clone(), t: now };
+  }
+
+  private onCancel = (e: PointerEvent) => {
+    this.touchAt.delete(e.pointerId);
+    if (this.touch?.pts.has(e.pointerId)) {
+      this.touch.pts.delete(e.pointerId);
+      if (!this.touch.pts.size) {
+        clearTimeout(this.touch.long);
+        this.touch = null;
+      }
+      return;
+    }
+    if (this.claimed?.id === e.pointerId) {
+      this.claimed.ext.pointerCancel?.();
+      this.claimed = null;
+      this.controls.enabled = true;
+    }
+    if (this.drag && this.down?.id === e.pointerId) this.cancelDrag();
+    this.down = null;
   };
+
+  /** Moves the camera so the floor point under (ax, ay) ends up under (bx, by). Returns the shift. */
+  private panBy(ax: number, ay: number, bx: number, by: number) {
+    const pa = this.floorAt(ax, ay);
+    const pb = this.floorAt(bx, by);
+    if (!pa || !pb) return null;
+    const d = this.keepNear(pa.sub(pb));
+    this.camera.position.add(d);
+    this.controls.target.add(d);
+    return d.clone();
+  }
+
+  /** Limits a camera shift so the point looked at never leaves the building's surroundings. */
+  private keepNear(d: THREE.Vector3) {
+    d.y = 0;
+    const l = this.layout;
+    if (!l) return d;
+    const m = 8;
+    const t = this.controls.target;
+    d.x = THREE.MathUtils.clamp(t.x + d.x, -m, l.width + m) - t.x;
+    d.z = THREE.MathUtils.clamp(t.z + d.z, -m, l.depth + m) - t.z;
+    return d;
+  }
+
+  /** Tilts the camera around the point it looks at (radians; positive leans towards the horizon). */
+  private tiltBy(rad: number) {
+    const off = this.camera.position.clone().sub(this.controls.target);
+    const sph = new THREE.Spherical().setFromVector3(off);
+    sph.phi = THREE.MathUtils.clamp(sph.phi + rad, 0.12, this.controls.maxPolarAngle);
+    this.camera.position.copy(this.controls.target).add(off.setFromSpherical(sph));
+  }
+
+  /** A zoom factor limited so the camera stays within the zoom range. */
+  private clampZoom(k: number) {
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    const next = THREE.MathUtils.clamp(dist * k, this.controls.minDistance, this.controls.maxDistance);
+    return next / dist;
+  }
+
+  private stepFling() {
+    const f = this.fling;
+    if (!f) return;
+    if (this.touch || this.flight) {
+      this.fling = null;
+      return;
+    }
+    const now = performance.now();
+    const dt = Math.min(48, now - f.t);
+    f.t = now;
+    const d = this.keepNear(f.v.clone().multiplyScalar(dt));
+    this.camera.position.add(d);
+    this.controls.target.add(d);
+    f.v.multiplyScalar(Math.pow(0.93, dt / 16));
+    if (f.v.length() < 0.0005) this.fling = null;
+  }
 
   private onLeave = () => {
     this.hoverBox.visible = false;

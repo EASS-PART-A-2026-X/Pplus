@@ -17,7 +17,6 @@ export const LABS = [
   { id: 'lenses', name: 'עדשות צבע (1–6)', hint: 'מוצר, אזור, מילוי, מלאי נמוך, תדירות ליקוט, מלאי עומד — מקש אחד לכל עדשה.', from: 'שכבות מידע במשחקי בניית ערים' },
   { id: 'placement', name: 'עזרי הצבה בגרירה', hint: 'קווי יישור ומגנט לקצוות של מדפים שכנים, ורצועת מעבר מלגזה שמזהירה כשהמעבר צר.', from: 'תצוגת "רוח" ירוקה/אדומה במשחקי בנייה' },
   { id: 'plan', name: 'מצב תוכנית', hint: 'בעריכה רואים מה השתנה מול הפריסה השמורה, ולפני שמירה — סיכום, כולל משטחים שיצטרכו לזוז.', from: 'שכבת שרטוט במשחקי ניהול' },
-  { id: 'multiselect', name: 'בחירה מרובה ויישור', hint: 'Shift+גרירה לבחירת כמה מדפים, Shift+לחיצה להוספה, Ctrl+A הכל. הזזה, סיבוב, יישור ופיזור יחד.', from: 'בחירת יחידות במשחקי אסטרטגיה' },
   { id: 'copy', name: 'העתקה ושורת מדפים', hint: 'Ctrl+C / Ctrl+V / Ctrl+D להעתקת מדפים, ו"שורה" שמשכפלת מדף כמה פעמים במרווח קבוע.', from: 'שרטוטים במשחקי מפעלים' },
   { id: 'radial', name: 'תפריט עגול ומקשי קיצור', hint: 'לחיצה ימנית על מדף או תא פותחת תפריט פעולות; ? מציג את כל המקשים.', from: 'תפריטי פעולה במשחקי פעולה ואסטרטגיה' },
   { id: 'route', name: 'מסלול ליקוט', hint: 'בוחרים משלוח פתוח ורואים על הרצפה את מסלול ההליכה מהרמפה דרך כל התאים, עם מרחק.', from: 'קווי נקודות דרך במשחקי אסטרטגיה' },
@@ -94,6 +93,8 @@ export interface LabOutput {
   colorControl?: ReactNode;
   /** Replaces the built-in legend at the bottom of the stage (not shown while dragging). */
   legend?: ReactNode;
+  /** A button in the map's control column, under the zoom buttons. */
+  mapControl?: ReactNode;
   /** Extra buttons in the header while editing. */
   editToolbar?: ReactNode;
   /** A card at the top of the side panel's overview (no selection). */

@@ -190,7 +190,7 @@ export function useLenses(ctx: LabCtx, on: boolean): LabOutput {
 
 function LegendBox({ children }: { children: ReactNode }) {
   return (
-    <div role="note" aria-label="מקרא העדשה" className="wh-float flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[13px] text-ink-2">
+    <div role="note" aria-label="מקרא העדשה" className="wh-float flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[13px] text-ink-2 max-md:hidden">
       {children}
     </div>
   );

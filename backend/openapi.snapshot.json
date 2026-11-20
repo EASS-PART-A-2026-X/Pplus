@@ -2493,6 +2493,18 @@
             ],
             "title": "Color"
           },
+          "color_hex": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color Hex"
+          },
           "compatible_bins_he": {
             "default": [],
             "items": {
@@ -2500,6 +2512,25 @@
             },
             "title": "Compatible Bins He",
             "type": "array"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "enum": [
+                  "drawstring",
+                  "handle",
+                  "flat",
+                  "roll",
+                  "film",
+                  "carton"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
           },
           "material": {
             "anyOf": [
@@ -2678,6 +2709,18 @@
             ],
             "title": "Color"
           },
+          "color_hex": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color Hex"
+          },
           "compatible_bins_he": {
             "default": [],
             "items": {
@@ -2685,6 +2728,25 @@
             },
             "title": "Compatible Bins He",
             "type": "array"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "enum": [
+                  "drawstring",
+                  "handle",
+                  "flat",
+                  "roll",
+                  "film",
+                  "carton"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
           },
           "material": {
             "anyOf": [

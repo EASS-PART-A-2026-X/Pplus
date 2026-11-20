@@ -1,12 +1,12 @@
 import { expect, test } from '../fixtures';
 
 /*
- * Lab "multiselect" (src/features/warehouse/labs/multiselect.tsx): Ctrl+A takes every rack of the
- * template (12), the group moves as one and Ctrl+Z takes the move back.
+ * Multi-select (src/features/warehouse/labs/multiselect.tsx, always on): Ctrl+A takes every rack
+ * of the template (12), the group moves as one and Ctrl+Z takes the move back; in the map a
+ * Shift+click or the select-mode button builds a group the side panel sums up.
  */
-const LABS_KEY = 'pplus.warehouse.labs.v1';
 
-test.describe('warehouse lab: multiselect', () => {
+test.describe('warehouse: multi-select', () => {
   const group = (page: import('@playwright/test').Page) => page.getByRole('group', { name: 'פעולות על המדפים שנבחרו' });
 
   test('Ctrl+A selects every rack; arrows move the group; Ctrl+Z undoes it', async ({ app, page }, info) => {
@@ -55,13 +55,42 @@ test.describe('warehouse lab: multiselect', () => {
     await expect(group(page)).toContainText(/\d+ מדפים נבחרו/);
   });
 
-  test('switched off: Ctrl+A does nothing', async ({ app, page }) => {
-    await page.addInitScript((k) => localStorage.setItem(k, JSON.stringify({ multiselect: false })), LABS_KEY);
+  test('in the map: Shift+click builds a group; the panel shows its cells and products', async ({ app, page }, info) => {
     await app.goto('/warehouse');
-    await expect(page.locator('.wh-rack', { hasText: 'A-01' })).toBeVisible();
-    await page.getByRole('button', { name: 'ערוך פריסה' }).click();
+    const below = async (name: string) => {
+      const b = (await page.locator('.wh-rack', { hasText: name }).boundingBox())!;
+      return { x: b.x + b.width / 2, y: b.y + b.height + 22 }; // on the rack, just under its label
+    };
+    await expect(page.locator('.wh-rack', { hasText: 'A-04' })).toBeVisible();
+    await page.waitForTimeout(800); // the first framing flight
+    const a1 = await below('A-01');
+    await page.mouse.click(a1.x, a1.y);
+    const a2 = await below('A-02');
+    await page.keyboard.down('Shift');
+    await page.mouse.click(a2.x, a2.y);
+    await page.keyboard.up('Shift');
+    const panel = page.getByRole('region', { name: 'המדפים שנבחרו' });
+    await expect(panel).toContainText('2 מדפים נבחרו');
+    await expect(panel).toContainText('מה יש בהם');
+    await expect(panel.getByRole('button', { name: 'ערוך את המדפים' })).toBeVisible();
+    await page.screenshot({ path: info.outputPath('multiselect-view.png') });
+
+    // Select mode (the button under the zoom controls): plain clicks add racks.
+    await page.getByRole('button', { name: 'בחירה מרובה', exact: true }).click();
+    const chip = page.getByRole('status', { name: 'מצב בחירה מרובה' });
+    await expect(chip).toContainText('2 מדפים נבחרו');
+    const a6 = await below('A-06'); // front row: nothing stands before it
+    await page.mouse.click(a6.x, a6.y);
+    await expect(panel).toContainText('3 מדפים נבחרו');
+    await chip.getByRole('button', { name: 'סיום' }).click();
+    await expect(chip).toHaveCount(0);
+    await expect(panel).toContainText('3 מדפים נבחרו');
+
+    // "ערוך את המדפים" opens edit mode with the group kept: it moves as one.
+    await panel.getByRole('button', { name: 'ערוך את המדפים' }).click();
+    await expect(page.getByRole('group', { name: 'פעולות על המדפים שנבחרו' })).toContainText('3 מדפים נבחרו');
     await page.locator('.wh-stage').focus();
-    await page.keyboard.press('Control+a');
-    await expect(page.getByText('מדפים נבחרו')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(panel).toHaveCount(0);
   });
 });

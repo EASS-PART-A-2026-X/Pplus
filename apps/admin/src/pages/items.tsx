@@ -32,6 +32,8 @@ import {
 } from '@/components/ui';
 import { ItemSpecLine, Qty } from '@/features/explain';
 import { ItemPreview } from '@/features/item-preview';
+import { ProductIcon } from '@/features/product-icon';
+import { ProductLookEditor, type LookValue } from '@/features/product-look-editor';
 import { cx } from '@/lib/cx';
 import { downloadCsv } from '@/lib/csv';
 import { fmtNum, fmtQty, num, unitName } from '@/lib/format';
@@ -87,6 +89,7 @@ export function ItemsPage() {
   const lowCount = useItems({ below_reorder_point: true }).data?.total;
   const categories = useCategories().data ?? [];
   const catName = new Map(categories.map((c) => [c.id, c.name_he]));
+  const catSlug = new Map(categories.map((c) => [c.id, c.slug]));
   const factors = useDisplayFactors(list.data?.items);
   const moves = useRecentMoves(WINDOW).data;
   const look = useLookups();
@@ -345,6 +348,19 @@ export function ItemsPage() {
                       >
                         <td className="relative py-2">
                           {activeId === it.id && <span aria-hidden className="absolute inset-y-1.5 start-0 w-[3px] rounded-e-full bg-bag" />}
+                          <div className="flex items-center gap-3">
+                          {/* one shared scale (150 cm frame) so bigger products look bigger down the list */}
+                          <ProductIcon
+                            spec={it.spec}
+                            categorySlug={catSlug.get(it.category_id)}
+                            name={it.name_he}
+                            box={40}
+                            frameCm={150}
+                            sticker="none"
+                            crop={false}
+                            className="hidden shrink-0 @min-[420px]:block"
+                          />
+                          <div className="min-w-0">
                           <Link
                             to={`/items/${it.id}`}
                             tabIndex={-1}
@@ -362,6 +378,8 @@ export function ItemsPage() {
                           <div className="cell-sub flex flex-wrap items-baseline gap-x-3 text-[12.5px] text-ink-2">
                             <span className="ltr tnum hidden text-ink-3 @min-[480px]:inline @min-[1040px]:hidden">{it.sku}</span>
                             <ItemSpecLine item={it} />
+                          </div>
+                          </div>
                           </div>
                         </td>
                         <td className="hidden @min-[1040px]:table-cell">
@@ -465,6 +483,7 @@ export function NewItemPage() {
     h: '',
     micron: '',
   });
+  const [lookV, setLook] = useState<LookValue>({ icon: null, color: '', color_hex: null });
   const [chain, setChain] = useState<UnitRow[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -495,6 +514,9 @@ export function NewItemPage() {
       if (form.w) spec.size_w_cm = form.w;
       if (form.h) spec.size_h_cm = form.h;
       if (form.micron) spec.micron = form.micron;
+      if (lookV.icon) spec.icon = lookV.icon;
+      if (lookV.color.trim()) spec.color = lookV.color.trim();
+      if (lookV.color_hex) spec.color_hex = lookV.color_hex;
       return unwrap(
         api.POST('/api/v1/items', {
           body: {
@@ -598,6 +620,18 @@ export function NewItemPage() {
               <Input id="mic" numeric value={form.micron} onChange={set('micron')} suffix="מיק׳" />
             </Field>
           </div>
+        </fieldset>
+
+        <fieldset>
+          <legend className="mb-3 text-title-s font-semibold">מראה</legend>
+          <ProductLookEditor
+            value={lookV}
+            onChange={(p) => setLook((v) => ({ ...v, ...p }))}
+            size={{ size_w_cm: form.w, size_h_cm: form.h, micron: form.micron }}
+            categorySlug={categories.find((c) => c.id === form.category_id)?.slug}
+            name={form.name_he}
+            box={200}
+          />
         </fieldset>
 
         <fieldset>

@@ -270,7 +270,7 @@ export function useXray(ctx: LabCtx, on: boolean): LabOutput {
     overlay: (
       <div
         dir="rtl"
-        className="wh-float absolute top-1/2 left-[calc(var(--wh-end,0px)+12px)] z-10 flex w-14 -translate-y-1/2 flex-col items-stretch gap-1 p-1"
+        className="wh-float absolute top-1/2 left-[calc(var(--wh-end,0px)+12px)] z-10 flex w-14 max-md:hidden -translate-y-1/2 flex-col items-stretch gap-1 p-1"
         data-lab="xray"
       >
         <button

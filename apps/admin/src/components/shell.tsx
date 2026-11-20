@@ -35,7 +35,7 @@ function useNav() {
   const drafts = useDocuments({ status: 'draft' });
   const low = useItems({ below_reorder_point: true });
   const draftBy = useMemo(() => {
-    const m = { receipt: 0, shipment: 0, adjustment: 0 };
+    const m = { receipt: 0, shipment: 0, adjustment: 0, transfer: 0 };
     drafts.data?.pages.flatMap((p) => p.items).forEach((d) => (m[d.kind] += 1));
     return m;
   }, [drafts.data]);

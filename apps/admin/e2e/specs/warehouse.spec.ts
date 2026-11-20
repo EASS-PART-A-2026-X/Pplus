@@ -24,6 +24,10 @@ test.describe('warehouse map', () => {
     const label = (await page.locator('.wh-rack', { hasText: 'A-01' }).boundingBox())!;
     expect(label.x).toBeGreaterThan(stage.x);
     expect(label.x + label.width).toBeLessThan(stage.x + stage.width);
+    // The page is the window: no vertical scroll, the map runs to the bottom edge.
+    const fits = await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight);
+    expect(fits).toBe(true);
+    expect(stage.y + stage.height).toBeGreaterThan(page.viewportSize()!.height - 40);
     await page.screenshot({ path: info.outputPath('warehouse.png') });
   });
 

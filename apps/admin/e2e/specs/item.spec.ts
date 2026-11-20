@@ -150,12 +150,12 @@ test.describe('item page', () => {
       const save = page.getByRole('button', { name: 'שמור מפרט' });
       await expect(save).toBeDisabled();
       await expect(page.getByLabel('שם', { exact: true })).toHaveValue('שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה');
-      await page.getByLabel('צבע').fill('כחול');
+      await page.getByLabel('צבע', { exact: true }).fill('כחול');
       await expect(save).toBeEnabled();
       // Published item: warn that the site changes too.
       await expect(page.getByRole('status')).toContainText('השינוי יופיע באתר');
       await page.getByRole('button', { name: 'בטל שינויים' }).click();
-      await expect(page.getByLabel('צבע')).toHaveValue('שחור');
+      await expect(page.getByLabel('צבע', { exact: true })).toHaveValue('שחור');
       await expect(save).toBeDisabled();
     });
 
@@ -170,7 +170,7 @@ test.describe('item page', () => {
       await page.getByLabel('עובי').fill('30');
       await page.getByLabel('נפח').fill('120');
       await page.getByLabel('חומר').fill('HDPE');
-      await page.getByLabel('צבע').fill('כחול');
+      await page.getByLabel('צבע', { exact: true }).fill('כחול');
       await page.getByLabel('תכולה ממוחזרת').fill('30');
       await page.getByRole('button', { name: 'שמור מפרט' }).click();
       await expect(app.toast('השינויים נשמרו')).toBeVisible();
@@ -189,16 +189,49 @@ test.describe('item page', () => {
       await app.goto(`/items/${ID.bag7590}`);
       await tab(app, 'מפרט').click();
       api.db.items.find((i) => i.id === ID.bag7590)!.version = 7; // someone else saved
-      await page.getByLabel('צבע').fill('אדום');
+      await page.getByLabel('צבע', { exact: true }).fill('אדום');
       await page.getByRole('button', { name: 'שמור מפרט' }).click();
       await expect(app.toast('הרשומה שונתה בינתיים')).toBeVisible();
       await expect.poll(() => api.callsTo('GET', `/items/${ID.bag7590}`).length).toBeGreaterThan(1);
     });
 
+    test('icon and colour pickers redraw the preview and save icon + color_hex', async ({ app, api, page }) => {
+      await app.goto(`/items/${ID.bag7590}`);
+      await tab(app, 'מפרט').click();
+      const look = page.getByRole('region', { name: 'מראה המוצר' });
+      const preview = look.locator('figure svg[data-icon]');
+      // No icon saved: guessed from the category (trash bags → drawstring), sticker shows the size.
+      await expect(preview).toHaveAttribute('data-icon', 'drawstring');
+      await expect(look.locator('figure [data-sticker]')).toContainText('75×90');
+      await look.getByRole('radio', { name: 'שקית ידיות' }).click();
+      await expect(preview).toHaveAttribute('data-icon', 'handle');
+      await look.getByRole('radio', { name: 'כחול' }).click();
+      await expect(page.getByLabel('צבע', { exact: true })).toHaveValue('כחול');
+      // Size changes resize the drawing live.
+      const before = Number(await preview.getAttribute('height'));
+      await page.getByLabel('אורך').fill('140');
+      await expect.poll(async () => Number(await preview.getAttribute('height'))).toBeGreaterThan(before);
+      await page.getByRole('button', { name: 'שמור מפרט' }).click();
+      await expect(app.toast('השינויים נשמרו')).toBeVisible();
+      const body = api.callsTo('PATCH', `/items/${ID.bag7590}`)[0]!.body as { spec: Record<string, unknown> };
+      expect(body.spec).toMatchObject({ icon: 'handle', color: 'כחול', color_hex: '#1f5fa8', size_h_cm: '140' });
+    });
+
+    test('a custom colour sets only color_hex and keeps the colour name', async ({ app, api, page }) => {
+      await app.goto(`/items/${ID.bag7590}`);
+      await tab(app, 'מפרט').click();
+      await page.getByLabel('צבע אחר').fill('#ff8800');
+      await expect(page.getByText('#ff8800')).toBeVisible();
+      await page.getByRole('button', { name: 'שמור מפרט' }).click();
+      await expect(app.toast('השינויים נשמרו')).toBeVisible();
+      const body = api.callsTo('PATCH', `/items/${ID.bag7590}`)[0]!.body as { spec: Record<string, unknown> };
+      expect(body.spec).toMatchObject({ color: 'שחור', color_hex: '#ff8800', icon: null });
+    });
+
     test('no publish warning for an unpublished item', async ({ app, page }) => {
       await app.goto(`/items/${ID.bag5060}`);
       await tab(app, 'מפרט').click();
-      await page.getByLabel('צבע').fill('לבן');
+      await page.getByLabel('צבע', { exact: true }).fill('לבן');
       await expect(page.getByRole('status').filter({ hasText: 'השינוי יופיע באתר' })).toHaveCount(0);
     });
   });

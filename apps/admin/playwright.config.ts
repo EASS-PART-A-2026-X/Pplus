@@ -37,7 +37,7 @@ export default defineConfig({
     },
     {
       name: 'mobile',
-      testMatch: /specs\/mobile\.spec\.ts/,
+      testMatch: /specs\/mobile.*\.spec\.ts/,
       use: { ...devices['Pixel 7'], channel, defaultBrowserType: 'chromium' },
     },
   ],

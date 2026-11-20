@@ -255,3 +255,121 @@
     max-height: 48dvh;
   }
 }
+
+/* Select mode: a chip over the bottom of the map that says what a tap does and how to finish. */
+.wh-ms-chip {
+  position: absolute;
+  z-index: 15;
+  bottom: calc(var(--wh-bottom, 0px) + 72px);
+  left: 50%;
+  display: flex;
+  max-width: calc(100% - 24px);
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 12px 6px;
+  color: var(--color-ink);
+  font-size: 14px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.wh-ms-chip-btn {
+  height: 32px;
+  flex-shrink: 0;
+  padding-inline: 12px;
+  border-radius: var(--radius-s);
+  color: var(--color-ink-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.wh-ms-chip-btn:hover {
+  background: var(--color-mist);
+  color: var(--color-ink);
+}
+.wh-ms-chip-btn.is-primary {
+  background: var(--color-ink);
+  color: #fff;
+}
+/* No text selection or iOS callout while long-pressing the map. */
+.wh-stage {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.wh-stage input,
+.wh-stage textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Phone: the map's own controls take one slim row under the search, scrolling sideways when they
+   do not fit, so the floor stays visible; shortcut keys are not shown on a touch screen. */
+@media (max-width: 767px) {
+  .wh-ov-top {
+    flex-wrap: nowrap;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .wh-ov-top > :first-child {
+    max-width: none;
+  }
+  .wh-ov-top .h-11 {
+    height: 40px;
+  }
+  .wh-ov-controls {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+  }
+  .wh-ov-controls::-webkit-scrollbar {
+    display: none;
+  }
+  .wh-ov-controls > * {
+    flex-shrink: 0;
+  }
+  .wh-ov-controls [role='radiogroup'] {
+    flex-wrap: nowrap;
+  }
+  .wh-ov-top .kbd {
+    display: none;
+  }
+  .wh-ms-chip {
+    bottom: calc(var(--wh-bottom, 0px) + 12px);
+  }
+}
+
+/* Phone, full-window: one slim row at the top (warehouse tabs, scrolling sideways, and the tool
+   buttons); the details panel is a bottom sheet, folded to a pill at the bottom edge. */
+@media (max-width: 767px) {
+  .wh-widget-top {
+    flex-wrap: nowrap;
+  }
+  .wh-widget-top.is-open {
+    flex-wrap: wrap;
+  }
+  .wh-widget-top > :first-child {
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .wh-widget-top > :first-child::-webkit-scrollbar {
+    display: none;
+  }
+  .wh-widget-top > :first-child > div:first-child {
+    display: none; /* the page title: the tabs already say which warehouse this is */
+  }
+  .wh-widget-top > :last-child {
+    flex-shrink: 0;
+  }
+  .wh-widget-top nav {
+    flex-wrap: nowrap;
+  }
+  .wh-widget-panel.is-collapsed {
+    top: auto;
+    bottom: 12px;
+  }
+}

@@ -32,6 +32,11 @@ def _plain(value: Decimal) -> str:
     return "0" if text in {"-0", ""} else text
 
 
+# What the product looks like in the admin app's drawings (backlog: "Product icon").
+ProductIcon = Literal["drawstring", "handle", "flat", "roll", "film", "carton"]
+HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+
+
 # Output-only Decimal: NUMERIC(18,6) columns read back as "1.000000"; render "1".
 DecimalOut = Annotated[Decimal, PlainSerializer(_plain, return_type=str, when_used="json")]
 
@@ -53,6 +58,8 @@ class ItemSpec(BaseModel):
     cartons_per_pallet: int | None = None
     material: str | None = None
     color: str | None = None
+    color_hex: HexColor | None = None
+    icon: ProductIcon | None = None
     compatible_bins_he: list[str] = []
     search_aliases_he: list[str] = []
     standards: list[str] = []

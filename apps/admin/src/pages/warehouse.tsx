@@ -200,9 +200,15 @@ export function WarehousePage() {
   const [glError, setGlError] = useState(false);
   const [ready, setReady] = useState(false);
   // Full-window mode: the map fills the window, the toolbar and the side panel float over it.
-  const [full, setFull] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(true);
-  const [toolsOpen, setToolsOpen] = useState(true);
+  // On a phone the map opens full-window, like a map app: tools folded, details as a bottom sheet
+  // that opens when something is chosen.
+  const phone = usePhone();
+  const [full, setFull] = useState(phone);
+  const [panelOpen, setPanelOpen] = useState(!phone);
+  const [toolsOpen, setToolsOpen] = useState(!phone);
+  useEffect(() => {
+    if (phone && selection) setPanelOpen(true);
+  }, [phone, selection]);
   const topRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const ovTopRef = useRef<HTMLDivElement>(null);
@@ -334,8 +340,10 @@ export function WarehousePage() {
   useEffect(() => {
     // From above, the back wall must clear the search and switches; in 3D only the floating toolbar
     // counts (what hides under the switches there is far floor, and a tight frame matters more).
+    // A bottom sheet (phone) covers the map without moving it, as in map apps: re-centring the
+    // camera whenever the sheet opens would slide the floor out from under the finger.
     const top = view === 'top' ? inset.camTop : inset.top;
-    sceneRef.current?.setInsets({ left: inset.left, right: inset.right, top, bottom: inset.bottom });
+    sceneRef.current?.setInsets({ left: inset.left, right: inset.right, top, bottom: 0 });
   }, [ready, inset, view]);
   const toggleFull = () => {
     setFull((f) => !f);
@@ -549,7 +557,7 @@ export function WarehousePage() {
     useLenses(ctx, labs.on('lenses')), // lab: lenses
     usePlacement(ctx, labs.on('placement')), // lab: placement (before multiselect: it adjusts the lead rack)
     usePlan(ctx, labs.on('plan')), // lab: plan
-    useMultiselect(ctx, labs.on('multiselect')), // lab: multiselect
+    useMultiselect(ctx), // multi-select: always on (mouse, keyboard and touch)
     useCopy(ctx, labs.on('copy')), // lab: copy
     useRadial(ctx, labs.on('radial')), // lab: radial
     useRoute(ctx, labs.on('route')), // lab: route
@@ -797,11 +805,11 @@ export function WarehousePage() {
         style={stageVars}
       >
         {full && (
-          <div ref={topRef} className="wh-widget-top">
+          <div ref={topRef} className={cx('wh-widget-top', toolsOpen && 'is-open')}>
             <div className="wh-float flex max-w-full min-w-0 flex-wrap items-center gap-2 p-1.5">
               <div className="min-w-0 px-2">
                 <h1 className="text-[15px] font-semibold text-ink">מפת המחסן</h1>
-                <p className="truncate text-[12.5px] text-ink-2">{subtitle}</p>
+                <p className="truncate text-[12.5px] text-ink-2 max-md:hidden">{subtitle}</p>
               </div>
               {siteBar}
             </div>
@@ -842,7 +850,7 @@ export function WarehousePage() {
                   onPick={setHighlight}
                   elsewhere={otherSite && { name: otherSite.name, go: () => switchSite(otherSite.id) }}
                 />
-                <div className="flex flex-wrap gap-2">
+                <div className="wh-ov-controls flex flex-wrap gap-2">
                   {first('colorControl') ?? (
                     <Segmented
                       label="צביעה"
@@ -877,23 +885,23 @@ export function WarehousePage() {
                   />
                 )}
                 <div className="wh-float pointer-events-auto flex flex-col p-1">
-                  <IconButton label="התקרב" onClick={() => sceneRef.current?.zoom(0.75)}>
+                  {/* Zoom buttons are for mouse and keyboard; on a phone fingers pinch and double tap. */}
+                  <IconButton label="התקרב" className="max-md:hidden" onClick={() => sceneRef.current?.zoom(0.75)}>
                     <ZoomIn className="size-[18px]" />
                   </IconButton>
-                  <IconButton label="התרחק" onClick={() => sceneRef.current?.zoom(1.33)}>
+                  <IconButton label="התרחק" className="max-md:hidden" onClick={() => sceneRef.current?.zoom(1.33)}>
                     <ZoomOut className="size-[18px]" />
                   </IconButton>
                   <IconButton label="הצג את כל המחסן" onClick={() => sceneRef.current?.home()}>
                     <Scan className="size-[18px]" />
                   </IconButton>
-                  <IconButton
-                    label={full ? 'צא ממסך מלא (Esc)' : 'הצג את המפה על כל החלון'}
-                    aria-pressed={full}
-                    onClick={toggleFull}
-                    data-guide="wh-full"
-                  >
-                    {full ? <Minimize2 className="size-[18px]" /> : <Maximize2 className="size-[18px]" />}
-                  </IconButton>
+                  {outs.map((o, i) => o.mapControl && <span key={i} className="contents">{o.mapControl}</span>)}
+                  {/* In full-window mode the floating toolbar has the way out. */}
+                  {!full && (
+                    <IconButton label="הצג את המפה על כל החלון" onClick={toggleFull} data-guide="wh-full">
+                      <Maximize2 className="size-[18px]" />
+                    </IconButton>
+                  )}
                 </div>
               </div>
 
@@ -945,6 +953,19 @@ export function WarehousePage() {
   );
 }
 
+/** True below the tablet breakpoint (the app's phone layout), following the window as it changes. */
+function usePhone() {
+  const query = '(max-width: 767px)';
+  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(query);
+    const on = () => setPhone(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return phone;
+}
+
 /* ── Floating controls ─────────────────────────────────────────────────── */
 
 function Segmented<T extends string>({
@@ -973,7 +994,8 @@ function Segmented<T extends string>({
           )}
         >
           {icon}
-          {text}
+          {/* With an icon, the word is spoken but not shown on a phone. */}
+          <span className={cx(icon ? 'max-md:sr-only' : undefined)}>{text}</span>
         </button>
       ))}
     </div>
@@ -1140,7 +1162,7 @@ function Legend({
       </div>
     );
   return (
-    <div className="wh-float flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-[13px] text-ink-2">
+    <div className="wh-float flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 text-[13px] text-ink-2 max-md:hidden">
       {mode === 'fill' && (
         <span className="inline-flex items-center gap-2">
           ריק

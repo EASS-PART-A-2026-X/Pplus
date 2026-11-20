@@ -609,15 +609,43 @@ export interface paths {
         };
         /**
          * List locations
-         * @description Warehouse locations of the tenant.
+         * @description Warehouse locations of the tenant: the default location first, then by kind and name. Retired locations are hidden unless `include_retired=true`; `parent_id` lists the children of one location (e.g. a warehouse's rack slots).
          */
         get: operations["list_locations_api_v1_locations_get"];
+        put?: never;
+        /**
+         * Create an internal location
+         * @description Creates an `internal` location: a warehouse when `parent_id` is null, otherwise an area inside an active internal location. Rack slots are created by the warehouse layout (`PUT /warehouses/{location_id}/layout`). Needs the `locations` capability. Requires `Idempotency-Key`.
+         */
+        post: operations["create_location_api_v1_locations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/locations/{location_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a location
+         * @description One location, active or retired.
+         */
+        get: operations["get_location_api_v1_locations__location_id__get"];
         put?: never;
         post?: never;
         delete?: never;
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Rename, retire or reactivate a location
+         * @description Locations are never deleted (moves reference them); `is_active=false` retires one together with its active children, and is refused with `409 location.not_empty` while any of them holds stock. Default and system locations and rack slots are `409 location.protected` (slots follow their rack in the layout). Needs the `locations` capability. Requires `Idempotency-Key`.
+         */
+        patch: operations["patch_location_api_v1_locations__location_id__patch"];
         trace?: never;
     };
     "/api/v1/lots": {
@@ -714,6 +742,26 @@ export interface paths {
          * @description Creates a goods-out draft for a customer. Lines take positive `qty` in `uom_code`; stock is checked and moved when the document is posted. Requires `Idempotency-Key`.
          */
         post: operations["create_shipment_api_v1_shipments_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stock/balances": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stock per item and location
+         * @description Non-zero on-hand of every item at `location_id` and, unless `include_children=false`, at every location below it (a warehouse's slots), lots summed, in base and display units. One call for the whole map; no cursor. Returns 404 `capability.off` unless the `locations` capability is on.
+         */
+        get: operations["stock_balances_api_v1_stock_balances_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -840,6 +888,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a transfer draft
+         * @description Creates a draft that moves stock between two internal locations (e.g. a pallet from one rack slot to another). Each line names `location_from_id` and `location_to_id` (distinct, active, internal); posting it (`POST /documents/{id}/post`) writes the ledger moves and checks stock at the source. Needs the `locations` capability (404 `capability.off` otherwise). Requires `Idempotency-Key`.
+         */
+        post: operations["create_transfer_api_v1_transfers_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/uoms": {
         parameters: {
             query?: never;
@@ -890,6 +958,50 @@ export interface paths {
          * @description Partial update; the code cannot change.
          */
         patch: operations["patch_uom_api_v1_uoms__code__patch"];
+        trace?: never;
+    };
+    "/api/v1/warehouses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List warehouses
+         * @description Active internal root locations (the default location is the first warehouse) with the version of their saved floor plan (`null` when none). Returns 404 `capability.off` unless the `locations` capability is on.
+         */
+        get: operations["list_warehouses_api_v1_warehouses_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/warehouses/{location_id}/layout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a warehouse floor plan
+         * @description The saved plan (size, zones, racks, docks, fixtures, slot capacity and `assign`, the slot -> item putaway plan / reservations), its `version`, and every rack slot with the location that holds its stock. 404 `not_found` (`warehouse_layout`) before the first save; 422 `location.not_warehouse` for a location that is not an active internal root. Returns 404 `capability.off` unless the `locations` capability is on.
+         */
+        get: operations["get_layout_api_v1_warehouses__location_id__layout_get"];
+        /**
+         * Save a warehouse floor plan
+         * @description Replaces the plan; `version` is the version read (0 creates). Every rack slot (rack x level x bay) becomes an internal child location of the warehouse; slots of removed racks, levels or bays are retired, refused with 409 `location.not_empty` while one holds stock. A stale `version` is 409 `version.conflict`. Requires `Idempotency-Key`. Returns 404 `capability.off` unless the `locations` capability is on.
+         */
+        put: operations["put_layout_api_v1_warehouses__location_id__layout_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
 }
@@ -1389,6 +1501,24 @@ export interface components {
             /** Tax Id */
             tax_id?: string | null;
         };
+        /** Dock */
+        "Dock-Input": {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** X */
+            x: number | string;
+        };
+        /** Dock */
+        "Dock-Output": {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /** X */
+            x: string;
+        };
         /**
          * DocumentPatch
          * @description Partial header update plus optional full line replacement, guarded by `version`.
@@ -1438,7 +1568,7 @@ export interface components {
              * Kind
              * @enum {string}
              */
-            kind: "receipt" | "shipment" | "adjustment";
+            kind: "receipt" | "shipment" | "adjustment" | "transfer";
             /** Line Count */
             line_count: number;
             /** Number */
@@ -1509,6 +1639,60 @@ export interface components {
             qty_base: string;
             /** Qty Display */
             qty_display: string;
+        };
+        /**
+         * Fixture
+         * @description Furniture or a landmark (W9). `kind` is an open set (`office`, `pillar`, `sign`, ...)
+         *     so a new kind in the admin app needs no API change; `locked` guards structural ones.
+         */
+        "Fixture-Input": {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label?: string | null;
+            /**
+             * Locked
+             * @default false
+             */
+            locked: boolean;
+            /**
+             * Rot
+             * @enum {integer}
+             */
+            rot: 0 | 90 | 180 | 270;
+            /** X */
+            x: number | string;
+            /** Z */
+            z: number | string;
+        };
+        /**
+         * Fixture
+         * @description Furniture or a landmark (W9). `kind` is an open set (`office`, `pillar`, `sign`, ...)
+         *     so a new kind in the admin app needs no API change; `locked` guards structural ones.
+         */
+        "Fixture-Output": {
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Label */
+            label?: string | null;
+            /**
+             * Locked
+             * @default false
+             */
+            locked: boolean;
+            /**
+             * Rot
+             * @enum {integer}
+             */
+            rot: 0 | 90 | 180 | 270;
+            /** X */
+            x: string;
+            /** Z */
+            z: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1737,11 +1921,15 @@ export interface components {
             cartons_per_pallet?: number | null;
             /** Color */
             color?: string | null;
+            /** Color Hex */
+            color_hex?: string | null;
             /**
              * Compatible Bins He
              * @default []
              */
             compatible_bins_he: string[];
+            /** Icon */
+            icon?: ("drawstring" | "handle" | "flat" | "roll" | "film" | "carton") | null;
             /** Material */
             material?: string | null;
             /** Micron */
@@ -1782,11 +1970,15 @@ export interface components {
             cartons_per_pallet?: number | null;
             /** Color */
             color?: string | null;
+            /** Color Hex */
+            color_hex?: string | null;
             /**
              * Compatible Bins He
              * @default []
              */
             compatible_bins_he: string[];
+            /** Icon */
+            icon?: ("drawstring" | "handle" | "flat" | "roll" | "film" | "carton") | null;
             /** Material */
             material?: string | null;
             /** Micron */
@@ -1899,9 +2091,101 @@ export interface components {
             /** Version */
             version: number;
         };
+        /** LayoutOut */
+        LayoutOut: {
+            /**
+             * Location Id
+             * Format: uuid
+             */
+            location_id: string;
+            plan: components["schemas"]["WarehousePlan-Output"];
+            /** Slots */
+            slots: components["schemas"]["SlotOut"][];
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Updated By */
+            updated_by: string | null;
+            /** Version */
+            version: number;
+        };
+        /**
+         * LayoutPut
+         * @description Replace a warehouse's plan. `version` is the version read (0 creates the first one).
+         * @example {
+         *       "plan": {
+         *         "assign": {
+         *           "a-01/1/1": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"
+         *         },
+         *         "depth": "24",
+         *         "docks": [
+         *           {
+         *             "id": "d1",
+         *             "label": "רמפה 1",
+         *             "x": "6"
+         *           }
+         *         ],
+         *         "fixtures": [
+         *           {
+         *             "id": "f1",
+         *             "kind": "pillar",
+         *             "locked": true,
+         *             "rot": 0,
+         *             "x": "10",
+         *             "z": "12"
+         *           },
+         *           {
+         *             "id": "f2",
+         *             "kind": "office",
+         *             "label": "משרד מחסן",
+         *             "locked": false,
+         *             "rot": 90,
+         *             "x": "36",
+         *             "z": "3"
+         *           }
+         *         ],
+         *         "racks": [
+         *           {
+         *             "bays": 6,
+         *             "code": "A-01",
+         *             "id": "a-01",
+         *             "kind": "rack",
+         *             "levels": 3,
+         *             "rot": 0,
+         *             "x": "8.5",
+         *             "z": "6",
+         *             "zone_id": "z1"
+         *           }
+         *         ],
+         *         "slot_capacity": "40",
+         *         "width": "40",
+         *         "zones": [
+         *           {
+         *             "color": "#4f7cac",
+         *             "d": "10",
+         *             "id": "z1",
+         *             "name": "אחסון",
+         *             "w": "20",
+         *             "x": "10",
+         *             "z": "6"
+         *           }
+         *         ]
+         *       },
+         *       "version": 0
+         *     }
+         */
+        LayoutPut: {
+            plan: components["schemas"]["WarehousePlan-Input"];
+            /** Version */
+            version: number;
+        };
         /**
          * LineIn
-         * @description A receipt/shipment line; `qty` in `uom_code` (> 0).
+         * @description A receipt/shipment line; `qty` in `uom_code` (> 0). A receipt line may name its
+         *     putaway slot (`location_to_id`), a shipment line its pick slot (`location_from_id`);
+         *     without one the default location is used (backlog W4).
          */
         LineIn: {
             /** Expected Qty */
@@ -1911,6 +2195,10 @@ export interface components {
              * Format: uuid
              */
             item_id: string;
+            /** Location From Id */
+            location_from_id?: string | null;
+            /** Location To Id */
+            location_to_id?: string | null;
             /** Note */
             note?: string | null;
             /** Qty */
@@ -1936,6 +2224,10 @@ export interface components {
             item_id: string;
             /** Line No */
             line_no: number;
+            /** Location From Id */
+            location_from_id: string | null;
+            /** Location To Id */
+            location_to_id: string | null;
             /** Moves */
             moves: components["schemas"]["app__modules__documents__schemas__StockMoveOut"][];
             /** Note */
@@ -1951,23 +2243,69 @@ export interface components {
             /** Weight Kg */
             weight_kg: string | null;
         };
+        /**
+         * LocationIn
+         * @description A new internal location: a warehouse when `parent_id` is null, else an area inside an
+         *     active internal location. Rack slots are created by the warehouse layout, not here.
+         * @example {
+         *       "code": "WH-2",
+         *       "name": "מחסן צפון"
+         *     }
+         */
+        LocationIn: {
+            /** Code */
+            code?: string | null;
+            /** Name */
+            name: string;
+            /** Parent Id */
+            parent_id?: string | null;
+        };
         /** LocationOut */
         LocationOut: {
+            /** Bay */
+            bay: number | null;
+            /** Code */
+            code: string | null;
             /**
              * Id
              * Format: uuid
              */
             id: string;
+            /** Is Active */
+            is_active: boolean;
             /** Is Default */
             is_default: boolean;
             /** Is System */
             is_system: boolean;
             /** Kind */
             kind: string;
+            /** Level */
+            level: number | null;
             /** Name */
             name: string;
             /** Parent Id */
             parent_id: string | null;
+            /** Rack Id */
+            rack_id: string | null;
+            /** Retired At */
+            retired_at: string | null;
+        };
+        /**
+         * LocationPatch
+         * @description Rename, recode, retire (`is_active=false`) or reactivate. Null is valid only for
+         *     `code`.
+         * @example {
+         *       "is_active": false,
+         *       "name": "מחסן צפון (ישן)"
+         *     }
+         */
+        LocationPatch: {
+            /** Code */
+            code?: string | null;
+            /** Is Active */
+            is_active?: boolean | null;
+            /** Name */
+            name?: string | null;
         };
         /** LocationQtyOut */
         LocationQtyOut: {
@@ -2051,6 +2389,13 @@ export interface components {
             /** Next Cursor */
             next_cursor?: string | null;
         };
+        /** Page[StockBalanceOut] */
+        Page_StockBalanceOut_: {
+            /** Items */
+            items: components["schemas"]["StockBalanceOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
         /** Page[StockMoveOut] */
         Page_StockMoveOut_: {
             /** Items */
@@ -2072,6 +2417,13 @@ export interface components {
             /** Next Cursor */
             next_cursor?: string | null;
         };
+        /** Page[WarehouseOut] */
+        Page_WarehouseOut_: {
+            /** Items */
+            items: components["schemas"]["WarehouseOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
         /**
          * PatchLineIn
          * @description A line in `DocumentPatch.lines`: signed `qty`; the service checks it per kind
@@ -2085,6 +2437,10 @@ export interface components {
              * Format: uuid
              */
             item_id: string;
+            /** Location From Id */
+            location_from_id?: string | null;
+            /** Location To Id */
+            location_to_id?: string | null;
             /** Note */
             note?: string | null;
             /** Qty */
@@ -2222,6 +2578,66 @@ export interface components {
              * @description Rows older than IDEMPOTENCY_TTL_HOURS removed.
              */
             deleted: number;
+        };
+        /**
+         * Rack
+         * @description A rack (`levels` x `bays` pallet slots) or a floor-stacking area (`kind="floor"`).
+         */
+        "Rack-Input": {
+            /** Bays */
+            bays: number;
+            /** Code */
+            code: string;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "rack" | "floor";
+            /** Levels */
+            levels: number;
+            /**
+             * Rot
+             * @enum {integer}
+             */
+            rot: 0 | 90 | 180 | 270;
+            /** X */
+            x: number | string;
+            /** Z */
+            z: number | string;
+            /** Zone Id */
+            zone_id?: string | null;
+        };
+        /**
+         * Rack
+         * @description A rack (`levels` x `bays` pallet slots) or a floor-stacking area (`kind="floor"`).
+         */
+        "Rack-Output": {
+            /** Bays */
+            bays: number;
+            /** Code */
+            code: string;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "rack" | "floor";
+            /** Levels */
+            levels: number;
+            /**
+             * Rot
+             * @enum {integer}
+             */
+            rot: 0 | 90 | 180 | 270;
+            /** X */
+            x: string;
+            /** Z */
+            z: string;
+            /** Zone Id */
+            zone_id?: string | null;
         };
         /** ReadyResponse */
         ReadyResponse: {
@@ -2511,6 +2927,49 @@ export interface components {
             version: number;
         };
         /**
+         * SlotOut
+         * @description A rack slot and the `internal` location that holds its stock (W2).
+         */
+        SlotOut: {
+            /** Bay */
+            bay: number;
+            /** Code */
+            code: string;
+            /** Key */
+            key: string;
+            /** Level */
+            level: number;
+            /**
+             * Location Id
+             * Format: uuid
+             */
+            location_id: string;
+            /** Rack Id */
+            rack_id: string;
+        };
+        /**
+         * StockBalanceOut
+         * @description On-hand of one item at one location (lots summed), in base and display units.
+         */
+        StockBalanceOut: {
+            /** Display Uom Code */
+            display_uom_code: string;
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /**
+             * Location Id
+             * Format: uuid
+             */
+            location_id: string;
+            /** On Hand */
+            on_hand: string;
+            /** On Hand Display */
+            on_hand_display: string;
+        };
+        /**
          * SupplierIn
          * @example {
          *       "contacts": [
@@ -2604,6 +3063,115 @@ export interface components {
             terminology: {
                 [key: string]: string;
             };
+        };
+        /**
+         * TransferIn
+         * @example {
+         *       "lines": [
+         *         {
+         *           "item_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
+         *           "location_from_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70",
+         *           "location_to_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a71",
+         *           "qty": "1",
+         *           "uom_code": "pallet"
+         *         }
+         *       ],
+         *       "notes": "העברת משטח ממדף A-01 למדף B-02",
+         *       "occurred_at": "2026-11-10T09:00:00Z"
+         *     }
+         */
+        TransferIn: {
+            /** Lines */
+            lines?: components["schemas"]["TransferLineIn"][];
+            /** Notes */
+            notes?: string | null;
+            /** Occurred At */
+            occurred_at?: string | null;
+        };
+        /**
+         * TransferLineIn
+         * @description A transfer line: `qty` (> 0) in `uom_code` moves from one internal location to
+         *     another (backlog W4).
+         */
+        TransferLineIn: {
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /**
+             * Location From Id
+             * Format: uuid
+             */
+            location_from_id: string;
+            /**
+             * Location To Id
+             * Format: uuid
+             */
+            location_to_id: string;
+            /** Note */
+            note?: string | null;
+            /** Qty */
+            qty: number | string;
+            /** Uom Code */
+            uom_code: string;
+        };
+        /** TransferOut */
+        TransferOut: {
+            /** Cancelled At */
+            cancelled_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Display Number */
+            display_number: string | null;
+            /** External Ref */
+            external_ref: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "transfer";
+            /** Lines */
+            lines: components["schemas"]["LineOut"][];
+            /** Notes */
+            notes: string | null;
+            /** Number */
+            number: number | null;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Posted At */
+            posted_at: string | null;
+            /** Posted By */
+            posted_by: string | null;
+            /** Ref Document Id */
+            ref_document_id: string | null;
+            /** Reversed By Document Id */
+            reversed_by_document_id: string | null;
+            /** Source */
+            source: string;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "draft" | "approved" | "posted" | "cancelled";
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
         };
         /** UnitNodeIn */
         UnitNodeIn: {
@@ -2751,6 +3319,105 @@ export interface components {
             /** Version */
             version: number;
         };
+        /**
+         * WarehouseOut
+         * @description A warehouse (an active internal root location, W8) and its saved plan's version.
+         */
+        WarehouseOut: {
+            /** Layout Version */
+            layout_version: number | null;
+            location: components["schemas"]["LocationOut"];
+        };
+        /**
+         * WarehousePlan
+         * @description A floor plan as the admin app edits it. `assign` maps a slot key `rack_id/level/bay`
+         *     to an item: the putaway plan and slot reservations (W7) are the same map.
+         */
+        "WarehousePlan-Input": {
+            /** Assign */
+            assign?: {
+                [key: string]: string;
+            };
+            /** Depth */
+            depth: number | string;
+            /** Docks */
+            docks?: components["schemas"]["Dock-Input"][];
+            /** Fixtures */
+            fixtures?: components["schemas"]["Fixture-Input"][];
+            /** Racks */
+            racks?: components["schemas"]["Rack-Input"][];
+            /**
+             * Slot Capacity
+             * @default 40
+             */
+            slot_capacity: number | string;
+            /** Width */
+            width: number | string;
+            /** Zones */
+            zones?: components["schemas"]["Zone-Input"][];
+        };
+        /**
+         * WarehousePlan
+         * @description A floor plan as the admin app edits it. `assign` maps a slot key `rack_id/level/bay`
+         *     to an item: the putaway plan and slot reservations (W7) are the same map.
+         */
+        "WarehousePlan-Output": {
+            /** Assign */
+            assign?: {
+                [key: string]: string;
+            };
+            /** Depth */
+            depth: string;
+            /** Docks */
+            docks?: components["schemas"]["Dock-Output"][];
+            /** Fixtures */
+            fixtures?: components["schemas"]["Fixture-Output"][];
+            /** Racks */
+            racks?: components["schemas"]["Rack-Output"][];
+            /**
+             * Slot Capacity
+             * @default 40
+             */
+            slot_capacity: string;
+            /** Width */
+            width: string;
+            /** Zones */
+            zones?: components["schemas"]["Zone-Output"][];
+        };
+        /** Zone */
+        "Zone-Input": {
+            /** Color */
+            color: string;
+            /** D */
+            d: number | string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** W */
+            w: number | string;
+            /** X */
+            x: number | string;
+            /** Z */
+            z: number | string;
+        };
+        /** Zone */
+        "Zone-Output": {
+            /** Color */
+            color: string;
+            /** D */
+            d: string;
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** W */
+            w: string;
+            /** X */
+            x: string;
+            /** Z */
+            z: string;
+        };
         /** StockMoveOut */
         app__modules__documents__schemas__StockMoveOut: {
             /**
@@ -2762,7 +3429,7 @@ export interface components {
              * Document Kind
              * @enum {string}
              */
-            document_kind: "receipt" | "shipment" | "adjustment";
+            document_kind: "receipt" | "shipment" | "adjustment" | "transfer";
             /** Document Number */
             document_number: string | null;
             /**
@@ -3104,7 +3771,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"];
+                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"] | components["schemas"]["TransferOut"];
                 };
             };
             /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
@@ -3757,7 +4424,7 @@ export interface operations {
     list_documents_api_v1_documents_get: {
         parameters: {
             query?: {
-                kind?: ("receipt" | "shipment" | "adjustment") | null;
+                kind?: ("receipt" | "shipment" | "adjustment" | "transfer") | null;
                 status?: ("draft" | "approved" | "posted" | "cancelled") | null;
                 partner_id?: string | null;
                 item_id?: string | null;
@@ -3809,7 +4476,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"];
+                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"] | components["schemas"]["TransferOut"];
                 };
             };
             /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
@@ -3903,7 +4570,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"];
+                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"] | components["schemas"]["TransferOut"];
                 };
             };
             /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
@@ -3968,7 +4635,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"];
+                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"] | components["schemas"]["TransferOut"];
                 };
             };
             /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
@@ -4033,7 +4700,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"];
+                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"] | components["schemas"]["TransferOut"];
                 };
             };
             /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
@@ -4098,7 +4765,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"];
+                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"] | components["schemas"]["TransferOut"];
                 };
             };
             /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
@@ -4159,7 +4826,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"];
+                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"] | components["schemas"]["TransferOut"];
                 };
             };
             /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
@@ -4836,7 +5503,10 @@ export interface operations {
     };
     list_locations_api_v1_locations_get: {
         parameters: {
-            query?: never;
+            query?: {
+                parent_id?: string | null;
+                include_retired?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4854,6 +5524,174 @@ export interface operations {
             };
             /** @description Validation failed (`validation.failed` or a domain rule code). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    create_location_api_v1_locations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocationOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    get_location_api_v1_locations__location_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocationOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    patch_location_api_v1_locations__location_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocationPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LocationOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4897,7 +5735,7 @@ export interface operations {
             query?: {
                 item_id?: string | null;
                 document_id?: string | null;
-                document_kind?: ("receipt" | "shipment" | "adjustment") | null;
+                document_kind?: ("receipt" | "shipment" | "adjustment" | "transfer") | null;
                 user_id?: string | null;
                 location_id?: string | null;
                 occurred_from?: string | null;
@@ -4982,7 +5820,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"];
+                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"] | components["schemas"]["TransferOut"];
                 };
             };
             /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
@@ -5036,7 +5874,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"];
+                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"] | components["schemas"]["TransferOut"];
                 };
             };
             /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
@@ -5059,6 +5897,48 @@ export interface operations {
             };
             /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    stock_balances_api_v1_stock_balances_get: {
+        parameters: {
+            query: {
+                location_id: string;
+                item_id?: string | null;
+                include_children?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_StockBalanceOut_"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5503,6 +6383,69 @@ export interface operations {
             };
         };
     };
+    create_transfer_api_v1_transfers_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"] | components["schemas"]["TransferOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
     list_uoms_api_v1_uoms_get: {
         parameters: {
             query?: never;
@@ -5698,6 +6641,149 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UomOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    list_warehouses_api_v1_warehouses_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_WarehouseOut_"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    get_layout_api_v1_warehouses__location_id__layout_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LayoutOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    put_layout_api_v1_warehouses__location_id__layout_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                location_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LayoutPut"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LayoutOut"];
                 };
             };
             /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */

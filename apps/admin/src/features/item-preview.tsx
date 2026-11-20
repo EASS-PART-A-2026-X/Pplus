@@ -10,6 +10,7 @@ import { fmtDay, fmtNum, fmtNum1, fmtSigned, num, unitName } from '@/lib/format'
 import { DOC_KIND } from '@/lib/labels';
 import { dailyOnHand, stockState, withRunningBalance } from '@/lib/stock';
 import { ItemSpecLine, Qty, shortName, unitFactor } from './explain';
+import { ProductIcon } from './product-icon';
 
 const DAYS = 60;
 
@@ -88,6 +89,9 @@ export function ItemPreview({ id, onClose }: { id: string; onClose: () => void }
       </header>
 
       <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5">
+        <figure className="flex justify-center rounded-m bg-mist px-3 pt-2 pb-1" aria-label="המוצר בקנה מידה">
+          <ProductIcon spec={item.spec} categorySlug={cat?.slug} name={item.name_he} box={190} />
+        </figure>
         {/* The three figures, labelled and never sharing a column (02 §2.3). */}
         <dl className="grid grid-cols-3 overflow-hidden rounded-m border border-line">
           {(
