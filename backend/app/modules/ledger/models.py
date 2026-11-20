@@ -14,10 +14,12 @@ from sqlalchemy import (
     Index,
     Integer,
     Numeric,
+    SmallInteger,
     Text,
     UniqueConstraint,
     false,
     text,
+    true,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -74,6 +76,25 @@ class Location(Base, IdMixin, TimestampMixin):
             name="kind",
         ),
         CheckConstraint("NOT is_default OR kind = 'internal'", name="default_kind"),
+        CheckConstraint("is_active = (retired_at IS NULL)", name="retired"),
+        CheckConstraint("is_active OR NOT (is_default OR is_system)", name="protected_active"),
+        CheckConstraint(
+            "(rack_id IS NULL AND level IS NULL AND bay IS NULL)"
+            " OR (rack_id IS NOT NULL AND level >= 1 AND bay >= 1"
+            " AND kind = 'internal' AND parent_id IS NOT NULL)",
+            name="slot",
+        ),
+        Index(
+            "location_slot_uq",
+            "tenant_id",
+            "parent_id",
+            "rack_id",
+            "level",
+            "bay",
+            unique=True,
+            postgresql_where=text("rack_id IS NOT NULL"),
+        ),
+        Index("ix_location_tenant_id_parent_id", "tenant_id", "parent_id"),
         Index(
             "location_one_default",
             "tenant_id",
@@ -95,6 +116,13 @@ class Location(Base, IdMixin, TimestampMixin):
     name: Mapped[str] = mapped_column(Text)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     is_system: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Backlog W2 (0007): retired, never deleted; a slot carries its rack address.
+    code: Mapped[str | None] = mapped_column(Text)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    rack_id: Mapped[str | None] = mapped_column(Text)
+    level: Mapped[int | None] = mapped_column(SmallInteger)
+    bay: Mapped[int | None] = mapped_column(SmallInteger)
 
 
 class StockMove(Base, IdMixin):

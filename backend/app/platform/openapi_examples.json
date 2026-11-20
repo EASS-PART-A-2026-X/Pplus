@@ -243,6 +243,97 @@
       "version": 1
     }
   ],
+  "TransferIn": [
+    {
+      "lines": [
+        {
+          "item_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
+          "location_from_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70",
+          "location_to_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a71",
+          "qty": "1",
+          "uom_code": "pallet"
+        }
+      ],
+      "notes": "העברת משטח ממדף A-01 למדף B-02",
+      "occurred_at": "2026-11-10T09:00:00Z"
+    }
+  ],
+  "LocationIn": [
+    {
+      "code": "WH-2",
+      "name": "מחסן צפון"
+    }
+  ],
+  "LocationPatch": [
+    {
+      "name": "מחסן צפון (ישן)",
+      "is_active": false
+    }
+  ],
+  "LayoutPut": [
+    {
+      "plan": {
+        "assign": {
+          "a-01/1/1": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"
+        },
+        "depth": "24",
+        "docks": [
+          {
+            "id": "d1",
+            "label": "רמפה 1",
+            "x": "6"
+          }
+        ],
+        "fixtures": [
+          {
+            "id": "f1",
+            "kind": "pillar",
+            "label": null,
+            "locked": true,
+            "rot": 0,
+            "x": "10",
+            "z": "12"
+          },
+          {
+            "id": "f2",
+            "kind": "office",
+            "label": "משרד מחסן",
+            "locked": false,
+            "rot": 90,
+            "x": "36",
+            "z": "3"
+          }
+        ],
+        "racks": [
+          {
+            "bays": 6,
+            "code": "A-01",
+            "id": "a-01",
+            "kind": "rack",
+            "levels": 3,
+            "rot": 0,
+            "x": "8.5",
+            "z": "6",
+            "zone_id": "z1"
+          }
+        ],
+        "slot_capacity": "40",
+        "width": "40",
+        "zones": [
+          {
+            "color": "#4f7cac",
+            "d": "10",
+            "id": "z1",
+            "name": "אחסון",
+            "w": "20",
+            "x": "10",
+            "z": "6"
+          }
+        ]
+      },
+      "version": 0
+    }
+  ],
   "ProblemOut": [
     {
       "code": "validation.failed",

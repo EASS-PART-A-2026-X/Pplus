@@ -40,7 +40,7 @@ make seed                # tenant, admin user, locations, units, items, partners
 
 `make test` and `make restart-check` run through [`uv`](https://docs.astral.sh/uv/), so `uv` must be installed on the host even for the Docker path.
 
-Then open <http://localhost:8000/api/v1/docs> (Swagger UI) or check `curl http://localhost:8000/api/v1/health`.
+Then open <http://localhost:8005/api/v1/docs> (Swagger UI) or check `curl http://localhost:8005/api/v1/health`.
 
 ### Local (API on the host, database in Docker)
 
@@ -53,7 +53,7 @@ make install             # uv sync
 make db-up               # starts only the db container
 make migrate             # alembic upgrade head, as the owner role
 make seed-local          # seed as the runtime role (idempotent)
-make dev                 # uvicorn with reload on :8000
+make dev                 # uvicorn with reload on :8005
 ```
 
 ### Plain `docker build` + `docker run`
@@ -70,12 +70,12 @@ docker run -d --name pplus-db --network pplus-net \
 
 # API image and container
 docker build -t pplus-api ./backend
-docker run -d --name pplus-api --network pplus-net -p 8000:8000 \
+docker run -d --name pplus-api --network pplus-net -p 8005:8000 \
   -e DATABASE_URL=postgresql+asyncpg://pplus_app:change-me-app@pplus-db:5432/pplus \
   -e MIGRATION_DATABASE_URL=postgresql+asyncpg://pplus_migrator:change-me-migrator@pplus-db:5432/pplus \
   pplus-api
 
-curl http://localhost:8000/api/v1/health      # 200 {"status":"ok",...}
+curl http://localhost:8005/api/v1/health      # 200 {"status":"ok",...}
 docker exec pplus-api python -m app.seed      # optional: load the starter data
 ```
 
@@ -122,7 +122,7 @@ curl .../api/v1/items/<id>   # the record is still there
 Six calls, in order. They assume the stack from the quick start is running and seeded, and that `curl` and [`jq`](https://jqlang.github.io/jq/) are available (a Bash shell; on Windows use Git Bash). `POST` calls that create or post things need an `Idempotency-Key` header (any fresh UUID); a missing key returns `428`, repeating a key with the same body replays the stored response, repeating it with a different body returns `422`.
 
 ```bash
-API=http://localhost:8000/api/v1
+API=http://localhost:8005/api/v1
 uid() { python -c 'import uuid; print(uuid.uuid4())'; }
 CAT=$(curl -s "$API/categories" | jq -r '.items[0].id')
 SUP=$(curl -s "$API/suppliers" | jq -r '.items[0].id')

@@ -3,32 +3,44 @@ rebuild/checks (spec 7.4)."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import datetime
 from decimal import Decimal
 from typing import TYPE_CHECKING, Final, Literal
+from uuid import UUID
 
 from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 
 from app.modules.ledger import balances
-from app.modules.ledger.models import BalanceCheck
+from app.modules.ledger.models import BalanceCheck, Location
 from app.modules.ledger.ports import LockedDocument, PostingPort, TenantScoped
 from app.modules.ledger.rebuild import compute_drift
-from app.modules.ledger.repo import LedgerRepo, LocationRepo
-from app.modules.ledger.schemas import BalanceCheckOut, LocationOut
-from app.modules.ledger.types import LocationIndex, OriginalMove, PostResult
+from app.modules.ledger.repo import LedgerRepo, LocationQueries, LocationRepo
+from app.modules.ledger.schemas import (
+    BalanceCheckOut,
+    LocationFilters,
+    LocationIn,
+    LocationOut,
+    LocationPatch,
+)
+from app.modules.ledger.types import (
+    BalanceRow,
+    LocationIndex,
+    OriginalMove,
+    PostResult,
+    SlotAddress,
+)
 from app.modules.outbox.events import BalanceDrift, ItemLowStock
 from app.modules.outbox.service import OutboxService
 from app.platform.clock import utcnow
 from app.platform.db_errors import lock_not_available
-from app.platform.errors import Conflict
+from app.platform.errors import Conflict, NotFound, Unprocessable
+from app.platform.ids import uuid7
 from app.platform.messages import DEFAULT_LOCATIONS
 from app.platform.pagination import Page
 
 if TYPE_CHECKING:
-    from uuid import UUID
-
     from app.modules.identity.schemas import Actor
     from app.platform.db import UnitOfWork
 
@@ -48,9 +60,191 @@ class LocationService:
         await LocationRepo.insert_missing(uow.session, tenant_id, DEFAULT_LOCATIONS)
 
     @staticmethod
-    async def list(uow: UnitOfWork) -> Page[LocationOut]:
-        rows = await LocationRepo.list(uow.session)
+    async def list(uow: UnitOfWork, filters: LocationFilters | None = None) -> Page[LocationOut]:
+        """Active locations (default first); `include_retired` adds retired ones."""
+        f = filters or LocationFilters()
+        rows = await LocationQueries.list_filtered(uow.session, f.parent_id, f.include_retired)
         return Page(items=[LocationOut.model_validate(r) for r in rows])
+
+    @staticmethod
+    async def get(uow: UnitOfWork, location_id: UUID) -> LocationOut:
+        row = await LocationQueries.get(uow.session, location_id)
+        if row is None:
+            raise NotFound("location")
+        return LocationOut.model_validate(row)
+
+    @staticmethod
+    async def create(
+        uow: UnitOfWork,
+        actor: Actor,  # noqa: ARG004  # uniform mutating-service signature (D8)
+        data: LocationIn,
+    ) -> LocationOut:
+        """A new internal location (a warehouse when `parent_id` is null). The parent must be
+        an active internal location (locked so it cannot be retired meanwhile)."""
+        if data.parent_id is not None:
+            parent = await LocationQueries.get(uow.session, data.parent_id, for_update=True)
+            _assert_usable(parent, data.parent_id)
+        row = Location(
+            id=uuid7(),
+            tenant_id=_tenant(uow),
+            parent_id=data.parent_id,
+            kind="internal",
+            name=data.name,
+            code=data.code,
+        )
+        uow.session.add(row)
+        await uow.session.flush()
+        await uow.session.refresh(row)
+        return LocationOut.model_validate(row)
+
+    @staticmethod
+    async def patch(
+        uow: UnitOfWork,
+        actor: Actor,  # noqa: ARG004  # uniform mutating-service signature (D8)
+        location_id: UUID,
+        data: LocationPatch,
+    ) -> LocationOut:
+        """Rename / recode / retire / reactivate (backlog W2).
+
+        Default and system locations and rack slots (owned by their layout) -> 409
+        `location.protected`. Retiring takes the location and every active descendant with
+        it and is refused with 409 `location.not_empty` while any of them holds stock.
+        Reactivating needs an active parent.
+        """
+        row = await LocationQueries.get(uow.session, location_id, for_update=True)
+        if row is None:
+            raise NotFound("location")
+        if row.is_default or row.is_system or row.rack_id is not None:
+            raise Conflict("location.protected", detail=str(location_id))
+        fields = data.model_dump(exclude_unset=True)
+        if "name" in fields:
+            row.name = fields["name"]
+        if "code" in fields:
+            row.code = fields["code"]
+        active = fields.get("is_active")
+        if active is False and row.is_active:
+            await LocationService._retire_subtree(uow, row)
+        elif active is True and not row.is_active:
+            if row.parent_id is not None:
+                parent = await LocationQueries.get(uow.session, row.parent_id, for_update=True)
+                _assert_usable(parent, row.parent_id)
+            row.is_active = True
+            row.retired_at = None
+        await uow.session.flush()
+        await uow.session.refresh(row)
+        return LocationOut.model_validate(row)
+
+    @staticmethod
+    async def _retire_subtree(uow: UnitOfWork, root: Location) -> None:
+        ids = await LocationQueries.subtree_ids(uow.session, root.id)
+        rows = await LocationQueries.lock_many(uow.session, ids)
+        active = [r for r in rows if r.is_active]
+        _assert_empty(await LocationQueries.stocked(uow.session, [r.id for r in active]))
+        now = utcnow()
+        for r in active:
+            r.is_active = False
+            r.retired_at = now
+
+    @staticmethod
+    async def require_warehouse(
+        uow: UnitOfWork, location_id: UUID, *, for_update: bool
+    ) -> LocationOut:
+        """An active internal root location (backlog W8): 404 when missing, else 422
+        `location.not_warehouse`."""
+        row = await LocationQueries.get(uow.session, location_id, for_update=for_update)
+        if row is None:
+            raise NotFound("location")
+        if row.kind != "internal" or row.parent_id is not None or not row.is_active:
+            raise Unprocessable("location.not_warehouse", detail=str(location_id))
+        return LocationOut.model_validate(row)
+
+    @staticmethod
+    async def active_slots(uow: UnitOfWork, warehouse_id: UUID) -> dict[SlotAddress, UUID]:
+        """`{(rack_id, level, bay): location_id}` of the warehouse's active slots."""
+        rows = await LocationQueries.slots(uow.session, warehouse_id, for_update=False)
+        return {_address(r): r.id for r in rows if r.is_active}
+
+    @staticmethod
+    async def sync_slots(
+        uow: UnitOfWork, warehouse_id: UUID, wanted: Mapping[SlotAddress, str]
+    ) -> dict[SlotAddress, UUID]:
+        """Make the warehouse's active slots exactly `wanted` (`address -> code`).
+
+        New addresses become new `internal` child locations (name = code); a retired slot
+        whose address comes back is reactivated (same id, so its history continues); slots
+        no longer wanted are retired, refused with 409 `location.not_empty` while one holds
+        stock. Codes/names follow the rack code. The caller holds the warehouse row
+        `FOR UPDATE`; the slots are locked in id order. Returns the active slots.
+        """
+        rows = await LocationQueries.slots(uow.session, warehouse_id, for_update=True)
+        by_address = {_address(r): r for r in rows}
+        dropped = [r for a, r in by_address.items() if r.is_active and a not in wanted]
+        _assert_empty(await LocationQueries.stocked(uow.session, [r.id for r in dropped]))
+        now = utcnow()
+        for r in dropped:
+            r.is_active = False
+            r.retired_at = now
+        tenant_id = _tenant(uow)
+        out: dict[SlotAddress, UUID] = {}
+        for address, code in wanted.items():
+            found = by_address.get(address)
+            if found is None:
+                found = Location(
+                    id=uuid7(),
+                    tenant_id=tenant_id,
+                    parent_id=warehouse_id,
+                    kind="internal",
+                    name=code,
+                    code=code,
+                    rack_id=address.rack_id,
+                    level=address.level,
+                    bay=address.bay,
+                )
+                uow.session.add(found)
+            else:
+                if not found.is_active:
+                    found.is_active = True
+                    found.retired_at = None
+                if found.code != code:
+                    found.code = code
+                    found.name = code
+            out[address] = found.id
+        await uow.session.flush()
+        return out
+
+    @staticmethod
+    async def check_usable(
+        uow: UnitOfWork, ids: Iterable[UUID], *, internal_only: bool = True, lock: bool = False
+    ) -> None:
+        """Every id is an existing, active location (404 `not_found` / 422
+        `location.inactive`), internal unless `internal_only=False` (422
+        `location.not_internal`). `lock` takes `FOR SHARE` in id order, so a concurrent
+        retire waits for the posting (and the posting for the retire)."""
+        wanted = sorted(set(ids))
+        found = {r.id: r for r in await LocationQueries.lookup(uow.session, wanted, for_share=lock)}
+        for location_id in wanted:
+            r = found.get(location_id)
+            if r is None:
+                raise NotFound("location")
+            if internal_only and r.kind != "internal":
+                raise Unprocessable("location.not_internal", detail=str(location_id))
+            if not r.is_active:
+                raise Unprocessable("location.inactive", detail=str(location_id))
+
+    @staticmethod
+    async def balances(
+        uow: UnitOfWork, location_id: UUID, *, item_id: UUID | None, include_children: bool
+    ) -> Sequence[BalanceRow]:
+        """Non-zero on-hand per item and location at `location_id` (and, by default, at
+        every location below it), lots summed, base units (backlog W3)."""
+        if await LocationQueries.get(uow.session, location_id) is None:
+            raise NotFound("location")
+        ids = (
+            await LocationQueries.subtree_ids(uow.session, location_id)
+            if include_children
+            else [location_id]
+        )
+        return await LocationQueries.balances(uow.session, ids, item_id)
 
     @staticmethod
     async def index(uow: UnitOfWork) -> LocationIndex:
@@ -77,6 +271,44 @@ class LocationService:
             adjustment=adjustment,
             kind_of={r.id: r.kind for r in rows},
         )
+
+
+def _tenant(uow: UnitOfWork) -> UUID:
+    if uow.tenant_id is None:
+        msg = "this operation needs a UnitOfWork bound to a tenant"
+        raise RuntimeError(msg)
+    return uow.tenant_id
+
+
+def _address(row: Location) -> SlotAddress:
+    if row.rack_id is None or row.level is None or row.bay is None:  # pragma: no cover
+        msg = f"location {row.id} is not a slot"
+        raise RuntimeError(msg)
+    return SlotAddress(row.rack_id, row.level, row.bay)
+
+
+def _assert_usable(row: Location | None, location_id: UUID) -> None:
+    if row is None:
+        raise NotFound("location")
+    if row.kind != "internal":
+        raise Unprocessable("location.not_internal", detail=str(location_id))
+    if not row.is_active:
+        raise Unprocessable("location.inactive", detail=str(location_id))
+
+
+def _assert_empty(stocked: Mapping[UUID, list[UUID]]) -> None:
+    """409 `location.not_empty` naming the first stocked location and its items."""
+    if not stocked:
+        return
+    location_id = min(stocked)
+    raise Conflict(
+        "location.not_empty",
+        detail=str(location_id),
+        extra={
+            "location_id": str(location_id),
+            "item_ids": [str(i) for i in stocked[location_id]],
+        },
+    )
 
 
 class LedgerService:

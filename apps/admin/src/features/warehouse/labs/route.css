@@ -1,0 +1,37 @@
+/* Lab "route": numbered stop markers on the floor and their twins in the side panel. */
+
+.wh-route-stop {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 2px solid #fff;
+  border-radius: 999px;
+  background: var(--color-focus);
+  color: #fff;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  box-shadow: var(--shadow-float);
+  user-select: none;
+}
+.wh-route-dock {
+  background: var(--color-ink);
+  font-size: 11px;
+}
+
+.wh-route-num {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--color-focus);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+}

@@ -16,11 +16,12 @@ All commands below run from `backend/` unless stated otherwise.
 8. [OpenAPI](#openapi)
 9. [Restart and persistence procedure](#restart-and-persistence-procedure)
 10. [Admin endpoints](#admin-endpoints)
-11. [Configuration](#configuration)
-12. [Building the image](#building-the-image)
-13. [Project layout and conventions](#project-layout-and-conventions)
-14. [Operations notes](#operations-notes)
-15. [Troubleshooting](#troubleshooting)
+11. [Warehouse map endpoints](#warehouse-map-endpoints)
+12. [Configuration](#configuration)
+13. [Building the image](#building-the-image)
+14. [Project layout and conventions](#project-layout-and-conventions)
+15. [Operations notes](#operations-notes)
+16. [Troubleshooting](#troubleshooting)
 
 ## Prerequisites
 
@@ -65,13 +66,13 @@ Local process with only the database in Docker (set the URLs to `localhost` firs
 ```bash
 make db-up          # start the db service only
 make migrate
-make dev            # uvicorn --reload on http://localhost:8000
+make dev            # uvicorn --reload on http://localhost:8005
 make db-down        # stop the db service
 ```
 
-Interactive docs: <http://localhost:8000/api/v1/docs>. Health: `/api/v1/health` (liveness), `/api/v1/readyz` (database and migrations ready).
+Interactive docs: <http://localhost:8005/api/v1/docs>. Health: `/api/v1/health` (liveness), `/api/v1/readyz` (database and migrations ready).
 
-Without make: `uv run uvicorn app.main:app --reload --port 8000`, `docker compose -f ../compose.yaml --env-file .env up -d --build --wait api`.
+Without make: `uv run uvicorn app.main:app --reload --port 8005`, `docker compose -f ../compose.yaml --env-file .env up -d --build --wait api`.
 
 ## Database roles and migrations
 
@@ -159,10 +160,10 @@ Data lives in the Docker volume `pplus_pgdata`. Procedure:
 ```bash
 make up                 # db + api, migrations applied
 make seed               # tenant, admin user, locations, units, sample data
-curl -s -X POST localhost:8000/api/v1/items ...   # create a record (or use make restart-check)
+curl -s -X POST localhost:8005/api/v1/items ...   # create a record (or use make restart-check)
 make down               # containers stop; the volume pplus_pgdata survives
 make up
-curl -s localhost:8000/api/v1/items/<id>          # the record is still there
+curl -s localhost:8005/api/v1/items/<id>          # the record is still there
 ```
 
 `make restart-check` automates this: it creates an item, runs compose down and up, reads the item back and exits non-zero on any mismatch (prints `restart-check: OK <id>` on success). It needs `make up` and `make seed` first. Equivalent: `uv run python scripts/restart_check.py`.
@@ -177,7 +178,19 @@ Maintenance endpoints under `/api/v1/admin`. `POST /admin/ledger/rebuild` is key
 | --- | --- |
 | `POST /api/v1/admin/ledger/rebuild` | Recompute stock balances from the move ledger and record a balance check |
 | `GET /api/v1/admin/ledger/checks` | List recorded balance checks (paginated) |
-| `POST /api/v1/admin/idempotency/purge` | Delete the tenant's idempotency keys older than `IDEMPOTENCY_TTL_HOURS` (`make purge`; honours `BASE_URL`, default `http://localhost:8000`) |
+| `POST /api/v1/admin/idempotency/purge` | Delete the tenant's idempotency keys older than `IDEMPOTENCY_TTL_HOURS` (`make purge`; honours `BASE_URL`, default `http://localhost:8005`) |
+
+## Warehouse map endpoints
+
+Shared floor plans, rack slots as real locations, per-slot balances and transfers for the admin app's 3D map (backlog W1–W4, W7–W9; migration `0007`). All need the `locations` capability (`PATCH /api/v1/tenant/capabilities {"on":["locations"]}`); the full contract, field mapping from the UI `Layout` and error table are in [`docs/specs/warehouse-map-api.md`](../docs/specs/warehouse-map-api.md).
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/v1/locations` · `PATCH /api/v1/locations/{id}` | Create a warehouse (root) or area; rename, retire (`409 location.not_empty` while stocked), reactivate |
+| `GET /api/v1/warehouses` | Warehouses (active internal roots) with their layout version |
+| `GET` · `PUT /api/v1/warehouses/{location_id}/layout` | Floor plan with `version`; the PUT creates/retires the rack slots |
+| `GET /api/v1/stock/balances?location_id=` | On-hand per item × location under a warehouse/slot, one call |
+| `POST /api/v1/transfers` | Slot-to-slot move draft; post with `POST /api/v1/documents/{id}/post` |
 
 ## Configuration
 
@@ -214,11 +227,11 @@ Plain Docker, against a database that is already migrated (or leave `RUN_MIGRATI
 
 ```bash
 make build          # docker build -t pplus-api ./
-docker run --rm -d --name pplus-plain --network pplus_default -p 8000:8000 --env-file .env pplus-api
-curl -s localhost:8000/api/v1/readyz
+docker run --rm -d --name pplus-plain --network pplus_default -p 8005:8000 --env-file .env pplus-api
+curl -s localhost:8005/api/v1/readyz
 ```
 
-Port 8000 must be free: stop the compose api service first (`docker compose -f ../compose.yaml --env-file .env stop api`; keep the db container and network up), or map another host port (for example `-p 8001:8000`).
+Port 8005 must be free: stop the compose api service first (`docker compose -f ../compose.yaml --env-file .env stop api`; keep the db container and network up), or map another host port (for example `-p 8006:8000`).
 
 The container waits up to `DB_WAIT_TIMEOUT` seconds for the database, runs migrations when `RUN_MIGRATIONS=true`, then starts uvicorn as a non-root user.
 
@@ -275,7 +288,7 @@ tests/               unit/ and integration/
 | `/api/v1/readyz` returns 503 | The schema is not migrated or the database is unreachable: `make migrate`, check the URLs (`db` vs `localhost`) |
 | `backend/.env is missing` | `cp .env.example .env` |
 | Role `pplus_app` password rejected after editing `DATABASE_URL` | The role was created on first migrate with the old password. Recreate the local database: `make down-volumes`, then `make up` |
-| Port 5432 or 8000 already in use | Stop the other process or the other compose stack (`make down`) |
+| Port 5432 or 8005 already in use | Stop the other process or the other compose stack (`make down`) |
 | `stock.busy` (409) on a posting | Another transaction holds the same stock row; retry the request once |
 | Integration tests skipped | Start Docker, or set `TEST_DATABASE_URL` |
 | Tests refuse to truncate | The external database name lacks `test`; use a dedicated test database or set `TEST_DATABASE_ALLOW_TRUNCATE=1` |

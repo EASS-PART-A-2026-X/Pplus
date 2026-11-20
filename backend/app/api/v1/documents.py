@@ -5,9 +5,16 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Response
+from fastapi import APIRouter, Depends, Query, Response
 
-from app.api.deps import ActorDep, Idempotency, IdempotencyDep, TenantCtxDep, UowDep
+from app.api.deps import (
+    ActorDep,
+    Idempotency,
+    IdempotencyDep,
+    TenantCtxDep,
+    UowDep,
+    require_capability,
+)
 from app.api.v1.docs import KEYED, problems
 from app.modules.documents.schemas import (
     AdjustmentIn,
@@ -22,9 +29,11 @@ from app.modules.documents.schemas import (
     ReasonCode,
     ReceiptIn,
     ShipmentIn,
+    TransferIn,
     VersionIn,
 )
 from app.modules.documents.service import AdjustmentReasonService, DocumentService
+from app.modules.tenant.capabilities import Capability
 from app.platform.db import UnitOfWork
 from app.platform.pagination import Page, PageParams
 
@@ -159,6 +168,27 @@ async def create_adjustment(
     body: AdjustmentIn, uow: UowDep, actor: ActorDep, idem: IdempotencyDep
 ) -> Response:
     return await _created(uow, idem, await DocumentService.create(uow, actor, "adjustment", body))
+
+
+@router.post(
+    "/transfers",
+    status_code=201,
+    response_model=DocumentOut,
+    summary="Create a transfer draft",
+    description=(
+        "Creates a draft that moves stock between two internal locations (e.g. a pallet from "
+        "one rack slot to another). Each line names `location_from_id` and `location_to_id` "
+        "(distinct, active, internal); posting it (`POST /documents/{id}/post`) writes the "
+        "ledger moves and checks stock at the source. Needs the `locations` capability "
+        "(404 `capability.off` otherwise). Requires `Idempotency-Key`."
+    ),
+    responses=problems(*KEYED, 404),
+    dependencies=[Depends(require_capability(Capability.locations))],
+)
+async def create_transfer(
+    body: TransferIn, uow: UowDep, actor: ActorDep, idem: IdempotencyDep
+) -> Response:
+    return await _created(uow, idem, await DocumentService.create(uow, actor, "transfer", body))
 
 
 @router.get(

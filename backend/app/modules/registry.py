@@ -16,4 +16,5 @@ import app.modules.identity.models
 import app.modules.ledger.models
 import app.modules.outbox.models
 import app.modules.partners.models
-import app.modules.tenant.models  # noqa: F401  # imported for its side effect only
+import app.modules.tenant.models
+import app.modules.warehouse.models  # noqa: F401  # imported for its side effect only

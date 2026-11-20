@@ -21,6 +21,11 @@ TAGS_METADATA: Final[list[dict[str, str]]] = [
     },
     {"name": "ledger", "description": "Locations and stock-ledger reads."},
     {"name": "lots", "description": "Lot tracking (needs the `lots` capability)."},
+    {
+        "name": "warehouse",
+        "description": "Warehouse floor plans, rack slots and per-location stock "
+        "(needs the `locations` capability).",
+    },
     {"name": "admin", "description": "Ledger rebuild/compare and idempotency housekeeping."},
 ]
 

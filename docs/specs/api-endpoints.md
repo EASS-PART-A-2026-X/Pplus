@@ -209,7 +209,14 @@ Apply to every document kind unless the kind's own section says otherwise.
 
 | Method | Path | Auth | Purpose | Rel |
 | --- | --- | --- | --- | --- |
-| GET | `/locations` | Owner | Default and system locations | R1 |
+| GET | `/locations` | Owner | Default, system and internal locations (`parent_id`, `include_retired` filters) | R1 |
+| GET · POST · PATCH | `/locations[/{id}]` | Owner | Warehouses/areas: create, rename, retire (refused while stocked), reactivate — `locations` capability | R2 |
+| GET | `/warehouses` · `/warehouses/{id}/layout` | Owner | Warehouses and their floor plan (warehouse map) — `locations` capability | R2 |
+| PUT | `/warehouses/{id}/layout` **v** | Owner | Save the floor plan; creates/retires rack-slot locations | R2 |
+| GET | `/stock/balances` | Owner | On-hand per item × location under a location, one call | R2 |
+| POST | `/transfers` | Owner | Internal → internal move document (slot to slot) | R2 |
+
+Contract details for the warehouse map rows: `docs/specs/warehouse-map-api.md`.
 | GET | `/moves` | Owner | The ledger. Filters: `item_id`, `document_id`, `document_kind`, `user_id`, `location_id`, `occurred_from/to` | R1 |
 | GET | `/moves.csv` | Owner | Export with the same filters | R2 |
 | POST | `/admin/ledger/rebuild` | Admin | Rebuild balances from the ledger and report drift; never auto-corrects | R1 |

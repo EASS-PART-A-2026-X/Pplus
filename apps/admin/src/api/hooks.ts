@@ -1,0 +1,309 @@
+import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { factorFromStat } from '@/lib/stock';
+import { useMemo } from 'react';
+import {
+  api,
+  unwrap,
+  unwrapWithTotal,
+  type Audit,
+  type BalanceCheck,
+  type Category,
+  type Customer,
+  type Doc,
+  type DocKind,
+  type DocStatus,
+  type DocSummary,
+  type Explain,
+  type Item,
+  type ItemFull,
+  type Location,
+  type Move,
+  type Reason,
+  type Shape,
+  type Supplier,
+  type Uom,
+} from './client';
+
+type Page<T> = { items: T[]; next_cursor?: string | null };
+
+/** Follows cursors until the list is complete (bounded): for small reference lists. */
+async function all<T>(fetchPage: (cursor?: string) => Promise<Page<T>>, maxPages = 25): Promise<T[]> {
+  const out: T[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < maxPages; i++) {
+    const page = await fetchPage(cursor);
+    out.push(...page.items);
+    if (!page.next_cursor) break;
+    cursor = page.next_cursor;
+  }
+  return out;
+}
+
+const STATIC = { staleTime: 5 * 60_000 };
+
+export const qk = {
+  shape: ['tenant', 'shape'] as const,
+  items: ['items'] as const,
+  item: (id: string) => ['items', id] as const,
+  explain: (id: string) => ['items', id, 'explain'] as const,
+  docs: ['documents'] as const,
+  doc: (id: string) => ['documents', id] as const,
+  moves: ['moves'] as const,
+  customers: ['customers'] as const,
+  suppliers: ['suppliers'] as const,
+};
+
+/* ── tenant & reference data ─────────────────────────────────────────── */
+
+export const useShape = () =>
+  useQuery({ queryKey: qk.shape, queryFn: () => unwrap(api.GET('/api/v1/tenant/shape')) as Promise<Shape>, ...STATIC });
+
+export const useCapabilities = () =>
+  useQuery({ queryKey: ['tenant', 'capabilities'], queryFn: () => unwrap(api.GET('/api/v1/tenant/capabilities')) });
+
+export const useUoms = () =>
+  useQuery({
+    queryKey: ['uoms'],
+    queryFn: async () => (await unwrap(api.GET('/api/v1/uoms'))).items as Uom[],
+    ...STATIC,
+  });
+
+export const useCategories = () =>
+  useQuery({
+    queryKey: ['categories'],
+    queryFn: async () => (await unwrap(api.GET('/api/v1/categories'))).items as Category[],
+    ...STATIC,
+  });
+
+export const useLocations = () =>
+  useQuery({
+    queryKey: ['locations'],
+    queryFn: async () => (await unwrap(api.GET('/api/v1/locations'))).items as Location[],
+    ...STATIC,
+  });
+
+export const useReasons = () =>
+  useQuery({
+    queryKey: ['adjustment-reasons'],
+    queryFn: async () => (await unwrap(api.GET('/api/v1/adjustment-reasons'))).items as Reason[],
+    ...STATIC,
+  });
+
+export const useCustomers = () =>
+  useQuery({
+    queryKey: qk.customers,
+    queryFn: () =>
+      all<Customer>((cursor) => unwrap(api.GET('/api/v1/customers', { params: { query: { cursor, limit: 200 } } }))),
+  });
+
+export const useSuppliers = () =>
+  useQuery({
+    queryKey: qk.suppliers,
+    queryFn: () =>
+      all<Supplier>((cursor) => unwrap(api.GET('/api/v1/suppliers', { params: { query: { cursor, limit: 200 } } }))),
+  });
+
+/** Lookup maps for rendering ids as names. */
+export function useLookups() {
+  const customers = useCustomers().data;
+  const suppliers = useSuppliers().data;
+  const locations = useLocations().data;
+  const categories = useCategories().data;
+  const reasons = useReasons().data;
+  return useMemo(() => {
+    const partner = new Map<string, string>();
+    customers?.forEach((c) => partner.set(c.id, c.name));
+    suppliers?.forEach((s) => partner.set(s.id, s.name));
+    const internal = new Set(locations?.filter((l) => l.kind === 'internal').map((l) => l.id));
+    return {
+      partner,
+      location: new Map(locations?.map((l) => [l.id, l] as const)),
+      internal,
+      category: new Map(categories?.map((c) => [c.id, c] as const)),
+      reason: new Map(reasons?.map((r) => [r.code, r] as const)),
+      ready: Boolean(locations),
+    };
+  }, [customers, suppliers, locations, categories, reasons]);
+}
+
+/* ── items ───────────────────────────────────────────────────────────── */
+
+export type ItemFilters = {
+  q?: string;
+  category_id?: string;
+  below_reorder_point?: boolean;
+  is_published?: boolean;
+};
+
+export const useItems = (filters: ItemFilters) =>
+  useQuery({
+    queryKey: [...qk.items, 'list', filters],
+    queryFn: async () => {
+      const { data, total } = await unwrapWithTotal(
+        api.GET('/api/v1/items', { params: { query: { ...filters, limit: 200 } } }),
+      );
+      return { items: data.items as Item[], total: total ?? data.items.length };
+    },
+    placeholderData: keepPreviousData,
+  });
+
+/** Every active item (the catalog is tens to hundreds of rows). */
+export const useAllItems = () =>
+  useQuery({
+    queryKey: [...qk.items, 'all'],
+    queryFn: () =>
+      all<Item>((cursor) => unwrap(api.GET('/api/v1/items', { params: { query: { cursor, limit: 200 } } }))),
+  });
+
+export const useItem = (id: string | undefined) =>
+  useQuery({
+    queryKey: qk.item(id ?? ''),
+    enabled: Boolean(id),
+    queryFn: () => unwrap(api.GET('/api/v1/items/{item_id}', { params: { path: { item_id: id! } } })) as Promise<ItemFull>,
+  });
+
+export const useExplain = (id: string | undefined) =>
+  useQuery({
+    queryKey: qk.explain(id ?? ''),
+    enabled: Boolean(id),
+    queryFn: () =>
+      unwrap(api.GET('/api/v1/items/{item_id}/explain', { params: { path: { item_id: id! } } })) as Promise<Explain>,
+  });
+
+/* ── moves ───────────────────────────────────────────────────────────── */
+
+export type MoveFilters = {
+  item_id?: string;
+  document_kind?: DocKind;
+  occurred_from?: string;
+  occurred_to?: string;
+};
+
+export const useMoves = (filters: MoveFilters) =>
+  useInfiniteQuery({
+    queryKey: [...qk.moves, 'list', filters],
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }) =>
+      (await unwrap(
+        api.GET('/api/v1/moves', { params: { query: { ...filters, cursor: pageParam, limit: 100 } } }),
+      )) as Page<Move>,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  });
+
+/** Every move since `days` ago — the input for coverage, flow and stock-over-time views. */
+export const useRecentMoves = (days: number, itemId?: string, enabled = true) =>
+  useQuery({
+    queryKey: [...qk.moves, 'recent', days, itemId ?? 'all'],
+    enabled,
+    queryFn: () => {
+      const from = new Date(Date.now() - days * 86_400_000).toISOString();
+      return all<Move>(
+        (cursor) =>
+          unwrap(
+            api.GET('/api/v1/moves', {
+              params: { query: { occurred_from: from, item_id: itemId, cursor, limit: 200 } },
+            }),
+          ),
+        40,
+      );
+    },
+    staleTime: 60_000,
+  });
+
+/* ── documents ───────────────────────────────────────────────────────── */
+
+export type DocFilters = { kind?: DocKind; status?: DocStatus; partner_id?: string; item_id?: string };
+
+export const useDocuments = (filters: DocFilters, enabled = true) =>
+  useInfiniteQuery({
+    queryKey: [...qk.docs, 'list', filters],
+    enabled,
+    initialPageParam: undefined as string | undefined,
+    queryFn: async ({ pageParam }) =>
+      (await unwrap(
+        api.GET('/api/v1/documents', { params: { query: { ...filters, cursor: pageParam, limit: 100 } } }),
+      )) as Page<DocSummary>,
+    getNextPageParam: (last) => last.next_cursor ?? undefined,
+  });
+
+export const useDocument = (id: string | undefined) =>
+  useQuery({
+    queryKey: qk.doc(id ?? ''),
+    enabled: Boolean(id),
+    queryFn: () =>
+      unwrap(api.GET('/api/v1/documents/{document_id}', { params: { path: { document_id: id! } } })) as Promise<Doc>,
+  });
+
+/* ── audit & admin ───────────────────────────────────────────────────── */
+
+export const useAudit = (entity: Audit['entity'], id: string | undefined) =>
+  useQuery({
+    queryKey: ['audit', entity, id],
+    enabled: Boolean(id),
+    queryFn: async () =>
+      (await unwrap(api.GET('/api/v1/audit', { params: { query: { entity, entity_id: id!, limit: 100 } } })))
+        .items as Audit[],
+  });
+
+export const useBalanceChecks = () =>
+  useQuery({
+    queryKey: ['ledger-checks'],
+    queryFn: async () => (await unwrap(api.GET('/api/v1/admin/ledger/checks'))).items as BalanceCheck[],
+  });
+
+/** After any posting, everything that shows stock is stale. */
+export function useInvalidateStock() {
+  const qc = useQueryClient();
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: qk.items }),
+      qc.invalidateQueries({ queryKey: qk.moves }),
+      qc.invalidateQueries({ queryKey: qk.docs }),
+    ]);
+}
+
+/**
+ * Base → display-unit factor per item. Read off the item's stat when it holds stock; otherwise
+ * from its unit tree (fetched only for those items, cached). Needed to show reorder points,
+ * which the API keeps in base units, in the unit the owners count in.
+ */
+export function useDisplayFactors(items: Item[] | undefined) {
+  const missing = useMemo(
+    () => (items ?? []).filter((it) => factorFromStat(it) === null).map((it) => it.id),
+    [items],
+  );
+  const units = useQueries({
+    queries: missing.map((id) => ({
+      queryKey: ['items', id, 'units'],
+      queryFn: () => unwrap(api.GET('/api/v1/items/{item_id}/units', { params: { path: { item_id: id } } })),
+      staleTime: 5 * 60_000,
+    })),
+  });
+  const unitsKey = units.map((u) => u.dataUpdatedAt).join(',');
+  return useMemo(() => {
+    const out = new Map<string, number>();
+    (items ?? []).forEach((it) => {
+      const f = factorFromStat(it);
+      if (f !== null) out.set(it.id, f);
+    });
+    missing.forEach((id, i) => {
+      const it = items!.find((x) => x.id === id)!;
+      const tree = (units[i]?.data ?? []) as { uom_code: string; factor_to_base: string }[];
+      const node = tree.find((u) => u.uom_code === it.display_uom_code);
+      out.set(id, node ? Number(node.factor_to_base) : 1);
+    });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, missing, unitsKey]);
+}
+
+/** Document summaries by id (newest ~2,000), to name the partner behind a move. */
+export function useDocIndex() {
+  const q = useQuery({
+    queryKey: [...qk.docs, 'index'],
+    queryFn: () =>
+      all<DocSummary>((cursor) => unwrap(api.GET('/api/v1/documents', { params: { query: { cursor, limit: 200 } } })), 10),
+    staleTime: 60_000,
+  });
+  return useMemo(() => new Map((q.data ?? []).map((d) => [d.id, d] as const)), [q.data]);
+}

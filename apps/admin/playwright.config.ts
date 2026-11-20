@@ -1,0 +1,51 @@
+import { defineConfig, devices } from '@playwright/test';
+
+/*
+ * E2E suite for the admin app. The API is a stateful in-memory mock (e2e/mock), routed inside
+ * the browser, so the suite needs no backend, database or network.
+ *
+ * Browser: the system Microsoft Edge by default (`channel: 'msedge'`), so nothing is downloaded
+ * from the public Playwright CDN. Override with PW_CHANNEL=chrome, or PW_CHANNEL=none to use a
+ * Playwright-managed Chromium (CI images that ship one).
+ */
+const channel = process.env.PW_CHANNEL === 'none' ? undefined : (process.env.PW_CHANNEL ?? 'msedge');
+const PORT = Number(process.env.PW_PORT ?? 4317);
+
+export default defineConfig({
+  testDir: './e2e',
+  fullyParallel: true,
+  forbidOnly: !!process.env.CI,
+  retries: process.env.CI ? 1 : 0,
+  workers: process.env.CI ? 2 : undefined,
+  timeout: 30_000,
+  expect: { timeout: 7_000 },
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
+  use: {
+    baseURL: `http://localhost:${PORT}`,
+    locale: 'he-IL',
+    timezoneId: 'Asia/Jerusalem',
+    trace: 'retain-on-failure',
+    screenshot: 'only-on-failure',
+    acceptDownloads: true,
+  },
+  projects: [
+    { name: 'unit', testMatch: /unit\/.*\.spec\.ts/ },
+    {
+      name: 'desktop',
+      testMatch: /specs\/(?!mobile).*\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'], channel, viewport: { width: 1600, height: 1000 } },
+    },
+    {
+      name: 'mobile',
+      testMatch: /specs\/mobile\.spec\.ts/,
+      use: { ...devices['Pixel 7'], channel, defaultBrowserType: 'chromium' },
+    },
+  ],
+  webServer: {
+    // Vite's /api proxy is never reached: every API call is answered by the mock first.
+    command: `npx vite --port ${PORT} --strictPort`,
+    url: `http://localhost:${PORT}`,
+    reuseExistingServer: !process.env.CI,
+    timeout: 60_000,
+  },
+});

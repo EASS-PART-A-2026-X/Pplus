@@ -38,10 +38,13 @@ from app.modules.documents.schemas import (
     ShipmentIn,
     ShipmentOut,
     StockMoveOut,
+    TransferIn,
+    TransferLineIn,
+    TransferOut,
     VersionIn,
 )
 from app.modules.documents.types import PlanDocument, PlanLine, PostableDoc
-from app.modules.ledger.service import LedgerService
+from app.modules.ledger.service import LedgerService, LocationService
 from app.modules.outbox.events import DocumentPosted, DocumentReversed
 from app.modules.outbox.service import OutboxService
 from app.modules.partners.service import CustomerService, SupplierService
@@ -163,6 +166,7 @@ _PARTNER_KIND: Final[Mapping[str, str]] = {
     "receipt": "supplier",
     "shipment": "customer",
     "adjustment": "none",
+    "transfer": "none",
 }
 # Header columns a PATCH may change; also what the audit diff records.
 _HEADER_FIELDS: Final = ("partner_id", "external_ref", "occurred_at", "notes", "reason_code")
@@ -171,9 +175,18 @@ _FORBIDDEN_BY_KIND: Final[Mapping[str, frozenset[str]]] = {
     "receipt": frozenset({"reason_code"}),
     "shipment": frozenset({"reason_code"}),
     "adjustment": frozenset({"partner_id", "external_ref"}),
+    "transfer": frozenset({"partner_id", "external_ref", "reason_code"}),
+}
+# Line locations a kind does not take (backlog W4): a receipt only puts away, a shipment
+# only picks, an adjustment uses the default location.
+_LINE_LOCATIONS_FORBIDDEN: Final[Mapping[str, tuple[str, ...]]] = {
+    "receipt": ("location_from_id",),
+    "shipment": ("location_to_id",),
+    "adjustment": ("location_from_id", "location_to_id"),
+    "transfer": (),
 }
 
-AnyLineIn = LineIn | AdjustmentLineIn | PatchLineIn
+AnyLineIn = LineIn | AdjustmentLineIn | PatchLineIn | TransferLineIn
 
 
 @dataclass(frozen=True)
@@ -184,6 +197,8 @@ class _NewLine:
     expected_qty_base: Decimal | None
     weight_kg: Decimal | None
     note: str | None
+    location_from_id: UUID | None
+    location_to_id: UUID | None
 
 
 def _error(loc: list[str | int], code: str, message_en: str) -> ErrorItem:
@@ -202,20 +217,43 @@ def _decimal_places(value: Decimal) -> int:
 
 
 def _shape_errors(kind: str, i: int, line: AnyLineIn) -> list[ErrorItem]:
-    """Sign rules per kind (receipt/shipment `> 0`, adjustment `!= 0`) and the fields an
-    adjustment line does not take; patch lines are signed, so this is the only qty check."""
+    """Sign rules per kind (receipt/shipment/transfer `> 0`, adjustment `!= 0`), the fields
+    a kind's line does not take, and a transfer line's two distinct locations; patch lines
+    are signed and untyped, so this is their only check."""
     loc: list[str | int] = ["body", "lines", i]
-    if kind != "adjustment":
-        if line.qty <= 0:
-            return [_error([*loc, "qty"], "greater_than", "qty must be greater than 0")]
-        return []
-    errors = [
-        _error([*loc, f], "extra_forbidden", "not valid on adjustments")
-        for f in ("expected_qty", "weight_kg")
+    errors: list[ErrorItem] = []
+    if kind == "adjustment":
+        if line.qty == 0:
+            errors.append(_error([*loc, "qty"], "not_equal", "qty must not be 0"))
+    elif line.qty <= 0:
+        errors.append(_error([*loc, "qty"], "greater_than", "qty must be greater than 0"))
+    if kind in {"adjustment", "transfer"}:
+        errors += [
+            _error([*loc, f], "extra_forbidden", f"not valid on a {kind}")
+            for f in ("expected_qty", "weight_kg")
+            if getattr(line, f, None) is not None
+        ]
+    errors += [
+        _error([*loc, f], "extra_forbidden", f"not valid on a {kind}")
+        for f in _LINE_LOCATIONS_FORBIDDEN[kind]
         if getattr(line, f, None) is not None
     ]
-    if line.qty == 0:
-        errors.insert(0, _error([*loc, "qty"], "not_equal", "qty must not be 0"))
+    if kind == "transfer":
+        frm = getattr(line, "location_from_id", None)
+        to = getattr(line, "location_to_id", None)
+        errors += [
+            _error([*loc, f], "missing", "a transfer line needs both locations")
+            for f, v in (("location_from_id", frm), ("location_to_id", to))
+            if v is None
+        ]
+        if frm is not None and frm == to:
+            errors.append(
+                _error(
+                    [*loc, "location_to_id"],
+                    "not_equal",
+                    "location_to_id must differ from location_from_id",
+                )
+            )
     return errors
 
 
@@ -236,6 +274,17 @@ def _fk_problem(exc: IntegrityError) -> AppError | None:
         if isinstance(name, str) and name in _FK_PROBLEMS:
             return _FK_PROBLEMS[name]()
     return None
+
+
+def _line_locations(lines: Sequence[object]) -> set[UUID]:
+    """Every location named on the lines (request lines or stored `DocumentLine`s)."""
+    found: set[UUID] = set()
+    for ln in lines:
+        for field in ("location_from_id", "location_to_id"):
+            value = getattr(ln, field, None)
+            if value is not None:
+                found.add(value)
+    return found
 
 
 def _header(row: Document) -> dict[str, object]:
@@ -265,6 +314,8 @@ def _line_out(line: DocumentLine, moves: list[StockMoveOut]) -> LineOut:
             "expected_qty_base": line.expected_qty_base,
             "weight_kg": line.weight_kg,
             "note": line.note,
+            "location_from_id": line.location_from_id,
+            "location_to_id": line.location_to_id,
             "moves": moves,
         }
     )
@@ -300,6 +351,8 @@ def _document_out(
         return ReceiptOut.model_validate({**data, "supplier_id": doc.partner_id})
     if doc.kind == "shipment":
         return ShipmentOut.model_validate({**data, "customer_id": doc.partner_id})
+    if doc.kind == "transfer":
+        return TransferOut.model_validate(data)
     return AdjustmentOut.model_validate({**data, "reason_code": doc.reason_code})
 
 
@@ -354,6 +407,8 @@ class DocumentService:
         active = await ItemService.active_flags(uow, item_ids)
         factors = await ItemService.factors_for(uow, item_ids)
         uoms = await ItemService.uom_info(uow, {ln.uom_code for ln in lines})
+        # Slots / warehouses named on lines (backlog W4); re-checked under lock at post.
+        await LocationService.check_usable(uow, _line_locations(lines))
 
         built: list[_NewLine] = []
         precision_errors: list[ErrorItem] = []
@@ -385,6 +440,8 @@ class DocumentService:
                     expected_qty_base=None if expected is None else to_base(expected, factor),
                     weight_kg=getattr(ln, "weight_kg", None),
                     note=ln.note,
+                    location_from_id=getattr(ln, "location_from_id", None),
+                    location_to_id=getattr(ln, "location_to_id", None),
                 )
             )
         if precision_errors:
@@ -454,6 +511,8 @@ class DocumentService:
                 expected_qty_base=ln.expected_qty_base,
                 weight_kg=ln.weight_kg,
                 note=ln.note,
+                location_from_id=ln.location_from_id,
+                location_to_id=ln.location_to_id,
             )
             for n, ln in enumerate(lines, start=1)
         ]
@@ -534,6 +593,8 @@ class DocumentService:
             partner_id, external_ref = data.customer_id, data.external_ref
         elif isinstance(data, AdjustmentIn) and kind == "adjustment":
             reason_code = data.reason_code
+        elif isinstance(data, TransferIn) and kind == "transfer":
+            pass
         else:  # pragma: no cover - routes always pass a matching pair
             msg = f"body {type(data).__name__} does not match kind {kind}"
             raise TypeError(msg)
@@ -800,6 +861,8 @@ class DocumentService:
                 expected_qty_base=ln.expected_qty_base,
                 weight_kg=ln.weight_kg,
                 note=ln.note,
+                location_from_id=ln.location_from_id,
+                location_to_id=ln.location_to_id,
             )
             for ln in orig_lines
         )
@@ -881,6 +944,14 @@ async def _reversal_snapshot(uow: UnitOfWork, doc: PostingDoc) -> PlanDocument:
         msg = f"reversal {row.id} has no ref_document_id"
         raise RuntimeError(msg)
     originals = tuple(await LedgerService.moves_for_document(uow, row.ref_document_id))
+    # The mirror puts stock back where it came from: those locations must still be active
+    # (system counterparties always are), locked FOR SHARE like any posting's locations.
+    await LocationService.check_usable(
+        uow,
+        {m.location_from_id for m in originals} | {m.location_to_id for m in originals},
+        internal_only=False,
+        lock=True,
+    )
     if len(originals) != len(doc.lines):  # pragma: no cover - one move per line (stamp_lines)
         msg = f"reversal {row.id}: {len(doc.lines)} lines but {len(originals)} original moves"
         raise RuntimeError(msg)
@@ -944,6 +1015,9 @@ class DocumentPostingPort:
         moves instead (D11)."""
         if doc.row.source == "reversal":
             return await _reversal_snapshot(uow, doc)
+        # FOR SHARE in id order: a concurrent retire / layout PUT waits for this posting
+        # (or this posting sees the slot retired), so stock never lands in a retired slot.
+        await LocationService.check_usable(uow, _line_locations(doc.lines), lock=True)
         factors = await ItemService.factors_for(uow, {ln.item_id for ln in doc.lines})
         plan_lines: list[PlanLine] = []
         for ln in doc.lines:
@@ -957,6 +1031,8 @@ class DocumentPostingPort:
                     qty=ln.qty,
                     uom_code=ln.uom_code,
                     factor_to_base=factor,
+                    location_from_id=ln.location_from_id,
+                    location_to_id=ln.location_to_id,
                 )
             )
         row = doc.row

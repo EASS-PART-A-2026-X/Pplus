@@ -109,6 +109,7 @@ modules = [
     "app.modules.audit.models",
     "app.modules.outbox.models",
     "app.modules.idempotency.models",
+    "app.modules.warehouse.models",
 ]
 
 # Guards D10/R39: the ledger imports no business module (outbox/audit/identity.schemas OK).

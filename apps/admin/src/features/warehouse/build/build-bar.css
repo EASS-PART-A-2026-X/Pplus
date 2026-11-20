@@ -1,0 +1,315 @@
+/* Build bar (build/build-bar.tsx): the catalog at the bottom of the map stage in edit mode, and the
+   status chip that follows the placement ghost. Tokens from docs/design/00-design-system.md §2. */
+
+/* Takes the legend's place in the bottom row: fills the space beside the zoom buttons and centres the bar. */
+.bb-wrap {
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  justify-content: center;
+  container-type: inline-size;
+}
+.bb {
+  position: relative;
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px;
+  pointer-events: auto;
+}
+
+.bb-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.bb-tools,
+.bb-tabs {
+  display: flex;
+  gap: 2px;
+}
+.bb-sep {
+  width: 1px;
+  height: 24px;
+  margin-inline: 4px;
+  background: var(--color-line);
+}
+
+.bb-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-s);
+  color: var(--color-ink-2);
+  transition:
+    background-color 120ms var(--ease-std),
+    color 120ms var(--ease-std);
+}
+.bb-tool:hover {
+  background: var(--color-mist);
+  color: var(--color-ink);
+}
+.bb-tool[aria-pressed='true'] {
+  background: var(--color-ink);
+  color: #fff;
+}
+
+.bb-tab {
+  position: relative;
+  height: 36px;
+  padding-inline: 12px;
+  border-radius: var(--radius-s);
+  color: var(--color-ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color 120ms var(--ease-std),
+    color 120ms var(--ease-std);
+}
+.bb-tab:hover {
+  background: var(--color-mist);
+  color: var(--color-ink);
+}
+.bb-tab[aria-expanded='true'] {
+  background: var(--color-mist);
+  color: var(--color-ink);
+  font-weight: 600;
+}
+/* The tab whose card is the active tool carries a small green mark. */
+.bb-tab[data-has-tool]::after {
+  content: '';
+  position: absolute;
+  bottom: 5px;
+  inset-inline-start: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--color-bag);
+  transform: translateX(50%);
+}
+
+.bb-hint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-inline-start: 8px;
+  padding-inline: 4px 8px;
+  color: var(--color-ink-2);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.bb-hint-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+@container (max-width: 700px) {
+  .bb-hint {
+    display: none;
+  }
+}
+/* Narrow stage (a laptop with the side panel open): tighter tools and tabs so the row still fits. */
+@container (max-width: 420px) {
+  .bb-row {
+    gap: 2px;
+  }
+  .bb-tool {
+    width: 32px;
+  }
+  .bb-tab {
+    padding-inline: 7px;
+    font-size: 13px;
+  }
+  .bb-sep {
+    margin-inline: 2px;
+  }
+}
+
+/* The catalog: a card strip floating above the row (so opening it never moves the row under the
+   pointer), centred on the bar and never wider than the space beside the zoom buttons. */
+.bb-tray {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  width: max-content;
+  max-width: 100cqw;
+  padding: 6px;
+  transform: translateX(-50%);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  animation: bb-rise 160ms var(--ease-std);
+}
+.bb-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.bb-group + .bb-group {
+  padding-inline-start: 6px;
+  border-inline-start: 1px solid var(--color-line);
+}
+.bb-group-name {
+  padding-inline: 4px;
+  color: var(--color-ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.bb-group-cards {
+  display: flex;
+  gap: 4px;
+}
+.bb-tray-note {
+  align-self: center;
+  max-width: 220px;
+  padding-inline: 8px;
+  color: var(--color-ink-2);
+  font-size: 13px;
+}
+
+.bb-card {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  min-width: 80px;
+  height: 76px;
+  padding: 6px 8px 5px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-s);
+  color: var(--color-ink);
+  transition:
+    background-color 120ms var(--ease-std),
+    border-color 120ms var(--ease-std);
+}
+.bb-card:hover {
+  background: var(--color-mist);
+}
+.bb-card[aria-pressed='true'] {
+  border-color: var(--color-bag);
+  background: var(--color-bag-tint);
+}
+.bb-card-icon {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  color: var(--color-ink-2);
+}
+.bb-card[aria-pressed='true'] .bb-card-icon {
+  color: var(--color-bag);
+}
+.bb-card-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bb-card-size {
+  color: var(--color-ink-3);
+  font-size: 11px;
+  line-height: 1.2;
+}
+
+/* Rack glyph: a front elevation in the card. */
+.bb-glyph {
+  overflow: visible;
+}
+.bb-g-box {
+  fill: #c9a47c;
+  opacity: 0.55;
+}
+.bb-g-beam {
+  stroke: var(--color-ink-2);
+  stroke-width: 1.1;
+}
+.bb-g-post {
+  stroke: var(--color-ink);
+  stroke-width: 1.6;
+}
+.bb-g-floor {
+  stroke: var(--color-line-strong);
+  stroke-width: 1;
+}
+.bb-card[aria-pressed='true'] .bb-g-box {
+  fill: var(--color-bag);
+  opacity: 0.35;
+}
+
+/* Status chip by the cursor while placing. Positioned by the scene extension. */
+.bb-chip {
+  position: absolute;
+  z-index: 30;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  max-width: 300px;
+  padding: 4px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-s);
+  background: rgb(255 255 255 / 0.96);
+  box-shadow: var(--shadow-float);
+  color: var(--color-bag);
+  direction: rtl;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.bb-chip::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.bb-chip[data-tone='warn'] {
+  color: var(--color-signal);
+}
+.bb-chip[data-tone='bad'] {
+  color: var(--color-danger);
+}
+.bb-chip.is-hidden {
+  display: none;
+}
+.bb-chip-in {
+  display: inline-block;
+}
+.bb-chip-in.is-shake {
+  animation: bb-shake 260ms var(--ease-std);
+}
+
+@keyframes bb-rise {
+  from {
+    opacity: 0;
+    translate: 0 4px;
+  }
+}
+@keyframes bb-shake {
+  25% {
+    transform: translateX(-3px);
+  }
+  75% {
+    transform: translateX(3px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bb-tray,
+  .bb-chip-in.is-shake {
+    animation: none;
+  }
+}

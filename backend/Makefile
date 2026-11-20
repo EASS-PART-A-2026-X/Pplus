@@ -1,7 +1,7 @@
 # Pplus backend Makefile. Recipes are POSIX sh (Git-Bash on Windows, /bin/sh on Linux).
 # Targets whose phase has not arrived exit 1 with a message.
 .DEFAULT_GOAL := help
-BASE_URL ?= http://localhost:8000
+BASE_URL ?= http://localhost:8005
 .PHONY: help install lock dev env-check db-up db-down migrate migration seed seed-local lint type lint-imports coverage-gate test test-fast check	openapi-snapshot openapi-check build up down down-volumes logs restart-check purge
 
 help:
@@ -19,7 +19,7 @@ lock:
 	@echo "See README.md, section 'Regenerating uv.lock'."
 
 dev:
-	uv run uvicorn app.main:app --reload --port 8000
+	uv run uvicorn app.main:app --reload --port 8005
 
 lint:
 	uv run ruff check . && uv run ruff format --check .

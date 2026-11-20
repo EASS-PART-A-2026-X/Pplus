@@ -1,0 +1,67 @@
+/* Lab "live": floating stock deltas. three.js owns the label's transform (it places it every
+   frame), so the fade runs on the inner span. The rise itself is done in world units by the scene. */
+
+.wh-delta {
+  font-family: var(--font-sans);
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+}
+.wh-delta > span {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: var(--radius-s);
+  background: rgb(255 255 255 / 0.94);
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  unicode-bidi: isolate;
+  box-shadow: var(--shadow-float);
+  animation: wh-delta-float 1.6s ease-out forwards;
+}
+.wh-delta.is-up > span {
+  color: var(--color-bag);
+}
+.wh-delta.is-down > span {
+  color: var(--color-danger);
+}
+
+@keyframes wh-delta-float {
+  0% {
+    opacity: 0;
+    scale: 0.7;
+  }
+  12% {
+    opacity: 1;
+    scale: 1.12;
+  }
+  24% {
+    scale: 1;
+  }
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+/* Reduced motion: no pop, no rise — the number appears, holds, then fades. */
+@keyframes wh-delta-still {
+  0%,
+  70% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.wh-delta.is-still > span {
+  animation-name: wh-delta-still;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wh-delta > span {
+    animation-name: wh-delta-still;
+  }
+}

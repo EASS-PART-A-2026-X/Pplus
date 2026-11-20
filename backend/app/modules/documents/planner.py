@@ -21,9 +21,14 @@ def plan(
 def _plan_line(doc: PlanDocument, line: PlanLine, locations: LocationIndex) -> MovePlan:
     qty = line.qty
     if doc.kind == "receipt":
-        frm, to = locations.supplier, locations.default_internal
+        frm, to = locations.supplier, line.location_to_id or locations.default_internal
     elif doc.kind == "shipment":
-        frm, to = locations.default_internal, locations.customer
+        frm, to = line.location_from_id or locations.default_internal, locations.customer
+    elif doc.kind == "transfer":
+        if line.location_from_id is None or line.location_to_id is None:
+            msg = f"transfer line {line.id} has no from/to location"
+            raise ValueError(msg)
+        frm, to = line.location_from_id, line.location_to_id
     elif qty > 0:
         frm, to = locations.adjustment, locations.default_internal
     else:

@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.modules.catalog.schemas import UomCode
 from app.modules.documents.types import DocKind, DocStatus
@@ -84,7 +84,9 @@ _MAX_LINES = 500
 
 
 class LineIn(BaseModel):
-    """A receipt/shipment line; `qty` in `uom_code` (> 0)."""
+    """A receipt/shipment line; `qty` in `uom_code` (> 0). A receipt line may name its
+    putaway slot (`location_to_id`), a shipment line its pick slot (`location_from_id`);
+    without one the default location is used (backlog W4)."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -94,6 +96,29 @@ class LineIn(BaseModel):
     expected_qty: QtyNonNeg | None = None
     weight_kg: QtyNonNeg | None = None
     note: _LineNote | None = None
+    location_from_id: UUID | None = None
+    location_to_id: UUID | None = None
+
+
+class TransferLineIn(BaseModel):
+    """A transfer line: `qty` (> 0) in `uom_code` moves from one internal location to
+    another (backlog W4)."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    item_id: UUID
+    qty: Qty
+    uom_code: UomCode
+    location_from_id: UUID
+    location_to_id: UUID
+    note: _LineNote | None = None
+
+    @model_validator(mode="after")
+    def _distinct(self) -> TransferLineIn:
+        if self.location_from_id == self.location_to_id:
+            msg = "location_to_id must differ from location_from_id"
+            raise ValueError(msg)
+        return self
 
 
 class AdjustmentLineIn(BaseModel):
@@ -127,6 +152,8 @@ class PatchLineIn(BaseModel):
     expected_qty: QtyNonNeg | None = None
     weight_kg: QtyNonNeg | None = None
     note: _LineNote | None = None
+    location_from_id: UUID | None = None
+    location_to_id: UUID | None = None
 
 
 class _DocumentIn(BaseModel):
@@ -159,7 +186,13 @@ class AdjustmentIn(_DocumentIn):
     lines: list[AdjustmentLineIn] = Field(default_factory=list, max_length=_MAX_LINES)
 
 
-DocumentIn = ReceiptIn | ShipmentIn | AdjustmentIn
+class TransferIn(_DocumentIn):
+    model_config = ConfigDict(json_schema_extra=examples_for("TransferIn"))
+
+    lines: list[TransferLineIn] = Field(default_factory=list, max_length=_MAX_LINES)
+
+
+DocumentIn = ReceiptIn | ShipmentIn | AdjustmentIn | TransferIn
 
 
 class DocumentPatch(BaseModel):
@@ -243,6 +276,8 @@ class LineOut(BaseModel):
     expected_qty_base: DecimalOut | None
     weight_kg: DecimalOut | None
     note: str | None
+    location_from_id: UUID | None
+    location_to_id: UUID | None
     moves: list[StockMoveOut]
 
 
@@ -283,7 +318,11 @@ class AdjustmentOut(_DocumentOutBase):
     reason_code: str
 
 
-DocumentOutT = ReceiptOut | ShipmentOut | AdjustmentOut
+class TransferOut(_DocumentOutBase):
+    kind: Literal["transfer"]
+
+
+DocumentOutT = ReceiptOut | ShipmentOut | AdjustmentOut | TransferOut
 DocumentOut = Annotated[DocumentOutT, Field(discriminator="kind")]
 
 
