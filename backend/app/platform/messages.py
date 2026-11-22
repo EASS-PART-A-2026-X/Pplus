@@ -51,7 +51,24 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "סיבת ההתאמה בשימוש ולא ניתנת למחיקה",
         "The adjustment reason is in use and cannot be deleted.",
     ),
+    "location.not_empty": (
+        "במיקום יש עדיין מלאי ולא ניתן להוציא אותו משימוש",
+        "The location still holds stock and cannot be retired.",
+    ),
+    "location.protected": (
+        "לא ניתן לשנות מיקום מערכת, מיקום ברירת מחדל או תא מדף ישירות",
+        "System, default and rack-slot locations cannot be changed directly.",
+    ),
     "validation.failed": ("הנתונים שנשלחו אינם תקינים", "Request validation failed."),
+    "location.not_internal": (
+        "המיקום אינו מיקום פנימי במחסן",
+        "The location is not an internal warehouse location.",
+    ),
+    "location.inactive": ("המיקום הוצא משימוש", "The location has been retired."),
+    "location.not_warehouse": (
+        "המיקום אינו מחסן פעיל (מיקום פנימי ברמה העליונה)",
+        "The location is not an active warehouse (an internal root location).",
+    ),
     "stock.negative": (
         "הפעולה תגרום ליתרת מלאי שלילית",
         "The operation would make the stock balance negative.",

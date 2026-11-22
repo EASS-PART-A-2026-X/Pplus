@@ -1,0 +1,375 @@
+/* Warehouse map: the 3D stage and the labels three.js draws into it.
+   Colours are the design tokens (docs/design/00-design-system.md §2). */
+
+.wh-stage {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-l);
+  background: var(--color-mist);
+  isolation: isolate;
+}
+.wh-host,
+.wh-canvas,
+.wh-labels {
+  position: absolute;
+  inset: 0;
+}
+.wh-canvas {
+  display: block;
+  touch-action: none;
+  outline: none;
+}
+/* Labels sit above the canvas but never take the pointer: picking belongs to the scene. */
+.wh-labels {
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 1;
+}
+/* three.js positions each label by a translate from the top-left corner. In an RTL page an
+   absolutely positioned box without offsets starts at the right edge, so pin the origin. */
+.wh-labels > * {
+  top: 0;
+  left: 0;
+}
+.wh-zone,
+.wh-dock {
+  direction: rtl;
+}
+
+.wh-rack,
+.wh-zone,
+.wh-dock,
+.wh-pin {
+  font-family: var(--font-sans);
+  white-space: nowrap;
+  user-select: none;
+}
+.wh-rack {
+  padding: 2px 9px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-s);
+  background: rgb(255 255 255 / 0.92);
+  color: var(--color-ink);
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  direction: ltr;
+  transition:
+    background-color 150ms var(--ease-std),
+    color 150ms var(--ease-std),
+    border-color 150ms var(--ease-std);
+}
+.wh-rack.is-active {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: #fff;
+}
+.wh-zone {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--color-ink-2);
+  font-size: 15px;
+  font-weight: 600;
+}
+.wh-zone-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+}
+.wh-dock {
+  color: var(--color-signal);
+  font-size: 14px;
+  font-weight: 500;
+}
+/* One per building on the combined map of several warehouses. */
+/* Far away (scene.levelOfDetail): small labels fade out; building names and the selection pin stay. */
+.wh-labels .wh-rack,
+.wh-labels .wh-zone,
+.wh-labels .wh-dock {
+  transition: opacity 180ms var(--ease-std);
+}
+.wh-labels.is-far .wh-rack:not(.is-active),
+.wh-labels.is-far .wh-zone,
+.wh-labels.is-far .wh-dock {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wh-labels .wh-rack,
+  .wh-labels .wh-zone,
+  .wh-labels .wh-dock {
+    transition: none;
+  }
+}
+
+.wh-site {
+  padding: 3px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-s);
+  background: rgb(255 255 255 / 0.94);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 600;
+  white-space: nowrap;
+  user-select: none;
+  pointer-events: none;
+  direction: rtl;
+}
+.wh-pin {
+  padding: 4px 11px;
+  border-radius: var(--radius-s);
+  background: var(--color-focus);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+  box-shadow: var(--shadow-float);
+}
+.wh-pin::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(50% - 4px);
+  bottom: -4px;
+  width: 8px;
+  height: 8px;
+  background: var(--color-focus);
+  transform: rotate(45deg);
+}
+.wh-pin-code {
+  direction: ltr;
+  unicode-bidi: isolate;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Floating chrome over the map: a quiet white card, strong enough to read over any pixel. */
+.wh-float {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-m);
+  background: rgb(255 255 255 / 0.94);
+  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(8px);
+}
+
+/* The map page uses the whole width of a wide screen: the stage is the page. */
+.wh-page {
+  max-width: 2200px;
+}
+/* On a desktop the page is exactly the window below the app header: the map takes whatever the
+   title, tabs and notice leave, and the window never scrolls (the side panel scrolls on its own).
+   64px app header + 24px main top padding + 16px bottom padding (set here instead of main's 48px). */
+@media (min-width: 1024px) {
+  main:has(.wh-page) {
+    padding-bottom: 16px;
+  }
+  .wh-page {
+    display: flex;
+    height: calc(100dvh - 104px);
+    min-height: 600px;
+    flex-direction: column;
+  }
+  .wh-page > * {
+    flex-shrink: 0;
+  }
+  .wh-page > .wh-main {
+    min-height: 0;
+    flex: 1 1 0;
+  }
+}
+
+/* Chrome over the stage. Its offsets follow the floating widgets of the full-window mode
+   (--wh-top: the toolbar's height; --wh-end / --wh-bottom: the details panel's width when it
+   stands at the side, its height when it docks at the bottom; all 0 in the page). */
+.wh-ov-top,
+.wh-ov-bottom {
+  position: absolute;
+  z-index: 10;
+  inset-inline-start: 12px;
+  inset-inline-end: calc(var(--wh-end, 0px) + 12px);
+}
+.wh-ov-top {
+  top: calc(var(--wh-top, 0px) + 12px);
+}
+.wh-ov-bottom {
+  bottom: calc(var(--wh-bottom, 0px) + 12px);
+}
+
+/* Full-window mode: the map fills the window; header, site tabs and side panel float over it. */
+.wh-full {
+  position: fixed;
+  inset: 0;
+  z-index: 35; /* above the app shell, below dialogs and menus (40/50) */
+  background: var(--color-mist);
+}
+.wh-full > .wh-stage {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+}
+.wh-widget-top {
+  position: absolute;
+  z-index: 20;
+  top: 12px;
+  inset-inline: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+.wh-widget-top > * {
+  pointer-events: auto;
+}
+.wh-widget-panel {
+  position: absolute;
+  z-index: 20;
+  top: calc(var(--wh-top, 0px) + 12px);
+  bottom: 12px;
+  inset-inline-end: 12px;
+  display: flex;
+  width: min(380px, calc(100vw - 24px));
+  flex-direction: column;
+  overflow: hidden;
+}
+.wh-widget-panel.is-collapsed {
+  bottom: auto;
+  width: auto;
+}
+.wh-widget-panel > .wh-widget-body {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 12px 12px;
+}
+/* Inside a widget the site tabs sit flush, without the page's bottom margin. */
+.wh-widget-top nav {
+  margin-bottom: 0;
+}
+@media (max-width: 767px) {
+  /* A phone has no room beside the map: the panel docks to the bottom half instead. */
+  .wh-widget-panel {
+    top: auto;
+    max-height: 48dvh;
+  }
+}
+
+/* Select mode: a chip over the bottom of the map that says what a tap does and how to finish. */
+.wh-ms-chip {
+  position: absolute;
+  z-index: 15;
+  bottom: calc(var(--wh-bottom, 0px) + 72px);
+  left: 50%;
+  display: flex;
+  max-width: calc(100% - 24px);
+  align-items: center;
+  gap: 8px;
+  padding-block: 6px;
+  padding-inline: 12px 6px;
+  color: var(--color-ink);
+  font-size: 14px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.wh-ms-chip-btn {
+  height: 32px;
+  flex-shrink: 0;
+  padding-inline: 12px;
+  border-radius: var(--radius-s);
+  color: var(--color-ink-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.wh-ms-chip-btn:hover {
+  background: var(--color-mist);
+  color: var(--color-ink);
+}
+.wh-ms-chip-btn.is-primary {
+  background: var(--color-ink);
+  color: #fff;
+}
+/* No text selection or iOS callout while long-pressing the map. */
+.wh-stage {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.wh-stage input,
+.wh-stage textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Phone: the map's own controls take one slim row under the search, scrolling sideways when they
+   do not fit, so the floor stays visible; shortcut keys are not shown on a touch screen. */
+@media (max-width: 767px) {
+  .wh-ov-top {
+    flex-wrap: nowrap;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+  .wh-ov-top > :first-child {
+    max-width: none;
+  }
+  .wh-ov-top .h-11 {
+    height: 40px;
+  }
+  .wh-ov-controls {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 6px;
+  }
+  .wh-ov-controls::-webkit-scrollbar {
+    display: none;
+  }
+  .wh-ov-controls > * {
+    flex-shrink: 0;
+  }
+  .wh-ov-controls [role='radiogroup'] {
+    flex-wrap: nowrap;
+  }
+  .wh-ov-top .kbd {
+    display: none;
+  }
+  .wh-ms-chip {
+    bottom: calc(var(--wh-bottom, 0px) + 12px);
+  }
+}
+
+/* Phone, full-window: one slim row at the top (warehouse tabs, scrolling sideways, and the tool
+   buttons); the details panel is a bottom sheet, folded to a pill at the bottom edge. */
+@media (max-width: 767px) {
+  .wh-widget-top {
+    flex-wrap: nowrap;
+  }
+  .wh-widget-top.is-open {
+    flex-wrap: wrap;
+  }
+  .wh-widget-top > :first-child {
+    min-width: 0;
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .wh-widget-top > :first-child::-webkit-scrollbar {
+    display: none;
+  }
+  .wh-widget-top > :first-child > div:first-child {
+    display: none; /* the page title: the tabs already say which warehouse this is */
+  }
+  .wh-widget-top > :last-child {
+    flex-shrink: 0;
+  }
+  .wh-widget-top nav {
+    flex-wrap: nowrap;
+  }
+  .wh-widget-panel.is-collapsed {
+    top: auto;
+    bottom: 12px;
+  }
+}

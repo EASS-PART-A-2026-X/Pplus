@@ -157,3 +157,56 @@ def test_zero_base_quantity_rejected(qty: str, f: str) -> None:
     with pytest.raises(Unprocessable) as e:
         plan(doc, CTX, LOC)
     assert e.value.code == "uom.factor_invalid"
+
+
+# --- Backlog W4: slots on lines and transfers ---------------------------------------------
+
+SLOT_A = UUID("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b01")
+SLOT_B = UUID("0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4b02")
+
+
+def slot_line(frm: UUID | None, to: UUID | None) -> PlanLine:
+    return PlanLine(
+        id=L1,
+        item_id=A,
+        qty=Decimal(2),
+        uom_code="carton",
+        factor_to_base=Decimal(250),
+        location_from_id=frm,
+        location_to_id=to,
+    )
+
+
+def _doc(kind: str, ln: PlanLine) -> PlanDocument:
+    return PlanDocument(id=DOC, kind=kind, source="manual", reason_code=None, lines=(ln,))  # type: ignore[arg-type]
+
+
+def test_receipt_puts_away_into_the_line_slot() -> None:
+    [m] = plan(_doc("receipt", slot_line(None, SLOT_A)), CTX, LOC)
+    assert (m.location_from_id, m.location_to_id) == (SUP, SLOT_A)
+
+
+def test_shipment_picks_from_the_line_slot() -> None:
+    [m] = plan(_doc("shipment", slot_line(SLOT_A, None)), CTX, LOC)
+    assert (m.location_from_id, m.location_to_id) == (SLOT_A, CUS)
+
+
+def test_transfer_moves_between_the_line_locations() -> None:
+    [m] = plan(_doc("transfer", slot_line(SLOT_A, SLOT_B)), CTX, LOC)
+    assert (m.location_from_id, m.location_to_id, m.qty_base, m.qty_display) == (
+        SLOT_A,
+        SLOT_B,
+        Decimal(500),
+        Decimal(2),
+    )
+
+
+@pytest.mark.parametrize(("frm", "to"), [(None, SLOT_B), (SLOT_A, None)])
+def test_transfer_line_without_both_locations_is_a_bug(frm: UUID | None, to: UUID | None) -> None:
+    with pytest.raises(ValueError, match="no from/to location"):
+        plan(_doc("transfer", slot_line(frm, to)), CTX, LOC)
+
+
+def test_slots_do_not_change_adjustments() -> None:
+    [m] = plan(_doc("adjustment", slot_line(SLOT_A, SLOT_B)), CTX, LOC)
+    assert (m.location_from_id, m.location_to_id) == (ADJ, MAIN)

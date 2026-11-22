@@ -672,7 +672,10 @@ import-linter contracts: `layers` (`app.api` → `app.modules` → `app.platform
 | 409 | `document.not_draft` · `document.immutable` · `document.already_reversed` · `document.already_posted` | state machine violations |
 | 409 | `receipt.duplicate_external_ref` | with `existing_document_id` |
 | 409 | `item.in_use` · `item.sku_locked` · `category.in_use` · `uom.in_use` · `customer.in_use` · `supplier.in_use` · `adjustment_reason.in_use` | referential protection |
+| 409 | `location.not_empty` | retiring a location (or a slot removed from a layout) that still holds stock; `{location_id, item_ids}` |
+| 409 | `location.protected` | changing/retiring a default or system location, or a rack slot outside its layout |
 | 422 | `validation.failed` | Pydantic request validation (`errors[]` populated) |
+| 422 | `location.not_internal` · `location.inactive` · `location.not_warehouse` | location rules (lines, transfers, layouts; `detail` = location id) |
 | 422 | `stock.negative` | would make an internal balance negative; `{item_id, location_id, resulting_on_hand}` |
 | 422 | `uom.not_defined_for_item` · `uom.cycle` · `uom.parent_missing` · `uom.base_missing` · `uom.weight_not_countable` · `uom.factor_invalid` | unit hierarchy |
 | 422 | `document.no_lines` · `document.item_inactive` · `document.partner_mismatch` · `adjustment.reason_note_required` · `adjustment.reason_unknown` · `document.approval_required` | posting guards |

@@ -150,7 +150,7 @@ def _check(args: argparse.Namespace) -> str:
 
 def _parse(argv: list[str] | None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base-url", default="http://localhost:8000/api/v1")
+    parser.add_argument("--base-url", default="http://localhost:8005/api/v1")
     parser.add_argument("--compose-file", default="../compose.yaml")
     parser.add_argument(
         "--env-file", default=".env", help="passed to docker compose; '' to omit (default .env)"

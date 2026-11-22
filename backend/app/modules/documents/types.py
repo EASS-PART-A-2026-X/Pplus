@@ -17,7 +17,7 @@ __all__ = [
     "PostableDoc",
 ]
 
-DocKind = Literal["receipt", "shipment", "adjustment"]
+DocKind = Literal["receipt", "shipment", "adjustment", "transfer"]
 DocStatus = Literal["draft", "approved", "posted", "cancelled"]
 
 
@@ -28,6 +28,9 @@ class PlanLine:
     qty: Decimal
     uom_code: str
     factor_to_base: Decimal
+    # Backlog W2/W4: putaway (receipt), pick (shipment) or both (transfer) slots.
+    location_from_id: UUID | None = None
+    location_to_id: UUID | None = None
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,149 @@
+/* Lab "radial": the ring of actions a right click opens over the map (labs/radial.tsx).
+   Tokens from docs/design/00-design-system.md §2. */
+
+.rd-menu {
+  position: absolute;
+  z-index: 30;
+  /* A box around the ring (sized inline) that lets the pointer through; only the buttons take it. */
+  pointer-events: none;
+  direction: ltr; /* the ring is geometry, not text: positions are physical */
+}
+.rd-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  animation: rd-open 120ms var(--ease-std);
+  transform-origin: 0 0;
+}
+@keyframes rd-open {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rd-ring {
+    animation: none;
+  }
+}
+
+.rd-center {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform: translate(-50%, -50%);
+  max-width: 96px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--color-ink);
+  color: #fff;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: var(--shadow-float);
+  pointer-events: none;
+}
+
+.rd-item {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-float);
+  pointer-events: auto;
+  transition:
+    background-color 120ms var(--ease-std),
+    border-color 120ms var(--ease-std),
+    color 120ms var(--ease-std);
+}
+.rd-item:hover,
+.rd-item:focus-visible,
+.rd-item:focus {
+  border-color: var(--color-bag);
+  background: var(--color-bag);
+  color: #fff;
+  outline: none;
+}
+.rd-item.is-danger:hover,
+.rd-item.is-danger:focus {
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+}
+.rd-item:focus-visible {
+  box-shadow:
+    0 0 0 2px var(--color-paper),
+    0 0 0 4px var(--color-focus);
+}
+
+/* The short label: shown for the hovered or focused action only, on the outer side of the ring. */
+.rd-label {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  padding: 2px 7px;
+  border-radius: var(--radius-s);
+  background: var(--color-ink);
+  color: #fff;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  direction: rtl;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms var(--ease-std);
+}
+.rd-item:hover .rd-label,
+.rd-item:focus .rd-label {
+  opacity: 1;
+}
+.rd-label .kbd-hint {
+  margin-inline-start: 6px;
+  opacity: 0.7;
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+/* The shortcut sheet. */
+.rd-keys {
+  display: grid;
+  gap: 18px;
+}
+.rd-keys h3 {
+  margin-bottom: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-ink-2);
+}
+.rd-keys dl {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  gap: 6px 16px;
+  align-items: baseline;
+}
+.rd-keys dt {
+  white-space: nowrap;
+}
+.rd-keys dd {
+  font-size: 14px;
+  color: var(--color-ink);
+}

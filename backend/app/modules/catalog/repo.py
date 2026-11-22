@@ -143,6 +143,14 @@ class ItemRepo:
         return await session.scalar(stmt)
 
     @staticmethod
+    async def item_rows(session: AsyncSession, item_ids: Iterable[UUID]) -> list[Row[Any]]:
+        """`get_item_row`-shaped rows of the ids that exist (bulk display conversion)."""
+        wanted = set(item_ids)
+        if not wanted:
+            return []
+        return list((await session.execute(_item_rows().where(Item.id.in_(wanted)))).all())
+
+    @staticmethod
     async def get_item_row(session: AsyncSession, item_id: UUID) -> Row[Any] | None:
         """The item with its `item_stat` figures (0 without a row, D9) and what the display
         conversion needs: the display unit's `factor_to_base`, `rounding` and `precision`."""

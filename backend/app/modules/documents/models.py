@@ -89,8 +89,8 @@ class Document(Base, IdMixin, TimestampMixin, VersionMixin):
         CheckConstraint(
             "(kind = 'receipt' AND partner_kind = 'supplier')"
             " OR (kind = 'shipment' AND partner_kind = 'customer')"
-            " OR (kind = 'adjustment' AND partner_kind = 'none')"
-            " OR kind NOT IN ('receipt', 'shipment', 'adjustment')",
+            " OR (kind IN ('adjustment', 'transfer') AND partner_kind = 'none')"
+            " OR kind NOT IN ('receipt', 'shipment', 'adjustment', 'transfer')",
             name=conv("document_partner_kind_ck"),
         ),
         CheckConstraint(

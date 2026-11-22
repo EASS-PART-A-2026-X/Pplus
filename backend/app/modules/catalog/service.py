@@ -668,6 +668,15 @@ class ItemService:
         return await ItemRepo.active_flags(uow.session, item_ids)
 
     @staticmethod
+    async def display_converters(
+        uow: UnitOfWork, item_ids: Iterable[UUID]
+    ) -> dict[UUID, tuple[str, Callable[[Decimal], Decimal]]]:
+        """`{item_id: (display_uom_code, base -> display)}` for the ids that exist, with the
+        same conversion as the item's `stat` (current display factor, precision, rounding)."""
+        rows = await ItemRepo.item_rows(uow.session, item_ids)
+        return {r[0].id: (r[0].display_uom_code, _display_fn(r)) for r in rows}
+
+    @staticmethod
     async def factors_for(
         uow: UnitOfWork, item_ids: Iterable[UUID]
     ) -> dict[tuple[UUID, str], Decimal]:

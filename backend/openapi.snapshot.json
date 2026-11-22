@@ -1359,6 +1359,67 @@
         "title": "CustomerPatch",
         "type": "object"
       },
+      "Dock-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^[^/\\s]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 100,
+            "title": "Label",
+            "type": "string"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": -1000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "X"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "x"
+        ],
+        "title": "Dock",
+        "type": "object"
+      },
+      "Dock-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "pattern": "^[^/\\s]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 100,
+            "title": "Label",
+            "type": "string"
+          },
+          "x": {
+            "title": "X",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "x"
+        ],
+        "title": "Dock",
+        "type": "object"
+      },
       "DocumentPatch": {
         "additionalProperties": false,
         "description": "Partial header update plus optional full line replacement, guarded by `version`.\n\n`partner_id` is the supplier (receipt) or customer (shipment); `external_ref` is not\nvalid on adjustments and `reason_code` only on adjustments (service checks).",
@@ -1497,7 +1558,8 @@
             "enum": [
               "receipt",
               "shipment",
-              "adjustment"
+              "adjustment",
+              "transfer"
             ],
             "title": "Kind",
             "type": "string"
@@ -1671,6 +1733,144 @@
           "qty_display"
         ],
         "title": "ExplainRow",
+        "type": "object"
+      },
+      "Fixture-Input": {
+        "additionalProperties": false,
+        "description": "Furniture or a landmark (W9). `kind` is an open set (`office`, `pillar`, `sign`, ...)\nso a new kind in the admin app needs no API change; `locked` guards structural ones.",
+        "properties": {
+          "id": {
+            "pattern": "^[^/\\s]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "pattern": "^[a-z_]{1,32}$",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "locked": {
+            "default": false,
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "rot": {
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "title": "Rot",
+            "type": "integer"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": -1000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "X"
+          },
+          "z": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": -1000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Z"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "x",
+          "z",
+          "rot"
+        ],
+        "title": "Fixture",
+        "type": "object"
+      },
+      "Fixture-Output": {
+        "additionalProperties": false,
+        "description": "Furniture or a landmark (W9). `kind` is an open set (`office`, `pillar`, `sign`, ...)\nso a new kind in the admin app needs no API change; `locked` guards structural ones.",
+        "properties": {
+          "id": {
+            "pattern": "^[^/\\s]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "pattern": "^[a-z_]{1,32}$",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label"
+          },
+          "locked": {
+            "default": false,
+            "title": "Locked",
+            "type": "boolean"
+          },
+          "rot": {
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "title": "Rot",
+            "type": "integer"
+          },
+          "x": {
+            "title": "X",
+            "type": "string"
+          },
+          "z": {
+            "title": "Z",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "x",
+          "z",
+          "rot"
+        ],
+        "title": "Fixture",
         "type": "object"
       },
       "HTTPValidationError": {
@@ -2293,6 +2493,18 @@
             ],
             "title": "Color"
           },
+          "color_hex": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color Hex"
+          },
           "compatible_bins_he": {
             "default": [],
             "items": {
@@ -2300,6 +2512,25 @@
             },
             "title": "Compatible Bins He",
             "type": "array"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "enum": [
+                  "drawstring",
+                  "handle",
+                  "flat",
+                  "roll",
+                  "film",
+                  "carton"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
           },
           "material": {
             "anyOf": [
@@ -2478,6 +2709,18 @@
             ],
             "title": "Color"
           },
+          "color_hex": {
+            "anyOf": [
+              {
+                "pattern": "^#[0-9a-fA-F]{6}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Color Hex"
+          },
           "compatible_bins_he": {
             "default": [],
             "items": {
@@ -2485,6 +2728,25 @@
             },
             "title": "Compatible Bins He",
             "type": "array"
+          },
+          "icon": {
+            "anyOf": [
+              {
+                "enum": [
+                  "drawstring",
+                  "handle",
+                  "flat",
+                  "roll",
+                  "film",
+                  "carton"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Icon"
           },
           "material": {
             "anyOf": [
@@ -2828,9 +3090,143 @@
         "title": "ItemSummaryOut",
         "type": "object"
       },
+      "LayoutOut": {
+        "additionalProperties": false,
+        "properties": {
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/WarehousePlan-Output"
+          },
+          "slots": {
+            "items": {
+              "$ref": "#/components/schemas/SlotOut"
+            },
+            "title": "Slots",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "location_id",
+          "version",
+          "plan",
+          "slots",
+          "updated_at",
+          "updated_by"
+        ],
+        "title": "LayoutOut",
+        "type": "object"
+      },
+      "LayoutPut": {
+        "additionalProperties": false,
+        "description": "Replace a warehouse's plan. `version` is the version read (0 creates the first one).",
+        "examples": [
+          {
+            "plan": {
+              "assign": {
+                "a-01/1/1": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60"
+              },
+              "depth": "24",
+              "docks": [
+                {
+                  "id": "d1",
+                  "label": "רמפה 1",
+                  "x": "6"
+                }
+              ],
+              "fixtures": [
+                {
+                  "id": "f1",
+                  "kind": "pillar",
+                  "locked": true,
+                  "rot": 0,
+                  "x": "10",
+                  "z": "12"
+                },
+                {
+                  "id": "f2",
+                  "kind": "office",
+                  "label": "משרד מחסן",
+                  "locked": false,
+                  "rot": 90,
+                  "x": "36",
+                  "z": "3"
+                }
+              ],
+              "racks": [
+                {
+                  "bays": 6,
+                  "code": "A-01",
+                  "id": "a-01",
+                  "kind": "rack",
+                  "levels": 3,
+                  "rot": 0,
+                  "x": "8.5",
+                  "z": "6",
+                  "zone_id": "z1"
+                }
+              ],
+              "slot_capacity": "40",
+              "width": "40",
+              "zones": [
+                {
+                  "color": "#4f7cac",
+                  "d": "10",
+                  "id": "z1",
+                  "name": "אחסון",
+                  "w": "20",
+                  "x": "10",
+                  "z": "6"
+                }
+              ]
+            },
+            "version": 0
+          }
+        ],
+        "properties": {
+          "plan": {
+            "$ref": "#/components/schemas/WarehousePlan-Input"
+          },
+          "version": {
+            "minimum": 0.0,
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "plan"
+        ],
+        "title": "LayoutPut",
+        "type": "object"
+      },
       "LineIn": {
         "additionalProperties": false,
-        "description": "A receipt/shipment line; `qty` in `uom_code` (> 0).",
+        "description": "A receipt/shipment line; `qty` in `uom_code` (> 0). A receipt line may name its\nputaway slot (`location_to_id`), a shipment line its pick slot (`location_from_id`);\nwithout one the default location is used (backlog W4).",
         "properties": {
           "expected_qty": {
             "anyOf": [
@@ -2851,6 +3247,30 @@
             "format": "uuid",
             "title": "Item Id",
             "type": "string"
+          },
+          "location_from_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location From Id"
+          },
+          "location_to_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location To Id"
           },
           "note": {
             "anyOf": [
@@ -2933,6 +3353,30 @@
             "title": "Line No",
             "type": "integer"
           },
+          "location_from_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location From Id"
+          },
+          "location_to_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location To Id"
+          },
           "moves": {
             "items": {
               "$ref": "#/components/schemas/app__modules__documents__schemas__StockMoveOut"
@@ -3004,32 +3448,39 @@
           "expected_qty_base",
           "weight_kg",
           "note",
+          "location_from_id",
+          "location_to_id",
           "moves"
         ],
         "title": "LineOut",
         "type": "object"
       },
-      "LocationOut": {
+      "LocationIn": {
         "additionalProperties": false,
+        "description": "A new internal location: a warehouse when `parent_id` is null, else an area inside an\nactive internal location. Rack slots are created by the warehouse layout, not here.",
+        "examples": [
+          {
+            "code": "WH-2",
+            "name": "מחסן צפון"
+          }
+        ],
         "properties": {
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "is_default": {
-            "title": "Is Default",
-            "type": "boolean"
-          },
-          "is_system": {
-            "title": "Is System",
-            "type": "boolean"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
           },
           "name": {
+            "maxLength": 200,
+            "minLength": 1,
             "title": "Name",
             "type": "string"
           },
@@ -3047,14 +3498,174 @@
           }
         },
         "required": [
+          "name"
+        ],
+        "title": "LocationIn",
+        "type": "object"
+      },
+      "LocationOut": {
+        "additionalProperties": false,
+        "properties": {
+          "bay": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bay"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "is_default": {
+            "title": "Is Default",
+            "type": "boolean"
+          },
+          "is_system": {
+            "title": "Is System",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "rack_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rack Id"
+          },
+          "retired_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retired At"
+          }
+        },
+        "required": [
           "id",
           "parent_id",
           "kind",
           "name",
           "is_default",
-          "is_system"
+          "is_system",
+          "code",
+          "is_active",
+          "retired_at",
+          "rack_id",
+          "level",
+          "bay"
         ],
         "title": "LocationOut",
+        "type": "object"
+      },
+      "LocationPatch": {
+        "additionalProperties": false,
+        "description": "Rename, recode, retire (`is_active=false`) or reactivate. Null is valid only for\n`code`.",
+        "examples": [
+          {
+            "is_active": false,
+            "name": "מחסן צפון (ישן)"
+          }
+        ],
+        "properties": {
+          "code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          }
+        },
+        "title": "LocationPatch",
         "type": "object"
       },
       "LocationQtyOut": {
@@ -3344,6 +3955,33 @@
         "title": "Page[LotOut]",
         "type": "object"
       },
+      "Page_StockBalanceOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/StockBalanceOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Page[StockBalanceOut]",
+        "type": "object"
+      },
       "Page_StockMoveOut_": {
         "properties": {
           "items": {
@@ -3425,6 +4063,33 @@
         "title": "Page[UomOut]",
         "type": "object"
       },
+      "Page_WarehouseOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WarehouseOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Page[WarehouseOut]",
+        "type": "object"
+      },
       "PatchLineIn": {
         "additionalProperties": false,
         "description": "A line in `DocumentPatch.lines`: signed `qty`; the service checks it per kind\n(receipt/shipment `> 0`, adjustment `≠ 0`; `expected_qty`/`weight_kg` not on adjustments).",
@@ -3448,6 +4113,30 @@
             "format": "uuid",
             "title": "Item Id",
             "type": "string"
+          },
+          "location_from_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location From Id"
+          },
+          "location_to_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Location To Id"
           },
           "note": {
             "anyOf": [
@@ -3758,6 +4447,182 @@
           "deleted"
         ],
         "title": "PurgeOut",
+        "type": "object"
+      },
+      "Rack-Input": {
+        "additionalProperties": false,
+        "description": "A rack (`levels` x `bays` pallet slots) or a floor-stacking area (`kind=\"floor\"`).",
+        "properties": {
+          "bays": {
+            "maximum": 14.0,
+            "minimum": 1.0,
+            "title": "Bays",
+            "type": "integer"
+          },
+          "code": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[^/\\s]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "rack",
+              "floor"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "levels": {
+            "maximum": 6.0,
+            "minimum": 1.0,
+            "title": "Levels",
+            "type": "integer"
+          },
+          "rot": {
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "title": "Rot",
+            "type": "integer"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": -1000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "X"
+          },
+          "z": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": -1000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Z"
+          },
+          "zone_id": {
+            "anyOf": [
+              {
+                "pattern": "^[^/\\s]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone Id"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "kind",
+          "x",
+          "z",
+          "rot",
+          "bays",
+          "levels"
+        ],
+        "title": "Rack",
+        "type": "object"
+      },
+      "Rack-Output": {
+        "additionalProperties": false,
+        "description": "A rack (`levels` x `bays` pallet slots) or a floor-stacking area (`kind=\"floor\"`).",
+        "properties": {
+          "bays": {
+            "maximum": 14.0,
+            "minimum": 1.0,
+            "title": "Bays",
+            "type": "integer"
+          },
+          "code": {
+            "maxLength": 32,
+            "minLength": 1,
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[^/\\s]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "rack",
+              "floor"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "levels": {
+            "maximum": 6.0,
+            "minimum": 1.0,
+            "title": "Levels",
+            "type": "integer"
+          },
+          "rot": {
+            "enum": [
+              0,
+              90,
+              180,
+              270
+            ],
+            "title": "Rot",
+            "type": "integer"
+          },
+          "x": {
+            "title": "X",
+            "type": "string"
+          },
+          "z": {
+            "title": "Z",
+            "type": "string"
+          },
+          "zone_id": {
+            "anyOf": [
+              {
+                "pattern": "^[^/\\s]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Zone Id"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "kind",
+          "x",
+          "z",
+          "rot",
+          "bays",
+          "levels"
+        ],
+        "title": "Rack",
         "type": "object"
       },
       "ReadyResponse": {
@@ -4519,6 +5384,84 @@
         "title": "ShipmentOut",
         "type": "object"
       },
+      "SlotOut": {
+        "additionalProperties": false,
+        "description": "A rack slot and the `internal` location that holds its stock (W2).",
+        "properties": {
+          "bay": {
+            "title": "Bay",
+            "type": "integer"
+          },
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "level": {
+            "title": "Level",
+            "type": "integer"
+          },
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          },
+          "rack_id": {
+            "title": "Rack Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "location_id",
+          "rack_id",
+          "level",
+          "bay",
+          "code"
+        ],
+        "title": "SlotOut",
+        "type": "object"
+      },
+      "StockBalanceOut": {
+        "additionalProperties": false,
+        "description": "On-hand of one item at one location (lots summed), in base and display units.",
+        "properties": {
+          "display_uom_code": {
+            "title": "Display Uom Code",
+            "type": "string"
+          },
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          },
+          "on_hand": {
+            "title": "On Hand",
+            "type": "string"
+          },
+          "on_hand_display": {
+            "title": "On Hand Display",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "location_id",
+          "on_hand",
+          "display_uom_code",
+          "on_hand_display"
+        ],
+        "title": "StockBalanceOut",
+        "type": "object"
+      },
       "SupplierIn": {
         "additionalProperties": false,
         "examples": [
@@ -4729,6 +5672,300 @@
           "document_requirements"
         ],
         "title": "TenantShapeOut",
+        "type": "object"
+      },
+      "TransferIn": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "lines": [
+              {
+                "item_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
+                "location_from_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70",
+                "location_to_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a71",
+                "qty": "1",
+                "uom_code": "pallet"
+              }
+            ],
+            "notes": "העברת משטח ממדף A-01 למדף B-02",
+            "occurred_at": "2026-11-10T09:00:00Z"
+          }
+        ],
+        "properties": {
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/TransferLineIn"
+            },
+            "maxItems": 500,
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "occurred_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Occurred At"
+          }
+        },
+        "title": "TransferIn",
+        "type": "object"
+      },
+      "TransferLineIn": {
+        "additionalProperties": false,
+        "description": "A transfer line: `qty` (> 0) in `uom_code` moves from one internal location to\nanother (backlog W4).",
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "location_from_id": {
+            "format": "uuid",
+            "title": "Location From Id",
+            "type": "string"
+          },
+          "location_to_id": {
+            "format": "uuid",
+            "title": "Location To Id",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "qty": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Qty"
+          },
+          "uom_code": {
+            "pattern": "^[a-z_]{1,16}$",
+            "title": "Uom Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "qty",
+          "uom_code",
+          "location_from_id",
+          "location_to_id"
+        ],
+        "title": "TransferLineIn",
+        "type": "object"
+      },
+      "TransferOut": {
+        "additionalProperties": false,
+        "properties": {
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "display_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Number"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "transfer",
+            "title": "Kind",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/LineOut"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "number": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Number"
+          },
+          "occurred_at": {
+            "format": "date-time",
+            "title": "Occurred At",
+            "type": "string"
+          },
+          "posted_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted At"
+          },
+          "posted_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Posted By"
+          },
+          "ref_document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ref Document Id"
+          },
+          "reversed_by_document_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reversed By Document Id"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "approved",
+              "posted",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "display_number",
+          "status",
+          "external_ref",
+          "occurred_at",
+          "notes",
+          "source",
+          "ref_document_id",
+          "reversed_by_document_id",
+          "posted_at",
+          "posted_by",
+          "cancelled_at",
+          "version",
+          "created_at",
+          "updated_at",
+          "lines",
+          "kind"
+        ],
+        "title": "TransferOut",
         "type": "object"
       },
       "UnitNodeIn": {
@@ -5101,6 +6338,320 @@
         "title": "VersionIn",
         "type": "object"
       },
+      "WarehouseOut": {
+        "additionalProperties": false,
+        "description": "A warehouse (an active internal root location, W8) and its saved plan's version.",
+        "properties": {
+          "layout_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layout Version"
+          },
+          "location": {
+            "$ref": "#/components/schemas/LocationOut"
+          }
+        },
+        "required": [
+          "location",
+          "layout_version"
+        ],
+        "title": "WarehouseOut",
+        "type": "object"
+      },
+      "WarehousePlan-Input": {
+        "additionalProperties": false,
+        "description": "A floor plan as the admin app edits it. `assign` maps a slot key `rack_id/level/bay`\nto an item: the putaway plan and slot reservations (W7) are the same map.",
+        "properties": {
+          "assign": {
+            "additionalProperties": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Assign",
+            "type": "object"
+          },
+          "depth": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Depth"
+          },
+          "docks": {
+            "items": {
+              "$ref": "#/components/schemas/Dock-Input"
+            },
+            "maxItems": 100,
+            "title": "Docks",
+            "type": "array"
+          },
+          "fixtures": {
+            "items": {
+              "$ref": "#/components/schemas/Fixture-Input"
+            },
+            "maxItems": 1000,
+            "title": "Fixtures",
+            "type": "array"
+          },
+          "racks": {
+            "items": {
+              "$ref": "#/components/schemas/Rack-Input"
+            },
+            "maxItems": 1000,
+            "title": "Racks",
+            "type": "array"
+          },
+          "slot_capacity": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "default": "40",
+            "title": "Slot Capacity"
+          },
+          "width": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Width"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/Zone-Input"
+            },
+            "maxItems": 200,
+            "title": "Zones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "width",
+          "depth"
+        ],
+        "title": "WarehousePlan",
+        "type": "object"
+      },
+      "WarehousePlan-Output": {
+        "additionalProperties": false,
+        "description": "A floor plan as the admin app edits it. `assign` maps a slot key `rack_id/level/bay`\nto an item: the putaway plan and slot reservations (W7) are the same map.",
+        "properties": {
+          "assign": {
+            "additionalProperties": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Assign",
+            "type": "object"
+          },
+          "depth": {
+            "title": "Depth",
+            "type": "string"
+          },
+          "docks": {
+            "items": {
+              "$ref": "#/components/schemas/Dock-Output"
+            },
+            "maxItems": 100,
+            "title": "Docks",
+            "type": "array"
+          },
+          "fixtures": {
+            "items": {
+              "$ref": "#/components/schemas/Fixture-Output"
+            },
+            "maxItems": 1000,
+            "title": "Fixtures",
+            "type": "array"
+          },
+          "racks": {
+            "items": {
+              "$ref": "#/components/schemas/Rack-Output"
+            },
+            "maxItems": 1000,
+            "title": "Racks",
+            "type": "array"
+          },
+          "slot_capacity": {
+            "default": "40",
+            "title": "Slot Capacity",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "string"
+          },
+          "zones": {
+            "items": {
+              "$ref": "#/components/schemas/Zone-Output"
+            },
+            "maxItems": 200,
+            "title": "Zones",
+            "type": "array"
+          }
+        },
+        "required": [
+          "width",
+          "depth"
+        ],
+        "title": "WarehousePlan",
+        "type": "object"
+      },
+      "Zone-Input": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "d": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "D"
+          },
+          "id": {
+            "pattern": "^[^/\\s]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "w": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 1000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "W"
+          },
+          "x": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": -1000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "X"
+          },
+          "z": {
+            "anyOf": [
+              {
+                "maximum": 1000.0,
+                "minimum": -1000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Z"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color",
+          "x",
+          "z",
+          "w",
+          "d"
+        ],
+        "title": "Zone",
+        "type": "object"
+      },
+      "Zone-Output": {
+        "additionalProperties": false,
+        "properties": {
+          "color": {
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "title": "Color",
+            "type": "string"
+          },
+          "d": {
+            "title": "D",
+            "type": "string"
+          },
+          "id": {
+            "pattern": "^[^/\\s]{1,64}$",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "w": {
+            "title": "W",
+            "type": "string"
+          },
+          "x": {
+            "title": "X",
+            "type": "string"
+          },
+          "z": {
+            "title": "Z",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "color",
+          "x",
+          "z",
+          "w",
+          "d"
+        ],
+        "title": "Zone",
+        "type": "object"
+      },
       "app__modules__documents__schemas__StockMoveOut": {
         "additionalProperties": false,
         "properties": {
@@ -5113,7 +6664,8 @@
             "enum": [
               "receipt",
               "shipment",
-              "adjustment"
+              "adjustment",
+              "transfer"
             ],
             "title": "Document Kind",
             "type": "string"
@@ -5687,7 +7239,8 @@
                     "mapping": {
                       "adjustment": "#/components/schemas/AdjustmentOut",
                       "receipt": "#/components/schemas/ReceiptOut",
-                      "shipment": "#/components/schemas/ShipmentOut"
+                      "shipment": "#/components/schemas/ShipmentOut",
+                      "transfer": "#/components/schemas/TransferOut"
                     },
                     "propertyName": "kind"
                   },
@@ -5700,6 +7253,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AdjustmentOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransferOut"
                     }
                   ],
                   "title": "Response Create Adjustment Api V1 Adjustments Post"
@@ -6711,7 +8267,8 @@
                   "enum": [
                     "receipt",
                     "shipment",
-                    "adjustment"
+                    "adjustment",
+                    "transfer"
                   ],
                   "type": "string"
                 },
@@ -6949,7 +8506,8 @@
                     "mapping": {
                       "adjustment": "#/components/schemas/AdjustmentOut",
                       "receipt": "#/components/schemas/ReceiptOut",
-                      "shipment": "#/components/schemas/ShipmentOut"
+                      "shipment": "#/components/schemas/ShipmentOut",
+                      "transfer": "#/components/schemas/TransferOut"
                     },
                     "propertyName": "kind"
                   },
@@ -6962,6 +8520,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AdjustmentOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransferOut"
                     }
                   ],
                   "title": "Response Get Document Api V1 Documents  Document Id  Get"
@@ -7051,7 +8612,8 @@
                     "mapping": {
                       "adjustment": "#/components/schemas/AdjustmentOut",
                       "receipt": "#/components/schemas/ReceiptOut",
-                      "shipment": "#/components/schemas/ShipmentOut"
+                      "shipment": "#/components/schemas/ShipmentOut",
+                      "transfer": "#/components/schemas/TransferOut"
                     },
                     "propertyName": "kind"
                   },
@@ -7064,6 +8626,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AdjustmentOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransferOut"
                     }
                   ],
                   "title": "Response Patch Document Api V1 Documents  Document Id  Patch"
@@ -7175,7 +8740,8 @@
                     "mapping": {
                       "adjustment": "#/components/schemas/AdjustmentOut",
                       "receipt": "#/components/schemas/ReceiptOut",
-                      "shipment": "#/components/schemas/ShipmentOut"
+                      "shipment": "#/components/schemas/ShipmentOut",
+                      "transfer": "#/components/schemas/TransferOut"
                     },
                     "propertyName": "kind"
                   },
@@ -7188,6 +8754,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AdjustmentOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransferOut"
                     }
                   ],
                   "title": "Response Approve Document Api V1 Documents  Document Id  Approve Post"
@@ -7299,7 +8868,8 @@
                     "mapping": {
                       "adjustment": "#/components/schemas/AdjustmentOut",
                       "receipt": "#/components/schemas/ReceiptOut",
-                      "shipment": "#/components/schemas/ShipmentOut"
+                      "shipment": "#/components/schemas/ShipmentOut",
+                      "transfer": "#/components/schemas/TransferOut"
                     },
                     "propertyName": "kind"
                   },
@@ -7312,6 +8882,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AdjustmentOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransferOut"
                     }
                   ],
                   "title": "Response Cancel Document Api V1 Documents  Document Id  Cancel Post"
@@ -7423,7 +8996,8 @@
                     "mapping": {
                       "adjustment": "#/components/schemas/AdjustmentOut",
                       "receipt": "#/components/schemas/ReceiptOut",
-                      "shipment": "#/components/schemas/ShipmentOut"
+                      "shipment": "#/components/schemas/ShipmentOut",
+                      "transfer": "#/components/schemas/TransferOut"
                     },
                     "propertyName": "kind"
                   },
@@ -7436,6 +9010,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AdjustmentOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransferOut"
                     }
                   ],
                   "title": "Response Post Document Api V1 Documents  Document Id  Post Post"
@@ -7537,7 +9114,8 @@
                     "mapping": {
                       "adjustment": "#/components/schemas/AdjustmentOut",
                       "receipt": "#/components/schemas/ReceiptOut",
-                      "shipment": "#/components/schemas/ShipmentOut"
+                      "shipment": "#/components/schemas/ShipmentOut",
+                      "transfer": "#/components/schemas/TransferOut"
                     },
                     "propertyName": "kind"
                   },
@@ -7550,6 +9128,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AdjustmentOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransferOut"
                     }
                   ],
                   "title": "Response Reverse Document Api V1 Documents  Document Id  Reverse Post"
@@ -8652,8 +10233,37 @@
     },
     "/api/v1/locations": {
       "get": {
-        "description": "Warehouse locations of the tenant.",
+        "description": "Warehouse locations of the tenant: the default location first, then by kind and name. Retired locations are hidden unless `include_retired=true`; `parent_id` lists the children of one location (e.g. a warehouse's rack slots).",
         "operationId": "list_locations_api_v1_locations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "parent_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Parent Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_retired",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Include Retired",
+              "type": "boolean"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -8677,6 +10287,256 @@
           }
         },
         "summary": "List locations",
+        "tags": [
+          "ledger"
+        ]
+      },
+      "post": {
+        "description": "Creates an `internal` location: a warehouse when `parent_id` is null, otherwise an area inside an active internal location. Rack slots are created by the warehouse layout (`PUT /warehouses/{location_id}/layout`). Needs the `locations` capability. Requires `Idempotency-Key`.",
+        "operationId": "create_location_api_v1_locations_post",
+        "parameters": [
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Create an internal location",
+        "tags": [
+          "ledger"
+        ]
+      }
+    },
+    "/api/v1/locations/{location_id}": {
+      "get": {
+        "description": "One location, active or retired.",
+        "operationId": "get_location_api_v1_locations__location_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "location_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Location Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Get a location",
+        "tags": [
+          "ledger"
+        ]
+      },
+      "patch": {
+        "description": "Locations are never deleted (moves reference them); `is_active=false` retires one together with its active children, and is refused with `409 location.not_empty` while any of them holds stock. Default and system locations and rack slots are `409 location.protected` (slots follow their rack in the layout). Needs the `locations` capability. Requires `Idempotency-Key`.",
+        "operationId": "patch_location_api_v1_locations__location_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "location_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Location Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LocationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Rename, retire or reactivate a location",
         "tags": [
           "ledger"
         ]
@@ -8763,7 +10623,8 @@
                   "enum": [
                     "receipt",
                     "shipment",
-                    "adjustment"
+                    "adjustment",
+                    "transfer"
                   ],
                   "type": "string"
                 },
@@ -8977,7 +10838,8 @@
                     "mapping": {
                       "adjustment": "#/components/schemas/AdjustmentOut",
                       "receipt": "#/components/schemas/ReceiptOut",
-                      "shipment": "#/components/schemas/ShipmentOut"
+                      "shipment": "#/components/schemas/ShipmentOut",
+                      "transfer": "#/components/schemas/TransferOut"
                     },
                     "propertyName": "kind"
                   },
@@ -8990,6 +10852,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AdjustmentOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransferOut"
                     }
                   ],
                   "title": "Response Create Receipt Api V1 Receipts Post"
@@ -9081,7 +10946,8 @@
                     "mapping": {
                       "adjustment": "#/components/schemas/AdjustmentOut",
                       "receipt": "#/components/schemas/ReceiptOut",
-                      "shipment": "#/components/schemas/ShipmentOut"
+                      "shipment": "#/components/schemas/ShipmentOut",
+                      "transfer": "#/components/schemas/TransferOut"
                     },
                     "propertyName": "kind"
                   },
@@ -9094,6 +10960,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/AdjustmentOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransferOut"
                     }
                   ],
                   "title": "Response Create Shipment Api V1 Shipments Post"
@@ -9136,6 +11005,87 @@
         "summary": "Create a shipment draft",
         "tags": [
           "documents"
+        ]
+      }
+    },
+    "/api/v1/stock/balances": {
+      "get": {
+        "description": "Non-zero on-hand of every item at `location_id` and, unless `include_children=false`, at every location below it (a warehouse's slots), lots summed, in base and display units. One call for the whole map; no cursor. Returns 404 `capability.off` unless the `locations` capability is on.",
+        "operationId": "stock_balances_api_v1_stock_balances_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "location_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Location Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "item_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Item Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "include_children",
+            "required": false,
+            "schema": {
+              "default": true,
+              "title": "Include Children",
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_StockBalanceOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Stock per item and location",
+        "tags": [
+          "warehouse"
         ]
       }
     },
@@ -9790,6 +11740,124 @@
         ]
       }
     },
+    "/api/v1/transfers": {
+      "post": {
+        "description": "Creates a draft that moves stock between two internal locations (e.g. a pallet from one rack slot to another). Each line names `location_from_id` and `location_to_id` (distinct, active, internal); posting it (`POST /documents/{id}/post`) writes the ledger moves and checks stock at the source. Needs the `locations` capability (404 `capability.off` otherwise). Requires `Idempotency-Key`.",
+        "operationId": "create_transfer_api_v1_transfers_post",
+        "parameters": [
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "discriminator": {
+                    "mapping": {
+                      "adjustment": "#/components/schemas/AdjustmentOut",
+                      "receipt": "#/components/schemas/ReceiptOut",
+                      "shipment": "#/components/schemas/ShipmentOut",
+                      "transfer": "#/components/schemas/TransferOut"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ReceiptOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ShipmentOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AdjustmentOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/TransferOut"
+                    }
+                  ],
+                  "title": "Response Create Transfer Api V1 Transfers Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Create a transfer draft",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
     "/api/v1/uoms": {
       "get": {
         "description": "Every unit of measure of the tenant.",
@@ -10116,6 +12184,205 @@
           "catalog"
         ]
       }
+    },
+    "/api/v1/warehouses": {
+      "get": {
+        "description": "Active internal root locations (the default location is the first warehouse) with the version of their saved floor plan (`null` when none). Returns 404 `capability.off` unless the `locations` capability is on.",
+        "operationId": "list_warehouses_api_v1_warehouses_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_WarehouseOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "List warehouses",
+        "tags": [
+          "warehouse"
+        ]
+      }
+    },
+    "/api/v1/warehouses/{location_id}/layout": {
+      "get": {
+        "description": "The saved plan (size, zones, racks, docks, fixtures, slot capacity and `assign`, the slot -> item putaway plan / reservations), its `version`, and every rack slot with the location that holds its stock. 404 `not_found` (`warehouse_layout`) before the first save; 422 `location.not_warehouse` for a location that is not an active internal root. Returns 404 `capability.off` unless the `locations` capability is on.",
+        "operationId": "get_layout_api_v1_warehouses__location_id__layout_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "location_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Location Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayoutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Get a warehouse floor plan",
+        "tags": [
+          "warehouse"
+        ]
+      },
+      "put": {
+        "description": "Replaces the plan; `version` is the version read (0 creates). Every rack slot (rack x level x bay) becomes an internal child location of the warehouse; slots of removed racks, levels or bays are retired, refused with 409 `location.not_empty` while one holds stock. A stale `version` is 409 `version.conflict`. Requires `Idempotency-Key`. Returns 404 `capability.off` unless the `locations` capability is on.",
+        "operationId": "put_layout_api_v1_warehouses__location_id__layout_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "location_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Location Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LayoutPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayoutOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Save a warehouse floor plan",
+        "tags": [
+          "warehouse"
+        ]
+      }
     }
   },
   "tags": [
@@ -10146,6 +12413,10 @@
     {
       "description": "Lot tracking (needs the `lots` capability).",
       "name": "lots"
+    },
+    {
+      "description": "Warehouse floor plans, rack slots and per-location stock (needs the `locations` capability).",
+      "name": "warehouse"
     },
     {
       "description": "Ledger rebuild/compare and idempotency housekeeping.",

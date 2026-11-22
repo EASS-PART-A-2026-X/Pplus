@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.platform.openapi_examples import examples_for
 from app.platform.types import DecimalStr
 
 # Kept as the module-level name other schemas import (Task 4.8); one implementation.
@@ -21,6 +22,59 @@ class LocationOut(BaseModel):
     name: str
     is_default: bool
     is_system: bool
+    code: str | None
+    is_active: bool
+    retired_at: datetime | None
+    # A rack slot (backlog W2): its rack's id in the warehouse layout, level and bay
+    # (1-based); all null on other locations.
+    rack_id: str | None
+    level: int | None
+    bay: int | None
+
+
+_LocName = Annotated[str, Field(min_length=1, max_length=200)]
+_LocCode = Annotated[str, Field(min_length=1, max_length=64)]
+
+
+class LocationIn(BaseModel):
+    """A new internal location: a warehouse when `parent_id` is null, else an area inside an
+    active internal location. Rack slots are created by the warehouse layout, not here."""
+
+    model_config = ConfigDict(
+        extra="forbid", str_strip_whitespace=True, json_schema_extra=examples_for("LocationIn")
+    )
+
+    name: _LocName
+    parent_id: UUID | None = None
+    code: _LocCode | None = None
+
+
+class LocationPatch(BaseModel):
+    """Rename, recode, retire (`is_active=false`) or reactivate. Null is valid only for
+    `code`."""
+
+    model_config = ConfigDict(
+        extra="forbid", str_strip_whitespace=True, json_schema_extra=examples_for("LocationPatch")
+    )
+
+    name: _LocName | None = None
+    code: _LocCode | None = None
+    is_active: bool | None = None
+
+    @field_validator("name", "is_active")
+    @classmethod
+    def _not_null(cls, value: object) -> object:
+        if value is None:
+            msg = "must not be null"
+            raise ValueError(msg)
+        return value
+
+
+class LocationFilters(BaseModel):
+    """`GET /locations` query; retired locations are hidden unless asked for."""
+
+    parent_id: UUID | None = None
+    include_retired: bool = False
 
 
 class DriftRow(BaseModel):
@@ -75,7 +129,7 @@ class MoveFilters(BaseModel):
 
     item_id: UUID | None = None
     document_id: UUID | None = None
-    document_kind: Literal["receipt", "shipment", "adjustment"] | None = None
+    document_kind: Literal["receipt", "shipment", "adjustment", "transfer"] | None = None
     user_id: UUID | None = None
     location_id: UUID | None = None  # matches the from or the to location
     occurred_from: datetime | None = None

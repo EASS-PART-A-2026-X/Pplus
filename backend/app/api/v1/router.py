@@ -2,7 +2,17 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.api.v1 import admin, catalog, documents, health, ledger, lots, partners, tenant
+from app.api.v1 import (
+    admin,
+    catalog,
+    documents,
+    health,
+    ledger,
+    lots,
+    partners,
+    tenant,
+    warehouse,
+)
 
 api_router = APIRouter(prefix="/api/v1")
 api_router.include_router(health.router)
@@ -12,5 +22,6 @@ api_router.include_router(documents.router)
 api_router.include_router(tenant.router)
 api_router.include_router(lots.router)
 api_router.include_router(ledger.router)
+api_router.include_router(warehouse.router)
 api_router.include_router(admin.router)
 api_router.include_router(admin.audit_router)

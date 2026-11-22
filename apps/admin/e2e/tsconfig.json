@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": "..",
+    "paths": { "@/*": ["src/*"] },
+    "types": ["node", "vite/client"],
+    "noUnusedLocals": false
+  },
+  "include": ["./**/*.ts", "./**/*.tsx", "../playwright.config.ts"]
+}

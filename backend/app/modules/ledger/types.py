@@ -72,3 +72,20 @@ class PostResult:
     document_id: UUID
     number: int
     move_ids: list[UUID]
+
+
+class SlotAddress(NamedTuple):
+    """A rack slot inside one warehouse (backlog W2): the layout's rack id, level, bay."""
+
+    rack_id: str
+    level: int
+    bay: int
+
+
+@dataclass(frozen=True)
+class BalanceRow:
+    """On-hand of one item at one location, lots summed (base units)."""
+
+    item_id: UUID
+    location_id: UUID
+    on_hand: Decimal

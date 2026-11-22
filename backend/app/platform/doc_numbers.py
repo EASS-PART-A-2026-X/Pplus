@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Final
 
-PREFIX: Final = {"receipt": "RCT", "shipment": "SHP", "adjustment": "ADJ"}
+PREFIX: Final = {"receipt": "RCT", "shipment": "SHP", "adjustment": "ADJ", "transfer": "TRF"}
 
 
 def display_number(kind: str, number: int | None) -> str | None:

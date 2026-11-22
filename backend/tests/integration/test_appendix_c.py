@@ -403,3 +403,71 @@ async def test_internal(client_boom: httpx.AsyncClient) -> None:
     body = assert_problem(r, 500, "internal")
     assert body["detail"] == r.headers["X-Request-Id"]
     assert "secret" not in r.text
+
+
+# ---- location rules (backlog W2/W8, migration 0007) -----------------------------------
+
+
+async def _locations_on(client: httpx.AsyncClient) -> dict[str, str]:
+    """Turn on `locations`; return `{default|<system kind>: id}`."""
+    r = await client.patch(CAPS, json={"on": ["locations"]}, headers=key())
+    assert r.status_code == 200, r.text
+    rows = (await client.get("/api/v1/locations")).json()["items"]
+    return {("default" if row["is_default"] else row["kind"]): row["id"] for row in rows}
+
+
+async def _new_location(client: httpx.AsyncClient, **body: Any) -> str:
+    r = await client.post("/api/v1/locations", json=body, headers=key())
+    assert r.status_code == 201, r.text
+    location_id: str = r.json()["id"]
+    return location_id
+
+
+async def test_location_not_empty(client: httpx.AsyncClient, migrator_engine: AsyncEngine) -> None:
+    await _locations_on(client)
+    item = await make_item(client)
+    wh = await _new_location(client, name="מחסן צפון")
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO stock_balance (tenant_id, item_id, location_id, on_hand, updated_at)"
+                " SELECT tenant_id, :item, id, 3, now() FROM location WHERE id = :loc"
+            ),
+            {"item": item.id, "loc": UUID(wh)},
+        )
+    r = await client.patch(f"/api/v1/locations/{wh}", json={"is_active": False}, headers=key())
+    body = assert_problem(r, 409, "location.not_empty")
+    assert (body["location_id"], body["item_ids"]) == (wh, [str(item.id)])
+
+
+async def test_location_protected(client: httpx.AsyncClient) -> None:
+    ids = await _locations_on(client)
+    r = await client.patch(
+        f"/api/v1/locations/{ids['default']}", json={"is_active": False}, headers=key()
+    )
+    assert assert_problem(r, 409, "location.protected")["detail"] == ids["default"]
+
+
+async def test_location_not_internal(client: httpx.AsyncClient) -> None:
+    ids = await _locations_on(client)
+    r = await client.post(
+        "/api/v1/locations", json={"name": "x", "parent_id": ids["supplier"]}, headers=key()
+    )
+    assert assert_problem(r, 422, "location.not_internal")["detail"] == ids["supplier"]
+
+
+async def test_location_inactive(client: httpx.AsyncClient) -> None:
+    await _locations_on(client)
+    wh = await _new_location(client, name="ישן")
+    r = await client.patch(f"/api/v1/locations/{wh}", json={"is_active": False}, headers=key())
+    assert r.status_code == 200
+    r = await client.post("/api/v1/locations", json={"name": "x", "parent_id": wh}, headers=key())
+    assert assert_problem(r, 422, "location.inactive")["detail"] == wh
+
+
+async def test_location_not_warehouse(client: httpx.AsyncClient) -> None:
+    await _locations_on(client)
+    wh = await _new_location(client, name="מחסן צפון")
+    area = await _new_location(client, name="אזור", parent_id=wh)
+    r = await client.get(f"/api/v1/warehouses/{area}/layout")
+    assert assert_problem(r, 422, "location.not_warehouse")["detail"] == area

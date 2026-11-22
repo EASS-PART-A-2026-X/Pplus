@@ -35,6 +35,15 @@ def test_item_spec_decimal_from_string() -> None:
     assert ItemSpec.model_validate({"micron": "28"}).micron == Decimal("28")
 
 
+def test_item_spec_icon_and_color_hex() -> None:
+    spec = ItemSpec.model_validate({"icon": "drawstring", "color_hex": "#1A2b3C"})
+    assert spec.icon == "drawstring" and spec.color_hex == "#1A2b3C"
+    with pytest.raises(ValidationError):
+        ItemSpec.model_validate({"icon": "spaceship"})
+    with pytest.raises(ValidationError):
+        ItemSpec.model_validate({"color_hex": "red"})
+
+
 def test_item_spec_lists_default_empty() -> None:
     spec = ItemSpec()
     assert spec.standards == [] and spec.compatible_bins_he == [] and spec.search_aliases_he == []
