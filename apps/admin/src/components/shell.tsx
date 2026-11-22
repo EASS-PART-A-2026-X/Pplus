@@ -1,6 +1,7 @@
 import * as DM from '@radix-ui/react-dropdown-menu';
 import {
   ArrowDownToLine,
+  ArrowLeftRight,
   Building2,
   CalendarCheck2,
   ChevronsLeft,
@@ -21,7 +22,8 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { useDocuments, useItems, useShape } from '@/api/hooks';
+import { useDocuments, useItems } from '@/api/hooks';
+import { usePathEnabled } from '@/lib/capability-gate';
 import { cx } from '@/lib/cx';
 import { useIsFocusMode } from '@/lib/focus-mode';
 import { pushRecent } from '@/lib/recent';
@@ -50,7 +52,7 @@ type NavGroupDef = { id: string; label?: string; items: NavItem[] };
 const draftsText = (n: number) => (n === 1 ? 'טיוטה אחת פתוחה' : `${n} טיוטות פתוחות`);
 
 function useNav(): NavGroupDef[] {
-  const shape = useShape().data;
+  const enabled = usePathEnabled();
   const drafts = useDocuments({ status: 'draft' });
   const low = useItems({ below_reorder_point: true });
   const draftBy = useMemo(() => {
@@ -93,6 +95,7 @@ function useNav(): NavGroupDef[] {
         doc('/receipts', 'קבלות', <ArrowDownToLine />, draftBy.receipt),
         doc('/shipments', 'משלוחים', <Truck />, draftBy.shipment),
         doc('/adjustments', 'התאמות', <SlidersHorizontal />, draftBy.adjustment),
+        ...(enabled('/transfers') ? [doc('/transfers', 'העברות', <ArrowLeftRight />, draftBy.transfer)] : []),
       ],
     },
     {
@@ -101,9 +104,7 @@ function useNav(): NavGroupDef[] {
       items: [
         { to: '/moves', label: 'תנועות', icon: <ScrollText /> },
         { to: '/customers', label: 'לקוחות', icon: <Building2 /> },
-        ...(shape?.capabilities.includes('suppliers') !== false
-          ? [{ to: '/suppliers', label: 'ספקים', icon: <Factory /> }]
-          : []),
+        ...(enabled('/suppliers') ? [{ to: '/suppliers', label: 'ספקים', icon: <Factory /> }] : []),
       ],
     },
     { id: 'system', items: [{ to: '/settings', label: 'הגדרות', icon: <Settings /> }] },
@@ -260,6 +261,7 @@ function NavGroup({ group, first, collapsed }: { group: NavGroupDef; first: bool
 
 function TopBar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: () => void }) {
   const navigate = useNavigate();
+  const enabled = usePathEnabled();
   const [density, setDensity] = useDensity();
   const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
   return (
@@ -312,8 +314,9 @@ function TopBar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: 
                 ['קבלת סחורה', '/receipts/new', 'R', <ArrowDownToLine key="r" />],
                 ['משלוח ללקוח', '/shipments/new', 'S', <Truck key="s" />],
                 ['התאמת מלאי', '/adjustments/new', 'A', <SlidersHorizontal key="a" />],
+                ['העברה בין מיקומים', '/transfers/new', 'T', <ArrowLeftRight key="t" />],
                 ['מוצר', '/items/new', 'I', <Package key="i" />],
-              ].map(([label, to, key, icon]) => (
+              ].filter(([, to]) => enabled(to as string)).map(([label, to, key, icon]) => (
                 <DM.Item
                   key={to as string}
                   onSelect={() => navigate(to as string)}

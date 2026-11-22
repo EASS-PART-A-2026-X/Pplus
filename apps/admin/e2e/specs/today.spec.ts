@@ -29,7 +29,7 @@ test.describe('Today', () => {
     test('"רשום קבלה" opens a receipt prefilled with the out-of-stock items', async ({ app, page }) => {
       await app.goto('/today');
       await page.getByRole('button', { name: 'רשום קבלה' }).click();
-      await expect(page).toHaveURL(new RegExp(`/receipts/new\\?item=${ID.bag100}$`));
+      await expect(page).toHaveURL(new RegExp(`/receipts/new\\?items=${ID.bag100}$`));
       await expect(page.getByRole('button', { name: /^מוצר: שקית אשפה 100×120/ })).toBeVisible();
     });
 
@@ -268,7 +268,7 @@ test.describe('Today: closing the loop (TDY-2…5)', () => {
     await expect(first.getByRole('link')).toHaveCount(3);
     await first.getByRole('button', { name: 'צור טיוטת קבלה לכולם' }).click();
     await expect(page).toHaveURL(/\/receipts\/new\?/);
-    const ids = new URL(page.url()).searchParams.getAll('item').sort();
+    const ids = (new URL(page.url()).searchParams.get('items') ?? '').split(',').sort();
     expect(ids).toEqual([ID.bag100, ID.vest1, ID.vest2].sort());
     // End to end: the editor opens with one line per item.
     await expect(app.heading()).toHaveText('קבלת סחורה חדשה');

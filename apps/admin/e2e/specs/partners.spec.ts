@@ -347,7 +347,7 @@ test.describe('customers', () => {
     test('"משלוח ללקוח" and the back link', async ({ app, page }) => {
       await app.goto(`/customers/${ID.holon}`);
       await page.getByRole('button', { name: 'משלוח ללקוח' }).click();
-      await expect(page).toHaveURL(/\/shipments\/new$/);
+      await expect(page).toHaveURL(new RegExp(`/shipments/new\\?partner=${ID.holon}$`));
       await app.goto(`/customers/${ID.holon}`);
       await page.locator('main').getByRole('link', { name: 'לקוחות' }).first().click();
       await expect(page).toHaveURL(/\/customers$/);
@@ -427,7 +427,8 @@ test.describe('suppliers', () => {
     await expect(k).toContainText('זמן אספקה5 ימים');
     await expect(details(app)).toContainText('זמן אספקה מוצהר5 ימים');
     await page.getByRole('button', { name: 'קבלה מהספק' }).click();
-    await expect(page).toHaveURL(/\/receipts\/new$/);
+    await expect(page).toHaveURL(/\/receipts\/new\?partner=/);
+    await expect(page.getByRole('combobox', { name: /^ספק/ })).not.toHaveValue('');
   });
 
   test('back link returns to suppliers; unknown id', async ({ app, page }) => {

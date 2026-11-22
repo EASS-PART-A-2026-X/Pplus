@@ -68,7 +68,7 @@ export function DocSummary({
     <aside aria-label="סיכום המסמך" className="hidden xl:block">
       <div className="sticky top-20 space-y-6 rounded-m border border-line bg-paper p-5">
         {(customer || supplier || reason) && (
-          <Block title={kind === 'receipt' ? 'ספק' : kind === 'shipment' ? 'לקוח' : 'סיבה'}>
+          <Block title={kind === 'receipt' ? 'ספק' : kind === 'shipment' ? 'לקוח' : kind === 'transfer' ? 'מסלול' : 'סיבה'}>
             {customer && (
               <>
                 <Link to={`/customers/${customer.id}`} className="text-[15px] font-medium hover:text-bag">
@@ -93,7 +93,7 @@ export function DocSummary({
                 <p className="mt-0.5 text-[13px] text-ink-2">זמן אספקה {supplier.lead_time_days} ימים</p>
               </>
             )}
-            {kind === 'adjustment' && reason && <p className="text-[15px] font-medium">{reason}</p>}
+            {(kind === 'adjustment' || kind === 'transfer') && reason && <p className="text-[15px] font-medium">{reason}</p>}
           </Block>
         )}
 
@@ -106,7 +106,7 @@ export function DocSummary({
                 <li key={code} className="flex items-baseline justify-between text-[14px]">
                   <span className="text-ink-2">{unitName(code, 2)}</span>
                   <span className="tnum text-[18px] font-semibold" dir="ltr">
-                    {q > 0 && kind !== 'receipt' ? '+' : ''}
+                    {q > 0 && kind === 'adjustment' ? '+' : ''}
                     {fmtNum(q)}
                   </span>
                 </li>
@@ -115,7 +115,7 @@ export function DocSummary({
           )}
         </Block>
 
-        {editable && impacts.length > 0 && (
+        {editable && kind !== 'transfer' && impacts.length > 0 && (
           <Block title="מה יקרה למלאי">
             <ul className="space-y-4">
               {impacts.map(({ line, eff }) => {

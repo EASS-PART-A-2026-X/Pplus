@@ -170,7 +170,7 @@ export function PostImpact({
 }) {
   const rows = lines.map((l) => ({ l, eff: effects[l.key], it: items.find((x) => x.id === l.item_id) }));
   const drops = rows.filter((r) => r.eff && crossing(r.eff) === 'down').length;
-  const sign = (l: Line) => (kind === 'shipment' ? '−' : kind === 'adjustment' && l.sign < 0 ? '−' : '+');
+  const sign = (l: Line) => (kind === 'transfer' ? '' : kind === 'shipment' ? '−' : kind === 'adjustment' && l.sign < 0 ? '−' : '+');
   return (
     <>
       {drops > 0 && kind !== 'receipt' && (

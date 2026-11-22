@@ -118,12 +118,12 @@ test.describe('settings', () => {
       await expect(page.getByRole('button', { name: 'אשר לרישום' })).toBeVisible();
     });
 
-    test('non-numeric whole-number inputs fall back to 0', async ({ app, api, page }) => {
+    test('a non-numeric whole-number input is refused, not saved as 0', async ({ app, api, page }) => {
       await app.goto('/settings/rules');
       await page.locator('li').filter({ hasText: 'אופק שריון' }).getByRole('textbox').fill('abc');
-      await page.getByRole('button', { name: 'שמור כללים' }).click();
-      await expect(app.toast('הכללים נשמרו')).toBeVisible();
-      expect(api.callsTo('PATCH', '/tenant/rules')[0]!.body).toMatchObject({ reservation_window_days: 0 });
+      await expect(page.locator('[data-rule-error="reservation_window_days"]')).toHaveText('מספר ימים שלם בין 0 ל-365');
+      await expect(page.getByRole('button', { name: 'שמור כללים' })).toBeDisabled();
+      expect(api.callsTo('PATCH', '/tenant/rules')).toHaveLength(0);
     });
   });
 

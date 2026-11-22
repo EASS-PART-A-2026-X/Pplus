@@ -443,6 +443,21 @@ function BusinessTab() {
 
 /* ── Business rules ────────────────────────────────────────────────── */
 
+type RuleNumber = 'reservation_window_days' | 'quote_validity_days' | 'count_recount_threshold_pct' | 'weight_tolerance_pct' | 'vat_rate';
+
+/** Sane ranges for the numeric rules (the API accepts any number today; see docs/specs/backlog.md). */
+export function rulesErrors(r: Pick<Rules, RuleNumber>): Partial<Record<RuleNumber, string>> {
+  const e: Partial<Record<RuleNumber, string>> = {};
+  const wholeDays = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
+  const pct = (v: string) => /^\d{1,3}(\.\d{1,2})?$/.test(v.trim()) && Number(v) <= 100;
+  if (!wholeDays(r.reservation_window_days, 0, 365)) e.reservation_window_days = 'מספר ימים שלם בין 0 ל-365';
+  if (!wholeDays(r.quote_validity_days, 1, 365)) e.quote_validity_days = 'מספר ימים שלם בין 1 ל-365';
+  if (!pct(r.count_recount_threshold_pct)) e.count_recount_threshold_pct = 'אחוז בין 0 ל-100';
+  if (!pct(r.weight_tolerance_pct)) e.weight_tolerance_pct = 'אחוז בין 0 ל-100';
+  if (!pct(r.vat_rate)) e.vat_rate = 'אחוז בין 0 ל-100';
+  return e;
+}
+
 function RulesTab() {
   const shape = useShape();
   const qc = useQueryClient();
@@ -460,6 +475,21 @@ function RulesTab() {
   });
   if (!r || !shape.data) return <Skeleton className="h-96" />;
   const dirty = JSON.stringify(r) !== JSON.stringify(shape.data.rules);
+  const errors = rulesErrors(r);
+  const invalid = Object.keys(errors).length > 0;
+  /** An input plus its error line; whole days are kept as numbers, NaN while the field is empty. */
+  const num = (key: keyof typeof errors, label: string, suffix: string, value: string, onChange: (v: string) => void) => (
+    <div className="flex flex-col items-end gap-1">
+      <Input numeric aria-label={label} className="w-32" suffix={suffix} value={value} invalid={!!errors[key]} onChange={(e) => onChange(e.target.value)} />
+      {errors[key] && (
+        <p className="text-[12.5px] text-danger" data-rule-error={key}>
+          {errors[key]}
+        </p>
+      )}
+    </div>
+  );
+  const days = (v: string) => (v.trim() === '' ? Number.NaN : Number(v));
+  const dayText = (n: number) => (Number.isNaN(n) ? '' : String(n));
   const row = (id: string, title: string, text: ReactNode, control: ReactNode) => (
     <li id={id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-4">
       <div className="min-w-0 max-w-[52ch]">
@@ -492,19 +522,19 @@ function RulesTab() {
           'rule-reservation',
           'אופק שריון',
           'הזמנות שמועד האספקה שלהן בטווח הזה משריינות מלאי מיד; מאוחרות יותר נחשבות ביקוש עתידי.',
-          <Input numeric aria-label="אופק שריון" className="w-32" suffix="ימים" value={String(r.reservation_window_days)} onChange={(e) => setR({ ...r, reservation_window_days: Number(e.target.value) || 0 })} />,
+          num('reservation_window_days', 'אופק שריון', 'ימים', dayText(r.reservation_window_days), (v) => setR({ ...r, reservation_window_days: days(v) })),
         )}
         {row(
           'rule-recount',
           'סף לספירה חוזרת',
           'הפרש בין המערכת לספירה מעל האחוז הזה מבקש לספור את השורה שוב.',
-          <Input numeric aria-label="סף לספירה חוזרת" className="w-32" suffix="%" value={r.count_recount_threshold_pct} onChange={(e) => setR({ ...r, count_recount_threshold_pct: e.target.value })} />,
+          num('count_recount_threshold_pct', 'סף לספירה חוזרת', '%', r.count_recount_threshold_pct, (v) => setR({ ...r, count_recount_threshold_pct: v })),
         )}
         {row(
           'rule-weight',
           'סטיית משקל מותרת',
           'בקבלה לפי ק״ג: הפרש בין המשקל לספירה בתוך הטווח הזה נחשב תקין.',
-          <Input numeric aria-label="סטיית משקל מותרת" className="w-32" suffix="%" value={r.weight_tolerance_pct} onChange={(e) => setR({ ...r, weight_tolerance_pct: e.target.value })} />,
+          num('weight_tolerance_pct', 'סטיית משקל מותרת', '%', r.weight_tolerance_pct, (v) => setR({ ...r, weight_tolerance_pct: v })),
         )}
         {row(
           'rule-reorder',
@@ -519,19 +549,20 @@ function RulesTab() {
           'rule-quote',
           'תוקף הצעת מחיר',
           'ברירת מחדל להצעות חדשות.',
-          <Input numeric aria-label="תוקף הצעת מחיר" className="w-32" suffix="ימים" value={String(r.quote_validity_days)} onChange={(e) => setR({ ...r, quote_validity_days: Number(e.target.value) || 0 })} />,
+          num('quote_validity_days', 'תוקף הצעת מחיר', 'ימים', dayText(r.quote_validity_days), (v) => setR({ ...r, quote_validity_days: days(v) })),
         )}
         {row(
           'rule-vat',
           'מע״מ',
           'שיעור המע״מ בהצעות מחיר.',
-          <Input numeric aria-label="מע״מ" className="w-32" suffix="%" value={r.vat_rate} onChange={(e) => setR({ ...r, vat_rate: e.target.value })} />,
+          num('vat_rate', 'מע״מ', '%', r.vat_rate, (v) => setR({ ...r, vat_rate: v })),
         )}
       </ul>
       <div className="mt-5 flex gap-2">
-        <Button variant="primary" disabled={!dirty} loading={save.isPending} onClick={() => save.mutate(r)}>
+        <Button variant="primary" disabled={!dirty || invalid} loading={save.isPending} onClick={() => save.mutate(r)}>
           שמור כללים
         </Button>
+        {invalid && <span className="self-center text-[13px] text-danger">תקן את השדות המסומנים כדי לשמור.</span>}
         {dirty && (
           <Button variant="quiet" onClick={() => setR(shape.data!.rules)}>
             בטל שינויים
@@ -926,27 +957,39 @@ function UomModal({ editing, onClose, onSaved }: { editing: Uom | 'new' | null; 
 function ReasonsTab() {
   const reasons = useReasons();
   const qc = useQueryClient();
-  const [adding, setAdding] = useState(false);
+  /** 'new', the reason being edited, or null (closed). The code is the reason's identity: set once. */
+  const [editing, setEditing] = useState<Reason | 'new' | null>(null);
+  const cur = editing && editing !== 'new' ? editing : null;
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
   const [needsNote, setNeedsNote] = useState(false);
+  const open = (r: Reason | 'new') => {
+    setEditing(r);
+    setName(r === 'new' ? '' : r.name_he);
+    setCode(r === 'new' ? '' : r.code);
+    setNeedsNote(r === 'new' ? false : r.requires_note);
+  };
   const refresh = () => qc.invalidateQueries({ queryKey: ['adjustment-reasons'] });
   const create = useMutation({
     mutationFn: () =>
-      unwrap(
-        api.POST('/api/v1/adjustment-reasons', {
-          body: { code, name_he: name.trim(), requires_note: needsNote, sort: (reasons.data?.length ?? 0) + 1 } as never,
-        }),
-      ),
+      cur
+        ? unwrap(
+            api.PATCH('/api/v1/adjustment-reasons/{code}', {
+              params: { path: { code: cur.code } },
+              body: { name_he: name.trim(), requires_note: needsNote } as never,
+            }),
+          )
+        : unwrap(
+            api.POST('/api/v1/adjustment-reasons', {
+              body: { code, name_he: name.trim(), requires_note: needsNote, sort: (reasons.data?.length ?? 0) + 1 } as never,
+            }),
+          ),
     onSuccess: () => {
       refresh();
-      setAdding(false);
-      setName('');
-      setCode('');
-      setNeedsNote(false);
-      toast.success('הסיבה נוספה');
+      setEditing(null);
+      toast.success(cur ? 'הסיבה עודכנה' : 'הסיבה נוספה');
     },
-    onError: (e) => toast.error(errText(e, 'ההוספה נכשלה.')),
+    onError: (e) => toast.error(errText(e, cur ? 'העדכון נכשל.' : 'ההוספה נכשלה.')),
   });
   const toggle = useMutation({
     mutationFn: ({ c, body }: { c: string; body: Record<string, unknown> }) =>
@@ -975,7 +1018,7 @@ function ReasonsTab() {
     <div id="reasons">
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
         <p className="text-[13px] text-ink-2">כל התאמה נרשמת עם אחת הסיבות. סיבה שכבר בשימוש אפשר לכבות, לא למחוק.</p>
-        <Button id="reason-new" size="s" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
+        <Button id="reason-new" size="s" icon={<Plus className="size-4" />} onClick={() => open('new')}>
           סיבה חדשה
         </Button>
       </div>
@@ -991,8 +1034,13 @@ function ReasonsTab() {
         stickyHeader={false}
         empty="עוד אין סיבות התאמה."
         rowClassName={(r) => (r.is_active ? undefined : 'bg-mist/30')}
+        rowActions={(r) => (
+          <IconButton size="s" label={`ערוך ${r.name_he}`} onClick={() => open(r)}>
+            <Pencil className="size-4" />
+          </IconButton>
+        )}
       />
-      <Modal open={adding} onOpenChange={setAdding} title="סיבת התאמה חדשה" width={440}>
+      <Modal open={editing !== null} onOpenChange={(o) => !o && setEditing(null)} title={cur ? 'עריכת סיבת התאמה' : 'סיבת התאמה חדשה'} width={440}>
         <form
           className="space-y-4"
           onSubmit={(e) => {
@@ -1003,10 +1051,16 @@ function ReasonsTab() {
           <Field label="שם" htmlFor="rs-name" required>
             <Input id="rs-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="החזרה מלקוח" />
           </Field>
-          <Field label="קוד" htmlFor="rs-code" required hint="אותיות אנגליות קטנות וקו תחתון, למשל customer_return">
+          <Field
+            label="קוד"
+            htmlFor="rs-code"
+            required
+            hint={cur ? 'הקוד נשמר בכל התאמה שנרשמה, ולכן אי אפשר לשנות אותו.' : 'אותיות אנגליות קטנות וקו תחתון, למשל customer_return'}
+          >
             <Input
               id="rs-code"
               dir="ltr"
+              disabled={!!cur}
               value={code}
               onChange={(e) => setCode(e.target.value.toLowerCase().replace(/[^a-z_]/g, ''))}
               className="text-end"
@@ -1018,7 +1072,7 @@ function ReasonsTab() {
           </label>
           <div className="flex flex-row-reverse justify-start gap-2 pt-2">
             <Button type="submit" variant="primary" disabled={!name.trim() || !code} loading={create.isPending}>
-              הוסף סיבה
+              {cur ? 'שמור' : 'הוסף סיבה'}
             </Button>
             <ModalClose asChild>
               <Button type="button" variant="quiet">

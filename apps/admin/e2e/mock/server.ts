@@ -407,6 +407,21 @@ const routes: [string, RegExp, Handler][] = [
   ['POST', /^\/shipments$/, createDoc('shipment')],
   ['POST', /^\/adjustments$/, createDoc('adjustment')],
   [
+    'POST',
+    /^\/transfers$/,
+    (db, { body }) => {
+      if (!db.capabilities.includes('locations')) return fail(404, 'capability.off', 'היכולת "מיקומים" כבויה');
+      const bad = validateLines(db, body.lines);
+      if (bad) return bad;
+      const internal = new Set(db.locations.filter((l) => l.kind === 'internal').map((l) => l.id as string));
+      for (const l of body.lines as { location_from_id?: string; location_to_id?: string }[]) {
+        if (!internal.has(l.location_from_id ?? '') || !internal.has(l.location_to_id ?? '')) return invalid('location_from_id', 'מיקום לא תקין');
+        if (l.location_from_id === l.location_to_id) return invalid('location_to_id', 'המקור והיעד זהים');
+      }
+      return created(db.draft('transfer', { notes: body.notes, occurred_at: body.occurred_at, lines: body.lines }));
+    },
+  ],
+  [
     'GET',
     /^\/documents\/([^/]+)$/,
     (db, { params }) => {
@@ -469,6 +484,18 @@ const routes: [string, RegExp, Handler][] = [
       const neg = db.negativeLine(d);
       if (neg) return fail(409, 'stock.negative', 'הרישום יגרום ליתרה שלילית', { item_id: neg.item_id, resulting_on_hand: String(neg.resulting) });
       db.post(d);
+      return ok(d);
+    },
+  ],
+  [
+    'POST',
+    /^\/documents\/([^/]+)\/cancel$/,
+    (db, { params, body }) => {
+      const d = doc(db, params[0]!);
+      if (!d) return notFound('document');
+      if (body?.version !== d.version) return conflict();
+      if (d.status !== 'draft' && d.status !== 'approved') return fail(409, 'document.not_cancellable', 'אפשר לבטל רק מסמך שלא נרשם');
+      db.cancel(d);
       return ok(d);
     },
   ],

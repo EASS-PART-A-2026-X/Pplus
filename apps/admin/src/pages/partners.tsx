@@ -671,7 +671,7 @@ function PartnerPage({ kind }: { kind: Kind }) {
             {dormant && <Chip tone="signal">{DORMANT_LABEL}</Chip>}
           </span>
         }
-        primary={{ label: isC ? 'משלוח ללקוח' : 'קבלה מהספק', to: isC ? '/shipments/new' : '/receipts/new' }}
+        primary={{ label: isC ? 'משלוח ללקוח' : 'קבלה מהספק', to: `${isC ? '/shipments/new' : '/receipts/new'}?partner=${p.id}` }}
         secondary={
           <Button icon={<Pencil className="size-4" />} onClick={() => setEditing(true)}>
             ערוך פרטים

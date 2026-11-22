@@ -29,7 +29,7 @@ test('SpecDimension keeps w×h in an LTR island with the unit outside', () => {
 });
 
 test('labels stay consistent with routes and capabilities', () => {
-  expect(Object.values(DOC_KIND).map((k) => k.path)).toEqual(['/receipts', '/shipments', '/adjustments', '/moves']); // transfers have no list page; they show in moves
+  expect(Object.values(DOC_KIND).map((k) => k.path)).toEqual(['/receipts', '/shipments', '/adjustments', '/transfers']);
   for (const [code, c] of Object.entries(CAPABILITY)) {
     for (const need of c.needs ?? []) expect(CAPABILITY, `${code} needs ${need}`).toHaveProperty(need);
   }

@@ -9,7 +9,8 @@ import { ExplainProvider } from './features/explain';
 import { GuideProvider } from './features/guide/guide';
 import './index.css';
 import { useTheme } from './lib/theme';
-import { AdjustmentsPage, DocumentPage, NewDocumentPage, ReceiptsPage, ShipmentsPage } from './pages/documents';
+import { AdjustmentsPage, DocumentPage, NewDocumentPage, ReceiptsPage, ShipmentsPage, TransfersPage } from './pages/documents';
+import { RequireCapability } from './lib/capability-gate';
 import { ItemPage } from './pages/item';
 import { ItemsPage, NewItemPage } from './pages/items';
 import { MovesPage } from './pages/moves';
@@ -55,13 +56,15 @@ const router = createBrowserRouter([
       { path: 'shipments/new', element: <NewDocumentPage kind="shipment" /> },
       { path: 'adjustments', element: <AdjustmentsPage /> },
       { path: 'adjustments/new', element: <NewDocumentPage kind="adjustment" /> },
+      { path: 'transfers', element: <RequireCapability cap="locations"><TransfersPage /></RequireCapability> },
+      { path: 'transfers/new', element: <RequireCapability cap="locations"><NewDocumentPage kind="transfer" /></RequireCapability> },
       { path: 'documents/:id', element: <DocumentPage /> },
       { path: 'warehouse', element: <Suspense fallback={null}><WarehousePage /></Suspense> },
       { path: 'moves', element: <MovesPage /> },
       { path: 'customers', element: <CustomersPage /> },
       { path: 'customers/:id', element: <CustomerPage /> },
-      { path: 'suppliers', element: <SuppliersPage /> },
-      { path: 'suppliers/:id', element: <SupplierPage /> },
+      { path: 'suppliers', element: <RequireCapability cap="suppliers"><SuppliersPage /></RequireCapability> },
+      { path: 'suppliers/:id', element: <RequireCapability cap="suppliers"><SupplierPage /></RequireCapability> },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'settings/:tab', element: <SettingsPage /> },
       { path: '*', element: <NotFound /> },

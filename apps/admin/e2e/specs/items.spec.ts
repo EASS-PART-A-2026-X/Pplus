@@ -263,7 +263,7 @@ test.describe('items list', () => {
     const quick: [string, (id: string) => RegExp][] = [
       ['קבלה', (id) => new RegExp(`/receipts/new\\?items=${id}$`)],
       ['משלוח', (id) => new RegExp(`/shipments/new\\?items=${id}$`)],
-      ['התאמה', (id) => new RegExp(`/adjustments/new\\?item=${id}$`)],
+      ['התאמה', (id) => new RegExp(`/adjustments/new\\?items=${id}$`)],
     ];
     for (const [label, url] of quick) {
       test(`hover "${label}" opens a new document with the item`, async ({ app, page }) => {
@@ -490,7 +490,7 @@ test.describe('items list', () => {
       ['כרטיס מלא', (id) => new RegExp(`/items/${id}$`)],
       ['קבלה', (id) => new RegExp(`/receipts/new\\?items=${id}$`)],
       ['משלוח', (id) => new RegExp(`/shipments/new\\?items=${id}$`)],
-      ['תקן יתרה', (id) => new RegExp(`/adjustments/new\\?item=${id}$`)],
+      ['תקן יתרה', (id) => new RegExp(`/adjustments/new\\?items=${id}$`)],
     ];
     for (const [label, url] of actions) {
       test(`preview "${label}"`, async ({ app, page }) => {

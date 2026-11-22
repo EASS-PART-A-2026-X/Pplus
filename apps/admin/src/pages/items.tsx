@@ -231,49 +231,71 @@ export function ItemsPage() {
   /* ── bulk actions (ITM-4) ── */
 
   const refresh = () => qc.invalidateQueries({ queryKey: qk.items });
+  /*
+   * One request per item (there is no bulk endpoint yet). A failure does not stop the rest: each
+   * action reports what was done and what was not, and its undo covers only the items it changed.
+   */
   const setActive = async (list: { id: string; version: number }[], on: boolean) => {
-    const out: { id: string; version: number }[] = [];
+    const done: { id: string; version: number }[] = [];
+    const failed: unknown[] = [];
     for (const it of list) {
-      const r = (await unwrap(
-        api.PATCH('/api/v1/items/{item_id}', {
-          params: { path: { item_id: it.id } },
-          body: { is_active: on, version: it.version } as never,
-        }),
-      )) as { id: string; version: number };
-      out.push({ id: r.id, version: r.version });
+      try {
+        const r = (await unwrap(
+          api.PATCH('/api/v1/items/{item_id}', {
+            params: { path: { item_id: it.id } },
+            body: { is_active: on, version: it.version } as never,
+          }),
+        )) as { id: string; version: number };
+        done.push({ id: r.id, version: r.version });
+      } catch (e) {
+        failed.push(e);
+      }
     }
-    return out;
+    return { done, failed };
   };
   const setPublished = async (ids: string[], on: boolean) => {
-    for (const id of ids)
-      await unwrap(
-        on
-          ? api.POST('/api/v1/items/{item_id}/publish', { params: { path: { item_id: id } } })
-          : api.POST('/api/v1/items/{item_id}/unpublish', { params: { path: { item_id: id } } }),
-      );
+    const done: string[] = [];
+    const failed: unknown[] = [];
+    for (const id of ids) {
+      try {
+        await unwrap(
+          on
+            ? api.POST('/api/v1/items/{item_id}/publish', { params: { path: { item_id: id } } })
+            : api.POST('/api/v1/items/{item_id}/unpublish', { params: { path: { item_id: id } } }),
+        );
+        done.push(id);
+      } catch (e) {
+        failed.push(e);
+      }
+    }
+    return { done, failed };
   };
-  const failed = (e: unknown, fallback: string) => toast.error(e instanceof ApiError ? e.userMessage : fallback);
+  /** "2 מוצרים לא עודכנו: <first server message>". */
+  const reportFailed = (failedList: unknown[], fallback: string) => {
+    if (!failedList.length) return;
+    const first = failedList[0];
+    const why = first instanceof ApiError ? first.userMessage : fallback;
+    toast.error(`${failedList.length === 1 ? 'מוצר אחד לא עודכן' : `${failedList.length} מוצרים לא עודכנו`}: ${why}`);
+  };
   const countText = (n: number) => (n === 1 ? 'מוצר אחד' : `${n} מוצרים`);
 
   const deactivate = async (sel: Item[], clear: () => void) => {
-    try {
-      const done = await setActive(sel, false);
-      clear();
-      if (sel.some((s) => s.id === selected)) close();
-      await refresh();
-      toastUndo({
-        message: sel.length === 1 ? 'מוצר אחד הושבת' : `${countText(sel.length)} הושבתו`,
-        description: 'הם לא יופיעו ברשימות ובבחירת מוצר. ההיסטוריה נשמרת.',
-        undoneMessage: sel.length === 1 ? 'המוצר הוחזר לפעילות' : 'המוצרים הוחזרו לפעילות',
-        undo: async () => {
-          await setActive(done, true);
-          await refresh();
-        },
-      });
-    } catch (e) {
-      await refresh();
-      failed(e, 'ההשבתה נכשלה. בדוק את החיבור ונסה שוב.');
-    }
+    const { done, failed: bad } = await setActive(sel, false);
+    clear();
+    if (done.some((s) => s.id === selected)) close();
+    await refresh();
+    reportFailed(bad, 'ההשבתה נכשלה. בדוק את החיבור ונסה שוב.');
+    if (!done.length) return;
+    toastUndo({
+      message: done.length === 1 ? 'מוצר אחד הושבת' : `${countText(done.length)} הושבתו`,
+      description: 'הם לא יופיעו ברשימות ובבחירת מוצר. ההיסטוריה נשמרת.',
+      undoneMessage: done.length === 1 ? 'המוצר הוחזר לפעילות' : 'המוצרים הוחזרו לפעילות',
+      undo: async () => {
+        const back = await setActive(done, true);
+        await refresh();
+        reportFailed(back.failed, 'ההחזרה לפעילות נכשלה.');
+      },
+    });
   };
   const publish = async (sel: Item[], clear: () => void) => {
     const ids = sel.filter((s) => !s.is_published).map((s) => s.id);
@@ -281,22 +303,20 @@ export function ItemsPage() {
       toast('כל המוצרים שנבחרו כבר מפורסמים באתר');
       return;
     }
-    try {
-      await setPublished(ids, true);
-      clear();
-      await refresh();
-      toastUndo({
-        message: ids.length === 1 ? 'מוצר אחד פורסם באתר' : `${countText(ids.length)} פורסמו באתר`,
-        undoneMessage: 'הפרסום בוטל',
-        undo: async () => {
-          await setPublished(ids, false);
-          await refresh();
-        },
-      });
-    } catch (e) {
-      await refresh();
-      failed(e, 'הפרסום נכשל. בדוק את החיבור ונסה שוב.');
-    }
+    const { done, failed: bad } = await setPublished(ids, true);
+    clear();
+    await refresh();
+    reportFailed(bad, 'הפרסום נכשל. בדוק את החיבור ונסה שוב.');
+    if (!done.length) return;
+    toastUndo({
+      message: done.length === 1 ? 'מוצר אחד פורסם באתר' : `${countText(done.length)} פורסמו באתר`,
+      undoneMessage: 'הפרסום בוטל',
+      undo: async () => {
+        const back = await setPublished(done, false);
+        await refresh();
+        reportFailed(back.failed, 'ביטול הפרסום נכשל.');
+      },
+    });
   };
 
   /* ── filters (ITM-3) ── */
@@ -609,7 +629,7 @@ export function ItemsPage() {
                   <IconButton size="s" label="משלוח" onClick={() => navigate(`/shipments/new?items=${it.id}`)}>
                     <Truck className="size-4" aria-hidden />
                   </IconButton>
-                  <IconButton size="s" label="התאמה" onClick={() => navigate(`/adjustments/new?item=${it.id}`)}>
+                  <IconButton size="s" label="התאמה" onClick={() => navigate(`/adjustments/new?items=${it.id}`)}>
                     <Wrench className="size-4" aria-hidden />
                   </IconButton>
                 </>

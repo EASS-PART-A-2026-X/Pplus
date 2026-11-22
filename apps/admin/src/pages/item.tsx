@@ -258,7 +258,7 @@ function ItemHeader({ item, categoryName }: { item: ItemFull; categoryName?: str
   const donePrinting = useCallback(() => setPrinting(false), []);
 
   const receipt = () => navigate(`/receipts/new?items=${item.id}`);
-  const adjust = () => navigate(`/adjustments/new?item=${item.id}`);
+  const adjust = () => navigate(`/adjustments/new?items=${item.id}`);
 
   const overflow: OverflowItem[] = [
     ...(phone
@@ -878,7 +878,7 @@ function SpecTab({ item, request }: { item: ItemFull; request: EditRequest | nul
                 onSave={save(f)}
                 onDraft={(v) => setDraft(v === null ? null : { key: f.key, value: v })}
                 validate={(v) =>
-                  f.required && !v.trim() ? 'הזן ערך' : f.numeric && f.key !== 'barcode' ? numberError(v) : f.key === 'barcode' && v.trim() && !/^\d{6,14}$/.test(v.trim()) ? 'ברקוד הוא 6–14 ספרות' : null
+                  f.required && !v.trim() ? 'הזן ערך' : f.numeric && f.key !== 'barcode' ? numberError(v) : f.key === 'barcode' && v.trim() && !/^\d{8,14}$/.test(v.trim()) ? 'ברקוד הוא 8–14 ספרות' : null
                 }
                 numeric={f.numeric}
                 dir={f.ltr ? 'ltr' : undefined}
@@ -1167,16 +1167,11 @@ function SiteTab({ item }: { item: ItemFull }) {
           </ul>
         )}
       </section>
-      <a
-        href="#"
-        onClick={(e) => e.preventDefault()}
-        aria-disabled
-        className="inline-flex items-center gap-1.5 text-[14px] text-ink-3"
-        title="דף המוצר הציבורי יעלה עם אתר הנחיתה"
-      >
-        <ExternalLink className="size-4" />
-        תצוגה מקדימה באתר (עם עליית אתר הנחיתה)
-      </a>
+      {/* Not a link: the public product page arrives with the landing site (no URL to open yet). */}
+      <p className="inline-flex items-center gap-1.5 text-[13.5px] text-ink-3" data-site-preview-note="">
+        <ExternalLink className="size-4" aria-hidden />
+        תצוגה מקדימה באתר תתאפשר כשאתר הנחיתה יעלה.
+      </p>
     </div>
   );
 }
