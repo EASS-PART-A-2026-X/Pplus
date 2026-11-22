@@ -59,6 +59,7 @@ No public lead lookup in v1 (FR-LEA-07).
 | POST | `/auth/totp` | Public (challenge) | TOTP code → session cookie + CSRF token | R2 |
 | POST | `/auth/logout` | Owner | End the current session | R2 |
 | GET | `/auth/me` | Owner | Current user, role, tenant, CSRF token — the app's bootstrap call | R2 |
+| GET | `/me` | Owner | Current user (id, email, display name, role) and tenant (id, slug, name). Built ahead of auth in phase B1 (works with `AUTH_MODE=dev`); `/auth/me` adds the CSRF token | R1 |
 | GET | `/auth/sessions` | Owner | My active sessions (device, last seen) | R2 |
 | DELETE | `/auth/sessions/{id}` | Owner | Revoke one of my sessions | R2 |
 | POST | `/auth/recovery` | Public | Recovery code → set a new password and re-enrol TOTP; revokes all sessions | R2 |
@@ -80,6 +81,8 @@ No public lead lookup in v1 (FR-LEA-07).
 | PATCH | `/tenant/capabilities` | Admin | `{on?, off?}`; unmet dependency → `422 capability.dependency_missing` | R1 |
 | GET | `/tenant/rules` | Owner | Operating rules | R1 |
 | PATCH | `/tenant/rules` | Admin | Partial update | R1 |
+| GET | `/tenant/profile` | Owner | Business name (he/en), company number, address — printed on documents. No logo until the file store (backlog D3) | R1 |
+| PATCH | `/tenant/profile` | Admin | Partial update; `tax_id` check-digit validated; null clears `name_en` / `tax_id` / `address`, never `name_he`. Audited | R1 |
 | GET | `/tenant/terminology` | Owner | Terms dictionary | R2 |
 | PATCH | `/tenant/terminology` | Admin | Overrides | R2 |
 | GET | `/tenant/business-hours` | Owner | Working days/hours, holidays, override state | R2 |
@@ -134,6 +137,9 @@ No public lead lookup in v1 (FR-LEA-07).
 | GET | `/customers/{id}` | Owner | Read | R1 |
 | PATCH | `/customers/{id}` | Owner | Update | R1 |
 | DELETE | `/customers/{id}` | Owner | `409 customer.in_use` if referenced | R1 |
+| GET | `/customers/{id}/notes` | Owner | Notes, newest first, with author name. Same under `/suppliers/{id}/notes` (backlog D2) | R1 |
+| POST | `/customers/{id}/notes` | Owner | `{body}` (1–2,000 chars); caller is the author. Same for suppliers | R1 |
+| DELETE | `/customers/{id}/notes/{note_id}` | Owner | Soft delete; a note of another partner is `404`. Same for suppliers | R1 |
 | GET | `/customers/{id}/prices` | Owner | Contract prices with validity | R2 |
 | PUT | `/customers/{id}/prices/{item_id}` | Owner | Set a contract price and validity range | R2 |
 | GET | `/customers/{id}/last-price?item=` | Owner | Last quoted or sold price with date | R2 |

@@ -17,6 +17,8 @@ class Tenant(Base, IdMixin, TimestampMixin):
     __tablename__ = "tenant"
     __table_args__ = (
         CheckConstraint("profile IN ('basic', 'business', 'advanced')", name="profile"),
+        CheckConstraint("tax_id ~ '^[0-9]{9}$'", name="tax_id"),
+        CheckConstraint("char_length(address) BETWEEN 1 AND 300", name="address"),
     )
 
     slug: Mapped[str] = mapped_column(Text, unique=True)
@@ -33,3 +35,6 @@ class Tenant(Base, IdMixin, TimestampMixin):
     rules: Mapped[Rules] = mapped_column(PydanticJSON(Rules))
     business_hours: Mapped[BusinessHours] = mapped_column(PydanticJSON(BusinessHours))
     terminology: Mapped[dict[str, str]] = mapped_column(PydanticJSON(TypeAdapter(dict[str, str])))
+    # Business profile printed on documents (migration 0008); the logo waits for a file store.
+    tax_id: Mapped[str | None] = mapped_column(Text)
+    address: Mapped[str | None] = mapped_column(Text)

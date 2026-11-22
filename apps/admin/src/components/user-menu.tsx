@@ -2,13 +2,15 @@ import * as DM from '@radix-ui/react-dropdown-menu';
 import { Check, CircleHelp, Keyboard, LogOut, Monitor, Moon, Settings, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { useShape } from '@/api/hooks';
+import { useMe, useShape } from '@/api/hooks';
 import { PROFILE } from '@/lib/labels';
 import { useTheme, type ThemePref } from '@/lib/theme';
 import { Kbd } from './ui';
 
 /** True in the Vite dev server (and the E2E suite): the backend runs with AUTH_MODE=dev there. */
 export const DEV_MODE = import.meta.env.DEV;
+
+const ROLE: Record<'owner' | 'admin', string> = { owner: 'בעלים', admin: 'מנהל מערכת' };
 
 const DEV_TITLE = 'AUTH_MODE=dev: כל הבקשות פועלות בשם משתמש ה-seed. כניסה עם סיסמה ו-2FA מגיעה עם מצב session.';
 
@@ -40,9 +42,9 @@ export function UserMenu({ onShortcuts }: { onShortcuts: () => void }) {
   const navigate = useNavigate();
   const shape = useShape().data;
   const { pref, setPref } = useTheme();
-  // No /me or tenant-profile endpoint yet: the dev user is the seed admin, and the business is named by its profile.
-  const user = { name: 'Admin', role: 'מנהל מערכת' };
-  const business = shape ? `חבילה ${PROFILE[shape.profile].name}` : '';
+  const me = useMe().data;
+  const user = { name: me?.display_name ?? '…', role: me ? ROLE[me.role] : '' };
+  const business = [me?.tenant.name_he, shape ? `חבילה ${PROFILE[shape.profile].name}` : ''].filter(Boolean).join(' · ');
 
   return (
     <DM.Root>

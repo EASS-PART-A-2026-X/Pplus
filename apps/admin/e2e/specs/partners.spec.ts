@@ -308,9 +308,9 @@ test.describe('customers', () => {
       await expect(page).toHaveURL(new RegExp(`/documents/${id}$`));
     });
 
-    test('notes: add, kept on reload (this browser), delete with undo (PRT-5)', async ({ app, page }) => {
+    test('notes: add, kept on reload (server), delete with undo (PRT-5)', async ({ app, api, page }) => {
       await app.goto(`/customers/${ID.holon}`);
-      await expect(page.getByText('ההערות נשמרות בדפדפן הזה בלבד')).toBeVisible();
+      await expect(page.getByText('ההערות משותפות לכל המשתמשים בעסק.')).toBeVisible();
       await page.getByLabel('הערה חדשה').fill('מעדיפים משלוח בימי ראשון');
       await page.getByRole('button', { name: 'הוסף הערה' }).click();
       await expect(timeline(app).first()).toContainText('מעדיפים משלוח בימי ראשון');
@@ -323,6 +323,33 @@ test.describe('customers', () => {
       await expect(timeline(app)).toHaveCount(0);
       await app.toast('ההערה נמחקה').getByRole('button', { name: 'בטל' }).click();
       await expect(timeline(app)).toHaveCount(1);
+      expect(api.callsTo('POST', `/customers/${ID.holon}/notes`)).toHaveLength(2); // add, then undo
+      expect(api.callsTo('DELETE', new RegExp(`^/customers/${ID.holon}/notes/`))).toHaveLength(1);
+      await expect(timeline(app).first()).toContainText('Admin'); // the author
+    });
+
+    test('notes kept in this browser before B1 move to the server once', async ({ app, api, page }) => {
+      await page.addInitScript((holon) => {
+        if (sessionStorage.getItem('seeded')) return;
+        sessionStorage.setItem('seeded', '1');
+        localStorage.setItem(
+          'pplus.partner-notes.v1',
+          JSON.stringify({ [`customer:${holon}`]: [{ id: 'old-1', text: 'הערה ישנה מהדפדפן', at: '2026-10-01T10:00:00Z' }] }),
+        );
+      }, ID.holon);
+      await app.goto(`/customers/${ID.holon}`);
+      await expect(app.toast('הערה אחת שנשמרה בדפדפן הועברה לשרת')).toBeVisible();
+      // Only the notes: the timeline is ordered by time, and a document from today may come first.
+      const notesOnly = () => page.getByRole('group', { name: 'סינון ציר הזמן' }).getByRole('button', { name: /הערות/ }).click();
+      await notesOnly();
+      await expect(timeline(app)).toHaveCount(1);
+      await expect(timeline(app).first()).toContainText('הערה ישנה מהדפדפן');
+      expect(api.db.notes[`customer:${ID.holon}`]).toHaveLength(1);
+      expect(await page.evaluate(() => localStorage.getItem('pplus.partner-notes.v1'))).toBeNull();
+      await page.reload();
+      await notesOnly();
+      await expect(timeline(app).first()).toContainText('הערה ישנה מהדפדפן');
+      expect(api.callsTo('POST', `/customers/${ID.holon}/notes`)).toHaveLength(1);
     });
 
     test('"ערוך פרטים" edits through PATCH, keeps other contacts, and logs the change', async ({ app, api, page }) => {

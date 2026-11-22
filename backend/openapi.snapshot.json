@@ -3712,6 +3712,136 @@
         "title": "LotOut",
         "type": "object"
       },
+      "MeOut": {
+        "additionalProperties": false,
+        "description": "`GET /me`: who is calling, in which business (backlog UX1, phase B1).",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "tenant": {
+            "$ref": "#/components/schemas/MeTenant"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "display_name",
+          "role",
+          "tenant"
+        ],
+        "title": "MeOut",
+        "type": "object"
+      },
+      "MeTenant": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name_he": {
+            "title": "Name He",
+            "type": "string"
+          },
+          "slug": {
+            "title": "Slug",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "slug",
+          "name_he"
+        ],
+        "title": "MeTenant",
+        "type": "object"
+      },
+      "NoteIn": {
+        "additionalProperties": false,
+        "description": "A note on a customer or supplier (backlog D2).",
+        "examples": [
+          {
+            "body": "מעדיפים משלוח בימי ראשון; לשאול על הזמנה לחורף."
+          }
+        ],
+        "properties": {
+          "body": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "title": "Body",
+            "type": "string"
+          }
+        },
+        "required": [
+          "body"
+        ],
+        "title": "NoteIn",
+        "type": "object"
+      },
+      "NoteOut": {
+        "additionalProperties": false,
+        "properties": {
+          "author_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author Name"
+          },
+          "author_user_id": {
+            "format": "uuid",
+            "title": "Author User Id",
+            "type": "string"
+          },
+          "body": {
+            "title": "Body",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "body",
+          "author_user_id",
+          "author_name",
+          "created_at"
+        ],
+        "title": "NoteOut",
+        "type": "object"
+      },
       "Page_AdjustmentReasonOut_": {
         "properties": {
           "items": {
@@ -3953,6 +4083,33 @@
           "items"
         ],
         "title": "Page[LotOut]",
+        "type": "object"
+      },
+      "Page_NoteOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NoteOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Page[NoteOut]",
         "type": "object"
       },
       "Page_StockBalanceOut_": {
@@ -5622,6 +5779,123 @@
           }
         },
         "title": "SupplierPatch",
+        "type": "object"
+      },
+      "TenantProfileOut": {
+        "additionalProperties": false,
+        "description": "`GET /tenant/profile`: the business details printed on documents (backlog D3).",
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "name_he": {
+            "title": "Name He",
+            "type": "string"
+          },
+          "tax_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Id"
+          }
+        },
+        "required": [
+          "name_he",
+          "name_en",
+          "tax_id",
+          "address"
+        ],
+        "title": "TenantProfileOut",
+        "type": "object"
+      },
+      "TenantProfilePatch": {
+        "additionalProperties": false,
+        "description": "Partial update. `name_he` cannot be cleared; the other fields accept null.",
+        "examples": [
+          {
+            "address": "רחוב התעשייה 12, חולון",
+            "name_he": "פלסטיק פלוס בע״מ",
+            "tax_id": "500250006"
+          }
+        ],
+        "properties": {
+          "address": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Address"
+          },
+          "name_en": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name En"
+          },
+          "name_he": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name He"
+          },
+          "tax_id": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{9}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tax Id"
+          }
+        },
+        "title": "TenantProfilePatch",
         "type": "object"
       },
       "TenantShapeOut": {
@@ -8252,6 +8526,248 @@
         ]
       }
     },
+    "/api/v1/customers/{customer_id}/notes": {
+      "get": {
+        "description": "The customer's notes, newest first, with each author's name.",
+        "operationId": "list_customer_notes_api_v1_customers__customer_id__notes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NoteOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "List notes on a customer",
+        "tags": [
+          "partners"
+        ]
+      },
+      "post": {
+        "description": "Free text (1-2,000 characters); the caller is the author. Requires `Idempotency-Key`.",
+        "operationId": "create_customer_note_api_v1_customers__customer_id__notes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Add a note to a customer",
+        "tags": [
+          "partners"
+        ]
+      }
+    },
+    "/api/v1/customers/{customer_id}/notes/{note_id}": {
+      "delete": {
+        "description": "Removes the note from the customer's list (kept in the database as deleted).",
+        "operationId": "delete_customer_note_api_v1_customers__customer_id__notes__note_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "customer_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Customer Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Delete a note on a customer",
+        "tags": [
+          "partners"
+        ]
+      }
+    },
     "/api/v1/documents": {
       "get": {
         "description": "Cursor-paginated document summaries; filter by kind, status, partner, item and occurrence period.",
@@ -10574,6 +11090,38 @@
         ]
       }
     },
+    "/api/v1/me": {
+      "get": {
+        "description": "The calling user (name, email, role) and the business they work in. With `AUTH_MODE=dev` this is the seed user.",
+        "operationId": "get_me_api_v1_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          }
+        },
+        "summary": "Who am I",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/v1/moves": {
       "get": {
         "description": "Cursor-paginated ledger entries, newest first. Filters: item, document, document kind, user, location (from or to) and an `occurred_at` range. Quantities are shown as posted (`uom_code`, `qty_display`, `uom_factor_snapshot`).",
@@ -11478,6 +12026,248 @@
         ]
       }
     },
+    "/api/v1/suppliers/{supplier_id}/notes": {
+      "get": {
+        "description": "The supplier's notes, newest first, with each author's name.",
+        "operationId": "list_supplier_notes_api_v1_suppliers__supplier_id__notes_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "supplier_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Supplier Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_NoteOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "List notes on a supplier",
+        "tags": [
+          "partners"
+        ]
+      },
+      "post": {
+        "description": "Free text (1-2,000 characters); the caller is the author. Requires `Idempotency-Key`.",
+        "operationId": "create_supplier_note_api_v1_suppliers__supplier_id__notes_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "supplier_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Supplier Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoteIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoteOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Add a note to a supplier",
+        "tags": [
+          "partners"
+        ]
+      }
+    },
+    "/api/v1/suppliers/{supplier_id}/notes/{note_id}": {
+      "delete": {
+        "description": "Removes the note from the supplier's list (kept in the database as deleted).",
+        "operationId": "delete_supplier_note_api_v1_suppliers__supplier_id__notes__note_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "supplier_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Supplier Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "note_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Note Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Delete a note on a supplier",
+        "tags": [
+          "partners"
+        ]
+      }
+    },
     "/api/v1/tenant/capabilities": {
       "get": {
         "description": "The profile's capabilities and the tenant's explicit on/off overrides.",
@@ -11588,6 +12378,121 @@
           }
         },
         "summary": "Change capability overrides",
+        "tags": [
+          "tenant"
+        ]
+      }
+    },
+    "/api/v1/tenant/profile": {
+      "get": {
+        "description": "Business name, company number and address, as printed on documents.",
+        "operationId": "get_profile_api_v1_tenant_profile_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          }
+        },
+        "summary": "Get the business profile",
+        "tags": [
+          "tenant"
+        ]
+      },
+      "patch": {
+        "description": "Partial update; `tax_id` is checked with the Israeli check digit; null clears `name_en`, `tax_id` or `address` (not `name_he`). Requires `Idempotency-Key`.",
+        "operationId": "patch_profile_api_v1_tenant_profile_patch",
+        "parameters": [
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantProfilePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantProfileOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Change the business profile",
         "tags": [
           "tenant"
         ]
@@ -12391,15 +13296,19 @@
       "name": "platform"
     },
     {
-      "description": "Tenant shape, capabilities and business rules.",
+      "description": "Tenant shape, capabilities, business rules and business profile.",
       "name": "tenant"
+    },
+    {
+      "description": "The calling user and their business.",
+      "name": "identity"
     },
     {
       "description": "Categories, units of measure and items.",
       "name": "catalog"
     },
     {
-      "description": "Customers and suppliers.",
+      "description": "Customers and suppliers, with their notes.",
       "name": "partners"
     },
     {

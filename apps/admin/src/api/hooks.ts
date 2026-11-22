@@ -58,6 +58,10 @@ export const qk = {
 export const useShape = () =>
   useQuery({ queryKey: qk.shape, queryFn: () => unwrap(api.GET('/api/v1/tenant/shape')) as Promise<Shape>, ...STATIC });
 
+/** The calling user and their business (`GET /me`, phase B1). */
+export const useMe = () =>
+  useQuery({ queryKey: ['me'], queryFn: () => unwrap(api.GET('/api/v1/me')), ...STATIC });
+
 export const useCapabilities = () =>
   useQuery({ queryKey: ['tenant', 'capabilities'], queryFn: () => unwrap(api.GET('/api/v1/tenant/capabilities')) });
 

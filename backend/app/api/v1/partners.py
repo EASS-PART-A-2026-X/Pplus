@@ -9,11 +9,15 @@ from fastapi import APIRouter, Query, Response
 
 from app.api.deps import ActorDep, IdempotencyDep, UowDep
 from app.api.v1.docs import KEYED, problems
+from app.modules.partners.notes import PartnerNoteService
 from app.modules.partners.schemas import (
     CustomerFilters,
     CustomerIn,
     CustomerOut,
     CustomerPatch,
+    NoteIn,
+    NoteOut,
+    PartnerKind,
     SupplierFilters,
     SupplierIn,
     SupplierOut,
@@ -25,6 +29,9 @@ from app.platform.pagination import Page, PageParams
 router = APIRouter(tags=["partners"])
 
 PageQuery = Annotated[PageParams, Query()]
+
+_CUSTOMER: PartnerKind = "customer"
+_SUPPLIER: PartnerKind = "supplier"
 
 
 @router.get(
@@ -163,4 +170,84 @@ async def patch_supplier(
 )
 async def delete_supplier(supplier_id: UUID, uow: UowDep, actor: ActorDep) -> Response:
     await SupplierService.delete(uow, actor, supplier_id)
+    return Response(status_code=204)
+
+
+@router.get(
+    "/customers/{customer_id}/notes",
+    response_model=Page[NoteOut],
+    summary="List notes on a customer",
+    description="The customer's notes, newest first, with each author's name.",
+    responses=problems(404, 422),
+)
+async def list_customer_notes(customer_id: UUID, uow: UowDep, page: PageQuery) -> Page[NoteOut]:
+    return await PartnerNoteService.list(uow, _CUSTOMER, customer_id, page)
+
+
+@router.post(
+    "/customers/{customer_id}/notes",
+    status_code=201,
+    response_model=NoteOut,
+    summary="Add a note to a customer",
+    description=(
+        "Free text (1-2,000 characters); the caller is the author. Requires `Idempotency-Key`."
+    ),
+    responses=problems(*KEYED, 404),
+)
+async def create_customer_note(
+    customer_id: UUID, body: NoteIn, uow: UowDep, actor: ActorDep, idem: IdempotencyDep
+) -> Response:
+    out = await PartnerNoteService.create(uow, actor, _CUSTOMER, customer_id, body)
+    return await idem.respond(uow, out, status_code=201)
+
+
+@router.delete(
+    "/customers/{customer_id}/notes/{note_id}",
+    status_code=204,
+    summary="Delete a note on a customer",
+    description="Removes the note from the customer's list (kept in the database as deleted).",
+    responses=problems(404),
+)
+async def delete_customer_note(customer_id: UUID, note_id: UUID, uow: UowDep) -> Response:
+    await PartnerNoteService.delete(uow, _CUSTOMER, customer_id, note_id)
+    return Response(status_code=204)
+
+
+@router.get(
+    "/suppliers/{supplier_id}/notes",
+    response_model=Page[NoteOut],
+    summary="List notes on a supplier",
+    description="The supplier's notes, newest first, with each author's name.",
+    responses=problems(404, 422),
+)
+async def list_supplier_notes(supplier_id: UUID, uow: UowDep, page: PageQuery) -> Page[NoteOut]:
+    return await PartnerNoteService.list(uow, _SUPPLIER, supplier_id, page)
+
+
+@router.post(
+    "/suppliers/{supplier_id}/notes",
+    status_code=201,
+    response_model=NoteOut,
+    summary="Add a note to a supplier",
+    description=(
+        "Free text (1-2,000 characters); the caller is the author. Requires `Idempotency-Key`."
+    ),
+    responses=problems(*KEYED, 404),
+)
+async def create_supplier_note(
+    supplier_id: UUID, body: NoteIn, uow: UowDep, actor: ActorDep, idem: IdempotencyDep
+) -> Response:
+    out = await PartnerNoteService.create(uow, actor, _SUPPLIER, supplier_id, body)
+    return await idem.respond(uow, out, status_code=201)
+
+
+@router.delete(
+    "/suppliers/{supplier_id}/notes/{note_id}",
+    status_code=204,
+    summary="Delete a note on a supplier",
+    description="Removes the note from the supplier's list (kept in the database as deleted).",
+    responses=problems(404),
+)
+async def delete_supplier_note(supplier_id: UUID, note_id: UUID, uow: UowDep) -> Response:
+    await PartnerNoteService.delete(uow, _SUPPLIER, supplier_id, note_id)
     return Response(status_code=204)

@@ -9,6 +9,7 @@ from app.api.v1 import (
     health,
     ledger,
     lots,
+    me,
     partners,
     tenant,
     warehouse,
@@ -20,6 +21,7 @@ api_router.include_router(catalog.router)
 api_router.include_router(partners.router)
 api_router.include_router(documents.router)
 api_router.include_router(tenant.router)
+api_router.include_router(me.router)
 api_router.include_router(lots.router)
 api_router.include_router(ledger.router)
 api_router.include_router(warehouse.router)

@@ -144,6 +144,48 @@ const routes: [string, RegExp, Handler][] = [
   /* tenant & reference */
   ['GET', /^\/health$/, (db) => ok({ status: 'ok', version: db.version })],
   ['GET', /^\/tenant\/shape$/, (db) => ok(shape(db))],
+  ['GET', /^\/me$/, (db) => ok({ ...db.me, tenant: { id: 'tenant-seed', slug: 'pplus', name_he: db.tenantProfile.name_he } })],
+  ['GET', /^\/tenant\/profile$/, (db) => ok(db.tenantProfile)],
+  [
+    'PATCH',
+    /^\/tenant\/profile$/,
+    (db, { body }) => {
+      if (body?.tax_id != null && !/^\d{9}$/.test(body.tax_id)) return invalid('tax_id', 'מספר ח.פ. לא תקין');
+      if ('name_he' in (body ?? {}) && !body.name_he) return invalid('name_he', 'הזן שם');
+      for (const k of ['name_he', 'name_en', 'tax_id', 'address'] as const) if (k in body) db.tenantProfile[k] = body[k];
+      return ok(db.tenantProfile);
+    },
+  ],
+  ...(['customer', 'supplier'] as const).flatMap((kind): [string, RegExp, Handler][] => {
+    const list = (db: Db, id: string) => (kind === 'customer' ? db.customers : db.suppliers).some((p) => p.id === id);
+    const re = new RegExp(`^\\/${kind}s\\/([^/]+)\\/notes$`);
+    const one = new RegExp(`^\\/${kind}s\\/([^/]+)\\/notes\\/([^/]+)$`);
+    return [
+      ['GET', re, (db, { params }) => (list(db, params[0]!) ? ok({ items: db.notes[`${kind}:${params[0]}`] ?? [], next_cursor: null }) : notFound(kind))],
+      [
+        'POST',
+        re,
+        (db, { params, body }) => {
+          if (!list(db, params[0]!)) return notFound(kind);
+          const text = String(body?.body ?? '').trim();
+          if (!text) return invalid('body', 'הזן הערה');
+          const n = { id: db.nextId('note'), body: text, author_user_id: db.me.id, author_name: db.me.display_name, created_at: new Date().toISOString() };
+          db.notes[`${kind}:${params[0]}`] = [n, ...(db.notes[`${kind}:${params[0]}`] ?? [])];
+          return created(n);
+        },
+      ],
+      [
+        'DELETE',
+        one,
+        (db, { params }) => {
+          const k = `${kind}:${params[0]}`;
+          if (!(db.notes[k] ?? []).some((n) => n.id === params[1])) return notFound('note');
+          db.notes[k] = db.notes[k]!.filter((n) => n.id !== params[1]);
+          return { status: 204 };
+        },
+      ],
+    ];
+  }),
   ['GET', /^\/tenant\/capabilities$/, (db) => ok({ profile: db.profile, capabilities: db.capabilities, on: [], off: [] })],
   [
     'PATCH',

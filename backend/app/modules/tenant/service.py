@@ -20,6 +20,8 @@ from app.modules.tenant.rules import Rules, RulesPatch, document_requirements
 from app.modules.tenant.schemas import (
     CapabilitiesOut,
     CapabilitiesPatch,
+    TenantProfileOut,
+    TenantProfilePatch,
     TenantSeed,
     TenantShapeOut,
 )
@@ -130,6 +132,38 @@ class TenantService:
         return _capabilities_out(tenant, resolved)
 
     @staticmethod
+    async def get_profile(uow: UnitOfWork) -> TenantProfileOut:
+        return TenantProfileOut.model_validate(await _load(uow))
+
+    @staticmethod
+    async def tenant_ref(uow: UnitOfWork) -> tuple[UUID, str, str]:
+        """`(id, slug, name_he)` of the bound tenant (for `GET /me`)."""
+        tenant = await _load(uow)
+        return tenant.id, tenant.slug, tenant.name_he
+
+    @staticmethod
+    async def patch_profile(
+        uow: UnitOfWork, actor: Actor, patch: TenantProfilePatch
+    ) -> TenantProfileOut:
+        """Set only the fields the client sent; audit the field diff (entity `tenant`)."""
+        tenant = await _load(uow)
+        before = _profile(tenant)
+        for field, value in patch.model_dump(exclude_unset=True).items():
+            setattr(tenant, field, value)
+        await uow.session.flush()
+        changes = diff(before, _profile(tenant))
+        if changes:
+            await AuditService.record(
+                uow,
+                entity=AuditEntity.tenant,
+                entity_id=tenant.id,
+                action=AuditAction.update,
+                diff=changes,
+                actor=actor,
+            )
+        return TenantProfileOut.model_validate(tenant)
+
+    @staticmethod
     def get_rules(ctx: TenantContext) -> Rules:
         return ctx.rules
 
@@ -152,6 +186,13 @@ class TenantService:
                 actor=actor,
             )
         return merged
+
+
+_PROFILE_FIELDS = ("name_he", "name_en", "tax_id", "address")
+
+
+def _profile(tenant: Tenant) -> dict[str, object]:
+    return {f: getattr(tenant, f) for f in _PROFILE_FIELDS}
 
 
 async def _load(uow: UnitOfWork) -> Tenant:

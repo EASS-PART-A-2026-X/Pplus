@@ -24,6 +24,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useDocuments, useItems } from '@/api/hooks';
 import { usePathEnabled } from '@/lib/capability-gate';
+import { useImportLocalBusiness } from '@/lib/business';
 import { cx } from '@/lib/cx';
 import { useIsFocusMode } from '@/lib/focus-mode';
 import { pushRecent } from '@/lib/recent';
@@ -125,6 +126,8 @@ export function Shell() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const focusMode = useIsFocusMode();
+  // Business details this browser kept before phase B1 go to the server once.
+  useImportLocalBusiness();
   const nav = useNav();
   const location = useLocation();
   const openPalette = useCallback(() => setPaletteOpen(true), []);

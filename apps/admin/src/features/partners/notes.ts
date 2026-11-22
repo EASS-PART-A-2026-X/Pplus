@@ -1,81 +1,158 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect } from 'react';
+import { toast } from 'sonner';
+import { api, ApiError, unwrap } from '@/api/client';
 
 /**
- * Free-text notes on a customer or supplier (PRT-5). The API has no notes field on partners yet
- * (CustomerOut / SupplierOut in backend/openapi.snapshot.json), so notes live in this browser only,
- * under localStorage `pplus.partner-notes.v1`, and the UI says so. Move them to the API once it
- * has a place for them (docs/specs/backlog.md).
+ * Free-text notes on a customer or supplier (PRT-5), stored by the API since phase B1
+ * (`/customers|suppliers/{id}/notes`, backlog D2). Notes this browser kept before that, under
+ * localStorage `pplus.partner-notes.v1`, are sent to the API once, oldest first, and removed here.
  */
 export const NOTES_KEY = 'pplus.partner-notes.v1';
-const EVENT = 'pplus:partner-notes';
 
-export type PartnerNote = { id: string; text: string; at: string };
-type Store = Record<string, PartnerNote[]>;
+export type PartnerNote = { id: string; text: string; at: string; author: string | null };
+type Kind = 'customer' | 'supplier';
+type NoteOut = { id: string; body: string; author_name: string | null; created_at: string };
 
-const keyOf = (kind: string, id: string) => `${kind}:${id}`;
+const qkNotes = (kind: Kind, id: string) => ['partner-notes', kind, id] as const;
 
-function readStore(): Store {
+const toNote = (n: NoteOut): PartnerNote => ({ id: n.id, text: n.body, at: n.created_at, author: n.author_name });
+
+async function listNotes(kind: Kind, id: string): Promise<PartnerNote[]> {
+  const page =
+    kind === 'customer'
+      ? await unwrap(api.GET('/api/v1/customers/{customer_id}/notes', { params: { path: { customer_id: id }, query: { limit: 200 } } }))
+      : await unwrap(api.GET('/api/v1/suppliers/{supplier_id}/notes', { params: { path: { supplier_id: id }, query: { limit: 200 } } }));
+  return (page.items as NoteOut[]).map(toNote);
+}
+
+async function createNote(kind: Kind, id: string, body: string): Promise<PartnerNote> {
+  const out =
+    kind === 'customer'
+      ? await unwrap(api.POST('/api/v1/customers/{customer_id}/notes', { params: { path: { customer_id: id } }, body: { body } }))
+      : await unwrap(api.POST('/api/v1/suppliers/{supplier_id}/notes', { params: { path: { supplier_id: id } }, body: { body } }));
+  return toNote(out as NoteOut);
+}
+
+async function deleteNote(kind: Kind, id: string, noteId: string): Promise<void> {
+  if (kind === 'customer')
+    await unwrap(api.DELETE('/api/v1/customers/{customer_id}/notes/{note_id}', { params: { path: { customer_id: id, note_id: noteId } } }));
+  else await unwrap(api.DELETE('/api/v1/suppliers/{supplier_id}/notes/{note_id}', { params: { path: { supplier_id: id, note_id: noteId } } }));
+}
+
+/* ── one-time import of the notes this browser kept locally ─────────────── */
+
+type LocalNote = { id: string; text: string; at: string };
+
+function readLocal(): Record<string, LocalNote[]> {
   try {
     const v = JSON.parse(localStorage.getItem(NOTES_KEY) ?? '{}') as unknown;
-    return v && typeof v === 'object' ? (v as Store) : {};
+    return v && typeof v === 'object' ? (v as Record<string, LocalNote[]>) : {};
   } catch {
     return {};
   }
 }
 
-function writeStore(s: Store) {
+function writeLocal(s: Record<string, LocalNote[]>) {
   try {
-    localStorage.setItem(NOTES_KEY, JSON.stringify(s));
+    if (Object.keys(s).length) localStorage.setItem(NOTES_KEY, JSON.stringify(s));
+    else localStorage.removeItem(NOTES_KEY);
   } catch {
-    /* storage full or blocked: the note stays on screen until reload */
+    /* blocked storage: the import is tried again next time */
   }
-  window.dispatchEvent(new Event(EVENT));
 }
 
-export const readNotes = (kind: string, id: string): PartnerNote[] => readStore()[keyOf(kind, id)] ?? [];
+const importing = new Set<string>();
 
-function update(kind: string, id: string, fn: (notes: PartnerNote[]) => PartnerNote[]) {
-  const s = readStore();
-  const next = fn(s[keyOf(kind, id)] ?? []);
-  if (next.length) s[keyOf(kind, id)] = next;
-  else delete s[keyOf(kind, id)];
-  writeStore(s);
+/** Sends this partner's local notes to the API (oldest first); each one leaves the browser once saved. */
+async function importLocal(kind: Kind, id: string): Promise<number> {
+  const key = `${kind}:${id}`;
+  if (importing.has(key)) return 0;
+  const local = readLocal()[key];
+  if (!local?.length) return 0;
+  importing.add(key);
+  let sent = 0;
+  try {
+    for (const n of [...local].sort((a, b) => a.at.localeCompare(b.at))) {
+      if (n.text?.trim()) {
+        await createNote(kind, id, n.text.trim());
+        sent += 1;
+      }
+      const s = readLocal();
+      s[key] = (s[key] ?? []).filter((x) => x.id !== n.id);
+      if (!s[key]!.length) delete s[key];
+      writeLocal(s);
+    }
+  } finally {
+    importing.delete(key);
+  }
+  return sent;
 }
 
-const newId = () =>
-  typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `n-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+/** The notes of one partner, newest first. */
+export function usePartnerNotes(kind: Kind, id: string | undefined) {
+  const qc = useQueryClient();
+  const q = useQuery({
+    queryKey: qkNotes(kind, id ?? ''),
+    enabled: Boolean(id),
+    queryFn: () => listNotes(kind, id!),
+  });
+  const refresh = useCallback(async () => {
+    if (id) await qc.invalidateQueries({ queryKey: qkNotes(kind, id) });
+  }, [qc, kind, id]);
 
-/** The notes of one partner, newest first, kept in sync across tabs. */
-export function usePartnerNotes(kind: string, id: string | undefined) {
-  const [notes, setNotes] = useState<PartnerNote[]>(() => (id ? readNotes(kind, id) : []));
   useEffect(() => {
     if (!id) return;
-    const sync = () => setNotes(readNotes(kind, id));
-    sync();
-    const onStorage = (e: StorageEvent) => e.key === NOTES_KEY && sync();
-    window.addEventListener(EVENT, sync);
-    window.addEventListener('storage', onStorage);
-    return () => {
-      window.removeEventListener(EVENT, sync);
-      window.removeEventListener('storage', onStorage);
-    };
-  }, [kind, id]);
+    importLocal(kind, id)
+      .then((n) => {
+        if (!n) return;
+        void refresh();
+        toast.success(n === 1 ? 'הערה אחת שנשמרה בדפדפן הועברה לשרת' : `${n} הערות שנשמרו בדפדפן הועברו לשרת`);
+      })
+      .catch(() => {
+        /* offline or refused: the local notes stay and the import is tried on the next visit */
+      });
+  }, [kind, id, refresh]);
 
+  const addM = useMutation({ mutationFn: (text: string) => createNote(kind, id!, text) });
   const add = useCallback(
-    (text: string): PartnerNote | null => {
+    async (text: string): Promise<PartnerNote | null> => {
       const t = text.trim();
       if (!id || !t) return null;
-      const note = { id: newId(), text: t, at: new Date().toISOString() };
-      update(kind, id, (n) => [note, ...n]);
-      return note;
+      try {
+        const note = await addM.mutateAsync(t);
+        await refresh();
+        return note;
+      } catch (e) {
+        toast.error(e instanceof ApiError ? e.userMessage : 'ההערה לא נשמרה. בדוק את החיבור ונסה שוב.');
+        return null;
+      }
     },
-    [kind, id],
+    [id, addM, refresh],
   );
-  const remove = useCallback((noteId: string) => id && update(kind, id, (n) => n.filter((x) => x.id !== noteId)), [kind, id]);
+  const remove = useCallback(
+    async (noteId: string): Promise<boolean> => {
+      if (!id) return false;
+      try {
+        await deleteNote(kind, id, noteId);
+        return true;
+      } catch (e) {
+        toast.error(e instanceof ApiError ? e.userMessage : 'מחיקת ההערה נכשלה.');
+        return false;
+      } finally {
+        await refresh();
+      }
+    },
+    [kind, id, refresh],
+  );
+  /** Undo of a delete: the note is written again (a new id; its time becomes now). */
   const restore = useCallback(
-    (note: PartnerNote) =>
-      id && update(kind, id, (n) => [...n.filter((x) => x.id !== note.id), note].sort((a, b) => b.at.localeCompare(a.at))),
-    [kind, id],
+    async (note: PartnerNote) => {
+      if (!id) return;
+      await createNote(kind, id, note.text);
+      await refresh();
+    },
+    [kind, id, refresh],
   );
-  return { notes, add, remove, restore };
+  return { notes: q.data ?? [], loading: q.isLoading, error: q.error, add, remove, restore, adding: addM.isPending };
 }

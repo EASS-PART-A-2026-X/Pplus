@@ -259,6 +259,16 @@ export class Db {
     weight_tolerance_pct: '2',
   };
   profile: 'basic' | 'business' | 'advanced' = 'business';
+  /** `GET /tenant/profile` and `GET /me` (phase B1). */
+  tenantProfile: { name_he: string; name_en: string | null; tax_id: string | null; address: string | null } = {
+    name_he: 'פלסטיק פלוס',
+    name_en: 'Plastic Plus',
+    tax_id: null,
+    address: null,
+  };
+  me = { id: 'user-seed', email: 'admin@pplus.local', display_name: 'Admin', role: 'admin' as const };
+  /** Partner notes by `customer:<id>` / `supplier:<id>`, newest first. */
+  notes: Record<string, { id: string; body: string; author_user_id: string; author_name: string; created_at: string }[]> = {};
   capabilities: string[] = ['multi_uom', 'reservations', 'photo_receiving', 'suppliers', 'computed_reorder', 'barcode'];
   version = '0.1.0-test';
 

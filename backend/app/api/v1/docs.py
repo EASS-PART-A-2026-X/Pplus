@@ -12,9 +12,13 @@ from app.platform.openapi_examples import examples_for
 
 TAGS_METADATA: Final[list[dict[str, str]]] = [
     {"name": "platform", "description": "Liveness and readiness probes."},
-    {"name": "tenant", "description": "Tenant shape, capabilities and business rules."},
+    {
+        "name": "tenant",
+        "description": "Tenant shape, capabilities, business rules and business profile.",
+    },
+    {"name": "identity", "description": "The calling user and their business."},
     {"name": "catalog", "description": "Categories, units of measure and items."},
-    {"name": "partners", "description": "Customers and suppliers."},
+    {"name": "partners", "description": "Customers and suppliers, with their notes."},
     {
         "name": "documents",
         "description": "Receipts, shipments and adjustments (draft, post, void).",

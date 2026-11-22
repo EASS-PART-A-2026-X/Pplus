@@ -356,5 +356,17 @@
       "title": "Request validation failed.",
       "type": "https://pplus.local/problems/validation.failed"
     }
+  ],
+  "TenantProfilePatch": [
+    {
+      "name_he": "פלסטיק פלוס בע״מ",
+      "address": "רחוב התעשייה 12, חולון",
+      "tax_id": "500250006"
+    }
+  ],
+  "NoteIn": [
+    {
+      "body": "מעדיפים משלוח בימי ראשון; לשאול על הזמנה לחורף."
+    }
   ]
 }

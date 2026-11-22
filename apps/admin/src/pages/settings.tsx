@@ -27,12 +27,15 @@ import { ConfirmDialog, Modal, ModalClose } from '@/components/overlay';
 import { ORDER } from '@/features/guide/content';
 import { ChapterList, useGuide } from '@/features/guide/guide';
 import { capabilityEffect, dependents } from '@/features/settings/capability-effects';
-import { Button, Chip, EmptyState, Field, IconButton, Input, PageHeader, Select, Skeleton } from '@/components/ui';
+import { Button, Chip, EmptyState, ErrorState, Field, IconButton, Input, PageHeader, Select, Skeleton } from '@/components/ui';
 import {
   isValidIsraeliId,
   LOGO_MAX_BYTES,
-  readBusinessDetails,
-  writeBusinessDetails,
+  qkProfile,
+  saveProfile,
+  useBusinessDetails,
+  useTenantProfile,
+  writeBusinessLogo,
   type BusinessDetails,
 } from '@/lib/business';
 import { cx } from '@/lib/cx';
@@ -319,7 +322,17 @@ function ProfileTab() {
 /* ── Business details (SET-2): kept on this device until the API has a place for them ── */
 
 function BusinessTab() {
-  const [v, setV] = useState<BusinessDetails>(() => readBusinessDetails());
+  const profile = useTenantProfile();
+  const biz = useBusinessDetails();
+  if (profile.error) return <ErrorState error={profile.error} onRetry={() => void profile.refetch()} />;
+  if (!profile.data) return <Skeleton className="h-96" />;
+  return <BusinessForm initial={biz} />;
+}
+
+/** Name, tax id and address autosave to `/tenant/profile` (shared); the logo stays in this browser. */
+function BusinessForm({ initial }: { initial: BusinessDetails }) {
+  const qc = useQueryClient();
+  const [v, setV] = useState<BusinessDetails>(initial);
   const [taxTouched, setTaxTouched] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const taxOk = !v.tax_id.trim() || isValidIsraeliId(v.tax_id);
@@ -327,7 +340,11 @@ function BusinessTab() {
     value: v,
     delay: 600,
     enabled: taxOk,
-    save: async (x) => writeBusinessDetails(x),
+    save: async (x) => {
+      const saved = await saveProfile(x);
+      qc.setQueryData(qkProfile, saved);
+      writeBusinessLogo(x.logo);
+    },
   });
   const set = (k: keyof BusinessDetails) => (e: { target: { value: string } }) => setV((p) => ({ ...p, [k]: e.target.value }));
 
@@ -352,10 +369,10 @@ function BusinessTab() {
       <div role="note" className="flex items-start gap-3 rounded-m border border-signal/40 bg-signal-tint px-4 py-3 text-[13.5px] text-ink">
         <Info className="mt-0.5 size-4 shrink-0 text-signal" aria-hidden />
         <div>
-          <div className="font-medium">נשמר במכשיר הזה בלבד</div>
+          <div className="font-medium">הלוגו נשמר במכשיר הזה בלבד</div>
           <div className="text-ink-2">
-            לשרת עוד אין מקום לפרטי העסק, ולכן הם נשמרים בדפדפן הזה: משתמש אחר או מחשב אחר לא יראו אותם. הם ישמשו בראש
-            המסמכים המודפסים, וכשהשרת יתמוך בזה נעביר אותם אליו.
+            השם, מספר ח.פ. והכתובת נשמרים בשרת ומשותפים לכל המשתמשים. ללוגו עוד אין מקום בשרת, ולכן הוא נשמר בדפדפן הזה
+            ויופיע רק במסמכים שמודפסים ממנו.
           </div>
         </div>
       </div>
