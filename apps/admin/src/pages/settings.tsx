@@ -1,57 +1,188 @@
 import * as Sw from '@radix-ui/react-switch';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Play, Plus, RotateCcw, ShieldCheck, TriangleAlert } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
-import { NavLink, useParams } from 'react-router';
+import {
+  Building2,
+  Check,
+  ImagePlus,
+  Info,
+  Lock,
+  Pencil,
+  Play,
+  Plus,
+  RotateCcw,
+  Search,
+  ShieldCheck,
+  Trash2,
+  TriangleAlert,
+  Users,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
-import { api, ApiError, unwrap, type Capability, type Rules } from '@/api/client';
-import { useAllItems, useBalanceChecks, useCapabilities, useReasons, useShape } from '@/api/hooks';
+import { api, ApiError, unwrap, type Capability, type Category, type Reason, type Rules, type Uom } from '@/api/client';
+import { useAllItems, useBalanceChecks, useCapabilities, useCategories, useReasons, useShape, useUoms } from '@/api/hooks';
+import { DataTable, type Column } from '@/components/data-table';
+import { AutosaveStatusText } from '@/components/form-status';
 import { ConfirmDialog, Modal, ModalClose } from '@/components/overlay';
 import { ORDER } from '@/features/guide/content';
 import { ChapterList, useGuide } from '@/features/guide/guide';
-import { Button, Chip, EmptyState, Field, Input, PageHeader, Select, Skeleton } from '@/components/ui';
+import { capabilityEffect, dependents } from '@/features/settings/capability-effects';
+import { Button, Chip, EmptyState, Field, IconButton, Input, PageHeader, Select, Skeleton } from '@/components/ui';
+import {
+  isValidIsraeliId,
+  LOGO_MAX_BYTES,
+  readBusinessDetails,
+  writeBusinessDetails,
+  type BusinessDetails,
+} from '@/lib/business';
 import { cx } from '@/lib/cx';
 import { fmtDateTime, fmtNum } from '@/lib/format';
+import { useAutosave } from '@/lib/forms';
 import { CAPABILITY, PROFILE } from '@/lib/labels';
+import { matchesSearch } from '@/lib/table';
+import { searchSettings, SETTINGS_TABS, type SettingsTab } from '@/lib/settings-index';
+import { toastUndo } from '@/lib/undo';
 
-const TABS = [
-  ['profile', 'פרופיל ויכולות'],
-  ['rules', 'כללים'],
-  ['reasons', 'סיבות התאמה'],
-  ['ledger', 'בדיקת יתרות'],
-  ['guide', 'מדריך'],
-] as const;
+const errText = (e: unknown, fallback: string) => (e instanceof ApiError ? e.userMessage : fallback);
 
 export function SettingsPage() {
-  const { tab = 'profile' } = useParams();
+  const params = useParams();
+  const tab: SettingsTab = SETTINGS_TABS.some((t) => t.id === params.tab) ? (params.tab as SettingsTab) : 'profile';
+  useAnchorFlash(tab);
   return (
     <div className="page-mid">
       <PageHeader title="הגדרות" />
-      <div className="grid gap-8 md:grid-cols-[200px_1fr]">
-        <nav aria-label="הגדרות" className="flex gap-1 overflow-x-auto md:flex-col">
-          {TABS.map(([k, l]) => (
-            <NavLink
-              key={k}
-              to={`/settings/${k}`}
-              className={cx(
-                'flex h-10 shrink-0 items-center rounded-s px-3 text-[14px] transition-colors',
-                tab === k ? 'bg-mist font-semibold text-ink' : 'text-ink-2 hover:bg-mist/60 hover:text-ink',
-              )}
-            >
-              {l}
-            </NavLink>
-          ))}
-        </nav>
+      <div className="grid gap-8 md:grid-cols-[220px_1fr]">
+        <SettingsNav tab={tab} />
         <div className="min-w-0">
           {tab === 'profile' && <ProfileTab />}
+          {tab === 'business' && <BusinessTab />}
           {tab === 'rules' && <RulesTab />}
+          {tab === 'catalog' && <CatalogTab />}
           {tab === 'reasons' && <ReasonsTab />}
+          {tab === 'users' && <UsersTab />}
           {tab === 'ledger' && <LedgerTab />}
           {tab === 'guide' && <GuideTab />}
         </div>
       </div>
     </div>
   );
+}
+
+/* ── Side nav with search (SET-3) ──────────────────────────────────── */
+
+function SettingsNav({ tab }: { tab: SettingsTab }) {
+  const [q, setQ] = useState('');
+  const navigate = useNavigate();
+  const query = q.trim();
+  const hits = useMemo(() => (query ? searchSettings(query) : []), [query]);
+  const tabs = query
+    ? SETTINGS_TABS.filter((t) => matchesSearch(`${t.label} ${t.kw}`, query) || hits.some((h) => h.tab === t.id))
+    : SETTINGS_TABS;
+  const go = (to: string) => {
+    navigate(to);
+    setQ('');
+  };
+  return (
+    <div className="min-w-0 space-y-3 md:sticky md:top-20 md:self-start">
+      <div className="relative">
+        <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-ink-2" aria-hidden />
+        <Input
+          type="search"
+          data-page-filter
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape' && q) {
+              e.preventDefault();
+              e.stopPropagation();
+              setQ('');
+            } else if (e.key === 'Enter' && hits[0]) {
+              e.preventDefault();
+              go(hits[0].to);
+            }
+          }}
+          placeholder="חיפוש בהגדרות"
+          aria-label="חיפוש בהגדרות"
+          className="ps-9 [&::-webkit-search-cancel-button]:hidden"
+        />
+      </div>
+      <nav aria-label="הגדרות" className="flex gap-1 overflow-x-auto md:flex-col">
+        {tabs.map((t) => (
+          <NavLink
+            key={t.id}
+            to={`/settings/${t.id}`}
+            onClick={() => setQ('')}
+            className={cx(
+              'flex h-10 shrink-0 items-center rounded-s px-3 text-[14px] transition-colors',
+              tab === t.id ? 'bg-mist font-semibold text-ink' : 'text-ink-2 hover:bg-mist/60 hover:text-ink',
+            )}
+          >
+            {t.label}
+          </NavLink>
+        ))}
+      </nav>
+      {query && (
+        <div>
+          {hits.length ? (
+            <ul aria-label="תוצאות חיפוש בהגדרות" className="max-h-80 overflow-y-auto rounded-m border border-line p-1">
+              {hits.map((h, i) => (
+                <li key={h.id}>
+                  <Link
+                    to={h.to}
+                    onClick={() => setQ('')}
+                    className={cx(
+                      'flex flex-col rounded-s px-3 py-2 hover:bg-mist/60',
+                      i === 0 && 'bg-mist/40',
+                    )}
+                  >
+                    <span className="text-[14px] text-ink">{h.label}</span>
+                    <span className="text-[12px] text-ink-3">{h.tabLabel}</span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="px-1 text-[13px] text-ink-3">לא נמצאו הגדרות בשם הזה.</p>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const FLASH = ['ring-2', 'ring-bag', 'ring-offset-2'];
+
+/** `/settings/rules#rule-vat`: scrolls to the setting once it has rendered and marks it briefly. */
+function useAnchorFlash(tab: SettingsTab) {
+  const { hash } = useLocation();
+  useEffect(() => {
+    const id = decodeURIComponent(hash.slice(1));
+    if (!id) return;
+    let raf = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let tries = 0;
+    const tick = () => {
+      const el = document.getElementById(id);
+      if (!el) {
+        if (tries++ < 180) raf = requestAnimationFrame(tick);
+        return;
+      }
+      const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      el.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
+      el.classList.add(...FLASH);
+      el.setAttribute('data-flash', '');
+      timer = setTimeout(() => {
+        el.classList.remove(...FLASH);
+        el.removeAttribute('data-flash');
+      }, 2400);
+    };
+    tick();
+    return () => {
+      cancelAnimationFrame(raf);
+      clearTimeout(timer);
+    };
+  }, [hash, tab]);
 }
 
 function Toggle({ checked, onChange, disabled, label }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }) {
@@ -61,32 +192,54 @@ function Toggle({ checked, onChange, disabled, label }: { checked: boolean; onCh
       onCheckedChange={onChange}
       disabled={disabled}
       aria-label={label}
-      className="relative h-6 w-11 shrink-0 rounded-full border border-control bg-mist transition-colors disabled:opacity-60 data-[state=checked]:border-bag data-[state=checked]:bg-bag"
+      className="relative h-6 w-11 shrink-0 rounded-full border border-control bg-mist transition-colors disabled:cursor-not-allowed disabled:opacity-60 data-[state=checked]:border-bag data-[state=checked]:bg-bag"
     >
       <Sw.Thumb className="absolute top-[1px] start-[1px] block size-5 rounded-full bg-paper shadow-sm transition-[inset-inline-start] duration-150 data-[state=checked]:start-[21px]" />
     </Sw.Root>
   );
 }
 
-/* ── Profile and capabilities (02 §11) ─────────────────────────────── */
+/* ── Profile and capabilities (02 §11, SET-1) ─────────────────────── */
+
+const names = (cs: Capability[]) => cs.map((c) => CAPABILITY[c].name).join(', ');
 
 function ProfileTab() {
   const caps = useCapabilities();
   const qc = useQueryClient();
   const patch = useMutation({
     mutationFn: (body: { on?: Capability[]; off?: Capability[] }) => unwrap(api.PATCH('/api/v1/tenant/capabilities', { body: body as never })),
-    onSuccess: (_d, body) => {
-      qc.invalidateQueries({ queryKey: ['tenant'] });
-      toast.success(body.off?.length ? 'היכולת כובתה. הנתונים נשמרים; רק יוסתרו.' : 'היכולת הופעלה');
-    },
-    onError: (e) => toast.error(e instanceof ApiError ? e.userMessage : 'השינוי נכשל.'),
+    onSettled: () => qc.invalidateQueries({ queryKey: ['tenant'] }),
   });
   if (!caps.data) return <Skeleton className="h-96" />;
   const active = new Set(caps.data.capabilities);
   const profile = caps.data.profile;
+
+  /** Applies at once; the toast says what changed and offers "בטל" (G-3). */
+  const change = async (list: Capability[], on: boolean) => {
+    const body = on ? { on: list } : { off: list };
+    try {
+      await patch.mutateAsync(body);
+    } catch (e) {
+      toast.error(errText(e, 'השינוי נכשל.'));
+      return;
+    }
+    const left = on ? [] : list.flatMap((c) => dependents(c, active)).filter((d) => !list.includes(d));
+    const effect = list.map((c) => capabilityEffect(c, on)).join(' ');
+    toastUndo({
+      message: on
+        ? list.length === 1
+          ? `היכולת הופעלה: ${CAPABILITY[list[0]!].name}`
+          : `היכולות הופעלו: ${names(list)}`
+        : 'היכולת כובתה. הנתונים נשמרים; רק יוסתרו.',
+      description: left.length ? `${effect} שימו לב: ${names(left)} תלויה ביכולת הזו.` : effect,
+      undo: () => patch.mutateAsync(on ? { off: list } : { on: list }),
+      undoneMessage: 'השינוי בוטל',
+    });
+  };
+
   return (
     <div className="space-y-8">
-      <section>
+      <section id="profile">
         <h2 className="mb-3 text-title-s font-semibold">פרופיל</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           {(Object.keys(PROFILE) as (keyof typeof PROFILE)[]).map((k) => (
@@ -112,20 +265,45 @@ function ProfileTab() {
           {(Object.keys(CAPABILITY) as Capability[]).map((c) => {
             const on = active.has(c);
             const missing = CAPABILITY[c].needs?.filter((n) => !active.has(n)) ?? [];
+            const locked = !on && missing.length > 0;
             return (
-              <li key={c} className="flex items-start gap-4 px-4 py-3.5">
-                <Toggle
-                  checked={on}
-                  label={CAPABILITY[c].name}
-                  disabled={patch.isPending || (!on && missing.length > 0)}
-                  onChange={(v) => patch.mutate(v ? { on: [c] } : { off: [c] })}
-                />
+              <li
+                key={c}
+                id={`cap-${c}`}
+                data-locked={locked || undefined}
+                className={cx('flex items-start gap-4 px-4 py-3.5', locked && 'bg-mist/40')}
+              >
+                <div className="relative mt-0.5">
+                  <Toggle
+                    checked={on}
+                    label={CAPABILITY[c].name}
+                    disabled={patch.isPending || locked}
+                    onChange={(v) => void change([c], v)}
+                  />
+                  {locked && (
+                    <Lock
+                      className="pointer-events-none absolute top-1/2 start-[5px] size-3 -translate-y-1/2 text-ink-2"
+                      aria-hidden
+                    />
+                  )}
+                </div>
                 <div className="min-w-0">
-                  <div className="text-[14.5px] font-medium">{CAPABILITY[c].name}</div>
+                  <div className={cx('text-[14.5px] font-medium', locked && 'text-ink-2')}>{CAPABILITY[c].name}</div>
                   <div className="text-[13px] text-ink-2">{CAPABILITY[c].text}</div>
-                  {missing.length > 0 && !on && (
-                    <div className="mt-1 text-[12.5px] text-signal">
-                      דורש: {missing.map((m) => CAPABILITY[m].name).join(', ')}
+                  {locked && (
+                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-2">
+                      <Lock className="size-3.5 shrink-0" aria-hidden />
+                      <span>נעול · דורש: {names(missing)}</span>
+                      <span aria-hidden>·</span>
+                      <button
+                        type="button"
+                        className="font-medium text-bag underline underline-offset-2 hover:text-ink disabled:opacity-60"
+                        aria-label={`הפעל ${names(missing)}`}
+                        disabled={patch.isPending}
+                        onClick={() => void change(missing, true)}
+                      >
+                        הפעל
+                      </button>
                     </div>
                   )}
                 </div>
@@ -134,6 +312,131 @@ function ProfileTab() {
           })}
         </ul>
       </section>
+    </div>
+  );
+}
+
+/* ── Business details (SET-2): kept on this device until the API has a place for them ── */
+
+function BusinessTab() {
+  const [v, setV] = useState<BusinessDetails>(() => readBusinessDetails());
+  const [taxTouched, setTaxTouched] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const taxOk = !v.tax_id.trim() || isValidIsraeliId(v.tax_id);
+  const auto = useAutosave({
+    value: v,
+    delay: 600,
+    enabled: taxOk,
+    save: async (x) => writeBusinessDetails(x),
+  });
+  const set = (k: keyof BusinessDetails) => (e: { target: { value: string } }) => setV((p) => ({ ...p, [k]: e.target.value }));
+
+  const pickLogo = (file: File | undefined) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      toast.error('הקובץ אינו תמונה. בחרו PNG,‏ JPG,‏ SVG או WebP.');
+      return;
+    }
+    if (file.size > LOGO_MAX_BYTES) {
+      toast.error(`הלוגו גדול מדי (${Math.ceil(file.size / 1024)}KB). עד ${LOGO_MAX_BYTES / 1024}KB.`);
+      return;
+    }
+    const r = new FileReader();
+    r.onload = () => setV((p) => ({ ...p, logo: String(r.result) }));
+    r.onerror = () => toast.error('לא הצלחנו לקרוא את הקובץ.');
+    r.readAsDataURL(file);
+  };
+
+  return (
+    <div className="space-y-6">
+      <div role="note" className="flex items-start gap-3 rounded-m border border-signal/40 bg-signal-tint px-4 py-3 text-[13.5px] text-ink">
+        <Info className="mt-0.5 size-4 shrink-0 text-signal" aria-hidden />
+        <div>
+          <div className="font-medium">נשמר במכשיר הזה בלבד</div>
+          <div className="text-ink-2">
+            לשרת עוד אין מקום לפרטי העסק, ולכן הם נשמרים בדפדפן הזה: משתמש אחר או מחשב אחר לא יראו אותם. הם ישמשו בראש
+            המסמכים המודפסים, וכשהשרת יתמוך בזה נעביר אותם אליו.
+          </div>
+        </div>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_280px]">
+        <div className="space-y-4">
+          <Field label="שם העסק" htmlFor="biz-name" hint="כפי שיופיע בראש תעודת משלוח והצעת מחיר.">
+            <Input id="biz-name" value={v.name} onChange={set('name')} placeholder="פלסטיק פלוס בע״מ" autoComplete="organization" />
+          </Field>
+          <Field
+            label="ח.פ. / עוסק מורשה"
+            htmlFor="biz-tax"
+            error={taxTouched && !taxOk ? 'המספר לא תקין: 9 ספרות עם ספרת ביקורת.' : null}
+            hint="9 ספרות."
+          >
+            <Input
+              id="biz-tax"
+              numeric
+              inputMode="numeric"
+              value={v.tax_id}
+              invalid={taxTouched && !taxOk}
+              aria-describedby={taxTouched && !taxOk ? 'biz-tax-err' : undefined}
+              onChange={(e) => setV((p) => ({ ...p, tax_id: e.target.value.replace(/[^\d-\s]/g, '') }))}
+              onBlur={() => setTaxTouched(true)}
+              className="w-48"
+            />
+          </Field>
+          <Field label="כתובת" htmlFor="biz-address">
+            <Input id="biz-address" value={v.address} onChange={set('address')} placeholder="רחוב, מספר, עיר" autoComplete="street-address" />
+          </Field>
+          <div id="biz-logo" className="flex flex-col gap-1.5">
+            <span className="text-[13px] font-medium text-ink-2">לוגו</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="flex size-16 items-center justify-center overflow-hidden rounded-s border border-line bg-paper">
+                {v.logo ? (
+                  <img src={v.logo} alt="הלוגו של העסק" className="max-h-full max-w-full object-contain" />
+                ) : (
+                  <Building2 className="size-6 text-ink-3" aria-hidden />
+                )}
+              </div>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/png,image/jpeg,image/svg+xml,image/webp"
+                className="sr-only"
+                aria-label="קובץ לוגו"
+                tabIndex={-1}
+                onChange={(e) => {
+                  pickLogo(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+              <Button size="s" icon={<ImagePlus className="size-4" />} onClick={() => fileRef.current?.click()}>
+                {v.logo ? 'החלף לוגו' : 'העלה לוגו'}
+              </Button>
+              {v.logo && (
+                <Button size="s" variant="quiet" onClick={() => setV((p) => ({ ...p, logo: '' }))}>
+                  הסר לוגו
+                </Button>
+              )}
+            </div>
+            <p className="text-[13px] text-ink-3">PNG,‏ JPG,‏ SVG או WebP, עד {LOGO_MAX_BYTES / 1024}KB.</p>
+          </div>
+          <div className="flex min-h-6 items-center gap-3 text-[13px] text-ink-2">
+            <AutosaveStatusText auto={auto} />
+            {!taxOk && <span className="text-danger">לא נשמר עד שמספר ח.פ. יהיה תקין.</span>}
+          </div>
+        </div>
+
+        <aside aria-label="תצוגה מקדימה של ראש מסמך" className="self-start rounded-m border border-line p-4">
+          <div className="mb-3 text-[12px] font-medium text-ink-3">כך זה ייראה בראש מסמך</div>
+          <div className="flex items-start gap-3">
+            {v.logo && <img src={v.logo} alt="" className="size-12 shrink-0 object-contain" />}
+            <div className="min-w-0 text-[13px] leading-relaxed">
+              <div className="text-[15px] font-semibold text-ink">{v.name.trim() || 'שם העסק'}</div>
+              {v.tax_id.trim() && <div className="text-ink-2">ח.פ. <span className="tnum" dir="ltr">{v.tax_id.trim()}</span></div>}
+              {v.address.trim() && <div className="text-ink-2">{v.address.trim()}</div>}
+            </div>
+          </div>
+        </aside>
+      </div>
     </div>
   );
 }
@@ -153,12 +456,12 @@ function RulesTab() {
       qc.invalidateQueries({ queryKey: ['tenant'] });
       toast.success('הכללים נשמרו');
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.userMessage : 'השמירה נכשלה.'),
+    onError: (e) => toast.error(errText(e, 'השמירה נכשלה.')),
   });
   if (!r || !shape.data) return <Skeleton className="h-96" />;
   const dirty = JSON.stringify(r) !== JSON.stringify(shape.data.rules);
-  const row = (title: string, text: ReactNode, control: ReactNode) => (
-    <li className="flex flex-wrap items-center justify-between gap-4 px-4 py-4">
+  const row = (id: string, title: string, text: ReactNode, control: ReactNode) => (
+    <li id={id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-4">
       <div className="min-w-0 max-w-[52ch]">
         <div className="text-[14.5px] font-medium">{title}</div>
         <div className="text-[13px] text-ink-2">{text}</div>
@@ -170,11 +473,13 @@ function RulesTab() {
     <div>
       <ul className="divide-y divide-line rounded-m border border-line">
         {row(
+          'rule-negative',
           'מלאי שלילי',
           'כשכבוי, רישום שיוריד יתרה מתחת לאפס נחסם עם הודעה. מומלץ להשאיר כבוי.',
           <Toggle label="מלאי שלילי" checked={r.allow_negative_stock} onChange={(v) => setR({ ...r, allow_negative_stock: v })} />,
         )}
         {row(
+          'rule-approval',
           'אישור לפני רישום',
           'זרימה של שני אנשים: טיוטה ← מאושר ← נרשם. כשכבוי, טיוטה נרשמת ישירות.',
           <Toggle
@@ -184,37 +489,43 @@ function RulesTab() {
           />,
         )}
         {row(
+          'rule-reservation',
           'אופק שריון',
           'הזמנות שמועד האספקה שלהן בטווח הזה משריינות מלאי מיד; מאוחרות יותר נחשבות ביקוש עתידי.',
-          <Input numeric className="w-32" suffix="ימים" value={String(r.reservation_window_days)} onChange={(e) => setR({ ...r, reservation_window_days: Number(e.target.value) || 0 })} />,
+          <Input numeric aria-label="אופק שריון" className="w-32" suffix="ימים" value={String(r.reservation_window_days)} onChange={(e) => setR({ ...r, reservation_window_days: Number(e.target.value) || 0 })} />,
         )}
         {row(
+          'rule-recount',
           'סף לספירה חוזרת',
           'הפרש בין המערכת לספירה מעל האחוז הזה מבקש לספור את השורה שוב.',
-          <Input numeric className="w-32" suffix="%" value={r.count_recount_threshold_pct} onChange={(e) => setR({ ...r, count_recount_threshold_pct: e.target.value })} />,
+          <Input numeric aria-label="סף לספירה חוזרת" className="w-32" suffix="%" value={r.count_recount_threshold_pct} onChange={(e) => setR({ ...r, count_recount_threshold_pct: e.target.value })} />,
         )}
         {row(
+          'rule-weight',
           'סטיית משקל מותרת',
           'בקבלה לפי ק״ג: הפרש בין המשקל לספירה בתוך הטווח הזה נחשב תקין.',
-          <Input numeric className="w-32" suffix="%" value={r.weight_tolerance_pct} onChange={(e) => setR({ ...r, weight_tolerance_pct: e.target.value })} />,
+          <Input numeric aria-label="סטיית משקל מותרת" className="w-32" suffix="%" value={r.weight_tolerance_pct} onChange={(e) => setR({ ...r, weight_tolerance_pct: e.target.value })} />,
         )}
         {row(
+          'rule-reorder',
           'מדיניות נקודת הזמנה',
           'ידנית, או מחושבת מביקוש יומי × זמן אספקה + מלאי ביטחון.',
-          <Select className="w-40" value={r.reorder_policy} onChange={(e) => setR({ ...r, reorder_policy: e.target.value as Rules['reorder_policy'] })}>
+          <Select aria-label="מדיניות נקודת הזמנה" className="w-40" value={r.reorder_policy} onChange={(e) => setR({ ...r, reorder_policy: e.target.value as Rules['reorder_policy'] })}>
             <option value="manual">ידנית</option>
             <option value="computed">מחושבת</option>
           </Select>,
         )}
         {row(
+          'rule-quote',
           'תוקף הצעת מחיר',
           'ברירת מחדל להצעות חדשות.',
-          <Input numeric className="w-32" suffix="ימים" value={String(r.quote_validity_days)} onChange={(e) => setR({ ...r, quote_validity_days: Number(e.target.value) || 0 })} />,
+          <Input numeric aria-label="תוקף הצעת מחיר" className="w-32" suffix="ימים" value={String(r.quote_validity_days)} onChange={(e) => setR({ ...r, quote_validity_days: Number(e.target.value) || 0 })} />,
         )}
         {row(
+          'rule-vat',
           'מע״מ',
           'שיעור המע״מ בהצעות מחיר.',
-          <Input numeric className="w-32" suffix="%" value={r.vat_rate} onChange={(e) => setR({ ...r, vat_rate: e.target.value })} />,
+          <Input numeric aria-label="מע״מ" className="w-32" suffix="%" value={r.vat_rate} onChange={(e) => setR({ ...r, vat_rate: e.target.value })} />,
         )}
       </ul>
       <div className="mt-5 flex gap-2">
@@ -228,6 +539,385 @@ function RulesTab() {
         )}
       </div>
     </div>
+  );
+}
+
+/* ── Categories and units of measure (SET-2, use case C08) ─────────── */
+
+const usedText = (n: number) => (n === 1 ? 'מוצר אחד' : `${fmtNum(n)} מוצרים`);
+
+function CatalogTab() {
+  return (
+    <div className="space-y-10">
+      <CategoriesSection />
+      <UomsSection />
+    </div>
+  );
+}
+
+function CategoriesSection() {
+  const cats = useCategories();
+  const items = useAllItems();
+  const qc = useQueryClient();
+  const [editing, setEditing] = useState<Category | 'new' | null>(null);
+  const refresh = () => qc.invalidateQueries({ queryKey: ['categories'] });
+  const usage = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const it of items.data ?? []) m.set(it.category_id, (m.get(it.category_id) ?? 0) + 1);
+    return m;
+  }, [items.data]);
+  const rows = useMemo(
+    () => (cats.data ? [...cats.data].sort((a, b) => a.sort - b.sort || a.name_he.localeCompare(b.name_he, 'he')) : undefined),
+    [cats.data],
+  );
+
+  const remove = async (c: Category) => {
+    try {
+      await unwrap(api.DELETE('/api/v1/categories/{category_id}', { params: { path: { category_id: c.id } } }));
+    } catch (e) {
+      toast.error(errText(e, 'המחיקה נכשלה.'));
+      return;
+    }
+    await refresh();
+    toastUndo({
+      message: `הקטגוריה "${c.name_he}" נמחקה`,
+      undo: async () => {
+        await unwrap(
+          api.POST('/api/v1/categories', { body: { slug: c.slug, name_he: c.name_he, name_en: c.name_en, sort: c.sort } as never }),
+        );
+        await refresh();
+      },
+      undoneMessage: 'הקטגוריה הוחזרה',
+    });
+  };
+
+  const columns: Column<Category>[] = [
+    {
+      id: 'name',
+      header: 'שם',
+      cell: (c) => (
+        <div>
+          <div className="font-medium">{c.name_he}</div>
+          {c.name_en && <div className="ltr text-[12.5px] text-ink-3">{c.name_en}</div>}
+        </div>
+      ),
+    },
+    { id: 'slug', header: 'מזהה', cell: (c) => <span className="ltr text-[12.5px] text-ink-2">{c.slug}</span> },
+    {
+      id: 'used',
+      header: 'מוצרים',
+      num: true,
+      cell: (c) => (items.data ? <span className="tnum">{fmtNum(usage.get(c.id) ?? 0)}</span> : '…'),
+    },
+  ];
+
+  return (
+    <section id="categories" aria-labelledby="cats-h">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
+        <div>
+          <h2 id="cats-h" className="text-title-s font-semibold">
+            קטגוריות
+          </h2>
+          <p className="text-[13px] text-ink-2">כל מוצר שייך לקטגוריה אחת. קטגוריה שיש בה מוצרים אי אפשר למחוק.</p>
+        </div>
+        <Button size="s" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>
+          קטגוריה חדשה
+        </Button>
+      </div>
+      <DataTable
+        label="קטגוריות"
+        rows={rows}
+        columns={columns}
+        rowKey={(c) => c.id}
+        loading={cats.isLoading}
+        error={cats.error}
+        onRetry={() => cats.refetch()}
+        pageSize={0}
+        dense
+        stickyHeader={false}
+        empty="עוד אין קטגוריות."
+        rowActions={(c) => {
+          const n = usage.get(c.id) ?? 0;
+          return (
+            <>
+              <IconButton size="s" label={`ערוך ${c.name_he}`} onClick={() => setEditing(c)}>
+                <Pencil className="size-4" />
+              </IconButton>
+              <IconButton
+                size="s"
+                label={n ? `אי אפשר למחוק את ${c.name_he}: יש בה ${usedText(n)}` : `מחק ${c.name_he}`}
+                disabled={n > 0 || !items.data}
+                className="disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                onClick={() => void remove(c)}
+              >
+                <Trash2 className="size-4" />
+              </IconButton>
+            </>
+          );
+        }}
+      />
+      <CategoryModal
+        key={editing === 'new' ? 'new' : (editing?.id ?? 'closed')}
+        editing={editing}
+        nextSort={Math.max(0, ...(cats.data ?? []).map((c) => c.sort)) + 1}
+        onClose={() => setEditing(null)}
+        onSaved={refresh}
+      />
+    </section>
+  );
+}
+
+function CategoryModal({
+  editing,
+  nextSort,
+  onClose,
+  onSaved,
+}: {
+  editing: Category | 'new' | null;
+  nextSort: number;
+  onClose: () => void;
+  onSaved: () => unknown;
+}) {
+  const cur = editing && editing !== 'new' ? editing : null;
+  const [name, setName] = useState(cur?.name_he ?? '');
+  const [nameEn, setNameEn] = useState(cur?.name_en ?? '');
+  const [slug, setSlug] = useState(cur?.slug ?? '');
+  const save = useMutation({
+    mutationFn: () => {
+      const body = { name_he: name.trim(), name_en: nameEn.trim() || null, slug };
+      return cur
+        ? unwrap(api.PATCH('/api/v1/categories/{category_id}', { params: { path: { category_id: cur.id } }, body: body as never }))
+        : unwrap(api.POST('/api/v1/categories', { body: { ...body, sort: nextSort } as never }));
+    },
+    onSuccess: async () => {
+      await onSaved();
+      onClose();
+      toast.success(cur ? 'הקטגוריה עודכנה' : 'הקטגוריה נוספה');
+    },
+    onError: (e) => toast.error(errText(e, 'השמירה נכשלה.')),
+  });
+  return (
+    <Modal open={editing !== null} onOpenChange={(o) => !o && onClose()} title={cur ? 'עריכת קטגוריה' : 'קטגוריה חדשה'} width={440}>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <Field label="שם" htmlFor="cat-name" required>
+          <Input id="cat-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="שקיות אשפה" />
+        </Field>
+        <Field label="שם באנגלית" htmlFor="cat-en">
+          <Input id="cat-en" dir="ltr" className="text-end" value={nameEn} onChange={(e) => setNameEn(e.target.value)} />
+        </Field>
+        <Field label="מזהה" htmlFor="cat-slug" required hint="אותיות אנגליות קטנות, ספרות ומקף, למשל trash-bags. משמש בכתובות ובייבוא.">
+          <Input
+            id="cat-slug"
+            dir="ltr"
+            className="text-end"
+            value={slug}
+            onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 64))}
+          />
+        </Field>
+        <div className="flex flex-row-reverse justify-start gap-2 pt-2">
+          <Button type="submit" variant="primary" disabled={!name.trim() || !slug} loading={save.isPending}>
+            {cur ? 'שמור' : 'הוסף קטגוריה'}
+          </Button>
+          <ModalClose asChild>
+            <Button type="button" variant="quiet">
+              ביטול
+            </Button>
+          </ModalClose>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function UomsSection() {
+  const uoms = useUoms();
+  const items = useAllItems();
+  const qc = useQueryClient();
+  const [editing, setEditing] = useState<Uom | 'new' | null>(null);
+  const refresh = () => qc.invalidateQueries({ queryKey: ['uoms'] });
+  // The list endpoint gives each item's base and display unit; deeper units of a chain are
+  // checked by the server (409 uom.in_use).
+  const usage = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const it of items.data ?? [])
+      for (const u of new Set([it.base_uom_code, it.display_uom_code])) m.set(u, (m.get(u) ?? 0) + 1);
+    return m;
+  }, [items.data]);
+
+  const remove = async (u: Uom) => {
+    try {
+      await unwrap(api.DELETE('/api/v1/uoms/{code}', { params: { path: { code: u.code } } }));
+    } catch (e) {
+      toast.error(errText(e, 'המחיקה נכשלה.'));
+      return;
+    }
+    await refresh();
+    toastUndo({
+      message: `היחידה "${u.name_he}" נמחקה`,
+      undo: async () => {
+        await unwrap(
+          api.POST('/api/v1/uoms', {
+            body: { code: u.code, name_he: u.name_he, name_en: u.name_en, precision: u.precision, is_weight: u.is_weight } as never,
+          }),
+        );
+        await refresh();
+      },
+      undoneMessage: 'היחידה הוחזרה',
+    });
+  };
+
+  const columns: Column<Uom>[] = [
+    {
+      id: 'name',
+      header: 'שם',
+      cell: (u) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">{u.name_he}</span>
+          {u.is_weight && <Chip>משקל</Chip>}
+        </div>
+      ),
+    },
+    { id: 'code', header: 'קוד', cell: (u) => <span className="ltr text-[12.5px] text-ink-2">{u.code}</span> },
+    { id: 'precision', header: 'ספרות אחרי הנקודה', num: true, cell: (u) => <span className="tnum">{u.precision}</span> },
+    {
+      id: 'used',
+      header: 'מוצרים',
+      num: true,
+      title: 'מוצרים שזו יחידת הבסיס או יחידת התצוגה שלהם',
+      cell: (u) => (items.data ? <span className="tnum">{fmtNum(usage.get(u.code) ?? 0)}</span> : '…'),
+    },
+  ];
+
+  return (
+    <section id="uoms" aria-labelledby="uoms-h">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
+        <div>
+          <h2 id="uoms-h" className="text-title-s font-semibold">
+            יחידות מידה
+          </h2>
+          <p className="text-[13px] text-ink-2">
+            הרשימה שממנה בונים את שרשרת היחידות של כל מוצר (יחידה ← גליל ← קרטון). יחידה שמוצר משתמש בה אי אפשר למחוק.
+          </p>
+        </div>
+        <Button size="s" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>
+          יחידה חדשה
+        </Button>
+      </div>
+      <DataTable
+        label="יחידות מידה"
+        rows={uoms.data}
+        columns={columns}
+        rowKey={(u) => u.code}
+        loading={uoms.isLoading}
+        error={uoms.error}
+        onRetry={() => uoms.refetch()}
+        pageSize={0}
+        dense
+        stickyHeader={false}
+        empty="עוד אין יחידות מידה."
+        rowActions={(u) => {
+          const n = usage.get(u.code) ?? 0;
+          return (
+            <>
+              <IconButton size="s" label={`ערוך ${u.name_he}`} onClick={() => setEditing(u)}>
+                <Pencil className="size-4" />
+              </IconButton>
+              <IconButton
+                size="s"
+                label={n ? `אי אפשר למחוק את ${u.name_he}: ${usedText(n)} משתמשים בה` : `מחק ${u.name_he}`}
+                disabled={n > 0 || !items.data}
+                className="disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent"
+                onClick={() => void remove(u)}
+              >
+                <Trash2 className="size-4" />
+              </IconButton>
+            </>
+          );
+        }}
+      />
+      <UomModal key={editing === 'new' ? 'new' : (editing?.code ?? 'closed')} editing={editing} onClose={() => setEditing(null)} onSaved={refresh} />
+    </section>
+  );
+}
+
+function UomModal({ editing, onClose, onSaved }: { editing: Uom | 'new' | null; onClose: () => void; onSaved: () => unknown }) {
+  const cur = editing && editing !== 'new' ? editing : null;
+  const [name, setName] = useState(cur?.name_he ?? '');
+  const [code, setCode] = useState(cur?.code ?? '');
+  const [precision, setPrecision] = useState(cur?.precision ?? 0);
+  const [isWeight, setIsWeight] = useState(cur?.is_weight ?? false);
+  const save = useMutation({
+    mutationFn: () => {
+      const body = { name_he: name.trim(), precision, is_weight: isWeight };
+      return cur
+        ? unwrap(api.PATCH('/api/v1/uoms/{code}', { params: { path: { code: cur.code } }, body: body as never }))
+        : unwrap(api.POST('/api/v1/uoms', { body: { ...body, code } as never }));
+    },
+    onSuccess: async () => {
+      await onSaved();
+      onClose();
+      toast.success(cur ? 'היחידה עודכנה' : 'היחידה נוספה');
+    },
+    onError: (e) => toast.error(errText(e, 'השמירה נכשלה.')),
+  });
+  return (
+    <Modal open={editing !== null} onOpenChange={(o) => !o && onClose()} title={cur ? 'עריכת יחידת מידה' : 'יחידת מידה חדשה'} width={440}>
+      <form
+        className="space-y-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save.mutate();
+        }}
+      >
+        <Field label="שם" htmlFor="uom-name" required>
+          <Input id="uom-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="משטח" />
+        </Field>
+        <Field
+          label="קוד"
+          htmlFor="uom-code"
+          required
+          hint={cur ? 'הקוד קבוע: מוצרים ומסמכים מפנים אליו.' : 'אותיות אנגליות קטנות וקו תחתון, למשל pallet. אי אפשר לשנות אחר כך.'}
+        >
+          <Input
+            id="uom-code"
+            dir="ltr"
+            className="text-end"
+            value={code}
+            disabled={!!cur}
+            onChange={(e) => setCode(e.target.value.toLowerCase().replace(/[^a-z_]/g, '').slice(0, 16))}
+          />
+        </Field>
+        <Field label="ספרות אחרי הנקודה" htmlFor="uom-precision" hint="0 ליחידות שנספרות שלמות; 3 לק״ג, למשל.">
+          <Select id="uom-precision" className="w-32" value={String(precision)} onChange={(e) => setPrecision(Number(e.target.value))}>
+            {[0, 1, 2, 3, 4, 5, 6].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        <label className="flex items-center gap-3 text-[14px]">
+          <Toggle label="יחידת משקל" checked={isWeight} onChange={setIsWeight} />
+          יחידת משקל (שוקלים, לא סופרים)
+        </label>
+        <div className="flex flex-row-reverse justify-start gap-2 pt-2">
+          <Button type="submit" variant="primary" disabled={!name.trim() || !code} loading={save.isPending}>
+            {cur ? 'שמור' : 'הוסף יחידה'}
+          </Button>
+          <ModalClose asChild>
+            <Button type="button" variant="quiet">
+              ביטול
+            </Button>
+          </ModalClose>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -256,37 +946,52 @@ function ReasonsTab() {
       setNeedsNote(false);
       toast.success('הסיבה נוספה');
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.userMessage : 'ההוספה נכשלה.'),
+    onError: (e) => toast.error(errText(e, 'ההוספה נכשלה.')),
   });
   const toggle = useMutation({
     mutationFn: ({ c, body }: { c: string; body: Record<string, unknown> }) =>
       unwrap(api.PATCH('/api/v1/adjustment-reasons/{code}', { params: { path: { code: c } }, body: body as never })),
     onSuccess: refresh,
-    onError: (e) => toast.error(e instanceof ApiError ? e.userMessage : 'השינוי נכשל.'),
+    onError: (e) => toast.error(errText(e, 'השינוי נכשל.')),
   });
-  if (!reasons.data) return <Skeleton className="h-64" />;
+  const columns: Column<Reason>[] = [
+    {
+      id: 'active',
+      header: 'פעילה',
+      className: 'w-16',
+      cell: (r) => (
+        <Toggle label={`${r.name_he} פעילה`} checked={r.is_active} onChange={(v) => toggle.mutate({ c: r.code, body: { is_active: v } })} />
+      ),
+    },
+    {
+      id: 'name',
+      header: 'סיבה',
+      cell: (r) => <span className={cx('text-[14.5px]', !r.is_active && 'text-ink-3')}>{r.name_he}</span>,
+    },
+    { id: 'note', header: 'הערה', cell: (r) => (r.requires_note ? <Chip>דורשת הערה</Chip> : null) },
+    { id: 'code', header: 'קוד', cell: (r) => <span className="ltr text-[12.5px] text-ink-3">{r.code}</span> },
+  ];
   return (
-    <div>
-      <div className="mb-3 flex items-baseline justify-between">
+    <div id="reasons">
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
         <p className="text-[13px] text-ink-2">כל התאמה נרשמת עם אחת הסיבות. סיבה שכבר בשימוש אפשר לכבות, לא למחוק.</p>
-        <Button size="s" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
+        <Button id="reason-new" size="s" icon={<Plus className="size-4" />} onClick={() => setAdding(true)}>
           סיבה חדשה
         </Button>
       </div>
-      <ul className="divide-y divide-line rounded-m border border-line">
-        {reasons.data.map((r) => (
-          <li key={r.code} className="flex flex-wrap items-center gap-4 px-4 py-3">
-            <Toggle
-              label={`${r.name_he} פעילה`}
-              checked={r.is_active}
-              onChange={(v) => toggle.mutate({ c: r.code, body: { is_active: v } })}
-            />
-            <span className={cx('flex-1 text-[14.5px]', !r.is_active && 'text-ink-3')}>{r.name_he}</span>
-            {r.requires_note && <Chip>דורשת הערה</Chip>}
-            <span className="ltr text-[12.5px] text-ink-3">{r.code}</span>
-          </li>
-        ))}
-      </ul>
+      <DataTable
+        label="סיבות התאמה"
+        rows={reasons.data}
+        columns={columns}
+        rowKey={(r) => r.code}
+        loading={reasons.isLoading}
+        error={reasons.error}
+        onRetry={() => reasons.refetch()}
+        pageSize={0}
+        stickyHeader={false}
+        empty="עוד אין סיבות התאמה."
+        rowClassName={(r) => (r.is_active ? undefined : 'bg-mist/30')}
+      />
       <Modal open={adding} onOpenChange={setAdding} title="סיבת התאמה חדשה" width={440}>
         <form
           className="space-y-4"
@@ -327,6 +1032,44 @@ function ReasonsTab() {
   );
 }
 
+/* ── Users and permissions (SET-2): honest placeholder until R2 ────── */
+
+function UsersTab() {
+  const coming: [string, string][] = [
+    ['רשימת משתמשים', 'מי עובד במערכת, באיזה תפקיד ומתי נכנס לאחרונה. משתמש שעזב משביתים, והפעולות שלו נשארות ביומן.'],
+    ['הזמנת משתמש', 'הזמנה במייל; המוזמן קובע סיסמה, מפעיל אימות דו-שלבי ומקבל קודי שחזור.'],
+    ['תפקידים', 'בעלים: הכול חוץ מיכולות ומשתמשים. מנהל מערכת: הכול, כולל המסך הזה.'],
+    ['חיבורים פעילים', 'רשימת המכשירים המחוברים, והתנתקות מכולם בלחיצה.'],
+    ['שחזור גישה', 'קוד שחזור, או קישור איפוס חד-פעמי שהמנהל שולח.'],
+  ];
+  return (
+    <section id="users" aria-labelledby="users-h" className="rounded-m border border-line p-5">
+      <div className="flex flex-wrap items-center gap-3">
+        <Users className="size-5 text-ink-2" aria-hidden />
+        <h2 id="users-h" className="text-title-s font-semibold">
+          משתמשים והרשאות
+        </h2>
+        <Chip tone="signal">בקרוב</Chip>
+      </div>
+      <p className="mt-2 max-w-[60ch] text-[13.5px] text-ink-2">
+        כרגע יש משתמש אחד, ומנהל ההתקנה עובד בשמו. כל פעולה כבר נרשמת ביומן עם המשתמש שביצע אותה, כך שכשיתווספו
+        משתמשים, ההיסטוריה תהיה מלאה. בשלב הבא יופיעו כאן:
+      </p>
+      <ul className="mt-4 space-y-3">
+        {coming.map(([t, d]) => (
+          <li key={t} className="flex items-start gap-3">
+            <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-ink-3" />
+            <div>
+              <div className="text-[14px] font-medium">{t}</div>
+              <div className="text-[13px] text-ink-2">{d}</div>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 /* ── Rebuild-and-compare (02 §8): the ledger is the truth ──────────── */
 
 function LedgerTab() {
@@ -342,12 +1085,12 @@ function LedgerTab() {
       if (n) toast.error(`נמצאו ${n} פערים בין היתרות ללדג׳ר`);
       else toast.success('היתרות תואמות את הלדג׳ר במלואן');
     },
-    onError: (e) => toast.error(e instanceof ApiError ? e.userMessage : 'הבדיקה נכשלה.'),
+    onError: (e) => toast.error(errText(e, 'הבדיקה נכשלה.')),
   });
   const name = (id: string) => items.find((i) => i.id === id)?.name_he.split(',')[0] ?? id.slice(0, 8);
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4 rounded-m border border-line p-5">
+      <div id="ledger" className="flex flex-wrap items-start justify-between gap-4 rounded-m border border-line p-5">
         <div className="max-w-[56ch]">
           <h2 className="text-title-s font-semibold">בדיקת יתרות מול הלדג׳ר</h2>
           <p className="mt-1 text-[13.5px] text-ink-2">
@@ -427,7 +1170,7 @@ function GuideTab() {
         ? `עצרתם בשלב ${at} מתוך ${ORDER.length}.`
         : 'עוד לא התחלתם.';
   return (
-    <section aria-label="מדריך למשתמש" className="space-y-6">
+    <section id="guide" aria-label="מדריך למשתמש" className="space-y-6">
       <ul className="divide-y divide-line rounded-m border border-line">
         <li className="flex items-start gap-4 px-4 py-4">
           <Toggle label="הצג את המדריך" checked={shown} onChange={(v) => act({ type: v ? 'show' : 'hide' })} />
