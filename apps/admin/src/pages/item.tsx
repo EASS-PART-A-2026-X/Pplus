@@ -1,19 +1,53 @@
 import * as Sw from '@radix-ui/react-switch';
 import * as T from '@radix-ui/react-tabs';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ArrowDownToLine, ExternalLink, Truck, Wrench } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowDownToLine,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  CopyPlus,
+  ExternalLink,
+  Globe,
+  Link2,
+  Pencil,
+  Printer,
+  Truck,
+  Undo2,
+  Wrench,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
-import { api, ApiError, unwrap, type ItemFull } from '@/api/client';
+import { api, ApiError, unwrap, type ItemFull, type Move } from '@/api/client';
 import { qk, useAudit, useCategories, useDocIndex, useItem, useLookups, useRecentMoves } from '@/api/hooks';
 import { BidiText } from '@/components/bidi';
 import { FlowBars, StepChart } from '@/components/charts';
-import { Button, Chip, EmptyState, ErrorState, Field, Input, Select, Skeleton, Stamp } from '@/components/ui';
-import { ItemSpecLine, Qty, shortName, unitFactor } from '@/features/explain';
-import { ProductLookEditor } from '@/features/product-look-editor';
-import { cx } from '@/lib/cx';
+import { UnitToggle, useUnitPref } from '@/components/numbers';
 import {
+  Button,
+  Chip,
+  EmptyState,
+  ErrorState,
+  IconButton,
+  Input,
+  PageHeader,
+  Select,
+  Skeleton,
+  Stamp,
+  type OverflowItem,
+} from '@/components/ui';
+import { BarcodeLabelPrint } from '@/features/barcode-label';
+import { ItemSpecLine, Qty, shortName, unitFactor } from '@/features/explain';
+import { InlineField, numberError, useInlineEditing } from '@/features/inline-edit';
+import { ProductLookEditor, type LookValue } from '@/features/product-look-editor';
+import { copyText } from '@/lib/clipboard';
+import { cx } from '@/lib/cx';
+import { useHotkeys } from '@/lib/forms';
+import {
+  dayKey,
   fmtDate,
   fmtDateTime,
   fmtDay,
@@ -25,18 +59,29 @@ import {
   num,
   unitName,
 } from '@/lib/format';
+import { isItemNavList, itemNeighbours, readItemList, rememberItemList } from '@/lib/item-nav';
 import { AUDIT_ACTION, DOC_KIND, FIELD_LABEL } from '@/lib/labels';
-import { dailyOnHand, stockState, withRunningBalance } from '@/lib/stock';
+import { dailyOnHand, signedBase, stockState, withRunningBalance } from '@/lib/stock';
+import { toastUndo } from '@/lib/undo';
+import { useMedia } from '@/lib/use-media';
+import { EntityNotFound } from '@/pages/not-found';
 
-const HISTORY_DAYS = 90;
+/** The moves table and the chart read one year of moves; the chart shows a part of it. */
+const HISTORY_DAYS = 365;
+const RANGES = [30, 90, 365] as const;
+type Range = (typeof RANGES)[number];
+const MOVES_PAGE = 20;
+
+type EditRequest = { tab: string; field: string; n: number };
 
 export function ItemPage() {
   const { id } = useParams();
   const { data: item, error, refetch } = useItem(id);
-  const navigate = useNavigate();
   const categories = useCategories().data ?? [];
   const [tab, setTab] = useState('stock');
+  const [req, setReq] = useState<EditRequest | null>(null);
 
+  if (error instanceof ApiError && error.status === 404) return <EntityNotFound entity="item" />;
   if (error) return <ErrorState error={error} onRetry={() => refetch()} />;
   if (!item)
     return (
@@ -47,217 +92,501 @@ export function ItemPage() {
       </div>
     );
 
-  const st = stockState(item);
   const cat = categories.find((c) => c.id === item.category_id);
+  const editIn = (t: string, field: string) => {
+    setTab(t);
+    setReq({ tab: t, field, n: Date.now() });
+  };
+  const reqFor = (t: string) => (req?.tab === t ? req : null);
 
   return (
     <div className="page">
-      <header className="mb-6">
-        <Link to="/items" className="mb-1 inline-block text-[13px] text-ink-2 hover:text-ink">
-          מוצרים{cat ? ` / ${cat.name_he}` : ''}
-        </Link>
-        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
-            <h1 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-title-l font-semibold">
-              <BidiText text={shortName(item.name_he)} />
-              {st === 'out' && <Chip tone="danger">אזל</Chip>}
-              {st === 'low' && <Chip tone="signal">מתחת לנקודת הזמנה</Chip>}
-              {item.is_published && <Stamp>באתר</Stamp>}
-              {!item.is_active && <Chip>לא פעיל</Chip>}
-            </h1>
-            <div className="mt-1.5 flex flex-wrap items-baseline gap-x-5 gap-y-1 text-[14px] text-ink-2">
-              <ItemSpecLine item={item} />
-              <span>
-                מק״ט <span className="ltr tnum text-ink">{item.sku}</span>
-              </span>
-              {item.barcode && (
-                <span>
-                  ברקוד <span className="ltr tnum text-ink">{item.barcode}</span>
-                </span>
-              )}
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button size="m" icon={<Wrench className="size-4" />} onClick={() => navigate(`/adjustments/new?item=${item.id}`)}>
-              תקן יתרה
-            </Button>
-            <Button icon={<ArrowDownToLine className="size-4" />} onClick={() => navigate(`/receipts/new?items=${item.id}`)}>
-              קבלה
-            </Button>
-            <Button variant="primary" icon={<Truck className="size-4" />} onClick={() => navigate(`/shipments/new?items=${item.id}`)}>
-              משלוח
-            </Button>
-          </div>
-        </div>
-      </header>
+      <ItemHeader item={item} categoryName={cat?.name_he} />
 
       <Kpis item={item} />
 
-      <div className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-8 xl:grid-cols-[minmax(0,1fr)_300px] 2xl:grid-cols-[minmax(0,1fr)_340px]">
-      <T.Root value={tab} onValueChange={setTab} className="min-w-0">
-        <T.List
-          aria-label="פרטי המוצר"
-          className="no-print -mx-1 mb-6 flex gap-1 overflow-x-auto border-b border-line px-1"
-        >
-          {[
-            ['stock', 'מלאי'],
-            ['spec', 'מפרט'],
-            ['units', 'יחידות מידה'],
-            ['reorder', 'נקודת הזמנה'],
-            ['site', 'אתר'],
-            ['history', 'היסטוריה'],
-          ].map(([v, l]) => (
-            <T.Trigger
-              key={v}
-              value={v!}
-              className="relative h-11 shrink-0 px-3 text-[14px] text-ink-2 transition-colors hover:text-ink data-[state=active]:font-semibold data-[state=active]:text-ink data-[state=active]:after:absolute data-[state=active]:after:inset-x-2 data-[state=active]:after:-bottom-px data-[state=active]:after:h-[3px] data-[state=active]:after:rounded-t-full data-[state=active]:after:bg-bag"
-            >
-              {l}
-            </T.Trigger>
-          ))}
-        </T.List>
-        <T.Content value="stock">
-          <StockTab item={item} />
-        </T.Content>
-        <T.Content value="spec">
-          <SpecTab item={item} />
-        </T.Content>
-        <T.Content value="units">
-          <UnitsTab item={item} />
-        </T.Content>
-        <T.Content value="reorder">
-          <ReorderTab item={item} />
-        </T.Content>
-        <T.Content value="site">
-          <SiteTab item={item} />
-        </T.Content>
-        <T.Content value="history">
-          <HistoryTab item={item} />
-        </T.Content>
-      </T.Root>
-      <ItemFacts item={item} categoryName={cat?.name_he} onTab={setTab} />
+      <div
+        key={item.id}
+        className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-8 xl:grid-cols-[minmax(0,1fr)_300px] 2xl:grid-cols-[minmax(0,1fr)_340px]"
+      >
+        <T.Root value={tab} onValueChange={setTab} className="min-w-0">
+          <T.List
+            aria-label="פרטי המוצר"
+            className="no-print -mx-1 mb-6 flex gap-1 overflow-x-auto border-b border-line px-1"
+          >
+            {[
+              ['stock', 'מלאי'],
+              ['spec', 'מפרט'],
+              ['units', 'יחידות מידה'],
+              ['reorder', 'נקודת הזמנה'],
+              ['site', 'אתר'],
+              ['history', 'היסטוריה'],
+            ].map(([v, l]) => (
+              <T.Trigger
+                key={v}
+                value={v!}
+                className="relative h-11 shrink-0 px-3 text-[14px] text-ink-2 transition-colors hover:text-ink data-[state=active]:font-semibold data-[state=active]:text-ink data-[state=active]:after:absolute data-[state=active]:after:inset-x-2 data-[state=active]:after:-bottom-px data-[state=active]:after:h-[3px] data-[state=active]:after:rounded-t-full data-[state=active]:after:bg-bag"
+              >
+                {l}
+              </T.Trigger>
+            ))}
+          </T.List>
+          <T.Content value="stock">
+            <StockTab item={item} />
+          </T.Content>
+          <T.Content value="spec">
+            <SpecTab item={item} request={reqFor('spec')} />
+          </T.Content>
+          <T.Content value="units">
+            <UnitsTab item={item} request={reqFor('units')} />
+          </T.Content>
+          <T.Content value="reorder">
+            <ReorderTab item={item} request={reqFor('reorder')} />
+          </T.Content>
+          <T.Content value="site">
+            <SiteTab item={item} />
+          </T.Content>
+          <T.Content value="history">
+            <HistoryTab item={item} />
+          </T.Content>
+        </T.Root>
+        <ItemFacts item={item} categoryName={cat?.name_he} onEdit={editIn} />
       </div>
     </div>
   );
 }
 
-/* ── KPI strip: three stock figures, always labelled, never sharing a column (02 §2.3) ── */
+/* ── Saving: one field at a time, applied at once, with "בטל" (ITEM-1, G-3) ── */
 
-function Kpis({ item }: { item: ItemFull }) {
+type Body = Record<string, unknown>;
+
+function errorText(e: unknown, fallback = 'השמירה נכשלה. בדוק את החיבור ונסה שוב.') {
+  return e instanceof ApiError ? e.userMessage : fallback;
+}
+
+function useItemEdit(item: ItemFull) {
+  const qc = useQueryClient();
+  const latest = useCallback(() => qc.getQueryData<ItemFull>(qk.item(item.id)) ?? item, [qc, item]);
+
+  /** PATCH /items/{id} with the version last read (the client adds the Idempotency-Key). */
+  const send = useCallback(
+    async (body: Body) => {
+      const res = (await unwrap(
+        api.PATCH('/api/v1/items/{item_id}', {
+          params: { path: { item_id: item.id } },
+          body: { ...body, version: latest().version } as never,
+        }),
+      )) as ItemFull | undefined;
+      if (res && typeof res === 'object' && 'version' in res) qc.setQueryData(qk.item(item.id), res);
+      void qc.invalidateQueries({ queryKey: qk.items });
+      return res;
+    },
+    [qc, item.id, latest],
+  );
+
+  const fail = useCallback(
+    (e: unknown) => {
+      if (e instanceof ApiError && e.status === 409) void qc.invalidateQueries({ queryKey: qk.item(item.id) });
+      toast.error(errorText(e));
+    },
+    [qc, item.id],
+  );
+
+  /** Saves now; the toast offers to put back `prev` (computed at undo time when a function). */
+  const change = useCallback(
+    async (what: string, next: Body, prev: Body | (() => Body), message = 'השינויים נשמרו') => {
+      try {
+        await send(next);
+      } catch (e) {
+        fail(e);
+        return false;
+      }
+      toastUndo({
+        message,
+        description: what,
+        undoneMessage: 'השינוי בוטל',
+        undo: async () => {
+          try {
+            await send(typeof prev === 'function' ? prev() : prev);
+          } catch (e) {
+            if (e instanceof ApiError && e.status === 409) void qc.invalidateQueries({ queryKey: qk.item(item.id) });
+            throw new Error(errorText(e, 'בדוק את החיבור ונסה שוב.'));
+          }
+        },
+      });
+      return true;
+    },
+    [send, fail, qc, item.id],
+  );
+
+  return useMemo(() => ({ latest, send, change, fail }), [latest, send, change, fail]);
+}
+
+function usePublish(item: ItemFull) {
+  const qc = useQueryClient();
+  const call = (on: boolean) =>
+    unwrap(
+      on
+        ? api.POST('/api/v1/items/{item_id}/publish', { params: { path: { item_id: item.id } } })
+        : api.POST('/api/v1/items/{item_id}/unpublish', { params: { path: { item_id: item.id } } }),
+    ).then(() => qc.invalidateQueries({ queryKey: qk.items }));
+  return useMutation({
+    mutationFn: call,
+    onSuccess: (_d, on) =>
+      toastUndo({
+        message: on ? 'המוצר פורסם באתר' : 'המוצר הוסר מהאתר',
+        undoneMessage: on ? 'הפרסום בוטל' : 'המוצר חזר לאתר',
+        undo: () =>
+          call(!on).catch((e: unknown) => {
+            throw new Error(errorText(e, 'בדוק את החיבור ונסה שוב.'));
+          }),
+      }),
+    onError: (e) => toast.error(errorText(e, 'הפעולה נכשלה.')),
+  });
+}
+
+/* ── Header: breadcrumb + prev/next, name, identifiers, actions (G-2, ITEM-4, ITEM-5) ── */
+
+function ItemHeader({ item, categoryName }: { item: ItemFull; categoryName?: string }) {
+  const navigate = useNavigate();
+  const phone = useMedia('(max-width: 767px)');
+  const st = stockState(item);
+  const edit = useItemEdit(item);
+  const publish = usePublish(item);
+  const [printing, setPrinting] = useState(false);
+  const nav = useItemNav(item.id);
+  const donePrinting = useCallback(() => setPrinting(false), []);
+
+  const receipt = () => navigate(`/receipts/new?items=${item.id}`);
+  const adjust = () => navigate(`/adjustments/new?item=${item.id}`);
+
+  const overflow: OverflowItem[] = [
+    ...(phone
+      ? ([
+          { label: 'קבלה', icon: <ArrowDownToLine />, onSelect: receipt },
+          { label: 'תקן יתרה', icon: <Wrench />, onSelect: adjust },
+          'separator',
+        ] as OverflowItem[])
+      : []),
+    { label: 'שכפל מוצר', icon: <CopyPlus />, onSelect: () => navigate(`/items/new?from=${item.id}`) },
+    { label: 'הדפס מדבקת ברקוד', icon: <Printer />, onSelect: () => setPrinting(true) },
+    { label: 'העתק קישור', icon: <Link2 />, onSelect: () => void copyText(window.location.href, 'הקישור למוצר הועתק') },
+    {
+      label: item.is_published ? 'הסר מהאתר' : 'פרסם באתר',
+      icon: <Globe />,
+      disabled: publish.isPending,
+      onSelect: () => publish.mutate(!item.is_published),
+    },
+    'separator',
+    item.is_active
+      ? {
+          label: 'השבת מוצר',
+          icon: <Archive />,
+          danger: true,
+          onSelect: () => void edit.change(shortName(item.name_he), { is_active: false }, { is_active: true }, 'המוצר הושבת'),
+        }
+      : {
+          label: 'הפעל מוצר',
+          icon: <ArchiveRestore />,
+          onSelect: () => void edit.change(shortName(item.name_he), { is_active: true }, { is_active: false }, 'המוצר הופעל'),
+        },
+  ];
+
+  return (
+    <>
+      <PageHeader
+        back={
+          <div className="mb-1 flex items-center justify-between gap-3">
+            <Link to={nav.list?.from ?? '/items'} className="inline-block text-[13px] text-ink-2 hover:text-ink">
+              מוצרים{categoryName ? ` / ${categoryName}` : ''}
+            </Link>
+            {nav.at && <ItemPager at={nav.at} go={nav.go} />}
+          </div>
+        }
+        title={
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <BidiText text={shortName(item.name_he)} />
+            {st === 'out' && <Chip tone="danger">אזל</Chip>}
+            {st === 'low' && <Chip tone="signal">מתחת לנקודת הזמנה</Chip>}
+            {item.is_published && <Stamp>באתר</Stamp>}
+            {!item.is_active && <Chip>לא פעיל</Chip>}
+          </span>
+        }
+        meta={
+          <span className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+            <ItemSpecLine item={item} />
+            <span>
+              מק״ט <CopyValue value={item.sku} what="sku" />
+            </span>
+            {item.barcode && (
+              <span>
+                ברקוד <CopyValue value={item.barcode} what="barcode" />
+              </span>
+            )}
+          </span>
+        }
+        secondary={
+          <>
+            <Button icon={<Wrench className="size-4" />} onClick={adjust}>
+              תקן יתרה
+            </Button>
+            <Button icon={<ArrowDownToLine className="size-4" />} onClick={receipt}>
+              קבלה
+            </Button>
+          </>
+        }
+        overflow={overflow}
+        primary={{ label: 'משלוח', icon: <Truck className="size-4" />, onClick: () => navigate(`/shipments/new?items=${item.id}`) }}
+      />
+      {printing && <BarcodeLabelPrint item={item} onDone={donePrinting} />}
+    </>
+  );
+}
+
+/** SKU / barcode: a click copies it (ITEM-4). */
+function CopyValue({ value, what }: { value: string; what: 'sku' | 'barcode' }) {
+  const name = what === 'sku' ? 'מק״ט' : 'ברקוד';
+  return (
+    <button
+      type="button"
+      onClick={() => void copyText(value, `${what === 'sku' ? 'המק״ט' : 'הברקוד'} ${value} הועתק`)}
+      title={`העתק ${name}`}
+      aria-label={`${name} ${value}. העתק`}
+      className="group -mx-1 inline-flex items-baseline gap-1 rounded-s px-1 text-ink transition-colors hover:bg-mist"
+    >
+      <span className="ltr tnum">{value}</span>
+      <Copy aria-hidden className="size-3 self-center text-ink-3 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" />
+    </button>
+  );
+}
+
+/** The list the person came from (router state or this tab's sessionStorage), J/K to move through it. */
+function useItemNav(id: string) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const fromState = (location.state as { itemList?: unknown } | null)?.itemList;
+  const list = useMemo(() => (isItemNavList(fromState) ? fromState : readItemList()), [fromState]);
+  useEffect(() => {
+    if (isItemNavList(fromState)) rememberItemList(fromState.ids, fromState.from);
+  }, [fromState]);
+  const at = itemNeighbours(list, id);
+  const go = useCallback((to: string) => navigate(`/items/${to}`, { state: location.state }), [navigate, location.state]);
+  const step = (dir: 1 | -1) => {
+    // Not while a dialog (the explain drawer) has the keyboard.
+    if (document.querySelector('[role="dialog"]')) return;
+    // From the address bar, not the last render: a quick second press must move on from the new item.
+    const cur = decodeURIComponent(window.location.pathname.split('/').pop() ?? id);
+    const n = itemNeighbours(list, cur);
+    const to = dir > 0 ? n?.next : n?.prev;
+    if (to) go(to);
+  };
+  useHotkeys({ j: () => step(1), k: () => step(-1) }, { enabled: !!at });
+  return { list, at, go };
+}
+
+function ItemPager({ at, go }: { at: NonNullable<ReturnType<typeof itemNeighbours>>; go: (id: string) => void }) {
+  return (
+    <nav aria-label="ניווט בין מוצרים" className="no-print flex shrink-0 items-center gap-0.5 text-[12.5px] text-ink-2">
+      <IconButton size="s" label="המוצר הקודם (K)" disabled={!at.prev} onClick={() => at.prev && go(at.prev)} className="disabled:opacity-40">
+        <ChevronRight className="size-4" aria-hidden />
+      </IconButton>
+      <span className="tnum px-1" aria-live="polite">
+        {fmtNum(at.index + 1)} מתוך {fmtNum(at.total)}
+      </span>
+      <IconButton size="s" label="המוצר הבא (J)" disabled={!at.next} onClick={() => at.next && go(at.next)} className="disabled:opacity-40">
+        <ChevronLeft className="size-4" aria-hidden />
+      </IconButton>
+    </nav>
+  );
+}
+
+/* ── KPI strip: available first and largest, one unit switch for the row (ITEM-2) ── */
+
+function useDailyDemandBase(item: ItemFull) {
   const moves = useRecentMoves(30, item.id).data;
   const look = useLookups();
-  const f = unitFactor(item);
-  const demand = useMemo(() => {
+  return useMemo(() => {
     if (!moves || !look.ready) return null;
     const shipped = moves
       .filter((m) => m.document_kind === 'shipment')
       .reduce((s, m) => s + (look.internal.has(m.location_from_id) ? num(m.qty_base) : -num(m.qty_base)), 0);
-    return shipped / 30 / f;
-  }, [moves, look, f]);
-  const avail = num(item.stat.available_display);
-  const days = demand && demand > 0 ? avail / demand : null;
-  const rp = num(item.reorder_point) / f;
+    return shipped / 30;
+  }, [moves, look]);
+}
 
-  const cell = 'flex flex-col gap-2 px-5 py-4';
+function Kpis({ item }: { item: ItemFull }) {
+  const [unit, setUnit] = useUnitPref('item-kpis', item.display_uom_code, item.units);
+  const uf = num(item.units.find((u) => u.uom_code === unit)?.factor_to_base ?? 1) || 1;
+  const demandBase = useDailyDemandBase(item);
+  const availBase = num(item.stat.available);
+  const rpBase = num(item.reorder_point);
+  const days = demandBase && demandBase > 0 ? availBase / demandBase : null;
+  const lead = item.lead_time_days ?? 0;
+  const short = days !== null && lead > 0 && days < lead;
+  const rp = rpBase / uf;
+  const qtyCls = '[&_.qty-unit]:text-[14px] [&_.qty-unit]:font-normal';
+
+  const cell = 'flex flex-col justify-end gap-1.5 px-5 py-4';
+  const value = 'text-[26px] leading-none font-semibold';
   return (
-    <div className="grid grid-cols-2 divide-line overflow-hidden rounded-m border border-line sm:grid-cols-5 sm:divide-x sm:divide-x-reverse">
-      <div className={cell}>
-        <span className="text-kpi font-semibold">
-          <Qty item={item} figure="on_hand" short={false} className="[&_.qty-unit]:text-[14px] [&_.qty-unit]:font-normal" />
+    <section
+      aria-label="מלאי במספרים"
+      className="grid grid-cols-2 divide-line overflow-hidden rounded-m border border-line sm:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))] sm:divide-x sm:divide-x-reverse"
+    >
+      <div className="col-span-2 flex flex-col gap-2 bg-bag-tint/50 px-5 py-4 sm:col-span-1" data-kpi="available">
+        <span
+          className={cx('text-kpi font-semibold', availBase <= 0 ? 'text-danger' : availBase < rpBase ? 'text-signal' : 'text-ink')}
+        >
+          <Qty item={item} figure="available" short={false} unit={unit} units={item.units} className={qtyCls} />
         </span>
-        <span className="text-[14px] text-ink-2">במלאי</span>
+        <span className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[14px] font-medium text-ink">זמין למכירה</span>
+          <UnitToggle units={item.units} value={unit} onChange={setUnit} />
+        </span>
       </div>
       <div className={cell}>
-        <span className="text-kpi font-semibold">
-          <Qty item={item} figure="reserved" short={false} className="[&_.qty-unit]:text-[14px] [&_.qty-unit]:font-normal" />
+        <span className={value}>
+          <Qty item={item} figure="on_hand" short={false} unit={unit} units={item.units} className={qtyCls} />
         </span>
-        <span className="text-[14px] text-ink-2">משוריין להזמנות</span>
-      </div>
-      <div className={cx(cell, 'bg-bag-tint/50')}>
-        <span className={cx('text-kpi font-semibold', avail <= 0 ? 'text-danger' : avail < rp ? 'text-signal' : 'text-ink')}>
-          <Qty item={item} figure="available" short={false} className="[&_.qty-unit]:text-[14px] [&_.qty-unit]:font-normal" />
-        </span>
-        <span className="text-[14px] font-medium text-ink">זמין למכירה</span>
+        <span className="text-[13px] text-ink-2">במלאי</span>
       </div>
       <div className={cell}>
-        <span className="tnum text-kpi font-semibold">
+        <span className={value}>
+          <Qty item={item} figure="reserved" short={false} unit={unit} units={item.units} className={qtyCls} />
+        </span>
+        <span className="text-[13px] text-ink-2">משוריין להזמנות</span>
+      </div>
+      <div className={cell} data-kpi="cover" data-short={short || undefined}>
+        <span
+          className={cx('tnum', value, short ? 'text-danger' : 'text-ink')}
+          title={lead > 0 ? `זמן אספקה מהספק: ${fmtNum(lead)} ימים` : undefined}
+        >
           {days === null ? '—' : days > 365 ? '365+' : fmtNum(Math.round(days))}
           <span className="ms-1.5 text-[14px] font-normal text-ink-2">ימים</span>
         </span>
-        <span className="text-[14px] text-ink-2">
-          {demand ? `מספיק לפי ${fmtNum1(demand)} ${unitName(item.display_uom_code, 2, true)} ליום` : 'אין יציאות ב-30 יום'}
+        <span className="text-[13px] text-ink-2">
+          {demandBase ? `מספיק לפי ${fmtNum1(demandBase / uf)} ${unitName(unit, 2, true)} ליום` : 'אין יציאות ב-30 יום'}
         </span>
+        {short && <span className="text-[12.5px] font-medium text-danger">פחות מזמן האספקה ({fmtNum(lead)} ימים)</span>}
       </div>
       <div className={cell}>
-        <span className="tnum text-kpi font-semibold">
+        <span className={cx('tnum', value)}>
           {fmtNum(Math.round(rp * 10) / 10)}
-          <span className="ms-1.5 text-[14px] font-normal text-ink-2">{unitName(item.display_uom_code, rp)}</span>
+          <span className="ms-1.5 text-[14px] font-normal text-ink-2">{unitName(unit, rp)}</span>
         </span>
-        <span className="text-[14px] text-ink-2">נקודת הזמנה</span>
+        <span className="text-[13px] text-ink-2">נקודת הזמנה</span>
       </div>
-    </div>
+    </section>
   );
 }
 
-/* ── Stock tab ───────────────────────────────────────────────────────── */
+/* ── Stock tab: chart from the first move, range picker, moves with "load more" (ITEM-3, ITEM-6) ── */
+
+function moveTitle(m: Move) {
+  return `${DOC_KIND[m.document_kind as keyof typeof DOC_KIND]?.one ?? m.document_kind} ${m.document_number}`;
+}
 
 function StockTab({ item }: { item: ItemFull }) {
   const { data: moves, isLoading } = useRecentMoves(HISTORY_DAYS, item.id);
   const look = useLookups();
   const docIndex = useDocIndex();
+  const navigate = useNavigate();
   const [view, setView] = useState<'level' | 'flow'>('level');
-  const [shown, setShown] = useState(20);
+  const [range, setRange] = useState<Range>(90);
+  const [shown, setShown] = useState(MOVES_PAGE);
   const f = unitFactor(item);
   const unitShort = unitName(item.display_uom_code, 2, true);
 
-  const days = useMemo(
-    () => (moves && look.ready ? dailyOnHand(moves, num(item.stat.on_hand), look.internal, HISTORY_DAYS) : []),
-    [moves, look, item.stat.on_hand],
+  // End-of-day levels for the range, then trimmed to start the day before the first move
+  // (when the item had nothing before it), so a new item's chart isn't mostly empty.
+  const { days, trimmed } = useMemo(() => {
+    if (!moves || !look.ready) return { days: [], trimmed: false };
+    const all = dailyOnHand(moves, num(item.stat.on_hand), look.internal, range);
+    const first = all.findIndex((d) => d.onHand !== 0 || d.in !== 0 || d.out !== 0);
+    let start = first <= 0 ? 0 : first - 1;
+    start = Math.min(start, Math.max(0, all.length - 2));
+    return { days: all.slice(start), trimmed: start > 0 };
+  }, [moves, look, item.stat.on_hand, range]);
+
+  const byDay = useMemo(() => {
+    const m = new Map<string, Move[]>();
+    for (const mv of moves ?? []) {
+      const k = dayKey(mv.occurred_at);
+      const list = m.get(k);
+      if (list) list.push(mv);
+      else m.set(k, [mv]);
+    }
+    for (const list of m.values()) list.sort((a, b) => a.occurred_at.localeCompare(b.occurred_at));
+    return m;
+  }, [moves]);
+
+  const points = useMemo(
+    () =>
+      days.map((d) => ({
+        x: d.date,
+        y: d.onHand / f,
+        notes: (byDay.get(d.day) ?? []).map((m) => {
+          const delta = look.ready ? signedBase(m, look.internal) : 0;
+          return `${moveTitle(m)} · ${fmtSigned(delta / f)}`;
+        }),
+      })),
+    [days, byDay, f, look],
   );
+
   const rows = useMemo(
     () => (moves && look.ready ? withRunningBalance(moves, num(item.stat.on_hand), look.internal) : []),
     [moves, look, item.stat.on_hand],
   );
+  const reversedBy = useMemo(() => {
+    const m = new Map<string, Move>();
+    for (const mv of moves ?? []) if (mv.reverses_move_id) m.set(mv.reverses_move_id, mv);
+    return m;
+  }, [moves]);
   const totals = useMemo(() => days.reduce((a, d) => ({ in: a.in + d.in, out: a.out + d.out }), { in: 0, out: 0 }), [days]);
 
+  const openDay = (i: number) => {
+    const list = byDay.get(days[i]?.day ?? '');
+    const last = list?.[list.length - 1];
+    if (last) navigate(`/documents/${last.document_id}`);
+  };
+
   if (isLoading || !look.ready) return <Skeleton className="h-80" />;
+  const rest = rows.length - shown;
   return (
     <div className="space-y-8">
       <section>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-title-s font-semibold">
-            {view === 'level' ? 'רמת המלאי' : 'כניסות ויציאות'} ב-{HISTORY_DAYS} הימים האחרונים
+            {view === 'level' ? 'רמת המלאי' : 'כניסות ויציאות'} ב-{range} הימים האחרונים
           </h2>
-          <div role="radiogroup" aria-label="תצוגה" className="inline-flex rounded-s border border-control p-0.5">
-            {(
-              [
+          <div className="flex flex-wrap items-center gap-2">
+            <Segmented
+              label="טווח"
+              value={String(range)}
+              onChange={(v) => setRange(Number(v) as Range)}
+              options={RANGES.map((r) => [String(r), `${r} יום`] as const)}
+            />
+            <Segmented
+              label="תצוגה"
+              value={view}
+              onChange={(v) => setView(v as 'level' | 'flow')}
+              options={[
                 ['level', 'רמת מלאי'],
                 ['flow', 'כניסות ויציאות'],
-              ] as const
-            ).map(([v, l]) => (
-              <button
-                key={v}
-                role="radio"
-                aria-checked={view === v}
-                onClick={() => setView(v)}
-                className={cx(
-                  'h-8 rounded-[3px] px-3 text-[13px] font-medium transition-colors',
-                  view === v ? 'bg-ink text-white' : 'text-ink-2 hover:text-ink',
-                )}
-              >
-                {l}
-              </button>
-            ))}
+              ]}
+            />
           </div>
         </div>
         <div className="rounded-m border border-line px-3 pt-4 pb-1">
           {view === 'level' ? (
             <StepChart
-              points={days.map((d) => ({ x: d.date, y: d.onHand / f }))}
+              points={points}
               reference={num(item.reorder_point) / f}
               referenceLabel="נקודת הזמנה"
               unit={unitShort}
               height={220}
+              onSelect={openDay}
+              selectHint="לחץ לפתיחת המסמך"
             />
           ) : (
             <FlowBars days={days.map((d) => ({ date: d.date, in: d.in / f, out: d.out / f }))} unit={unitShort} height={220} />
@@ -276,7 +605,11 @@ function StockTab({ item }: { item: ItemFull }) {
               </span>
             </>
           ) : (
-            <span>היתרה בסוף כל יום, משוחזרת מהתנועות. הקו המקווקו הוא נקודת ההזמנה.</span>
+            <span>
+              היתרה בסוף כל יום, משוחזרת מהתנועות. הקו המקווקו הוא נקודת ההזמנה.
+              {trimmed && days[0] ? ` הגרף מתחיל בתנועה הראשונה (${fmtDay(days[1]?.date ?? days[0].date)}).` : ''} נקודה על
+              הקו פותחת את המסמך.
+            </span>
           )}
         </p>
       </section>
@@ -289,7 +622,7 @@ function StockTab({ item }: { item: ItemFull }) {
           </Link>
         </div>
         {rows.length === 0 ? (
-          <EmptyState text={`אין תנועות ב-${HISTORY_DAYS} הימים האחרונים. קבלה ראשונה תופיע כאן.`} />
+          <EmptyState text="אין תנועות בשנה האחרונה. קבלה ראשונה תופיע כאן." />
         ) : (
           <div className="overflow-x-auto">
             <table className="dt dense min-w-[640px]">
@@ -307,38 +640,54 @@ function StockTab({ item }: { item: ItemFull }) {
                 </tr>
               </thead>
               <tbody>
-                {rows.slice(0, shown).map(({ move, delta, after }) => (
-                  <tr key={move.id}>
-                    <td className="tnum text-ink-2">
-                      {fmtDay(move.occurred_at)} <span className="text-ink-3">{fmtTime(move.occurred_at)}</span>
-                    </td>
-                    <td>
-                      <Link to={`/documents/${move.document_id}`} className="hover:text-bag hover:underline">
-                        {DOC_KIND[move.document_kind as keyof typeof DOC_KIND]?.one}{' '}
-                        <span className="ltr tnum">{move.document_number}</span>
-                      </Link>
-                    </td>
-                    <td className="text-ink-2">
-                      {move.reverses_move_id
-                        ? 'תנועה הפוכה'
-                        : move.reason_code
-                          ? look.reason.get(move.reason_code)?.name_he
-                          : (look.partner.get(docIndex.get(move.document_id)?.partner_id ?? '') ??
-                            (delta > 0
-                              ? look.location.get(move.location_from_id)?.name
-                              : look.location.get(move.location_to_id)?.name))}
-                    </td>
-                    <td className={cx('num font-medium', delta > 0 ? 'text-bag' : 'text-ink')}>
-                      <span dir="ltr">{fmtSigned(delta / f)}</span>
-                    </td>
-                    <td className="num text-ink-2">{fmtNum(Math.round((after / f) * 100) / 100)}</td>
-                  </tr>
-                ))}
+                {rows.slice(0, shown).map(({ move, delta, after }) => {
+                  const undone = reversedBy.get(move.id);
+                  return (
+                    <tr key={move.id} data-reversed={undone ? '' : undefined} className={cx(undone && 'text-ink-3')}>
+                      <td className="tnum text-ink-2">
+                        {fmtDay(move.occurred_at)} <span className="text-ink-3">{fmtTime(move.occurred_at)}</span>
+                      </td>
+                      <td>
+                        <Link to={`/documents/${move.document_id}`} className="hover:text-bag hover:underline">
+                          {DOC_KIND[move.document_kind as keyof typeof DOC_KIND]?.one}{' '}
+                          <span className="ltr tnum">{move.document_number}</span>
+                        </Link>
+                        {undone && (
+                          <Link
+                            to={`/documents/${undone.document_id}`}
+                            className="ms-2 whitespace-nowrap text-[12.5px] text-danger hover:underline"
+                          >
+                            בוטל ב-<span className="ltr tnum">{undone.document_number}</span>
+                          </Link>
+                        )}
+                      </td>
+                      <td className="text-ink-2">
+                        {move.reverses_move_id ? (
+                          <span className="inline-flex items-center gap-1 text-ink">
+                            <Undo2 className="size-3.5" aria-hidden />
+                            מבטל תנועה קודמת
+                          </span>
+                        ) : move.reason_code ? (
+                          look.reason.get(move.reason_code)?.name_he
+                        ) : (
+                          (look.partner.get(docIndex.get(move.document_id)?.partner_id ?? '') ??
+                          (delta > 0
+                            ? look.location.get(move.location_from_id)?.name
+                            : look.location.get(move.location_to_id)?.name))
+                        )}
+                      </td>
+                      <td className={cx('num font-medium', delta > 0 ? 'text-bag' : 'text-ink', undone && '!text-ink-3 line-through')}>
+                        <span dir="ltr">{fmtSigned(delta / f)}</span>
+                      </td>
+                      <td className="num text-ink-2">{fmtNum(Math.round((after / f) * 100) / 100)}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
-            {rows.length > shown && (
-              <Button variant="quiet" size="s" className="mt-2" onClick={() => setShown((s) => s + 40)}>
-                הצג עוד ({rows.length - shown})
+            {rest > 0 && (
+              <Button variant="quiet" size="s" className="mt-2" onClick={() => setShown((s) => s + MOVES_PAGE)}>
+                הצג עוד {Math.min(MOVES_PAGE, rest)} תנועות
               </Button>
             )}
           </div>
@@ -348,225 +697,308 @@ function StockTab({ item }: { item: ItemFull }) {
   );
 }
 
-/* ── Spec tab: the same record the site renders (02 §6.2) ───────────── */
-
-function usePatchItem(item: ItemFull) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: Record<string, unknown>) =>
-      unwrap(
-        api.PATCH('/api/v1/items/{item_id}', {
-          params: { path: { item_id: item.id } },
-          body: { ...body, version: item.version } as never,
-        }),
-      ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.items });
-      toast.success('השינויים נשמרו');
-    },
-    onError: (e) => {
-      if (e instanceof ApiError && e.status === 409) qc.invalidateQueries({ queryKey: qk.item(item.id) });
-      toast.error(e instanceof ApiError ? e.userMessage : 'השמירה נכשלה. בדוק את החיבור ונסה שוב.');
-    },
-  });
-}
-
-function SpecTab({ item }: { item: ItemFull }) {
-  const categories = useCategories().data ?? [];
-  const patch = usePatchItem(item);
-  const initial = useMemo(
-    () => ({
-      name_he: item.name_he,
-      name_en: item.name_en ?? '',
-      category_id: item.category_id,
-      barcode: item.barcode ?? '',
-      size_w_cm: item.spec.size_w_cm ?? '',
-      size_h_cm: item.spec.size_h_cm ?? '',
-      micron: item.spec.micron ?? '',
-      volume_l: item.spec.volume_l ?? '',
-      material: item.spec.material ?? '',
-      color: item.spec.color ?? '',
-      color_hex: item.spec.color_hex ?? null,
-      icon: item.spec.icon ?? null,
-      recycled_pct: item.spec.recycled_pct ?? '',
-    }),
-    [item],
-  );
-  const [f, setF] = useState(initial);
-  useEffect(() => setF(initial), [initial]);
-  const dirty = JSON.stringify(f) !== JSON.stringify(initial);
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
-  const nul = (v: string) => (v.trim() === '' ? null : v.trim());
-
-  const save = () =>
-    patch.mutate({
-      name_he: f.name_he.trim(),
-      name_en: nul(f.name_en),
-      category_id: f.category_id,
-      barcode: nul(f.barcode),
-      spec: {
-        ...item.spec,
-        size_w_cm: nul(String(f.size_w_cm)),
-        size_h_cm: nul(String(f.size_h_cm)),
-        micron: nul(String(f.micron)),
-        volume_l: nul(String(f.volume_l)),
-        material: nul(f.material),
-        color: nul(f.color),
-        color_hex: f.color_hex,
-        icon: f.icon,
-        recycled_pct: nul(String(f.recycled_pct)),
-      },
-    });
-
+function Segmented({
+  label,
+  value,
+  onChange,
+  options,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+  options: readonly (readonly [string, string])[];
+}) {
   return (
-    <div className="max-w-[760px]">
-      {item.is_published && dirty && (
-        <p role="status" className="mb-5 rounded-s border border-bag/30 bg-bag-tint px-4 py-3 text-[14px] text-bag">
-          השינוי יופיע באתר ובמפרט ה-PDF אחרי שמירה.
-        </p>
-      )}
-      <section aria-label="מראה המוצר" className="mb-6">
-        <h3 className="mb-2 text-title-s font-semibold">מראה</h3>
-        <ProductLookEditor
-          value={{ icon: f.icon, color: f.color, color_hex: f.color_hex }}
-          onChange={(v) => setF((x) => ({ ...x, ...v }))}
-          size={{ size_w_cm: String(f.size_w_cm), size_h_cm: String(f.size_h_cm), micron: String(f.micron) }}
-          categorySlug={categories.find((c) => c.id === f.category_id)?.slug}
-          name={f.name_he}
-        />
-      </section>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field label="שם" htmlFor="s-name" className="sm:col-span-2">
-          <Input id="s-name" value={f.name_he} onChange={set('name_he')} />
-        </Field>
-        <Field label="שם באנגלית" htmlFor="s-en">
-          <Input id="s-en" dir="ltr" value={f.name_en} onChange={set('name_en')} />
-        </Field>
-        <Field label="קטגוריה" htmlFor="s-cat">
-          <Select id="s-cat" value={f.category_id} onChange={set('category_id')}>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name_he}
-              </option>
-            ))}
-          </Select>
-        </Field>
-        <Field label="ברקוד" htmlFor="s-bc">
-          <Input id="s-bc" numeric value={f.barcode} onChange={set('barcode')} />
-        </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="רוחב" htmlFor="s-w">
-            <Input id="s-w" numeric value={String(f.size_w_cm)} onChange={set('size_w_cm')} suffix="ס״מ" />
-          </Field>
-          <Field label="אורך" htmlFor="s-h">
-            <Input id="s-h" numeric value={String(f.size_h_cm)} onChange={set('size_h_cm')} suffix="ס״מ" />
-          </Field>
-        </div>
-        <Field label="עובי" htmlFor="s-mic">
-          <Input id="s-mic" numeric value={String(f.micron)} onChange={set('micron')} suffix="מיקרון" />
-        </Field>
-        <Field label="נפח" htmlFor="s-vol">
-          <Input id="s-vol" numeric value={String(f.volume_l)} onChange={set('volume_l')} suffix="ליטר" />
-        </Field>
-        <Field label="חומר" htmlFor="s-mat">
-          <Input id="s-mat" dir="ltr" value={f.material} onChange={set('material')} placeholder="LDPE" className="text-end" />
-        </Field>
-        <Field label="צבע" htmlFor="s-col">
-          <Input id="s-col" value={f.color} onChange={set('color')} />
-        </Field>
-        <Field label="תכולה ממוחזרת" htmlFor="s-rec">
-          <Input id="s-rec" numeric value={String(f.recycled_pct)} onChange={set('recycled_pct')} suffix="%" />
-        </Field>
-      </div>
-      <div className="mt-6 flex gap-2 border-t border-line pt-5">
-        <Button variant="primary" disabled={!dirty} loading={patch.isPending} onClick={save}>
-          שמור מפרט
-        </Button>
-        {dirty && (
-          <Button variant="quiet" onClick={() => setF(initial)}>
-            בטל שינויים
-          </Button>
-        )}
-      </div>
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-s border border-control p-0.5">
+      {options.map(([v, l]) => (
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={value === v}
+          onClick={() => onChange(v)}
+          className={cx(
+            'h-8 rounded-[3px] px-3 text-[13px] font-medium transition-colors',
+            value === v ? 'bg-ink text-on-accent' : 'text-ink-2 hover:text-ink',
+          )}
+        >
+          {l}
+        </button>
+      ))}
     </div>
   );
 }
 
-/* ── Units: the hierarchy, a converter, and safe edits (02 §6.2) ────── */
+/* ── Spec tab: every value edits in place (ITEM-1); the look saves itself ── */
 
-function UnitsTab({ item }: { item: ItemFull }) {
+type SpecKey =
+  | 'name_he'
+  | 'name_en'
+  | 'category_id'
+  | 'barcode'
+  | 'size_w_cm'
+  | 'size_h_cm'
+  | 'micron'
+  | 'volume_l'
+  | 'material'
+  | 'color'
+  | 'recycled_pct';
+
+type SpecField = {
+  key: SpecKey;
+  label: string;
+  top?: boolean;
+  numeric?: boolean;
+  ltr?: boolean;
+  suffix?: string;
+  placeholder?: string;
+  required?: boolean;
+};
+
+const SPEC_GROUPS: { title: string; fields: SpecField[] }[] = [
+  {
+    title: 'זיהוי',
+    fields: [
+      { key: 'name_he', label: 'שם', top: true, required: true },
+      { key: 'name_en', label: 'שם באנגלית', top: true, ltr: true },
+      { key: 'category_id', label: 'קטגוריה', top: true },
+      { key: 'barcode', label: 'ברקוד', top: true, numeric: true },
+    ],
+  },
+  {
+    title: 'מידות וחומר',
+    fields: [
+      { key: 'size_w_cm', label: 'רוחב', numeric: true, suffix: 'ס״מ' },
+      { key: 'size_h_cm', label: 'אורך', numeric: true, suffix: 'ס״מ' },
+      { key: 'micron', label: 'עובי', numeric: true, suffix: 'מיקרון' },
+      { key: 'volume_l', label: 'נפח', numeric: true, suffix: 'ליטר' },
+      { key: 'material', label: 'חומר', ltr: true, placeholder: 'LDPE' },
+      { key: 'color', label: 'צבע' },
+      { key: 'recycled_pct', label: 'תכולה ממוחזרת', numeric: true, suffix: '%' },
+    ],
+  },
+];
+
+const nul = (v: string) => (v.trim() === '' ? null : v.trim());
+const specOf = (it: ItemFull) => it.spec as unknown as Record<string, unknown>;
+
+function rawValue(item: ItemFull, f: SpecField): string {
+  const v = f.top ? (item as unknown as Record<string, unknown>)[f.key] : specOf(item)[f.key];
+  return v === null || v === undefined ? '' : String(v);
+}
+
+function lookOf(item: ItemFull): LookValue {
+  const s = item.spec;
+  return { icon: (s.icon ?? null) as LookValue['icon'], color: s.color ?? '', color_hex: s.color_hex ?? null };
+}
+
+function SpecTab({ item, request }: { item: ItemFull; request: EditRequest | null }) {
+  const categories = useCategories().data ?? [];
+  const edit = useItemEdit(item);
+  const { editing, props } = useInlineEditing(request);
+  const [draft, setDraft] = useState<{ key: SpecKey; value: string } | null>(null);
+  const [lookDraft, setLookDraft] = useState<LookValue | null>(null);
+
+  // The look saves itself shortly after the last pick (several clicks → one save, one undo).
+  useEffect(() => {
+    if (!lookDraft) return;
+    const t = window.setTimeout(async () => {
+      const before = lookOf(edit.latest());
+      await edit.change(
+        'מראה המוצר',
+        { spec: { ...specOf(edit.latest()), ...lookDraft, color: nul(lookDraft.color) } },
+        () => ({ spec: { ...specOf(edit.latest()), ...before, color: nul(before.color) } }),
+      );
+      setLookDraft(null);
+    }, 700);
+    return () => window.clearTimeout(t);
+  }, [lookDraft, edit]);
+
+  const save = (f: SpecField) => async (v: string) => {
+    const old = rawValue(edit.latest(), f);
+    const value = f.key === 'name_he' ? v.trim() : nul(v);
+    if (f.top) return edit.change(f.label, { [f.key]: value }, { [f.key]: old === '' ? null : old });
+    return edit.change(
+      f.label,
+      { spec: { ...specOf(edit.latest()), [f.key]: value } },
+      () => ({ spec: { ...specOf(edit.latest()), [f.key]: old === '' ? null : old } }),
+    );
+  };
+
+  const sized = (k: 'size_w_cm' | 'size_h_cm' | 'micron') =>
+    draft?.key === k ? draft.value : rawValue(item, { key: k, label: '' });
+  const look = lookDraft ?? lookOf(item);
+
+  return (
+    <div className="max-w-[760px]">
+      {item.is_published && (editing || lookDraft) && (
+        <p role="status" className="mb-5 rounded-s border border-bag/30 bg-bag-tint px-4 py-3 text-[14px] text-bag">
+          השינוי יופיע באתר ובמפרט ה-PDF אחרי שמירה.
+        </p>
+      )}
+      <section aria-label="מראה המוצר" className="mb-8">
+        <h3 className="mb-2 flex items-baseline justify-between text-title-s font-semibold">
+          מראה
+          <span className="text-[12.5px] font-normal text-ink-3">{lookDraft ? 'שומר…' : 'נשמר מיד עם הבחירה'}</span>
+        </h3>
+        <ProductLookEditor
+          value={look}
+          onChange={(v) => setLookDraft((x) => ({ ...(x ?? lookOf(item)), ...v }))}
+          size={{ size_w_cm: sized('size_w_cm'), size_h_cm: sized('size_h_cm'), micron: sized('micron') }}
+          categorySlug={categories.find((c) => c.id === item.category_id)?.slug}
+          name={item.name_he}
+        />
+      </section>
+      <p className="mb-4 text-[13px] text-ink-2">לחץ על ערך כדי לשנות אותו. Enter שומר, Esc מבטל, ואפשר לבטל מההודעה שאחרי השמירה.</p>
+      {SPEC_GROUPS.map((g) => (
+        <section key={g.title} aria-label={g.title} className="mb-8">
+          <h3 className="mb-1 text-title-s font-semibold">{g.title}</h3>
+          {g.fields.map((f) => {
+            const raw = rawValue(item, f);
+            const catName = categories.find((c) => c.id === raw)?.name_he;
+            const text = f.key === 'category_id' ? (catName ?? '') : raw ? (f.suffix ? `${raw} ${f.suffix}` : raw) : '';
+            return (
+              <InlineField
+                key={f.key}
+                id={`s-${f.key}`}
+                label={f.label}
+                text={text}
+                display={
+                  f.numeric && raw ? (
+                    <>
+                      <span className="ltr tnum">{raw}</span>
+                      {f.suffix && <span className="ms-1 text-ink-2">{f.suffix}</span>}
+                    </>
+                  ) : f.ltr && raw ? (
+                    <span className="ltr">{raw}</span>
+                  ) : undefined
+                }
+                value={raw}
+                {...props(f.key)}
+                onSave={save(f)}
+                onDraft={(v) => setDraft(v === null ? null : { key: f.key, value: v })}
+                validate={(v) =>
+                  f.required && !v.trim() ? 'הזן ערך' : f.numeric && f.key !== 'barcode' ? numberError(v) : f.key === 'barcode' && v.trim() && !/^\d{6,14}$/.test(v.trim()) ? 'ברקוד הוא 6–14 ספרות' : null
+                }
+                numeric={f.numeric}
+                dir={f.ltr ? 'ltr' : undefined}
+                suffix={f.suffix}
+                placeholder={f.placeholder}
+                options={f.key === 'category_id' ? categories.map((c) => ({ value: c.id, label: c.name_he })) : undefined}
+              />
+            );
+          })}
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/* ── Units: the hierarchy (factors edit in place), and a converter ─── */
+
+function UnitsTab({ item, request }: { item: ItemFull; request: EditRequest | null }) {
   const qc = useQueryClient();
+  const edit = useItemEdit(item);
+  const { editing, props } = useInlineEditing(request);
   const nodes = useMemo(() => [...item.units].sort((a, b) => num(a.factor_to_base) - num(b.factor_to_base)), [item.units]);
   const [qty, setQty] = useState('1');
   const [from, setFrom] = useState(item.display_uom_code);
-  const [factors, setFactors] = useState<Record<string, string>>({});
-  useEffect(() => setFactors(Object.fromEntries(item.units.map((u) => [u.uom_code, u.factor_to_parent ?? '']))), [item.units]);
-  const dirty = item.units.some((u) => (u.factor_to_parent ?? '') !== (factors[u.uom_code] ?? ''));
 
-  const put = useMutation({
-    mutationFn: () =>
-      unwrap(
-        api.PUT('/api/v1/items/{item_id}/units', {
-          params: { path: { item_id: item.id } },
-          body: {
-            version: item.version,
-            units: item.units.map((u) => ({
-              uom_code: u.uom_code,
-              parent_uom_code: u.parent_uom_code,
-              factor_to_parent: u.parent_uom_code ? factors[u.uom_code] : null,
-              rounding: u.rounding,
-            })),
-          } as never,
+  const putFactor = async (code: string, factor: string) => {
+    const cur = edit.latest();
+    await unwrap(
+      api.PUT('/api/v1/items/{item_id}/units', {
+        params: { path: { item_id: item.id } },
+        body: {
+          version: cur.version,
+          units: cur.units.map((u) => ({
+            uom_code: u.uom_code,
+            parent_uom_code: u.parent_uom_code,
+            factor_to_parent: u.parent_uom_code ? (u.uom_code === code ? factor : u.factor_to_parent) : null,
+            rounding: u.rounding,
+          })),
+        } as never,
+      }),
+    );
+    // The new version comes with the item; wait for it so a following edit or undo sends it.
+    await qc.invalidateQueries({ queryKey: qk.item(item.id) });
+    void qc.invalidateQueries({ queryKey: qk.items });
+  };
+
+  const save = (code: string) => async (v: string) => {
+    const old = String(item.units.find((u) => u.uom_code === code)?.factor_to_parent ?? '');
+    try {
+      await putFactor(code, v.trim());
+    } catch (e) {
+      edit.fail(e);
+      return false;
+    }
+    toastUndo({
+      message: 'יחידות המידה עודכנו',
+      description: `1 ${unitName(code, 1)} = ${v.trim()}`,
+      undoneMessage: 'השינוי בוטל',
+      undo: () =>
+        putFactor(code, old).catch((e: unknown) => {
+          throw new Error(errorText(e, 'בדוק את החיבור ונסה שוב.'));
         }),
-      ),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: qk.items });
-      toast.success('יחידות המידה עודכנו');
-    },
-    onError: (e) => toast.error(e instanceof ApiError ? e.userMessage : 'השמירה נכשלה.'),
-  });
+    });
+    return true;
+  };
 
   const base = num(qty) * num(nodes.find((n) => n.uom_code === from)?.factor_to_base ?? 1);
   return (
     <div className="grid gap-10 lg:grid-cols-2">
       <section>
         <h2 className="mb-1 text-title-s font-semibold">מבנה היחידות</h2>
-        <p className="mb-4 text-[13px] text-ink-2">כל יחידה מוגדרת לפי היחידה שמתחתיה. ההמרה ליחידת הבסיס מחושבת.</p>
+        <p className="mb-4 text-[13px] text-ink-2">
+          כל יחידה מוגדרת לפי היחידה שמתחתיה. ההמרה ליחידת הבסיס מחושבת. לחץ על מספר כדי לשנות אותו.
+        </p>
         <ol className="divide-y divide-line rounded-m border border-line">
           {[...nodes].reverse().map((n) => (
-            <li key={n.uom_code} className="flex flex-wrap items-center gap-3 px-4 py-3">
-              <span className="w-20 font-medium">1 {unitName(n.uom_code, 1)}</span>
+            <li key={n.uom_code} className="px-4 py-1.5">
               {n.parent_uom_code ? (
-                <>
-                  <span className="text-ink-2">=</span>
-                  <Input
-                    numeric
-                    aria-label={`כמה ${unitName(n.parent_uom_code)} ב${unitName(n.uom_code, 1)}`}
-                    value={factors[n.uom_code] ?? ''}
-                    onChange={(e) => setFactors((f) => ({ ...f, [n.uom_code]: e.target.value }))}
-                    className="h-9 w-24"
-                  />
-                  <span className="text-ink-2">{unitName(n.parent_uom_code)}</span>
-                  <span className="tnum ms-auto text-[13px] text-ink-3">
-                    = {fmtNum(n.factor_to_base)} {unitName(item.base_uom_code, num(n.factor_to_base), true)}
-                  </span>
-                </>
+                <InlineField
+                  id={`u-${n.uom_code}`}
+                  label={`כמה ${unitName(n.parent_uom_code)} ב${unitName(n.uom_code, 1)}`}
+                  caption={
+                    <span className="inline-flex flex-wrap items-center gap-2 font-medium text-ink">
+                      1 {unitName(n.uom_code, 1)} =
+                      {n.uom_code === item.display_uom_code && <Chip tone="bag">יחידת תצוגה</Chip>}
+                    </span>
+                  }
+                  text={`${fmtNum(n.factor_to_parent ?? 0)} ${unitName(n.parent_uom_code)}`}
+                  display={
+                    <span className="flex w-full flex-wrap items-baseline justify-between gap-2">
+                      <span>
+                        <span className="tnum">{fmtNum(n.factor_to_parent ?? 0)}</span> {unitName(n.parent_uom_code)}
+                      </span>
+                      <span className="tnum text-[13px] text-ink-3">
+                        = {fmtNum(n.factor_to_base)} {unitName(item.base_uom_code, num(n.factor_to_base), true)}
+                      </span>
+                    </span>
+                  }
+                  value={String(n.factor_to_parent ?? '')}
+                  {...props(`unit:${n.uom_code}`)}
+                  onSave={save(n.uom_code)}
+                  validate={(v) => numberError(v, { required: true, positive: true })}
+                  numeric
+                  suffix={unitName(n.parent_uom_code)}
+                  className="border-b-0"
+                />
               ) : (
-                <span className="text-[13px] text-ink-2">יחידת הבסיס: הלדג׳ר שומר כמויות ביחידה הזו</span>
+                <div className="flex flex-wrap items-center gap-3 py-2">
+                  <span className="w-20 font-medium">1 {unitName(n.uom_code, 1)}</span>
+                  <span className="text-[13px] text-ink-2">יחידת הבסיס: הלדג׳ר שומר כמויות ביחידה הזו</span>
+                  {n.uom_code === item.display_uom_code && <Chip tone="bag">יחידת תצוגה</Chip>}
+                </div>
               )}
-              {n.uom_code === item.display_uom_code && <Chip tone="bag">יחידת תצוגה</Chip>}
             </li>
           ))}
         </ol>
-        {dirty && (
-          <div className="mt-4 space-y-3">
-            <p className="rounded-s bg-signal-tint px-3 py-2 text-[13.5px] text-signal">
-              ישפיע על מסמכים חדשים בלבד. תנועות שכבר נרשמו ימשיכו להציג את הכמות כפי שהייתה ביום הרישום.
-            </p>
-            <Button variant="primary" loading={put.isPending} onClick={() => put.mutate()}>
-              שמור יחידות מידה
-            </Button>
-          </div>
+        {editing && (
+          <p role="status" className="mt-4 rounded-s bg-signal-tint px-3 py-2 text-[13.5px] text-signal">
+            ישפיע על מסמכים חדשים בלבד. תנועות שכבר נרשמו ימשיכו להציג את הכמות כפי שהייתה ביום הרישום.
+          </p>
         )}
       </section>
       <section>
@@ -595,59 +1027,69 @@ function UnitsTab({ item }: { item: ItemFull }) {
   );
 }
 
-/* ── Reorder point: manual, with the computed suggestion shown with its formula ── */
+/* ── Reorder point: values edit in place; the computed suggestion with its formula ── */
 
-function ReorderTab({ item }: { item: ItemFull }) {
-  const patch = usePatchItem(item);
-  const moves = useRecentMoves(30, item.id).data;
-  const look = useLookups();
+function ReorderTab({ item, request }: { item: ItemFull; request: EditRequest | null }) {
+  const edit = useItemEdit(item);
+  const { props } = useInlineEditing(request);
+  const demandBase = useDailyDemandBase(item);
   const f = unitFactor(item);
   const unit = item.display_uom_code;
-  const [rp, setRp] = useState('');
-  const [ss, setSs] = useState('');
-  const [lt, setLt] = useState('');
-  useEffect(() => {
-    setRp(String(Math.round((num(item.reorder_point) / f) * 100) / 100));
-    setSs(String(Math.round((num(item.safety_stock) / f) * 100) / 100));
-    setLt(String(item.lead_time_days));
-  }, [item, f]);
+  const [draft, setDraft] = useState<{ key: string; value: string } | null>(null);
+  const shown = (base: string | number) => String(Math.round((num(base) / f) * 100) / 100);
 
-  const daily = useMemo(() => {
-    if (!moves || !look.ready) return null;
-    const shipped = moves
-      .filter((m) => m.document_kind === 'shipment')
-      .reduce((s, m) => s + (look.internal.has(m.location_from_id) ? num(m.qty_base) : -num(m.qty_base)), 0);
-    return shipped / 30 / f;
-  }, [moves, look, f]);
+  const rp = shown(item.reorder_point);
+  const ss = draft?.key === 'safety_stock' ? draft.value : shown(item.safety_stock);
+  const lt = draft?.key === 'lead_time_days' ? draft.value : String(item.lead_time_days);
+  const daily = demandBase === null ? null : demandBase / f;
   const suggested = daily !== null ? Math.ceil(daily * num(lt) + num(ss)) : null;
+
+  const qtyField = (key: 'reorder_point' | 'safety_stock', label: string, value: string, hint?: string) => (
+    <InlineField
+      id={`r-${key}`}
+      label={label}
+      text={`${value} ${unitName(unit, num(value), true)}`}
+      display={
+        <>
+          <span className="tnum">{fmtNum(value)}</span> <span className="text-ink-2">{unitName(unit, num(value), true)}</span>
+        </>
+      }
+      value={value}
+      {...props(key)}
+      hint={hint}
+      onDraft={(v) => setDraft(v === null ? null : { key, value: v })}
+      onSave={(v) => edit.change(label, { [key]: String(num(v) * f) }, { [key]: String(item[key]) })}
+      validate={(v) => numberError(v, { required: true })}
+      numeric
+      suffix={unitName(unit, 2, true)}
+    />
+  );
 
   return (
     <div className="grid max-w-[980px] gap-10 lg:grid-cols-[1fr_380px]">
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Field label="נקודת הזמנה" htmlFor="r-rp" hint="מתחת לזה המוצר מופיע ב„דורש טיפול”">
-          <Input id="r-rp" numeric value={rp} onChange={(e) => setRp(e.target.value)} suffix={unitName(unit, 2, true)} />
-        </Field>
-        <Field label="מלאי ביטחון" htmlFor="r-ss">
-          <Input id="r-ss" numeric value={ss} onChange={(e) => setSs(e.target.value)} suffix={unitName(unit, 2, true)} />
-        </Field>
-        <Field label="זמן אספקה מהספק" htmlFor="r-lt">
-          <Input id="r-lt" numeric value={lt} onChange={(e) => setLt(e.target.value)} suffix="ימים" />
-        </Field>
-        <div className="sm:col-span-3">
-          <Button
-            variant="primary"
-            loading={patch.isPending}
-            onClick={() =>
-              patch.mutate({
-                reorder_point: String(num(rp) * f),
-                safety_stock: String(num(ss) * f),
-                lead_time_days: Math.round(num(lt)),
-              })
-            }
-          >
-            שמור נקודת הזמנה
-          </Button>
-        </div>
+      <div>
+        <p className="mb-3 text-[13px] text-ink-2">לחץ על ערך כדי לשנות אותו. Enter שומר, Esc מבטל.</p>
+        {qtyField('reorder_point', 'נקודת הזמנה', rp, 'מתחת לזה המוצר מופיע ב„דורש טיפול”')}
+        {qtyField('safety_stock', 'מלאי ביטחון', shown(item.safety_stock))}
+        <InlineField
+          id="r-lead_time_days"
+          label="זמן אספקה מהספק"
+          text={`${item.lead_time_days} ימים`}
+          display={
+            <>
+              <span className="tnum">{fmtNum(item.lead_time_days)}</span> <span className="text-ink-2">ימים</span>
+            </>
+          }
+          value={String(item.lead_time_days)}
+          {...props('lead_time_days')}
+          onDraft={(v) => setDraft(v === null ? null : { key: 'lead_time_days', value: v })}
+          onSave={(v) =>
+            edit.change('זמן אספקה', { lead_time_days: Math.round(num(v)) }, { lead_time_days: item.lead_time_days })
+          }
+          validate={(v) => numberError(v, { required: true })}
+          numeric
+          suffix="ימים"
+        />
       </div>
       <aside className="rounded-m border border-line bg-mist/60 p-5">
         <h3 className="text-title-s font-semibold">הצעה מחושבת</h3>
@@ -661,10 +1103,19 @@ function ReorderTab({ item }: { item: ItemFull }) {
               <strong className="text-[22px] font-semibold">{fmtNum(suggested ?? 0)}</strong> {unitName(unit, suggested ?? 0)}
             </p>
             <p className="mt-1 text-[12.5px] text-ink-3">הביקוש: משלוחים ב-30 הימים האחרונים חלקי 30.</p>
-            {num(lt) === 0 && (
-              <p className="mt-3 text-[13px] text-signal">הזן זמן אספקה כדי שההצעה תהיה שימושית.</p>
-            )}
-            <Button size="s" className="mt-4" disabled={!suggested} onClick={() => setRp(String(suggested))}>
+            {num(lt) === 0 && <p className="mt-3 text-[13px] text-signal">הזן זמן אספקה כדי שההצעה תהיה שימושית.</p>}
+            <Button
+              size="s"
+              className="mt-4"
+              disabled={!suggested || String(suggested) === rp}
+              onClick={() =>
+                void edit.change(
+                  'נקודת הזמנה',
+                  { reorder_point: String((suggested ?? 0) * f) },
+                  { reorder_point: String(item.reorder_point) },
+                )
+              }
+            >
               השתמש בערך המוצע
             </Button>
           </>
@@ -677,20 +1128,7 @@ function ReorderTab({ item }: { item: ItemFull }) {
 /* ── Site: publish toggle; one record serves the site and the app ───── */
 
 function SiteTab({ item }: { item: ItemFull }) {
-  const qc = useQueryClient();
-  const toggle = useMutation({
-    mutationFn: (on: boolean) =>
-      unwrap(
-        on
-          ? api.POST('/api/v1/items/{item_id}/publish', { params: { path: { item_id: item.id } } })
-          : api.POST('/api/v1/items/{item_id}/unpublish', { params: { path: { item_id: item.id } } }),
-      ),
-    onSuccess: (_d, on) => {
-      qc.invalidateQueries({ queryKey: qk.items });
-      toast.success(on ? 'המוצר פורסם באתר' : 'המוצר הוסר מהאתר');
-    },
-    onError: (e) => toast.error(e instanceof ApiError ? e.userMessage : 'הפעולה נכשלה.'),
-  });
+  const toggle = usePublish(item);
   return (
     <div className="max-w-[640px] space-y-6">
       <label className="flex items-start gap-4 rounded-m border border-line p-5">
@@ -800,10 +1238,18 @@ function Diff({ field, from, to }: { field: string; from: unknown; to: unknown }
   );
 }
 
-/* ── Desktop side card: the facts that otherwise sit behind tabs (xl+) ── */
+/* ── Side card (xl+): a read-only summary; each block's pencil opens its tab for editing (ITEM-1) ── */
 
-function ItemFacts({ item, categoryName, onTab }: { item: ItemFull; categoryName?: string; onTab: (t: string) => void }) {
-  const moves = useRecentMoves(HISTORY_DAYS, item.id).data;
+function ItemFacts({
+  item,
+  categoryName,
+  onEdit,
+}: {
+  item: ItemFull;
+  categoryName?: string;
+  onEdit: (tab: string, field: string) => void;
+}) {
+  const moves = useRecentMoves(90, item.id).data;
   const f = unitFactor(item);
   const unit = item.display_uom_code;
   const lastOf = (kind: string) =>
@@ -811,6 +1257,7 @@ function ItemFacts({ item, categoryName, onTab }: { item: ItemFull; categoryName
   const lastIn = lastOf('receipt');
   const lastOut = lastOf('shipment');
   const chain = [...item.units].sort((a, b) => num(b.factor_to_base) - num(a.factor_to_base));
+  const firstFactor = chain.find((u) => u.parent_uom_code);
 
   const row = (k: string, v: ReactNode) => (
     <>
@@ -818,28 +1265,31 @@ function ItemFacts({ item, categoryName, onTab }: { item: ItemFull; categoryName
       <dd className="min-w-0 text-ink">{v}</dd>
     </>
   );
+  const head = (title: string, editLabel: string, go: () => void) => (
+    <div className="mb-3 flex items-center justify-between">
+      <h2 className="text-[13px] font-medium text-ink-2">{title}</h2>
+      <IconButton size="s" label={editLabel} onClick={go} className="-my-1.5 -me-2 size-7 text-ink-3">
+        <Pencil className="size-3.5" aria-hidden />
+      </IconButton>
+    </div>
+  );
   return (
     <aside aria-label="כרטיס המוצר" className="hidden xl:block">
       <div className="sticky top-20 divide-y divide-line rounded-m border border-line">
         <section className="p-5">
-          <h2 className="mb-3 text-[13px] font-medium text-ink-2">כרטיס</h2>
+          {head('כרטיס', 'ערוך את פרטי המוצר', () => onEdit('spec', 'category_id'))}
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13.5px]">
             {row('קטגוריה', categoryName ?? '—')}
-            {row('מק״ט', <span className="ltr tnum">{item.sku}</span>)}
-            {row('ברקוד', item.barcode ? <span className="ltr tnum">{item.barcode}</span> : '—')}
+            {row('מק״ט', <CopyValue value={item.sku} what="sku" />)}
+            {row('ברקוד', item.barcode ? <CopyValue value={item.barcode} what="barcode" /> : '—')}
             {row('קבלה אחרונה', lastIn ? <Link to={`/documents/${lastIn.document_id}`} className="tnum hover:text-bag hover:underline">{fmtDate(lastIn.occurred_at)}</Link> : '—')}
             {row('משלוח אחרון', lastOut ? <Link to={`/documents/${lastOut.document_id}`} className="tnum hover:text-bag hover:underline">{fmtDate(lastOut.occurred_at)}</Link> : '—')}
             {row('באתר', item.is_published ? <Stamp>מפורסם</Stamp> : 'לא מפורסם')}
           </dl>
         </section>
-        {chain.length > 1 && (
+        {firstFactor && (
           <section className="p-5">
-            <div className="mb-3 flex items-baseline justify-between">
-              <h2 className="text-[13px] font-medium text-ink-2">יחידות</h2>
-              <button className="text-[12.5px] font-medium text-bag hover:underline" onClick={() => onTab('units')}>
-                מחשבון
-              </button>
-            </div>
+            {head('יחידות', 'ערוך את יחידות המידה', () => onEdit('units', `unit:${firstFactor.uom_code}`))}
             <ul className="space-y-1.5 text-[13.5px]">
               {chain
                 .filter((u) => u.parent_uom_code)
@@ -858,12 +1308,7 @@ function ItemFacts({ item, categoryName, onTab }: { item: ItemFull; categoryName
           </section>
         )}
         <section className="p-5">
-          <div className="mb-3 flex items-baseline justify-between">
-            <h2 className="text-[13px] font-medium text-ink-2">הזמנה מספק</h2>
-            <button className="text-[12.5px] font-medium text-bag hover:underline" onClick={() => onTab('reorder')}>
-              עריכה
-            </button>
-          </div>
+          {head('הזמנה מספק', 'ערוך את נקודת ההזמנה', () => onEdit('reorder', 'reorder_point'))}
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13.5px]">
             {row('נקודת הזמנה', <span className="tnum">{fmtNum(Math.round((num(item.reorder_point) / f) * 10) / 10)} {unitName(unit, 2, true)}</span>)}
             {row('מלאי ביטחון', <span className="tnum">{fmtNum(Math.round((num(item.safety_stock) / f) * 10) / 10)} {unitName(unit, 2, true)}</span>)}

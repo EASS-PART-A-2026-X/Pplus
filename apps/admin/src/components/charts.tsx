@@ -24,11 +24,17 @@ function niceMax(v: number) {
   return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p;
 }
 
-type Pt = { x: Date; y: number };
+type Pt = {
+  x: Date;
+  y: number;
+  /** What happened at this point ("קבלה RCT-000001 · +40"): shown in the tooltip; a point with notes gets a marker. */
+  notes?: string[];
+};
 
 /**
  * Stock level as a step line (stock changes in jumps, never on a slope), with the reorder
- * point as a dashed reference. Hover: crosshair + value.
+ * point as a dashed reference. Hover: crosshair + value (+ the point's notes). With `onSelect`,
+ * points that carry notes get a focusable marker, and clicking the step there selects it.
  */
 export function StepChart({
   points,
@@ -37,6 +43,9 @@ export function StepChart({
   referenceLabel,
   unit,
   compact,
+  onSelect,
+  selectHint,
+  label,
 }: {
   points: Pt[];
   height?: number;
@@ -44,6 +53,12 @@ export function StepChart({
   referenceLabel?: string;
   unit: string;
   compact?: boolean;
+  /** Called with the index of a point that has notes (click on its step, or its marker). */
+  onSelect?: (index: number) => void;
+  /** Last tooltip line on a selectable point ("לחץ לפתיחת המסמך"). */
+  selectHint?: string;
+  /** Accessible name; defaults to "רמת מלאי לאורך זמן". */
+  label?: string;
 }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
@@ -92,10 +107,14 @@ export function StepChart({
           width={W}
           height={H}
           role="img"
-          aria-label={`רמת מלאי לאורך זמן, ב${unit}`}
+          aria-label={`${label ?? 'רמת מלאי לאורך זמן'}, ב${unit}`}
           onPointerMove={onMove}
+          onPointerDown={onMove}
           onPointerLeave={() => setHover(null)}
-          className="block touch-none"
+          onClick={() => {
+            if (onSelect && hover !== null && points[hover]?.notes?.length) onSelect(hover);
+          }}
+          className={cx('block touch-none', !!onSelect && !!hp?.notes?.length && 'cursor-pointer')}
         >
           {!compact &&
             geo.ticks.map((t) => (
@@ -170,12 +189,38 @@ export function StepChart({
           )}
         </svg>
       )}
+      {geo && width > 0 && onSelect && (
+        <div className="pointer-events-none absolute inset-0" dir="rtl">
+          {points.map((p, i) =>
+            p.notes?.length ? (
+              <button
+                key={i}
+                type="button"
+                data-chart-mark
+                aria-label={`${fmtDate(p.x)}: ${p.notes.join(', ')}. יתרה ${fmtNum(Math.round(p.y * 100) / 100)} ${unit}`}
+                onClick={() => onSelect(i)}
+                onFocus={() => setHover(i)}
+                onBlur={() => setHover(null)}
+                onPointerEnter={() => setHover(i)}
+                className="pointer-events-auto absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-paper bg-bag outline-offset-2 transition-transform hover:scale-125 focus-visible:scale-125"
+                style={{ left: geo.sx(p.x.getTime()), top: geo.sy(p.y) }}
+              />
+            ) : null,
+          )}
+        </div>
+      )}
       {hp && geo && (
         <Tip x={geo.sx(hp.x.getTime())} width={W}>
           <span className="text-ink-2">{fmtDate(hp.x)}</span>
           <strong className="tnum font-semibold">
             {fmtNum(Math.round(hp.y * 100) / 100)} {unit}
           </strong>
+          {hp.notes?.map((n, i) => (
+            <span key={i} className="max-w-[260px] truncate">
+              {n}
+            </span>
+          ))}
+          {onSelect && selectHint && hp.notes?.length ? <span className="text-ink-2">{selectHint}</span> : null}
         </Tip>
       )}
     </div>
@@ -262,7 +307,7 @@ function Tip({ x, width, children }: { x: number; width: number; children: React
   return (
     <div
       dir="rtl"
-      className="pointer-events-none absolute -top-2 z-10 flex -translate-x-1/2 -translate-y-full flex-col items-start gap-0.5 rounded-s bg-ink px-2.5 py-1.5 text-[12.5px] whitespace-nowrap text-white shadow-float [&_.text-ink-2]:text-white/70 [&_.text-bag]:text-[#7fd3b8]"
+      className="pointer-events-none absolute -top-2 z-10 flex -translate-x-1/2 -translate-y-full flex-col items-start gap-0.5 rounded-s bg-ink px-2.5 py-1.5 text-[12.5px] whitespace-nowrap text-on-accent shadow-float [&_.text-ink-2]:text-on-accent/70 [&_.text-bag]:text-[#7fd3b8]"
       style={{ left }}
     >
       {children}

@@ -9,7 +9,7 @@ import { StepChart } from '@/components/charts';
 import { BidiText } from '@/components/bidi';
 import { DOC_KIND } from '@/lib/labels';
 import { cx } from '@/lib/cx';
-import { breakdown, fmtDay, fmtNum, fmtQty, fmtSigned, fmtTime, num, unitName } from '@/lib/format';
+import { breakdown, convertQty, fmtDay, fmtNum, fmtQty, fmtSigned, fmtTime, num, unitName, type UnitFactor } from '@/lib/format';
 import { withRunningBalance } from '@/lib/stock';
 
 /* "Every number has a why" (02 §2.1, §5). Any stock figure is a control that opens this drawer. */
@@ -37,22 +37,32 @@ export function Qty({
   short = true,
   className,
   emphasize,
+  unit,
+  units,
 }: {
   item: Pick<Item, 'id' | 'stat' | 'display_uom_code'>;
   figure?: Figure;
   short?: boolean;
   className?: string;
   emphasize?: boolean;
+  /** Show the figure in this unit instead of the item's display unit (needs `units`). */
+  unit?: string;
+  units?: readonly UnitFactor[];
 }) {
   const open = useExplainNumber();
-  const v = item.stat[`${figure}_display` as const];
+  const node = unit && unit !== item.display_uom_code ? units?.find((u) => u.uom_code === unit) : undefined;
+  const code = node ? node.uom_code : item.display_uom_code;
+  const v = node
+    ? Math.round(convertQty(num(item.stat[figure]), node.factor_to_base) * 1000) / 1000
+    : item.stat[`${figure}_display` as const];
   const label = { on_hand: 'במלאי', reserved: 'משוריין', available: 'זמין' }[figure];
   return (
     <button
       type="button"
       data-qty
       className={cx('qty', emphasize && 'font-semibold', className)}
-      aria-label={`${label}: ${fmtQty(v, item.display_uom_code)} — הצג מה הרכיב את המספר`}
+      // The name carries the figure as shown too (WCAG 2.5.3, label in name): "30 קר׳" in a table.
+      aria-label={`${label}: ${fmtQty(v, code)}${short ? ` · ${fmtNum(v)} ${unitName(code, num(v), true)}` : ''} — הצג מה הרכיב את המספר`}
       onClick={(e) => {
         e.stopPropagation();
         open({ itemId: item.id, figure });
@@ -64,8 +74,8 @@ export function Qty({
         }
       }}
     >
-      <span className={cx(num(v) < 0 && 'text-danger')}>{fmtNum(v)}</span>
-      <span className="qty-unit">{unitName(item.display_uom_code, num(v), short)}</span>
+      <span className={cx(num(v) < 0 && 'text-danger')}>{fmtNum(v)}</span>{' '}
+      <span className="qty-unit">{unitName(code, num(v), short)}</span>
     </button>
   );
 }
