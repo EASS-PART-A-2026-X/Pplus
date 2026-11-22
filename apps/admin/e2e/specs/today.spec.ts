@@ -1,5 +1,8 @@
 import { expect, ID, problem, test } from '../fixtures';
 
+const isoDay = (daysAgo: number) =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(Date.now() - daysAgo * 86_400_000));
+
 test.describe('Today', () => {
   test('header shows the weekday and date', async ({ app, page }) => {
     await app.goto('/today');
@@ -26,7 +29,7 @@ test.describe('Today', () => {
     test('"רשום קבלה" opens a receipt prefilled with the out-of-stock items', async ({ app, page }) => {
       await app.goto('/today');
       await page.getByRole('button', { name: 'רשום קבלה' }).click();
-      await expect(page).toHaveURL(new RegExp(`/receipts/new\\?items=${ID.bag100}$`));
+      await expect(page).toHaveURL(new RegExp(`/receipts/new\\?item=${ID.bag100}$`));
       await expect(page.getByRole('button', { name: /^מוצר: שקית אשפה 100×120/ })).toBeVisible();
     });
 
@@ -86,28 +89,42 @@ test.describe('Today', () => {
   });
 
   test.describe('stock table', () => {
-    test('shows the ten top movers with days of cover', async ({ app, page }) => {
+    test('shows only items that shipped, with days of cover (TDY-1)', async ({ app, page }) => {
       await app.goto('/today');
       const stock = page.getByRole('region', { name: 'מלאי: המוצרים שזזים הכי הרבה' });
       const rows = stock.locator('tbody tr');
-      await expect(rows).toHaveCount(10);
-      // Sorted by days of cover, shortest first: out (0) → 60 → 90 → no shipments.
+      // Only three items shipped in the window; items with no outflow are not "top movers".
+      await expect(rows).toHaveCount(3);
+      await expect(stock).not.toContainText('אין יציאות');
+      await expect(stock.getByTestId('few-movers')).toHaveCount(0);
+      // Sorted by days of cover, shortest first: out (0) → 60 → 90.
       await expect(rows.nth(0)).toContainText('שקית אשפה 100×120 ס״מ');
       await expect(rows.nth(0)).toContainText('0 ימים');
       await expect(rows.nth(1)).toContainText('שקית אשפה 50×60 ס״מ');
       await expect(rows.nth(1)).toContainText('60 ימים');
       await expect(rows.nth(2)).toContainText('שקית אשפה 75×90 ס״מ');
       await expect(rows.nth(2)).toContainText('90 ימים');
-      await expect(rows.nth(3)).toContainText('אין יציאות');
     });
 
-    test('"הצג את כל" toggles between 10 and all active items', async ({ app, page }) => {
+    test('fewer than three movers says there is not enough to rank (TDY-1)', async ({ app, api, page }) => {
+      api.db.moves = api.db.moves.filter((m) => m.document_kind !== 'shipment' || m.item_id === ID.bag7590);
+      await app.goto('/today');
+      const stock = page.getByRole('region', { name: 'מלאי: המוצרים שזזים הכי הרבה' });
+      await expect(stock.locator('tbody tr')).toHaveCount(1);
+      const note = stock.getByTestId('few-movers');
+      await expect(note).toContainText('עוד אין מספיק תנועות כדי לדרג');
+      await note.getByRole('link', { name: 'כל המוצרים' }).click();
+      await expect(page).toHaveURL(/\/items$/);
+    });
+
+    test('"הצג את כל" toggles between the movers and all active items', async ({ app, page }) => {
       await app.goto('/today');
       const stock = page.getByRole('region', { name: 'מלאי: המוצרים שזזים הכי הרבה' });
       await stock.getByRole('button', { name: 'הצג את כל 12 המוצרים' }).click();
       await expect(stock.locator('tbody tr')).toHaveCount(12);
-      await stock.getByRole('button', { name: 'הצג רק את 10 הפעילים' }).click();
-      await expect(stock.locator('tbody tr')).toHaveCount(10);
+      await expect(stock).toContainText('אין יציאות');
+      await stock.getByRole('button', { name: 'הצג רק את המוצרים שזזו' }).click();
+      await expect(stock.locator('tbody tr')).toHaveCount(3);
     });
 
     test('row click and item link open the item', async ({ app, page }) => {
@@ -136,19 +153,22 @@ test.describe('Today', () => {
   });
 
   test.describe('pulse and feed', () => {
-    const pulse: [string, string, RegExp][] = [
-      ['משלוחים', '2', /\/shipments$/],
-      ['קבלות', '3', /\/receipts$/],
-      ['התאמות', '1', /\/adjustments$/],
+    const pulse: [string, string, string][] = [
+      ['משלוחים', '2', 'shipment'],
+      ['קבלות', '3', 'receipt'],
+      ['התאמות', '1', 'adjustment'],
     ];
-    for (const [label, total, url] of pulse) {
-      test(`pulse "${label}" shows ${total} and opens the list`, async ({ app, page }) => {
+    for (const [label, total, kind] of pulse) {
+      test(`pulse "${label}" shows ${total} and opens the ledger for the 30 days (TDY-4)`, async ({ app, page }) => {
         await app.goto('/today');
         const region = page.getByRole('region', { name: '30 הימים האחרונים' });
-        const link = region.getByRole('link', { name: new RegExp(label) });
+        const link = region.getByRole('link', { name: new RegExp(`^${label}:`) });
         await expect(link).toContainText(total);
+        // Nothing in the 30 days before: the comparison says "new".
+        await expect(link).toContainText('חדש');
         await link.click();
-        await expect(page).toHaveURL(url);
+        await expect(page).toHaveURL(new RegExp(`/moves\\?kind=${kind}&from=${isoDay(29)}&to=${isoDay(0)}$`));
+        await expect(page.getByRole('group', { name: 'סוג מסמך' }).getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true');
       });
     }
 
@@ -175,5 +195,122 @@ test.describe('Today', () => {
       await app.goto('/today');
       await expect(page.getByRole('region', { name: 'נרשם לאחרונה' })).toContainText('עוד לא נרשם אף מסמך.');
     });
+  });
+});
+
+test.describe('Today: closing the loop (TDY-2…5)', () => {
+  test('the stock explanation sits behind (i), with a tiny legend (TDY-2)', async ({ app, page }) => {
+    await app.goto('/today');
+    const stock = page.getByRole('region', { name: 'מלאי: המוצרים שזזים הכי הרבה' });
+    await expect(stock).not.toContainText('מחושב מקצב המשלוחים');
+    await expect(stock.getByTestId('stock-legend')).toContainText('נקודת הזמנה');
+    await stock.getByRole('button', { name: 'איך לקרוא את הטבלה' }).click();
+    await expect(page.getByRole('dialog')).toContainText('מחושב מקצב המשלוחים ב־30 הימים האחרונים');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('"דחה למחר" hides a card until tomorrow, survives reload, and can be undone', async ({ app, page }) => {
+    await app.goto('/today');
+    const queue = page.getByRole('region', { name: 'דורש טיפול' });
+    const card = queue.getByRole('listitem').filter({ hasText: 'טיוטת קבלה' });
+    await card.getByRole('button', { name: 'אפשרויות לכרטיס' }).click();
+    await page.getByRole('menuitem', { name: 'דחה למחר' }).click();
+    await expect(queue.getByRole('listitem')).toHaveCount(3);
+    await expect(app.toast('הכרטיס נדחה למחר')).toBeVisible();
+    await app.toast('הכרטיס נדחה למחר').getByRole('button', { name: 'בטל' }).click();
+    await expect(queue.getByRole('listitem')).toHaveCount(4);
+
+    await card.getByRole('button', { name: 'אפשרויות לכרטיס' }).click();
+    await page.getByRole('menuitem', { name: 'דחה למחר' }).click();
+    await expect(queue.getByRole('listitem')).toHaveCount(3);
+    await page.reload();
+    await expect(queue.getByRole('listitem')).toHaveCount(3);
+    const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('pplus.today.hidden.v1') ?? '{}'));
+    const until = Object.values(stored)[0] as number;
+    expect(until).toBeGreaterThan(Date.now());
+    expect(until).toBeLessThanOrEqual(Date.now() + 86_400_000);
+    await queue.getByRole('button', { name: 'הצג כרטיס מוסתר אחד' }).click();
+    await expect(queue.getByRole('listitem')).toHaveCount(4);
+  });
+
+  test('"התעלם" on every card leaves the positive empty state with yesterday\'s summary (TDY-3)', async ({ app, page }) => {
+    await app.goto('/today');
+    const queue = page.getByRole('region', { name: 'דורש טיפול' });
+    for (let i = 4; i > 0; i--) {
+      await queue.getByRole('listitem').first().getByRole('button', { name: 'אפשרויות לכרטיס' }).click();
+      await page.getByRole('menuitem', { name: 'התעלם' }).click();
+      await expect(queue.getByRole('listitem')).toHaveCount(i - 1);
+    }
+    const clear = queue.getByTestId('queue-clear');
+    await expect(clear).toContainText('הכול מטופל ✓');
+    // RCT-000003 (the reversal) was dated yesterday.
+    await expect(clear).toContainText('אתמול נרשמו קבלה אחת.');
+    await expect(queue.getByRole('button', { name: 'הצג 4 כרטיסים מוסתרים' })).toBeVisible();
+  });
+
+  test('an ignored list comes back when another item runs out', async ({ app, api, page }) => {
+    await app.goto('/today');
+    const queue = page.getByRole('region', { name: 'דורש טיפול' });
+    await queue.getByRole('listitem').first().getByRole('button', { name: 'אפשרויות לכרטיס' }).click();
+    await page.getByRole('menuitem', { name: 'התעלם' }).click();
+    await expect(queue).not.toContainText('אזל');
+    api.db.items.find((i) => i.id === ID.vest1)!.on_hand = 0;
+    await page.reload();
+    await expect(queue.getByRole('listitem').first()).toContainText('2 מוצרים אזלו מהמלאי');
+  });
+
+  test('several out of stock: up to three named and one receipt draft for all of them', async ({ app, api, page }) => {
+    for (const id of [ID.vest1, ID.vest2]) api.db.items.find((i) => i.id === id)!.on_hand = 0;
+    await app.goto('/today');
+    const first = page.getByRole('region', { name: 'דורש טיפול' }).getByRole('listitem').first();
+    await expect(first).toContainText('3 מוצרים אזלו מהמלאי');
+    await expect(first.getByRole('link')).toHaveCount(3);
+    await first.getByRole('button', { name: 'צור טיוטת קבלה לכולם' }).click();
+    await expect(page).toHaveURL(/\/receipts\/new\?/);
+    const ids = new URL(page.url()).searchParams.getAll('item').sort();
+    expect(ids).toEqual([ID.bag100, ID.vest1, ID.vest2].sort());
+    // End to end: the editor opens with one line per item.
+    await expect(app.heading()).toHaveText('קבלת סחורה חדשה');
+    await expect(app.rows()).toHaveCount(3);
+    await expect(page.locator('main')).toContainText('שקית גופיה מספר 1');
+  });
+
+  test('pulse compares with the 30 days before (TDY-4)', async ({ app, api, page }) => {
+    const d = api.db.draft('shipment', { partner: ID.holon, occurred_at: new Date(Date.now() - 40 * 86_400_000).toISOString(), lines: [{ item_id: ID.vest1, qty: 1, uom_code: 'unit' }] });
+    api.db.post(d, d.occurred_at);
+    await app.goto('/today');
+    const link = page.getByRole('region', { name: '30 הימים האחרונים' }).getByRole('link', { name: /^משלוחים:/ });
+    await expect(link).toContainText('2');
+    await expect(link).toContainText('▲100%');
+  });
+
+  test('each bar has a tooltip and opens that day in the ledger (TDY-4)', async ({ app, page }) => {
+    await app.goto('/today');
+    const region = page.getByRole('region', { name: '30 הימים האחרונים' });
+    const bar = region.getByRole('group', { name: 'קבלות לפי יום' }).locator(`a[data-day="${isoDay(1)}"]`);
+    await bar.hover();
+    const tip = region.getByRole('tooltip');
+    await expect(tip).toContainText('קבלה אחת');
+    await expect(tip).toContainText('RCT-000003');
+    await bar.click();
+    await expect(page).toHaveURL(new RegExp(`/moves\\?kind=receipt&from=${isoDay(1)}&to=${isoDay(1)}$`));
+    await expect(app.rows()).toHaveCount(1);
+    await expect(app.rows().first()).toContainText('RCT-000003');
+  });
+
+  test('"מאז הביקור האחרון" summarises what changed since then (TDY-5)', async ({ app, page }) => {
+    // The first open only records the visit.
+    await app.goto('/today');
+    await expect(page.getByTestId('since-last-visit')).toHaveCount(0);
+    // A visit four days ago: SHP-2 (3 days), RCT-2 (2 days) and RCT-3 (1 day) came after it.
+    await page.evaluate((seen) => localStorage.setItem('pplus.today.visit.v1', JSON.stringify({ since: null, seen })), Date.now() - 4 * 86_400_000);
+    await page.reload();
+    const line = page.getByTestId('since-last-visit');
+    await expect(line).toContainText('מאז הביקור האחרון');
+    await expect(line).toContainText('2 קבלות, משלוח אחד');
+    // A reload a moment later is the same visit: the baseline stays.
+    await page.reload();
+    await expect(page.getByTestId('since-last-visit')).toContainText('2 קבלות, משלוח אחד');
   });
 });
