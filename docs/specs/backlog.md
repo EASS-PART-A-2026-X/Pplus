@@ -89,7 +89,19 @@ The admin app's UX pass (`docs/design/05-ux-roadmap.md`, status table at its top
 
 UI-only, against endpoints that already exist: capability gating for `/suppliers` (`suppliers`) and the new `/transfers` (`locations`) across nav, *חדש* menu, palette, `G`/`N` keys and the route itself; a transfers list and editor (`POST /transfers`, `PATCH /documents/{id}` with per-line locations); *בטל מסמך* for approved documents (`POST /documents/{id}/cancel`); `?partner=` prefill from the partner pages; error states with retry on Today (stock, pulse, recent postings) instead of an endless skeleton or "no documents yet"; the items list follows the cursor past 200; item barcode rule 8–14 digits like the API (the spec tab accepted 6); rules validation (UX11); editing adjustment reasons (UX12); bulk publish / deactivate report partial failures and undo only what changed; the palette posts through `data-doc-action="post"`, not a button's label; the dead *תצוגה מקדימה באתר* link is a note; one prefill parameter (`?items=`) everywhere.
 
-Still open, needing backend work (one phase each, PARD questions first): login, `GET /me` and users / roles (UX1, UX2); a tenant profile for the business details (UX1); a `notes` store for partners (UX9). The warehouse map's read-only phone view is being reworked on the main checkout (uncommitted at the time) and was left alone here.
+The warehouse map's read-only phone view is being reworked on the main checkout (uncommitted at the time) and was left alone here.
+
+### Backend phases decided 2026-11-22 (owner answers to PARD questions)
+
+- **D1 — Auth is built now, ahead of EX2.** Deviation from `ex1-backend-spec.md` §2.2 / §6.7 (login, TOTP, sessions, CSRF were out of scope; EX2 was to replace `AUTH_MODE=session`'s `501 auth.not_implemented`). Built to `03-backend.md` §Security: Argon2id passwords, mandatory TOTP, httpOnly `Secure` `SameSite=Lax` session cookies, CSRF double-submit, 12 h idle / 30 d absolute, single-use 24 h invitations, 10 hashed recovery codes, admin reset link, the last active admin cannot be demoted or deactivated. `AUTH_MODE=dev` stays for tests and local work. New dependencies (additions, not substitutions): `argon2-cffi`, `pyotp`.
+- **D2 — Partner notes get their own table** `partner_note` (`id` UUIDv7, `tenant_id`, `partner_kind` `customer|supplier`, `partner_id`, `body`, `author_user_id`, timestamps, `deleted_at`; RLS ENABLE + FORCE). Keeps the per-note author, time and delete the UI's timeline shows. One-time import of `pplus.partner-notes.v1` from the browser on first load.
+- **D3 — Tenant profile without logo.** `tenant` gains `tax_id` and `address`; `GET/PATCH /tenant/profile` (name, tax id, address; `version`-guarded). The logo waits for the file store (out of EX1 scope) and stays per browser (`pplus.business.v1`) until then; the print header reads both.
+
+Phases, one per session, each ending with `make check` green and its Done-when verified:
+1. **B1 — profile, notes, me.** Migration (tenant columns, `partner_note`), `GET /me` (from the `user` table; works in dev mode), `/tenant/profile`, `/customers|suppliers/{id}/notes` (list, create, delete), error codes in Appendix C, Hebrew/English messages, tests, OpenAPI snapshot; admin switches business details and notes to the API (with the one-time browser import) and the user menu to `/me`.
+2. **B2 — sessions.** `session` table, Argon2id, `POST /auth/login`, `POST /auth/logout`, `GET /auth/me` (+ CSRF token), cookie + CSRF middleware, `AUTH_MODE=session` resolves the principal from the session; admin login screen, logout enabled, 401 → login redirect.
+3. **B3 — TOTP and recovery.** `totp_secret`, `recovery_code`; login challenge → `POST /auth/totp`; enrolment; `POST /auth/recovery`; admin screens for both.
+4. **B4 — users and roles.** `GET /users`, `PATCH /users/{id}` (role, active), `invitation` (`POST /invitations`, `POST /invitations/{token}/accept`), `POST /users/{id}/reset-link`, `GET/DELETE /auth/sessions`; route-level role checks; the Settings *משתמשים והרשאות* tab replaces its placeholder.
 
 ### Decisions made without asking (UI only, reversible)
 
