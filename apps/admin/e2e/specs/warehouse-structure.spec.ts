@@ -15,9 +15,10 @@ test.describe('warehouse structure', () => {
 
   test('edit mode shows the building editor; rename a zone, add a zone and a dock, save', async ({ app, page }) => {
     await app.goto('/warehouse');
-    await expect(panel(page).getByRole('heading', { name: 'מבנה המחסן' })).toHaveCount(0);
+    await expect(panel(page).getByRole('tab', { name: 'אזורים' })).toHaveCount(0);
     await page.getByRole('button', { name: 'ערוך פריסה' }).click();
-    const editor = panel(page).getByRole('region', { name: 'מבנה המחסן' });
+    await panel(page).getByRole('tab', { name: 'אזורים' }).click();
+    const editor = panel(page).getByRole('region', { name: 'אזורים' });
     await expect(editor).toBeVisible();
 
     const zone = editor.getByRole('listitem', { name: 'אזור קבלה ומשלוח' });
@@ -29,7 +30,8 @@ test.describe('warehouse structure', () => {
     await editor.getByRole('button', { name: 'הוסף אזור' }).click();
     await expect(editor.getByRole('listitem', { name: 'אזור אזור E' })).toBeVisible();
 
-    await editor.getByRole('button', { name: 'הוסף רמפה' }).click();
+    await panel(page).getByRole('tab', { name: 'רמפות' }).click();
+    await panel(page).getByRole('region', { name: 'רמפות' }).getByRole('button', { name: 'הוסף רמפה' }).click();
     await expect(page.locator('.wh-dock', { hasText: 'רמפה 4' })).toBeVisible();
 
     await page.getByRole('button', { name: 'שמור פריסה' }).click();
@@ -42,6 +44,7 @@ test.describe('warehouse structure', () => {
   test('refused edits explain why and snap the field back', async ({ app, page }) => {
     await app.goto('/warehouse');
     await page.getByRole('button', { name: 'ערוך פריסה' }).click();
+    await panel(page).getByRole('tab', { name: 'מבנה' }).click();
     const editor = panel(page).getByRole('region', { name: 'מבנה המחסן' });
     const width = editor.getByLabel('רוחב (מ׳)');
     await width.fill('20');
@@ -49,9 +52,12 @@ test.describe('warehouse structure', () => {
     await expect(app.toast('מחוץ לקירות')).toBeVisible();
     await expect(width).toHaveValue('48');
 
-    await editor.getByRole('listitem', { name: 'אזור שקיות ושקים' }).getByRole('button', { name: 'הסר את שקיות ושקים' }).click();
+    await panel(page).getByRole('tab', { name: 'אזורים' }).click();
+    const zones = panel(page).getByRole('region', { name: 'אזורים' });
+    await zones.getByRole('listitem', { name: 'אזור שקיות ושקים' }).getByRole('button', { name: 'הסר את שקיות ושקים' }).click();
     await expect(app.toast('מדפים')).toBeVisible();
 
+    await panel(page).getByRole('tab', { name: 'מבנה' }).click();
     await width.fill('52');
     await width.press('Enter');
     await expect(width).toHaveValue('52');

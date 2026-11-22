@@ -1,4 +1,5 @@
-import { ChevronDown, Loader2 } from 'lucide-react';
+import * as DM from '@radix-ui/react-dropdown-menu';
+import { ChevronDown, Loader2, MoreHorizontal, Plus } from 'lucide-react';
 import {
   forwardRef,
   useId,
@@ -8,22 +9,28 @@ import {
   type SelectHTMLAttributes,
   type TextareaHTMLAttributes,
 } from 'react';
+import { useNavigate } from 'react-router';
 import { cx } from '@/lib/cx';
+import { useMedia } from '@/lib/use-media';
 
 /* ── Button (00 §7): label is a verb naming the outcome ───────────────── */
 
 type Variant = 'primary' | 'secondary' | 'quiet' | 'danger';
 type Size = 's' | 'm' | 'l';
 
+// Pressed = one step past hover (design system: 10% ink mix, primary to bag-hover). Not while disabled.
+const pressed = 'active:enabled:bg-[color-mix(in_srgb,var(--color-ink)_10%,var(--color-paper))]';
 const variants: Record<Variant, string> = {
-  primary: 'bg-bag text-white hover:bg-bag-hover border border-bag hover:border-bag-hover disabled:bg-mist disabled:border-line disabled:text-ink-3',
-  secondary: 'bg-paper text-ink border border-control hover:bg-mist disabled:text-ink-3 disabled:border-line',
-  quiet: 'text-ink-2 hover:text-ink hover:bg-mist border border-transparent disabled:text-ink-3',
-  danger: 'bg-paper text-danger border border-danger hover:bg-danger-tint disabled:text-ink-3 disabled:border-line',
+  primary:
+    'bg-bag text-on-accent hover:bg-bag-hover border border-bag hover:border-bag-hover active:enabled:translate-y-px disabled:bg-mist disabled:border-line disabled:text-ink-3',
+  secondary: `bg-paper text-ink border border-control hover:bg-mist ${pressed} disabled:text-ink-3 disabled:border-line`,
+  quiet: `text-ink-2 hover:text-ink hover:bg-mist ${pressed} border border-transparent disabled:text-ink-3`,
+  danger: 'bg-paper text-danger border border-danger hover:bg-danger-tint active:enabled:bg-danger-tint disabled:text-ink-3 disabled:border-line',
 };
+// Coarse pointers (phones, warehouse tablets) get 44px targets (design system: Accessibility).
 const sizes: Record<Size, string> = {
-  s: 'h-8 px-3 text-[13px] gap-1.5',
-  m: 'h-10 px-4 text-[14px] gap-2',
+  s: 'h-8 px-3 text-[13px] gap-1.5 pointer-coarse:h-11',
+  m: 'h-10 px-4 text-[14px] gap-2 pointer-coarse:h-11',
   l: 'h-12 px-5 text-[15px] gap-2',
 };
 
@@ -73,7 +80,7 @@ export const IconButton = forwardRef<
       title={label}
       className={cx(
         'inline-flex items-center justify-center rounded-s text-ink-2 transition-colors hover:bg-mist hover:text-ink',
-        size === 's' ? 'size-8' : 'size-10',
+        size === 's' ? 'size-8 pointer-coarse:size-11' : 'size-10 pointer-coarse:size-11',
         className,
       )}
       {...rest}
@@ -121,14 +128,16 @@ export function FilterChip({
       type="button"
       aria-pressed={active}
       className={cx(
-        'inline-flex h-8 items-center gap-1.5 rounded-s border px-3 text-[13px] font-medium whitespace-nowrap transition-colors',
-        active ? 'border-ink bg-ink text-white' : 'border-control bg-paper text-ink hover:bg-mist',
+        'inline-flex h-8 items-center gap-1.5 rounded-s border px-3 text-[13px] font-medium whitespace-nowrap transition-colors pointer-coarse:h-11',
+        active
+          ? 'border-ink bg-ink text-on-accent'
+          : 'border-control bg-paper text-ink hover:bg-mist active:bg-[color-mix(in_srgb,var(--color-ink)_10%,var(--color-paper))]',
       )}
       {...rest}
     >
       {children}
       {count !== undefined && (
-        <span className={cx('tnum text-[12px]', active ? 'text-white/75' : 'text-ink-3')}>{count}</span>
+        <span className={cx('tnum text-[12px]', active ? 'text-on-accent/75' : 'text-ink-3')}>{count}</span>
       )}
     </button>
   );
@@ -205,7 +214,7 @@ export const Input = forwardRef<
       aria-invalid={invalid || undefined}
       className={cx(
         controlBase,
-        'h-10 px-3',
+        'h-10 px-3 pointer-coarse:h-11',
         numeric && 'tnum text-end',
         invalid ? 'border-danger' : 'border-control',
         // A numeric field is an LTR island: its suffix sits on the physical left (inline-end of the RTL form).
@@ -233,7 +242,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
         <select
           ref={ref}
           aria-invalid={invalid || undefined}
-          className={cx(controlBase, 'h-10 appearance-none ps-3 pe-9', invalid ? 'border-danger' : 'border-control')}
+          className={cx(controlBase, 'h-10 pointer-coarse:h-11 appearance-none ps-3 pe-9', invalid ? 'border-danger' : 'border-control')}
           {...rest}
         >
           {children}
@@ -296,25 +305,153 @@ export function Kbd({ children }: { children: ReactNode }) {
 
 /* ── Page scaffolding ────────────────────────────────────────────────── */
 
+export type PageAction = {
+  label: string;
+  icon?: ReactNode;
+  /** Either a handler or a route. */
+  onClick?: () => void;
+  to?: string;
+  disabled?: boolean;
+  loading?: boolean;
+};
+
+export type OverflowItem =
+  | {
+      label: string;
+      icon?: ReactNode;
+      onSelect: () => void;
+      disabled?: boolean;
+      danger?: boolean;
+      /** Shown at the end of the item ("Ctrl P"). */
+      shortcut?: string;
+    }
+  | 'separator';
+
+/** ⋯ menu (Radix dropdown) for the secondary actions of a page, a card or a row. */
+export function OverflowMenu({
+  items,
+  label = 'פעולות נוספות',
+  size = 'm',
+  align = 'end',
+}: {
+  items: OverflowItem[];
+  label?: string;
+  size?: 's' | 'm';
+  align?: 'start' | 'end';
+}) {
+  if (!items.length) return null;
+  return (
+    <DM.Root>
+      <DM.Trigger asChild>
+        <IconButton label={label} size={size} className="data-[state=open]:bg-mist data-[state=open]:text-ink">
+          <MoreHorizontal className="size-5" aria-hidden />
+        </IconButton>
+      </DM.Trigger>
+      <DM.Portal>
+        <DM.Content
+          align={align}
+          sideOffset={6}
+          collisionPadding={12}
+          className="anim-pop z-50 min-w-52 rounded-m border border-line bg-paper p-1 shadow-float"
+        >
+          {items.map((it, i) =>
+            it === 'separator' ? (
+              <DM.Separator key={`sep${i}`} className="mx-2 my-1 h-px bg-line" />
+            ) : (
+              <DM.Item
+                key={it.label}
+                disabled={it.disabled}
+                onSelect={it.onSelect}
+                className={cx(
+                  'flex h-10 cursor-pointer items-center gap-3 rounded-s px-3 text-[14px] outline-none data-[disabled]:cursor-default data-[disabled]:text-ink-3 data-[highlighted]:bg-mist [&_svg]:size-4',
+                  it.danger ? 'text-danger [&_svg]:text-danger' : 'text-ink [&_svg]:text-ink-2',
+                )}
+              >
+                {it.icon}
+                <span className="flex-1">{it.label}</span>
+                {it.shortcut && (
+                  <span dir="ltr" className="text-[12px] text-ink-3">
+                    {it.shortcut}
+                  </span>
+                )}
+              </DM.Item>
+            ),
+          )}
+        </DM.Content>
+      </DM.Portal>
+    </DM.Root>
+  );
+}
+
+/**
+ * Page header (G-2): title, a meta line (count + the exception in colour), one primary action,
+ * the rest in ⋯. Below 768 px the primary becomes a round FAB above the bottom tabs and the header
+ * keeps only the title, meta and ⋯. `actions` is the older free-form slot, still rendered as given
+ * (desktop and phone) for pages not yet moved onto `primary` / `secondary` / `overflow`.
+ */
 export function PageHeader({
   title,
   meta,
   actions,
   back,
+  primary,
+  secondary,
+  overflow,
 }: {
   title: ReactNode;
   meta?: ReactNode;
+  /** Legacy slot: rendered as is. */
   actions?: ReactNode;
   back?: ReactNode;
+  primary?: PageAction;
+  /** Desktop-only extras beside the primary (a view toggle); hidden on a phone. */
+  secondary?: ReactNode;
+  overflow?: OverflowItem[];
 }) {
+  const phone = useMedia('(max-width: 767px)');
+  const navigate = useNavigate();
+  const run = (a: PageAction) => (a.onClick ? a.onClick() : a.to ? navigate(a.to) : undefined);
+  const menu = overflow?.length ? <OverflowMenu items={overflow} /> : null;
   return (
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-      <div className="min-w-0">
-        {back}
-        <h1 className="text-title-l font-semibold text-ink">{title}</h1>
-        {meta && <div className="mt-1 text-[14px] text-ink-2">{meta}</div>}
+    <header className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3 md:mb-6">
+      <div className="flex min-w-0 flex-1 items-start gap-2">
+        <div className="min-w-0 flex-1">
+          {back}
+          <h1 className="text-title-l font-semibold text-ink">{title}</h1>
+          {meta && <div className="mt-1 text-[14px] text-ink-2">{meta}</div>}
+        </div>
+        {phone && menu && <div className="-me-2 shrink-0">{menu}</div>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {(actions || (!phone && (primary || secondary || menu))) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {actions}
+          {!phone && secondary}
+          {!phone && menu}
+          {!phone && primary && (
+            <Button
+              variant="primary"
+              icon={primary.icon}
+              disabled={primary.disabled}
+              loading={primary.loading}
+              onClick={() => run(primary)}
+            >
+              {primary.label}
+            </Button>
+          )}
+        </div>
+      )}
+      {phone && primary && (
+        <button
+          type="button"
+          aria-label={primary.label}
+          title={primary.label}
+          disabled={primary.disabled || primary.loading}
+          onClick={() => run(primary)}
+          className="no-print anim-pop fixed end-4 bottom-[calc(68px+env(safe-area-inset-bottom)+16px)] z-30 inline-flex size-14 items-center justify-center rounded-full bg-bag text-on-accent shadow-float transition-colors hover:bg-bag-hover disabled:bg-mist disabled:text-ink-3 [&_svg]:!size-6"
+        >
+          {primary.loading ? <Loader2 className="size-6 animate-spin" aria-hidden /> : (primary.icon ?? <Plus aria-hidden />)}
+        </button>
+      )}
     </header>
   );
 }

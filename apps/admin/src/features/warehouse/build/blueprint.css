@@ -109,7 +109,7 @@
   padding: 2px 8px;
   border-radius: var(--radius-s);
   background: var(--color-ink);
-  color: #fff;
+  color: var(--color-on-accent);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 600;
@@ -187,7 +187,7 @@
 .wh-bp-cursor.is-bad {
   border-color: var(--color-danger);
   background: var(--color-danger);
-  color: #fff;
+  color: var(--color-on-accent);
 }
 .wh-bp-cursor kbd {
   padding: 0 4px;

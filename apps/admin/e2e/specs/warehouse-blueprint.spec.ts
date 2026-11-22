@@ -12,7 +12,9 @@ import { expect, test } from '../fixtures';
  * The geometry rules are unit-tested in e2e/unit/warehouse-blueprint.spec.ts.
  */
 const panel = (page: Page) => page.getByRole('complementary', { name: 'פרטים' });
-const editor = (page: Page) => panel(page).getByRole('region', { name: 'מבנה המחסן' });
+/** The zones tab of the edit inspector (opened by setUp); the floor and docks have tabs of their own. */
+const editor = (page: Page) => panel(page).getByRole('region', { name: 'אזורים' });
+const tab = (page: Page, name: string) => panel(page).getByRole('tab', { name }).click();
 const toolStatus = (page: Page) => page.getByRole('status').filter({ hasText: 'כלי ציור אזור' });
 const SHOTS = process.env.BLUEPRINT_SHOTS;
 
@@ -62,6 +64,7 @@ async function setUp(page: Page, app: { goto: (p: string) => Promise<void> }) {
   await app.goto('/warehouse');
   await page.getByRole('radio', { name: 'מבט־על' }).click();
   await page.getByRole('button', { name: 'ערוך פריסה' }).click();
+  await tab(page, 'אזורים');
   return ready(page);
 }
 
@@ -173,7 +176,8 @@ test.describe('warehouse blueprint: edit the building on the map', () => {
   test('drag the east wall to widen the floor; a refused drag snaps back with the reason', async ({ app, page }) => {
     const errors = collectErrors(page);
     const at = await setUp(page, app);
-    const width = editor(page).getByLabel('רוחב (מ׳)');
+    await tab(page, 'מבנה');
+    const width = panel(page).getByRole('region', { name: 'מבנה המחסן' }).getByLabel('רוחב (מ׳)');
     await expect(width).toHaveValue('48');
 
     const grip = await centre(page, '.wh-bp-wall[data-wall="e"]');
@@ -196,7 +200,8 @@ test.describe('warehouse blueprint: edit the building on the map', () => {
   test('slide a dock along the front wall', async ({ app, page }) => {
     const errors = collectErrors(page);
     const at = await setUp(page, app);
-    const dockX = editor(page).getByLabel('מטרים משמאל').first(); // רמפה 1 at x 5
+    await tab(page, 'רמפות');
+    const dockX = panel(page).getByRole('region', { name: 'רמפות' }).getByLabel('מטרים משמאל').first(); // רמפה 1 at x 5
     await expect(dockX).toHaveValue('5');
     const grip = await centre(page, '.wh-bp-dock[data-dock="d1"]');
     await drag(page, grip, { x: grip.x + (at(2, 0).x - at(5, 0).x), y: grip.y }, 'blueprint-dock');

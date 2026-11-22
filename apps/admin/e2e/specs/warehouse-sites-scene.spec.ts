@@ -29,6 +29,7 @@ test.describe('warehouse map: combined floors', () => {
   test('draws each warehouse as its own floor with its name', async ({ app, page }, info) => {
     const layout = combined();
     await page.addInitScript((json) => localStorage.setItem('pplus.warehouse.layout.v2', json), JSON.stringify(layout));
+    await page.addInitScript(() => localStorage.setItem('pplus.warehouse.view.v1', '3d')); // framed as in 3D
     await app.goto('/warehouse');
     await expect(page.locator('canvas.wh-canvas')).toBeVisible();
 

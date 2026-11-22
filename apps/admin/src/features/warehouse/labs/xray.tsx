@@ -281,7 +281,7 @@ export function useXray(ctx: LabCtx, on: boolean): LabOutput {
           onClick={() => setAll((v) => !v)}
           className={cx(
             'inline-flex h-7 items-center justify-center gap-1 rounded-s text-[12px] font-medium transition-colors duration-150',
-            all ? 'bg-ink text-white' : 'text-ink-2 hover:bg-mist hover:text-ink',
+            all ? 'bg-ink text-on-accent' : 'text-ink-2 hover:bg-mist hover:text-ink',
           )}
         >
           שקוף
@@ -300,7 +300,7 @@ export function useXray(ctx: LabCtx, on: boolean): LabOutput {
                 onClick={() => setLevel(lv)}
                 className={cx(
                   'tnum inline-flex h-7 items-center justify-center rounded-s text-[12px] font-medium transition-colors duration-150',
-                  checked ? 'bg-ink text-white' : 'text-ink-2 hover:bg-mist hover:text-ink',
+                  checked ? 'bg-ink text-on-accent' : 'text-ink-2 hover:bg-mist hover:text-ink',
                 )}
               >
                 {lv === null ? 'הכל' : lv}

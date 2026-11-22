@@ -472,7 +472,7 @@ export function ChapterList({ seen, current, onPick }: { seen: string[]; current
               <span
                 className={cx(
                   'tnum flex size-6 shrink-0 items-center justify-center rounded-full text-[12px] font-semibold',
-                  all ? 'bg-bag text-white' : 'bg-mist text-ink-2',
+                  all ? 'bg-bag text-on-accent' : 'bg-mist text-ink-2',
                 )}
                 aria-hidden
               >

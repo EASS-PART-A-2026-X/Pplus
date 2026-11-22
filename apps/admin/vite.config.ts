@@ -8,6 +8,9 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@': new URL('./src', import.meta.url).pathname } },
   server: {
+    // Listen on all interfaces and allow the VS Code dev tunnel host, so port forwarding works.
+    host: true,
+    allowedHosts: ['.devtunnels.ms'],
     port: 3000,
     strictPort: true,
     proxy: {

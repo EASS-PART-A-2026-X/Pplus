@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 
+// Labs are hidden behind a flag (WH-2); these specs exercise them.
+test.use({ labs: true });
+
 /*
  * Lab "plan": the edit session's changes on the map (toolbar toggle with a count) and a summary
  * dialog before saving. With the lab switched off, save goes straight through.

@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 
+// Labs are hidden behind a flag (WH-2); these specs exercise them.
+test.use({ labs: true });
+
 /*
  * Lab "copy" (src/features/warehouse/labs/copy.tsx): Ctrl+C / Ctrl+V / Ctrl+D copy the selected
  * rack in edit mode, and the rack panel repeats a rack as a row. The seed plan has one rack in the

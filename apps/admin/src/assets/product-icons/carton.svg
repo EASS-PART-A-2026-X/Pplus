@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" style="color:var(--bag-color,#8a8f98)" fill="none" stroke-linejoin="round" stroke-linecap="round"><title>קרטון / אחר</title><ellipse cx="32" cy="59" rx="20" ry="2.2" fill="#000" opacity=".12"/>
+<path d="M32 9 L53 18.5 V45.5 L32 56 L11 45.5 V18.5 Z" fill="currentColor"/>
+<path d="M32 9 L53 18.5 L32 28 L11 18.5 Z" fill="#fff" opacity=".22"/>
+<path d="M11 18.5 L32 28 V56 L11 45.5 Z" fill="#000" opacity=".06"/>
+<path d="M32 28 L53 18.5 V45.5 L32 56 Z" fill="#000" opacity=".24"/>
+<!-- tape across the flaps and down the front -->
+<path d="M19.5 13.8 L23.5 12 L44.5 21.6 V30.8 L40.5 32.6 V23.4 Z" fill="#fff" opacity=".5"/>
+<path d="M19.5 13.8 L23.5 12 L44.5 21.6 V30.8 L40.5 32.6 V23.4 Z" stroke="#000" stroke-opacity=".25" stroke-width="1"/>
+<path d="M21.5 12.9 L42.5 22.5" stroke="#000" stroke-opacity=".2" stroke-width=".9"/>
+<path d="M14 41 L18 43 M14 37.5 L22 41.5" stroke="#000" stroke-opacity=".28" stroke-width="1.2"/>
+<path d="M32 9 L53 18.5 V45.5 L32 56 L11 45.5 V18.5 Z M11 18.5 L32 28 L53 18.5 M32 28 V56" stroke="#000" stroke-opacity=".5" stroke-width="1.5"/></svg>

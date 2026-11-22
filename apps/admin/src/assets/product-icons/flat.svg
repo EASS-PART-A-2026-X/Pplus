@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" style="color:var(--bag-color,#8a8f98)" fill="none" stroke-linejoin="round" stroke-linecap="round"><title>שקית שטוחה</title><ellipse cx="32" cy="59" rx="20" ry="2.2" fill="#000" opacity=".12"/>
+<path d="M15 10 H49 Q50 10 50 11 V54.5 Q50 56.5 48 56.5 H16 Q14 56.5 14 54.5 V11 Q14 10 15 10 Z" fill="currentColor"/>
+<path d="M14 11 Q14 10 15 10 H49 Q50 10 50 11 V15 Q32 19.5 14 15 Z" fill="#000" opacity=".3"/>
+<path d="M14 15 Q32 19.5 50 15" stroke="#fff" stroke-opacity=".6" stroke-width="1.3"/>
+<path d="M19 22 Q20.5 36 18.5 49 L22 49 Q24 35 22.5 22 Z" fill="#fff" opacity=".28"/>
+<path d="M44 24 L46 26 M41.5 44 l3 -3" stroke="#fff" stroke-opacity=".55" stroke-width="1.4"/>
+<path d="M15 10 H49 Q50 10 50 11 V54.5 Q50 56.5 48 56.5 H16 Q14 56.5 14 54.5 V11 Q14 10 15 10 Z" stroke="#000" stroke-opacity=".5" stroke-width="1.5"/>
+<path d="M15 52.5 H49" stroke="#000" stroke-opacity=".28" stroke-width="1.2" stroke-dasharray="2 1.6"/></svg>

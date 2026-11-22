@@ -42,15 +42,15 @@ async function anchor(page: Page, text: string) {
 
 /**
  * Floor (x, z) in metres → page pixels, from two zone labels of the starting plan seen from above.
- * They lie on the floor at (zone.x + 0.4, zone.z + zone.d − 0.3): zone A → (1.9, 13.7), zone C →
- * (22.9, 21.2).
+ * They lie on the floor at (zone.x + 0.4, zone.z + zone.d − 0.3): zone A → (1.9, 17.2), zone C →
+ * (26.9, 27.7). Template: 48 × 30 m; zone D is x 1.5–24.5, z 20–28, with rack D-01 at (18.5, 24).
  */
 async function floorMap(page: Page) {
   const a = await anchor(page, 'שקיות ושקים');
   const c = await anchor(page, 'אחסון רצפה');
-  const sx = (c.x - a.x) / (22.9 - 1.9);
-  const sz = (c.y - a.y) / (21.2 - 13.7);
-  return (x: number, z: number) => ({ x: a.x + (x - 1.9) * sx, y: a.y + (z - 13.7) * sz });
+  const sx = (c.x - a.x) / (26.9 - 1.9);
+  const sz = (c.y - a.y) / (27.7 - 17.2);
+  return (x: number, z: number) => ({ x: a.x + (x - 1.9) * sx, y: a.y + (z - 17.2) * sz });
 }
 
 async function openEditor(page: Page, app: { goto: (p: string) => Promise<void> }) {
@@ -126,7 +126,7 @@ test.describe('warehouse build bar', () => {
     let at = await floorMap(page);
 
     // Over D-01 the ghost is refused, with the reason.
-    const d01 = at(15, 18.5);
+    const d01 = at(18.5, 24);
     await page.mouse.move(d01.x - 20, d01.y - 20);
     await page.mouse.move(d01.x, d01.y, { steps: 4 });
     await expect(chip(page)).toBeVisible();
@@ -137,7 +137,7 @@ test.describe('warehouse build bar', () => {
     await page.mouse.click(d01.x, d01.y);
     await expect(page.getByRole('button', { name: 'בטל פעולה' })).toBeDisabled();
 
-    const free = at(6, 20);
+    const free = at(6, 24);
     await page.mouse.move(free.x, free.y, { steps: 6 });
     await expect(chip(page)).toHaveAttribute('data-tone', /ok|warn/);
     await expect(chip(page)).toContainText('D-02');
@@ -156,7 +156,7 @@ test.describe('warehouse build bar', () => {
     await bar(page).getByRole('button', { name: 'ריהוט' }).click();
     await bar(page).getByRole('button', { name: /^שולחן אריזה/ }).click();
     at = await floorMap(page);
-    const spot = at(6, 17);
+    const spot = at(6, 21.5);
     await page.mouse.move(spot.x, spot.y, { steps: 6 });
     await expect(chip(page)).toHaveAttribute('data-tone', 'ok');
     await expect(chip(page)).toContainText('שולחן אריזה');
@@ -194,12 +194,12 @@ test.describe('warehouse build bar', () => {
     await bar(page).getByRole('button', { name: /^רמפת העמסה/ }).click();
     const at = await floorMap(page);
 
-    // Next to רמפה 1 (x = 4.5) the door is refused; at x = 25 it fits.
-    const near = at(5.5, 22);
+    // Next to רמפה 1 (x = 5) the door is refused; at x = 30 it fits.
+    const near = at(6, 28);
     await page.mouse.move(near.x, near.y, { steps: 4 });
     await expect(chip(page)).toHaveAttribute('data-tone', 'bad');
     await expect(chip(page)).toContainText('רמפה 1');
-    const far = at(25, 20);
+    const far = at(30, 26);
     await page.mouse.move(far.x, far.y, { steps: 6 });
     await expect(chip(page)).toHaveAttribute('data-tone', 'ok');
     await expect(chip(page)).toContainText('רמפה 4');
@@ -221,7 +221,7 @@ test.describe('warehouse build bar', () => {
     await bar(page).getByRole('button', { name: 'מדפים' }).click();
     await bar(page).getByRole('button', { name: /^מדף קצר/ }).click();
     const at = await floorMap(page);
-    const p = at(6, 20);
+    const p = at(6, 24);
     await page.mouse.move(p.x, p.y, { steps: 3 });
     await page.mouse.down();
     await page.mouse.move(p.x + 60, p.y + 10, { steps: 6 });

@@ -1,5 +1,8 @@
 import { expect, test } from '../fixtures';
 
+// Labs are hidden behind a flag (WH-2); these specs exercise them.
+test.use({ labs: true });
+
 /*
  * Lab "minimap" (src/features/warehouse/labs/minimap.tsx): a plan of the floor in the stage corner,
  * and camera views saved in this browser.
@@ -17,9 +20,9 @@ test.describe('warehouse lab: minimap', () => {
     // The camera footprint is drawn from the scene loop.
     await expect.poll(async () => (await map.locator('polygon').getAttribute('points'))?.trim().split(/\s+/).length ?? 0).toBeGreaterThanOrEqual(3);
 
-    // It sits beside the zoom buttons, inside the stage, not over them.
+    // It sits beside the map's control column (zoom steps are edit-only now), inside the stage, not over it.
     const mm = (await map.boundingBox())!;
-    const zoom = (await page.getByRole('button', { name: 'התקרב' }).boundingBox())!;
+    const zoom = (await page.getByRole('button', { name: 'הצג את כל המחסן' }).boundingBox())!;
     const stage = (await page.locator('.wh-stage').boundingBox())!;
     expect(mm.x).toBeGreaterThanOrEqual(zoom.x + zoom.width);
     expect(mm.y + mm.height).toBeLessThanOrEqual(stage.y + stage.height);

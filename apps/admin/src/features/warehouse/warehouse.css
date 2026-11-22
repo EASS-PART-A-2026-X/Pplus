@@ -49,7 +49,7 @@
   padding: 2px 9px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-s);
-  background: rgb(255 255 255 / 0.92);
+  background: color-mix(in srgb, var(--color-paper) 92%, transparent);
   color: var(--color-ink);
   font-size: 14px;
   font-weight: 600;
@@ -63,7 +63,7 @@
 .wh-rack.is-active {
   border-color: var(--color-ink);
   background: var(--color-ink);
-  color: #fff;
+  color: var(--color-on-accent);
 }
 .wh-zone {
   display: inline-flex;
@@ -107,7 +107,7 @@
   padding: 3px 12px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-s);
-  background: rgb(255 255 255 / 0.94);
+  background: color-mix(in srgb, var(--color-paper) 94%, transparent);
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: 16px;
@@ -121,7 +121,7 @@
   padding: 4px 11px;
   border-radius: var(--radius-s);
   background: var(--color-focus);
-  color: #fff;
+  color: var(--color-on-accent);
   font-size: 15px;
   font-weight: 600;
   box-shadow: var(--shadow-float);
@@ -146,7 +146,7 @@
 .wh-float {
   border: 1px solid var(--color-line);
   border-radius: var(--radius-m);
-  background: rgb(255 255 255 / 0.94);
+  background: color-mix(in srgb, var(--color-paper) 94%, transparent);
   box-shadow: var(--shadow-float);
   backdrop-filter: blur(8px);
 }
@@ -288,7 +288,7 @@
 }
 .wh-ms-chip-btn.is-primary {
   background: var(--color-ink);
-  color: #fff;
+  color: var(--color-on-accent);
 }
 /* No text selection or iOS callout while long-pressing the map. */
 .wh-stage {
@@ -335,8 +335,14 @@
   .wh-ov-top .kbd {
     display: none;
   }
+  /* Beside the map's button column (on the right in this RTL layout), not over it. */
   .wh-ms-chip {
     bottom: calc(var(--wh-bottom, 0px) + 12px);
+    left: 12px;
+    right: 72px;
+    max-width: none;
+    justify-content: space-between;
+    transform: none;
   }
 }
 
@@ -371,5 +377,542 @@
   .wh-widget-panel.is-collapsed {
     top: auto;
     bottom: 12px;
+  }
+}
+
+/* ── Inspector (side panel): icon tabs, icon chips, figure tiles ───────────── */
+.wh-tabs {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 2px;
+  margin-bottom: 12px;
+  padding: 4px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-m);
+  background: var(--color-paper);
+}
+.wh-tab {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 2px 6px;
+  border-radius: var(--radius-s);
+  color: var(--color-ink-2);
+  transition:
+    background-color 120ms var(--ease-std),
+    color 120ms var(--ease-std);
+}
+.wh-tab:hover {
+  background: var(--color-mist);
+  color: var(--color-ink);
+}
+.wh-tab[aria-selected='true'] {
+  background: var(--color-ink);
+  color: var(--color-on-accent);
+}
+.wh-tab:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+.wh-tab-label {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wh-tab-badge {
+  position: absolute;
+  top: -6px;
+  inset-inline-start: 12px;
+  min-width: 17px;
+  height: 17px;
+  padding-inline: 4px;
+  border: 2px solid var(--color-paper);
+  border-radius: 9px;
+  background: var(--color-ink-2);
+  color: var(--color-on-accent);
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 13px;
+  text-align: center;
+}
+.wh-tab-badge.is-signal {
+  background: var(--color-signal);
+}
+.wh-tab[aria-selected='true'] .wh-tab-badge {
+  border-color: var(--color-ink);
+}
+
+/* A small tinted square holding an icon: the visual anchor of a card or a figure. */
+.wh-ico-chip {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--color-mist);
+  color: var(--color-ink-2);
+}
+.wh-ico-chip.is-signal {
+  background: var(--color-signal-tint);
+  color: var(--color-signal);
+}
+.wh-kpi {
+  display: block;
+  min-width: 0;
+  padding: 10px 10px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-m);
+  background: var(--color-paper);
+  text-align: start;
+  transition: border-color 120ms var(--ease-std);
+}
+
+/* Zone colour: the swatch is the colour picker. */
+.wh-swatch {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 2px solid var(--color-paper);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--color-line-strong);
+  cursor: pointer;
+}
+.wh-swatch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* ── View mode (roadmap WH-1/WH-3/WH-5) ─────────────────────────────────── */
+
+/* "Where is …?" is the first thing on the map: a little larger and firmer than the other widgets. */
+.wh-search {
+  border-color: var(--color-line-strong);
+}
+.wh-search.is-found {
+  border-color: var(--color-focus);
+  box-shadow: var(--shadow-float), 0 0 0 1px var(--color-focus);
+}
+.wh-lens-trigger {
+  cursor: pointer;
+  transition: border-color 150ms;
+}
+.wh-lens-trigger:hover,
+.wh-lens-trigger[data-state='open'] {
+  border-color: var(--color-ink-3);
+}
+
+/* First visit: three steps to a real plan, in place of the old standing warning. */
+.wh-onboard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  border: 1px solid var(--color-line);
+  border-inline-start: 4px solid var(--color-bag);
+  border-radius: var(--radius-m);
+  background: var(--color-paper);
+  padding: 0.75rem 1rem;
+}
+.wh-onboard-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  font-size: 13.5px;
+  color: var(--color-ink);
+}
+.wh-onboard-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+/* "←" between steps: in RTL the next step is to the left. */
+.wh-onboard-steps li + li::before {
+  content: '←';
+  color: var(--color-ink-3);
+  margin-inline-end: 0.25rem;
+}
+.wh-onboard-num {
+  display: inline-flex;
+  width: 1.25rem;
+  height: 1.25rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--color-bag-tint);
+  color: var(--color-bag);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* ── Phone, full window: a map app (src/features/warehouse/mobile-map.tsx) ───────────────────────
+   The map is the whole screen. Over it, all light and all foldable: a slim bar (menu + search) with
+   a row of chips under it, up to four round buttons, and a bottom sheet with three snap points.
+   Everything moves by transform and opacity only. Nothing here applies from 768 px up. */
+.wh-full.is-phone {
+  inset: 0 auto auto 0;
+  width: 100vw;
+  height: 100dvh;
+  /* Pinching the chrome must not zoom the page; the map has its own pinch. Scrollers opt back in. */
+  touch-action: none;
+  --wh-ease-sheet: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.wh-m-top {
+  position: absolute;
+  z-index: 30;
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+  left: calc(env(safe-area-inset-left, 0px) + 8px);
+  right: calc(env(safe-area-inset-right, 0px) + 8px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  transition:
+    transform 220ms var(--ease-std),
+    opacity 220ms var(--ease-std);
+}
+.wh-m-bar,
+.wh-m-menu,
+.wh-chip,
+.wh-m-chips .wh-lens-trigger {
+  pointer-events: auto;
+}
+/* Panning the map, or every overlay hidden: the bar and its chips slide up out of the way. */
+.is-away .wh-m-top,
+.is-bare .wh-m-top {
+  transform: translate3d(0, calc(-100% - 8px - env(safe-area-inset-top, 0px)), 0);
+  opacity: 0;
+}
+.is-away .wh-m-top *,
+.is-bare .wh-m-top * {
+  pointer-events: none;
+}
+
+/* Above the chips (and the menu) so the search's suggestions open over them: its blur makes the
+   bar a stacking context of its own. */
+.wh-m-bar {
+  position: relative;
+  z-index: 3;
+  display: flex;
+  height: 46px;
+  align-items: center;
+  gap: 2px;
+  padding: 0;
+  border: 1px solid var(--color-line);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--color-paper) 86%, transparent);
+  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(10px);
+}
+.wh-m-btn {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: 12px;
+  color: var(--color-ink);
+}
+/* The search sits flat inside the bar. */
+.wh-m-bar .wh-search {
+  height: 44px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  padding-inline: 6px 4px;
+}
+.wh-m-bar .wh-search.is-found {
+  box-shadow: inset 0 0 0 1px var(--color-focus);
+}
+
+.wh-m-menu {
+  position: absolute;
+  z-index: 2;
+  top: 56px;
+  inset-inline: 0;
+  max-height: min(72dvh, 560px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 12px 10px 10px;
+}
+.wh-m-menu nav {
+  margin-bottom: 8px;
+}
+
+/* Chips: one row under the bar that scrolls sideways. Each chip is 32 px tall to look light; its tap
+   area reaches 44 px (the row's padding leaves room for it). Gaps between chips are map. No
+   backdrop blur or big shadow on a chip: the scroller would clip them into a band across the map. */
+.wh-m-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: -7px;
+  padding-block: 7px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+.wh-m-chips::-webkit-scrollbar {
+  display: none;
+}
+.wh-chip {
+  position: relative;
+  display: inline-flex;
+  height: 32px;
+  min-width: 44px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  padding-inline: 13px;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-paper) 95%, transparent);
+  /* A small shadow: it must fit in the row's 7 px padding, or the scroller clips it to a visible band. */
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
+  color: var(--color-ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background-color 150ms var(--ease-std),
+    color 150ms var(--ease-std);
+}
+.wh-chip::after {
+  content: '';
+  position: absolute;
+  inset: -7px 0; /* from the padding box: 30 + 14 = 44 px with the 1 px borders */
+}
+.wh-chip.is-icon {
+  width: 44px;
+  padding: 0;
+  color: var(--color-ink-2);
+}
+/* Two rows of chips: leave room for both tap areas (6 px each side) between them. */
+.wh-m-chips.wh-m-edit {
+  margin-bottom: -3px;
+}
+.wh-chip.is-primary {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+.wh-chip:disabled {
+  opacity: 0.45;
+}
+.wh-chip.is-on {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+.wh-chip:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+.wh-m-chips .wh-lens-trigger {
+  height: 32px;
+  flex-shrink: 0;
+  border-radius: 999px;
+}
+
+/* Round buttons (bottom right in RTL) and the legend; they ride up with the sheet. */
+.wh-m-bottom {
+  position: absolute;
+  z-index: 15;
+  bottom: calc(var(--wh-bottom, 0px) + 12px);
+  left: calc(env(safe-area-inset-left, 0px) + 12px);
+  right: calc(env(safe-area-inset-right, 0px) + 12px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+  transform: translate3d(0, calc(-1 * var(--wh-lift, 0px)), 0);
+  transition:
+    transform 280ms var(--wh-ease-sheet),
+    opacity 200ms var(--ease-std);
+}
+.wh-m-legend {
+  min-width: 0;
+}
+.wh-fab {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.wh-fab button {
+  width: 46px;
+  height: 46px;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-paper) 94%, transparent);
+  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(8px);
+  color: var(--color-ink);
+  pointer-events: auto;
+  transition:
+    opacity 200ms var(--ease-std),
+    background-color 150ms var(--ease-std);
+}
+.wh-fab button[aria-pressed='true'] {
+  border-color: var(--color-ink);
+  background: var(--color-ink);
+  color: var(--color-paper);
+}
+.wh-fab-more {
+  position: absolute;
+  bottom: 0;
+  inset-inline-start: 56px;
+  display: flex;
+  gap: 8px;
+  padding: 6px;
+  border-radius: 999px;
+  pointer-events: auto;
+}
+/* Every overlay hidden: only the button that brings them back stays, low in the corner. */
+.is-bare .wh-m-bottom {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+  transform: none;
+}
+.is-bare .wh-fab button:not(.is-keep),
+.is-bare .wh-fab-more,
+.is-bare .wh-m-legend {
+  opacity: 0;
+  pointer-events: none;
+}
+/* The sheet pulled up to full: the map's buttons and chips step aside. */
+.is-sheet-full .wh-m-bottom,
+.is-sheet-full .wh-m-chips {
+  opacity: 0;
+}
+.is-sheet-full .wh-m-bottom *,
+.is-sheet-full .wh-m-chips * {
+  pointer-events: none;
+}
+.wh-full.is-phone .wh-ms-chip {
+  /* Beside the round buttons (on the right in this RTL layout), not over them. */
+  bottom: calc(var(--wh-bottom, 0px) + 12px);
+  left: 12px;
+  right: 72px;
+  max-width: none;
+  justify-content: space-between;
+  transform: translate3d(0, calc(-1 * var(--wh-lift, 0px)), 0);
+  transition: transform 280ms var(--wh-ease-sheet);
+}
+.is-sheet-dragging .wh-m-bottom,
+.is-sheet-dragging .wh-ms-chip {
+  transition: none;
+}
+
+/* The bottom sheet: as tall as its full snap point, moved down by transform to show only peek or
+   half. Its content is the desktop side panel, unchanged; it scrolls on its own and never moves the map. */
+.wh-sheet {
+  position: absolute;
+  z-index: 25;
+  bottom: 0;
+  left: calc(env(safe-area-inset-left, 0px) + 8px);
+  right: calc(env(safe-area-inset-right, 0px) + 8px);
+  display: flex;
+  height: 90%;
+  flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  border: 1px solid var(--color-line);
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0;
+  background: color-mix(in srgb, var(--color-paper) 97%, transparent);
+  box-shadow: 0 -4px 24px rgb(0 0 0 / 0.12);
+  backdrop-filter: blur(12px);
+  will-change: transform;
+  transition: transform 280ms var(--wh-ease-sheet);
+}
+.wh-sheet.is-dragging {
+  transition: none;
+}
+.wh-sheet.is-unmeasured {
+  visibility: hidden;
+}
+.wh-sheet-head {
+  position: relative;
+  display: flex;
+  /* 80 px on a tall phone; a short one (667 px) keeps more of its little height for the map. */
+  height: clamp(56px, calc(20dvh - 76px), 80px);
+  flex-shrink: 0;
+  flex-direction: column;
+  justify-content: center;
+  gap: 1px;
+  padding: 10px 20px 4px;
+  border-radius: 18px 18px 0 0;
+  text-align: start;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.wh-sheet-toggle {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  cursor: inherit;
+}
+.wh-sheet-toggle:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -3px;
+}
+.wh-sheet-grip {
+  position: absolute;
+  top: 7px;
+  left: calc(50% - 20px);
+  width: 40px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--color-line-strong);
+}
+.wh-sheet-body {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding-inline: 10px;
+}
+/* Wide and short screens (a phone turned to landscape, a tablet): the bar and chips keep to a
+   column on the start side and the sheet to a column on the other, so neither spans the floor. */
+@media (min-width: 600px) {
+  .wh-full.is-phone .wh-m-top {
+    left: auto;
+    width: min(520px, calc(100vw - 16px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)));
+  }
+  .wh-full.is-phone .wh-sheet {
+    right: auto;
+    width: min(440px, calc(100% - 16px - env(safe-area-inset-left, 0px)));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wh-sheet,
+  .wh-m-top,
+  .wh-m-bottom,
+  .wh-full.is-phone .wh-ms-chip {
+    transition: none;
   }
 }

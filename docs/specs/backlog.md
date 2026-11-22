@@ -64,3 +64,37 @@ Status: W1, W2, W3, W4, W7, W8, W9 have a server side; W5 (capacity from the uni
 - WM11 Draft lines report location errors before item/unit errors. Adjustments carry no line location yet (always the default location): slot-level adjustments and counts are open, as is "suggest the putaway slot from `assign`" on receipts (W7).
 
 Decisions made without asking (UI only, reversible): the starting floor is a 40 × 24 m template with four zones; first visit auto-places stocked items by SKU and labels the result a proposal until saved; "low" on the map means `available < reorder_point` or out of stock, the same rule as the items list.
+
+## Admin UX overhaul (05-ux-roadmap)
+
+The admin app's UX pass (`docs/design/05-ux-roadmap.md`, status table at its top) is UI-only. Where the API is missing something the UI works around it in the browser; these are the gaps, deduplicated.
+
+### API gaps
+
+- UX1 **Who am I / tenant profile.** `GET /me` (name, role) and `GET/PATCH /tenant/profile` (business name, tax id, address, logo). Today the user menu shows the dev user and the plan name, and business details live per device (`pplus.business.v1`) — used by Settings → business and the A4 print header. Could also ride on `/tenant/shape`.
+- UX2 **Users and permissions** (A02–A05): the Settings tab is "coming soon"; a users endpoint would also name `posted_by` / `created_by`.
+- UX3 **Document summaries:** `DocumentSummaryOut` lacks `created_at`, `created_by`, `posted_at`, a lines preview and per-unit totals, `source` / `ref_document_id` (so lists fetch details row by row as they scroll into view). `GET /documents` needs `q` (number, external ref, partner) and `from`/`to` filters plus `X-Total-Count`; the lists filter and count in the client.
+- UX4 **New-document prefill:** the UI accepts `?item=` (repeatable), `?items=a,b` and `?copy=`; it cannot prefill quantities or the partner (`?partner=` on `/receipts/new` / `/shipments/new` would make "order again" from a partner page one click). Receipt ↔ purchase-order link and attachments (I11) are open.
+- UX5 **Today / KPIs:** a `GET /today` (queue + 30-day pulse against the previous 30 days) endpoint; the queue, the deltas and the top movers are computed from items, drafts and moves in the client. No `preferred_supplier_id` on items (S12), so "one receipt draft for all" cannot be split per supplier. Snoozed cards and the last-visit time are per device.
+- UX6 **Notifications (O11):** the bell is derived in the client (below reorder point, drafts open > 24 h); seen state is per device.
+- UX7 **Catalog:** exact lookup `GET /items?sku=` / `?barcode=` for the uniqueness check while typing (today checked against the loaded catalog); bulk publish / deactivate endpoints (the list sends one request per item); saved views, column choice and the preview width per user on the server; `PUT` units should return the item's new `version`; a label-size setting (fixed 60×40 Code128); usage counts on `UomOut` / `CategoryOut`, and soft delete / restore for categories.
+- UX8 **Ledger:** `/moves` has no server text search; grouping by document is per loaded page; the stock card reads at most 8,000 moves — an opening-balance-at-date endpoint would remove the cap.
+- UX9 **Partners:** a `notes` field on customers / suppliers (notes are per device, `pplus.partner-notes.v1`); server-side partner stats (90-day figures come from a client scan capped at 2,000 documents); purchase orders for the real supplier lead time (the item's `lead_time_days` is used); confirm the backend writes `/audit` rows for customer / supplier `PATCH`.
+- UX10 **Warehouse map:** see *Warehouse map* above — W1, W8, W9 are now used by the admin under the `locations` capability and W7 assignments are saved with the plan; still open: W3 per-slot quantities from `/stock/balances` in the map, W4 moving stock from the map through `POST /transfers` (the *העבר* action), W5, W6.
+
+### Decisions made without asking (UI only, reversible)
+
+- Copy: *ביטול* closes a dialog without acting, *בטל* in a toast undoes what was just done; *נקה הכול* clears the filter bar, *נקה סינון* is the way out of an empty result; *הצג עוד* reveals rows already loaded, *טען עוד* fetches the next server page; *ייצוא CSV* always lives in the ⋯ menu (document lists moved there from the toolbar).
+- Dormant customer = ordered before and nothing for 60+ days. WhatsApp is offered only for 05x mobile and foreign numbers.
+- Warehouse: the first local warehouse maps to the default location when the server plan is first saved; the local copy is kept; rotation is folded to 0 / 90. The minimap lab (code existed, never registered) is now registered with the other labs, behind `?labs=1`.
+- Keyboard: global single-key shortcuts (`?`, G/N sequences, `/`) yield inside `role="application"` (the warehouse map), as they do while typing or in a dialog — the map owns its keys with or without its labs.
+- Accessible names follow WCAG 2.5.3 (label in name): a figure in a table is named "זמין: 30 קרטונים · 30 קר׳ — …" (full unit for speech, the abbreviation shown); the unit toggle is "קרטונים: מוצג ביחידה הזו. החלף ל…"; the item picker's empty hint is drawn by CSS like an input placeholder, so its name stays "בחר מוצר"; the Today pulse links and the user menu are named by their own text.
+- `useTableState`: React Router's functional `setSearchParams` starts from the last render's params and the data router commits asynchronously, so two URL updates before a render (chip + sort, debounced search + header click) dropped the first. Updates now chain from the last params written until the URL itself changes (test: items list "two URL updates in the same moment"). Since ITM-8 only a *committed* URL that the hook did not write itself resets that chain (`useLayoutEffect` + a queue of pending writes): the router commits in a transition behind the address bar, so an interrupted render or a late-landing older write used to reset it and drop a filter (test: "search, chips and sort survive a reload", 10/10 repeats).
+- Items list icon filters (ITM-8): the list fetches by search only (`GET /items?q=`, up to 200 rows) and filters category, size, thickness, colour, stock and website on the client, so each icon can show a live count. Above a few hundred items this needs server facets (counts per option) — an API gap. Thickness bands are fixed (≤ 25, 26–50, > 50 micron); colour is the swatch the look picker resolves, and a product that names no colour has none (it is not "grey"). The legacy `filter=low|published` param still reads; any tile click rewrites it as `stock=out,low` / `web=1`. Categories stay single-choice to keep `category=` links and saved views as they were.
+
+### Deviations
+
+- Design tokens (00 §2): light `ink-3` #7b8790 → #606c75 (3.7:1 → 5.4:1 on paper) and `signal` #b9770e → #94600a (3.7:1 → 5.3:1; white on it 5.3:1), to pass G-8. Map graphics keep the old amber (non-text, ≥ 3:1). Dark tokens are unchanged.
+- Dark mode: components use `text-on-accent` on solid fills; the `index.css` overrides that re-pointed `text-white` are gone (one rule remains for icons placed directly on a fill).
+- Post dialog: the confirm button is not autofocused (02 §12 asks for it); `Ctrl+Enter` posts from the editor and again in the dialog instead.
+- `DataTable` with selection no longer sets `aria-multiselectable` on `<table>` (not allowed for role `table`; axe critical); selection is conveyed by the row checkboxes.

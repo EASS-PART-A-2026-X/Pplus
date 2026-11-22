@@ -1,5 +1,8 @@
 import { expect, test } from '../fixtures';
 
+// Labs are hidden behind a flag (WH-2); these specs exercise them.
+test.use({ labs: true });
+
 /*
  * Lab "xray": occluding racks fade, X ghosts everything, and a level slicer cuts the racks off.
  * Other labs are switched off so this spec only sees its own feature.

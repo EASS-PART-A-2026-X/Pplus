@@ -54,7 +54,7 @@ test.describe('dimsFor', () => {
   test('stretch film has one dimension: as tall as its width', () => {
     const d = dimsFor({ size_w_cm: '50' }, 'film');
     expect(d.h).toBe(50);
-    expect(d.w).toBeCloseTo(21);
+    expect(d.w).toBeCloseTo(25);
     expect(d.label).toBe('50');
   });
 

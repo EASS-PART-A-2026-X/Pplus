@@ -1,5 +1,8 @@
 import { expect, test } from '../fixtures';
 
+// Labs are hidden behind a flag (WH-2); these specs exercise them.
+test.use({ labs: true });
+
 /*
  * Lab "route": the seed has one open shipment draft — עיריית חולון, BAG-75x90 × 2 cartons — and
  * the default proposal puts BAG-75x90 in slot A-01-1-03, so the route has exactly that one stop.
@@ -9,6 +12,7 @@ test.describe('warehouse lab: pick route', () => {
 
   test('opens a shipment draft as a walk on the floor, keeps it in the URL, closes back to the overview', async ({ app, page }, info) => {
     await app.goto('/warehouse?item=item-bag-7590');
+    await panel(page).getByRole('tab', { name: 'ליקוט' }).click();
     const card = panel(page).locator('section', { has: page.getByRole('heading', { name: 'מסלול ליקוט' }) });
     await expect(card).toContainText('עיריית חולון');
     await expect(card).toContainText('שורה אחת');
@@ -41,7 +45,7 @@ test.describe('warehouse lab: pick route', () => {
     await panel(page).getByRole('button', { name: 'סגור מסלול' }).click();
     await expect(page).not.toHaveURL(/route=/);
     await expect(page).toHaveURL(/item=item-bag-7590/);
-    await expect(panel(page)).toContainText('תפוסה');
+    await expect(card).toContainText('עיריית חולון'); // back to the list of open shipments
     await expect(page.locator('.wh-route-stop')).toHaveCount(0);
   });
 
@@ -57,6 +61,7 @@ test.describe('warehouse lab: pick route', () => {
   test('shows an empty state when there are no open shipments', async ({ app, api, page }) => {
     api.db.docs = api.db.docs.filter((d) => !(d.kind === 'shipment' && d.status === 'draft'));
     await app.goto('/warehouse');
+    await panel(page).getByRole('tab', { name: 'ליקוט' }).click();
     await expect(panel(page)).toContainText('אין משלוחים פתוחים');
   });
 
@@ -66,6 +71,7 @@ test.describe('warehouse lab: pick route', () => {
     await app.goto(`/warehouse?route=${draft.id}`);
     await expect(panel(page)).toContainText('תפוסה');
     await expect(panel(page).getByRole('heading', { name: 'מסלול ליקוט' })).toHaveCount(0);
+    await expect(panel(page).getByRole('tab', { name: 'ליקוט' })).toHaveCount(0);
     await expect(page.locator('.wh-route-stop')).toHaveCount(0);
   });
 });

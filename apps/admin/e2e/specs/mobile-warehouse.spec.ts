@@ -52,14 +52,18 @@ async function settled(page: Page, name: string): Promise<Pt> {
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** Opens the map (full-window on a phone); `mid` is the middle of the floor the widgets leave free. */
+/**
+ * Opens the map (full-window on a phone); `mid` is the middle of the floor the widgets leave free.
+ * The gestures below are about the 3D camera, so the view is set to 3D (a phone opens from above).
+ */
 async function open(page: Page, app: { goto: (p: string) => Promise<void> }) {
+  await page.addInitScript(() => localStorage.setItem('pplus.warehouse.view.v1', '3d'));
   await app.goto('/warehouse');
   await expect(page.locator('.wh-full')).toBeVisible();
   await expect(page.locator('.wh-rack', { hasText: 'A-04' })).toBeVisible();
   const cdp = await page.context().newCDPSession(page);
   await settled(page, 'A-04');
-  const top = (await page.locator('.wh-ov-top').boundingBox())!;
+  const top = (await page.locator('.wh-m-top').boundingBox())!;
   const sheet = (await page.getByRole('complementary', { name: 'פרטים' }).boundingBox())!;
   const vw = page.viewportSize()!.width;
   const mid = { x: vw / 2, y: (top.y + top.height + sheet.y) / 2 };
@@ -67,7 +71,7 @@ async function open(page: Page, app: { goto: (p: string) => Promise<void> }) {
 }
 
 test.describe('warehouse map on a phone', () => {
-  test('opens full-window like a map app: slim controls, folded tools, no sideways scroll', async ({ app, page }, info) => {
+  test('opens full-window like a map app: slim bar and chips, tools in the menu, no sideways scroll', async ({ app, page }, info) => {
     await app.goto('/warehouse');
     await expect(page.locator('canvas.wh-canvas')).toBeVisible();
     await expect(page.locator('.wh-full')).toBeVisible();
@@ -75,16 +79,16 @@ test.describe('warehouse map on a phone', () => {
     const vw = vp.width;
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(vw);
     // The map's own controls stay in a slim band at the top: most of the screen is floor.
-    const top = (await page.locator('.wh-ov-top').boundingBox())!;
-    expect(top.y + top.height).toBeLessThan(vp.height * 0.3);
-    // Tools are folded until asked for; the details sheet waits at the bottom.
-    await expect(page.getByRole('button', { name: 'ערוך פריסה' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'הצג את הכלים' })).toBeVisible();
-    for (const name of ['הצג את כל המחסן', 'בחירה מרובה', 'צא ממסך מלא (Esc)']) {
+    const top = (await page.locator('.wh-m-top').boundingBox())!;
+    expect(top.y + top.height).toBeLessThan(vp.height * 0.16);
+    // Tools wait in the menu (building too, since a phone can edit); the details sheet waits at the bottom.
+    await expect(page.getByRole('button', { name: 'ערוך פריסה' })).toBeHidden();
+    await expect(page.getByRole('button', { name: 'תפריט המפה' })).toBeVisible();
+    for (const name of ['הצג את כל המחסן', 'בחירה מרובה', 'תפריט המפה', 'הסתר את הפקדים']) {
       const b = (await page.getByRole('button', { name, exact: true }).boundingBox())!;
       expect(b.x).toBeGreaterThanOrEqual(0);
       expect(b.x + b.width).toBeLessThanOrEqual(vw);
-      expect(b.width).toBeGreaterThanOrEqual(36); // a finger-sized target
+      expect(b.width).toBeGreaterThanOrEqual(44); // a finger-sized target
     }
     await page.screenshot({ path: info.outputPath('mobile-map.png') });
   });
@@ -191,7 +195,9 @@ test.describe('warehouse map on a phone', () => {
 
     await page.waitForTimeout(400);
     const a2 = await settled(page, 'A-02');
-    await touch(cdp, 'touchStart', [below(a2)]);
+    // The tap centred A-04 above the sheet, so it now stands right in front of A-02: touch A-02 just
+    // under its label, above A-04.
+    await touch(cdp, 'touchStart', [{ x: a2.x, y: a2.y + 12 }]);
     await touch(cdp, 'touchEnd', []);
     await expect(group).toContainText('3 מדפים נבחרו');
     await expect(group.getByRole('list', { name: 'המדפים בבחירה' }).getByRole('listitem')).toHaveCount(3);
@@ -210,6 +216,8 @@ test.describe('warehouse map on a phone', () => {
 
     await chip.getByRole('button', { name: 'סיום' }).click();
     await expect(chip).toHaveCount(0);
+    // The pinch folded the sheet to peek (moving the map does); open it to reach the group's actions.
+    await page.getByRole('button', { name: 'פתח את לוח הפרטים' }).click();
     await group.getByRole('button', { name: 'נקה את הבחירה' }).click();
     await expect(group).toHaveCount(0);
   });
@@ -221,15 +229,40 @@ test.describe('warehouse map on a phone', () => {
     const panel = page.getByRole('complementary', { name: 'פרטים' });
     await panel.getByRole('button', { name: 'פתח את לוח הפרטים' }).click();
     await expect(panel).toContainText('תפוסה');
-    const box = (await panel.boundingBox())!;
-    expect(box.y).toBeGreaterThan(vp.height / 2);
-    expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
+    // Half way up: the top of the sheet is about the middle of the screen.
+    await expect.poll(async () => Math.abs((await panel.boundingBox())!.y - vp.height / 2)).toBeLessThan(2);
     await page.screenshot({ path: info.outputPath('mobile-sheet.png') });
     await panel.getByRole('button', { name: 'מזער את לוח הפרטים' }).click();
-    await page.getByRole('button', { name: 'הצג את הכלים' }).click();
-    await expect(page.getByRole('toolbar', { name: 'כלי המפה' }).getByRole('button', { name: 'ערוך פריסה' })).toBeVisible();
-    await page.getByRole('button', { name: 'צא ממסך מלא (Esc)' }).first().click();
+    await expect.poll(async () => (await panel.boundingBox())!.y).toBeGreaterThan(vp.height - 90);
+    // The building tools are in the menu.
+    await page.getByRole('button', { name: 'תפריט המפה' }).click();
+    await expect(page.getByRole('button', { name: 'ערוך פריסה' })).toBeVisible();
+    await page.getByRole('button', { name: 'צא ממסך מלא' }).click();
     await expect(page.locator('.wh-full')).toHaveCount(0);
     await expect(app.heading()).toHaveText('מפת המחסן');
+    await expect(page.getByRole('button', { name: 'ערוך פריסה' })).toBeVisible();
+  });
+
+  test('picking: opens from above, search sits on top, the found cells are a list in the bottom sheet', async ({ app, page }, info) => {
+    await app.goto('/warehouse');
+    await expect(page.locator('.wh-rack', { hasText: 'A-01' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'מבט־על' })).toHaveAttribute('aria-checked', 'true');
+    const search = page.getByRole('combobox', { name: /איפה המוצר/ });
+    const sb = (await search.boundingBox())!;
+    expect(sb.y).toBeLessThan(page.viewportSize()!.height * 0.25);
+    await search.fill('bag-50');
+    await page.getByRole('option').filter({ hasText: 'BAG-50x60' }).click();
+    const panel = page.getByRole('complementary', { name: 'פרטים' });
+    const list = panel.getByRole('list', { name: 'התאים של המוצר' });
+    await expect(list.getByRole('button')).toHaveCount(2);
+    await expect(panel).toContainText('2 תאים · ≈ 50');
+    await expect.poll(async () => (await panel.boundingBox())!.y).toBeGreaterThanOrEqual(page.viewportSize()!.height * 0.49);
+    await page.screenshot({ path: info.outputPath('mobile-found.png') });
+    // A cell opens its contents and actions; a phone can build too, so changing its item is there.
+    await list.getByRole('button', { name: /A-01-1-01/ }).click();
+    await expect(panel.getByRole('heading', { level: 2 })).toHaveText('A-01-1-01');
+    await expect(panel.getByRole('link', { name: 'התאמת מלאי' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'שנה את השיבוץ' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'בחירת כמה תאים' })).toBeVisible();
   });
 });

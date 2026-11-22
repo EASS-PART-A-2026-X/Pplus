@@ -82,6 +82,7 @@ test.describe('warehouse map: product looks', () => {
         );
         // No ghosting of the racks in front, so the picture shows the slots themselves.
         localStorage.setItem('pplus.warehouse.labs.v1', JSON.stringify({ xray: false }));
+        localStorage.setItem('pplus.warehouse.view.v1', '3d'); // the picture is a 3D orbit (the map opens from above)
       },
       [ID.bag5060, ID.bag7590],
     );
@@ -92,7 +93,7 @@ test.describe('warehouse map: product looks', () => {
     await panel(page).getByRole('button', { name: /^תא A-01-1-04:/ }).click();
     await app.pickItem(panel(page).getByRole('button', { name: /מוצר לתא/ }), 'BAG-100', 'BAG-100x120-40');
     await page.getByRole('button', { name: 'שמור פריסה' }).click();
-    await app.dialog('סיכום שינויים בפריסה').getByRole('button', { name: 'שמור פריסה' }).click();
+    await expect(app.toast('הפריסה נשמרה במכשיר הזה')).toBeVisible(); // labs (and the "plan" summary) are off: WH-2
 
     await panel(page).getByRole('button', { name: /^תא A-01-1-02:/ }).click();
     await page.waitForTimeout(1000); // camera flight
@@ -102,7 +103,9 @@ test.describe('warehouse map: product looks', () => {
     await page.mouse.down();
     await page.mouse.move(box.x - 50, box.y + box.height * 0.7 - 30, { steps: 20 });
     await page.mouse.up();
-    for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'התקרב' }).click();
+    // Zoom steps are an editing tool now (WH-1); looking zooms with the wheel.
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -240);
     await page.waitForTimeout(900);
     await page.locator('.wh-stage').screenshot({ path: info.outputPath('warehouse-looks.png') });
   });

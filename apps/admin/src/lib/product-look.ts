@@ -109,14 +109,14 @@ const cm = (v: unknown) => {
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
 
 /**
- * Drawing size in cm. Stretch film is a roll as tall as its width, about 2/5 as wide. A product
+ * Drawing size in cm. Stretch film is a roll as tall as its width, half as wide. A product
  * with no size (a dispenser, cable ties) is drawn at a nominal 40 cm and gets no numbers.
  */
 export function dimsFor(spec: SpecLike, kind: IconKind): Dims {
   const w = cm(spec.size_w_cm);
   const h = cm(spec.size_h_cm);
   const clamp = (n: number) => Math.min(FRAME_CM, n);
-  if (kind === 'film' && w) return { w: clamp(w) * 0.42, h: clamp(w), sized: true, label: fmt(w) };
+  if (kind === 'film' && w) return { w: clamp(w) * 0.5, h: clamp(w), sized: true, label: fmt(w) };
   if (w && h) return { w: clamp(w), h: clamp(h), sized: true, label: `${fmt(w)}×${fmt(h)}` };
   if (w) return { w: clamp(w), h: clamp(w), sized: true, label: fmt(w) };
   return { w: 40, h: 34, sized: false, label: null };

@@ -18,7 +18,7 @@
 .wh-fixture.is-sign {
   border-color: transparent;
   background: var(--color-focus);
-  color: #fff;
+  color: var(--color-on-accent);
 }
 .wh-fixture.is-active {
   border-color: var(--color-focus);
@@ -36,7 +36,7 @@
   padding: 3px 8px;
   border-radius: var(--radius-s);
   background: var(--color-danger, #a32d2d);
-  color: #fff;
+  color: var(--color-on-accent);
   font-size: 12px;
   font-weight: 500;
   white-space: nowrap;

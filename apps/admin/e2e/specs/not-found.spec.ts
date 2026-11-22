@@ -1,0 +1,68 @@
+import { expect, ID, test } from '../fixtures';
+
+test.describe('404 page (NF-1)', () => {
+  test('search on the 404 page finds items, documents, partners and screens', async ({ app, page }) => {
+    await app.goto('/nope');
+    await expect(app.heading()).toHaveText('הדף לא נמצא');
+    const box = page.getByRole('searchbox');
+    await box.fill('75x90');
+    const results = page.getByRole('list', { name: 'תוצאות חיפוש' }).getByRole('link');
+    await expect(results).toHaveCount(1);
+    await expect(results.first()).toContainText('מוצר');
+    await box.fill('RCT-000002');
+    await expect(results.first()).toContainText('קבלה');
+    await box.fill('שיבא');
+    await expect(results.filter({ hasText: 'לקוח' })).toContainText('מרכז רפואי שיבא');
+    await box.fill('ledger');
+    await expect(results.first()).toContainText('תנועות מלאי');
+    await results.first().click();
+    await expect(page).toHaveURL(/\/moves$/);
+  });
+
+  test('no match says so', async ({ app, page }) => {
+    await app.goto('/nope');
+    await page.getByRole('searchbox').fill('zzzzqq');
+    await expect(page.getByRole('list', { name: 'תוצאות חיפוש' })).toContainText('לא נמצא דבר עבור „zzzzqq”');
+  });
+
+  test('recent pages are listed, named, and the dead address is not one of them', async ({ app, page }) => {
+    await app.goto('/items');
+    await page.goto(`/items/${ID.bag7590}`);
+    await expect(app.heading()).toContainText('שקית אשפה 75×90');
+    await page.goto('/moves');
+    await expect(app.heading()).toHaveText('תנועות מלאי');
+    await page.goto('/nope/nothing');
+    const recent = page.getByRole('region', { name: 'עמודים אחרונים' }).getByRole('link');
+    await expect(recent).toHaveText([/תנועות מלאי/, /שקית אשפה 75×90.*מוצר/, /מוצרים/]);
+    expect(await page.evaluate(() => localStorage.getItem('pplus.recent.v1'))).not.toContain('/nope');
+    await recent.nth(1).click();
+    await expect(page).toHaveURL(new RegExp(`/items/${ID.bag7590}$`));
+  });
+
+  test('a dead link to a record names the record type and links to its list', async ({ app, page }) => {
+    await app.goto(`/items/${ID.bag7590}/nothing`);
+    await expect(app.heading()).toHaveText('המוצר לא נמצא');
+    await expect(page.locator('main')).toContainText('המוצר נמחק או לא קיים');
+    await page.getByRole('link', { name: 'לכל המוצרים' }).click();
+    await expect(page).toHaveURL(/\/items$/);
+
+    await app.goto('/customers/x/y');
+    await expect(app.heading()).toHaveText('הלקוח לא נמצא');
+    await expect(page.getByRole('link', { name: 'לכל הלקוחות' })).toBeVisible();
+  });
+
+  test('a record the API does not know (404) gets the same page, per record type', async ({ app, page }) => {
+    const missing = '01890000-0000-7000-8000-00000000dead';
+    const cases: [string, string, string][] = [
+      [`/items/${missing}`, 'המוצר לא נמצא', 'לכל המוצרים'],
+      [`/documents/${missing}`, 'המסמך לא נמצא', 'לרשימת הקבלות'],
+      [`/customers/${missing}`, 'הלקוח לא נמצא', 'לכל הלקוחות'],
+      [`/suppliers/${missing}`, 'הספק לא נמצא', 'לכל הספקים'],
+    ];
+    for (const [path, title, link] of cases) {
+      await app.goto(path);
+      await expect(app.heading(), path).toHaveText(title);
+      await expect(page.getByRole('link', { name: link })).toBeVisible();
+    }
+  });
+});

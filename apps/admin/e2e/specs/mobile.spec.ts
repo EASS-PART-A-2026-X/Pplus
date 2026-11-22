@@ -53,6 +53,86 @@ test.describe('mobile navigation', () => {
     await expect(page).toHaveURL(/\/shipments\/new$/);
   });
 
+  test.describe('items list on a phone (ITM-7)', () => {
+    test('"מוצר חדש" is a FAB and CSV sits in ⋯', async ({ app, page }) => {
+      await app.goto('/items');
+      await expect(app.rows()).toHaveCount(12);
+      await expect(page.getByRole('button', { name: 'מוצר חדש' })).toHaveCSS('position', 'fixed');
+      await expect(page.getByRole('button', { name: 'ייצוא CSV' })).toHaveCount(0);
+      await page.getByRole('button', { name: 'פעולות נוספות' }).click();
+      await expect(page.getByRole('menuitem', { name: 'ייצוא CSV' })).toBeVisible();
+      await page.keyboard.press('Escape');
+      await page.getByRole('button', { name: 'מוצר חדש' }).click();
+      await expect(page).toHaveURL(/\/items\/new$/);
+    });
+
+    test('"צריך להזמין" sits next to the search; the icon panel is not on the page', async ({ app, page }) => {
+      await app.goto('/items');
+      await expect(page.getByRole('button', { name: /^צריך להזמין/ })).toBeVisible();
+      await expect(page.getByRole('group', { name: 'קטגוריה', exact: true })).toHaveCount(0);
+    });
+
+    test('icon filters are in the "סינון" bottom sheet', async ({ app, page }) => {
+      await app.goto('/items');
+      await page.getByRole('button', { name: 'סינון', exact: true }).click();
+      const sheet = app.dialog('סינון');
+      await sheet.getByRole('group', { name: 'קטגוריה', exact: true }).getByRole('button', { name: /^שקיות גופיה \d/ }).click();
+      await expect(page).toHaveURL(/category=cat-vest/);
+      await page.keyboard.press('Escape');
+      await expect(sheet).toHaveCount(0);
+      await expect(app.rows()).toHaveCount(9);
+      await expect(page.getByRole('button', { name: 'סינון (1 פעיל)' })).toBeVisible();
+      await page.getByRole('button', { name: 'הסר סינון: קטגוריה: שקיות גופיה' }).click();
+      await expect(app.rows()).toHaveCount(12);
+    });
+
+    test('a row tap opens the item; there is no side preview', async ({ app, page }) => {
+      await app.goto('/items');
+      await app.rows().nth(1).getByText('נמוך').click();
+      await expect(page).toHaveURL(new RegExp(`/items/${ID.bag5060}$`));
+    });
+
+    test('the camera button in the search scans a barcode into the filter', async ({ app, page }) => {
+      await page.addInitScript(() => {
+        class FakeDetector {
+          async detect() {
+            return [{ rawValue: '7290000000024' }];
+          }
+        }
+        (window as unknown as { BarcodeDetector: unknown }).BarcodeDetector = FakeDetector;
+        Object.defineProperty(navigator, 'mediaDevices', {
+          configurable: true,
+          value: {
+            getUserMedia: async () => {
+              const c = document.createElement('canvas');
+              c.width = 64;
+              c.height = 48;
+              const ctx = c.getContext('2d')!;
+              ctx.fillStyle = '#888';
+              ctx.fillRect(0, 0, 64, 48);
+              const stream = c.captureStream(10);
+              setInterval(() => ctx.fillRect(0, 0, 64, 48), 100);
+              return stream;
+            },
+          },
+        });
+      });
+      await app.goto('/items');
+      await page.getByRole('button', { name: 'סריקת ברקוד במצלמה' }).click();
+      await expect(page.getByLabel('סינון מוצרים')).toHaveValue('7290000000024');
+      await expect(app.dialog('סריקת ברקוד')).toHaveCount(0);
+      await expect(app.rows()).toHaveCount(1);
+      await expect(app.rows().first()).toContainText('50×60');
+    });
+
+    test('without BarcodeDetector there is no camera button', async ({ app, page }) => {
+      await page.addInitScript(() => delete (window as { BarcodeDetector?: unknown }).BarcodeDetector);
+      await app.goto('/items');
+      await expect(app.rows()).toHaveCount(12);
+      await expect(page.getByRole('button', { name: 'סריקת ברקוד במצלמה' })).toHaveCount(0);
+    });
+  });
+
   test('document lines render as cards and the editor still posts', async ({ app, api, page }) => {
     await app.goto(`/receipts/new?items=${ID.bag7590}`);
     await page.getByRole('combobox', { name: /^ספק/ }).selectOption(ID.alfa);

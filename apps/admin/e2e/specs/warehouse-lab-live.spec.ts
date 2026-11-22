@@ -1,5 +1,8 @@
 import { expect, ID, test } from '../fixtures';
 
+// Labs are hidden behind a flag (WH-2); these specs exercise them.
+test.use({ labs: true });
+
 /*
  * Lab "live": a stock change while the map is open floats up from the item's slot and is
  * announced. BAG-75x90 sits in A-01-1-03 with 30 cartons (250 base units per carton).

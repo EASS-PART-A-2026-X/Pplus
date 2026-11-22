@@ -14,7 +14,8 @@ test.describe('warehouse map', () => {
     await app.sidebar().getByRole('link', { name: 'מפת המחסן' }).click();
     await expect(page).toHaveURL(/\/warehouse$/);
     await expect(app.heading()).toHaveText('מפת המחסן');
-    await expect(page.locator('main')).toContainText('זו הצעה ראשונית');
+    // Nothing saved yet: a one-time "build it in 3 steps" card, not a standing warning (WH-3).
+    await expect(page.getByRole('region', { name: 'בנה את המחסן שלך ב-3 צעדים' })).toBeVisible();
     await expect(page.locator('canvas.wh-canvas')).toBeVisible();
     await expect(page.locator('.wh-rack', { hasText: 'A-01' })).toBeVisible(); // a label three.js placed
     await expect(page.locator('main')).not.toContainText('WebGL');
@@ -59,7 +60,7 @@ test.describe('warehouse map', () => {
     await page.getByRole('combobox', { name: /איפה המוצר/ }).fill('bag-75');
     await page.getByRole('option').filter({ hasText: 'BAG-75x90-28-LD' }).click();
     await expect(page).toHaveURL(/item=/);
-    await expect(page.locator('.wh-stage').getByRole('status')).toContainText('1 תאים');
+    await expect(page.locator('.wh-stage').getByRole('status')).toContainText('תא אחד · ≈ 30');
     await page.reload();
     await expect(page.locator('.wh-stage').getByRole('status')).toContainText('שקית אשפה 75×90');
     await page.getByRole('button', { name: 'נקה סימון' }).click();
@@ -67,6 +68,7 @@ test.describe('warehouse map', () => {
   });
 
   test('edit: grow a rack, give a slot an item, save — and it is still there after a reload', async ({ app, page }) => {
+    await page.addInitScript(() => localStorage.setItem('pplus.labs', '1')); // lab "plan" (WH-2: labs are behind a flag)
     await app.goto('/warehouse');
     await page.getByRole('button', { name: 'ערוך פריסה' }).click();
     await panel(page).getByRole('button', { name: 'D-01', exact: true }).click();
@@ -75,7 +77,7 @@ test.describe('warehouse map', () => {
     await app.pickItem(panel(page).getByRole('button', { name: 'בחר מוצר לתא' }), 'BAG-100', 'BAG-100x120-40');
     await expect(panel(page)).toContainText('שקית אשפה 100×120');
     await page.getByRole('button', { name: 'שמור פריסה' }).click();
-    // Lab "plan" (on by default) sums up the edit before saving.
+    // Lab "plan" (on once labs are enabled) sums up the edit before saving.
     const summary = app.dialog('סיכום שינויים בפריסה');
     await expect(summary).toContainText('שונה גודל');
     await expect(summary).toContainText('שיבוצים שהשתנו');
@@ -84,7 +86,7 @@ test.describe('warehouse map', () => {
 
     await page.reload();
     await expect(app.heading()).toHaveText('מפת המחסן');
-    await expect(page.locator('main')).not.toContainText('זו הצעה ראשונית');
+    await expect(page.locator('main')).not.toContainText('בנה את המחסן שלך');
     await panel(page).getByRole('button', { name: 'D-01', exact: true }).click();
     await expect(panel(page).getByRole('button', { name: 'תא D-01-1-04: שמור למוצר, אין במלאי' })).toBeVisible();
   });
@@ -162,5 +164,43 @@ test.describe('warehouse map', () => {
     await expect(app.heading()).toHaveText('מפת המחסן');
     await expect(page.locator('canvas.wh-canvas')).toHaveCount(1);
     await expect(page.locator('.wh-rack', { hasText: 'A-01' })).toBeVisible();
+  });
+
+  test('choose several cells in a rack and fill them with one product, as one undo step', async ({ app, page }, info) => {
+    await app.goto('/warehouse');
+    await panel(page).getByRole('button', { name: 'B-03', exact: true }).click();
+    const cell = (level: number, bay: number) =>
+      panel(page).getByRole('button', { name: new RegExp(`^תא B-03-${level}-0${bay}:`) });
+    const mid = async (level: number, bay: number) => {
+      const b = (await cell(level, bay).boundingBox())!;
+      return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+    };
+    const chosen = [[3, 2], [3, 3], [3, 4], [2, 2]] as const;
+    const before = await Promise.all(chosen.map(([l, bay]) => cell(l, bay).getAttribute('aria-label')));
+    // Drag across three cells of one level: the rectangle between them is chosen.
+    const a = await mid(3, 2);
+    const b = await mid(3, 4);
+    await page.mouse.move(a.x, a.y);
+    await page.mouse.down();
+    await page.mouse.move(b.x, b.y, { steps: 6 });
+    await page.mouse.up();
+    const bar = panel(page).getByRole('group', { name: 'התאים שנבחרו' });
+    await expect(bar).toContainText('3 תאים נבחרו');
+    // Shift+click adds one more cell, from another level.
+    await page.keyboard.down('Shift');
+    await cell(2, 2).click();
+    await page.keyboard.up('Shift');
+    await expect(bar).toContainText('4 תאים נבחרו');
+    await page.screenshot({ path: info.outputPath('cells-picked.png') });
+
+    // Filling from the map view enters edit mode and applies it as a single edit.
+    await app.pickItem(bar.getByRole('button', { name: 'בחר מוצר למילוי התאים' }), 'BAG-100', 'BAG-100x120-40');
+    await expect(app.toast('שובץ ב-4 תאים')).toBeVisible();
+    for (const [l, bay] of chosen) await expect(cell(l, bay)).toHaveAccessibleName(/שמור למוצר, אין במלאי/);
+    await expect(bar).toHaveCount(0);
+    // One Ctrl+Z puts every cell back as it was.
+    await page.locator('.wh-stage').focus();
+    await page.keyboard.press('Control+z');
+    for (const [k, [l, bay]] of chosen.entries()) await expect(cell(l, bay)).toHaveAccessibleName(before[k]!);
   });
 });

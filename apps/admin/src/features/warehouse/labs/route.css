@@ -9,7 +9,7 @@
   border: 2px solid #fff;
   border-radius: 999px;
   background: var(--color-focus);
-  color: #fff;
+  color: var(--color-on-accent);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 700;
@@ -31,7 +31,7 @@
   height: 24px;
   border-radius: 999px;
   background: var(--color-focus);
-  color: #fff;
+  color: var(--color-on-accent);
   font-size: 12px;
   font-weight: 700;
 }

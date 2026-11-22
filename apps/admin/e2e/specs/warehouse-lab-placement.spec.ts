@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 
+// Labs are hidden behind a flag (WH-2); these specs exercise them.
+test.use({ labs: true });
+
 /*
  * Lab "placement": magnet, guide lines and aisle bands while dragging a rack. The drawing itself
  * is WebGL; these tests check the lab attaches cleanly, keeps the keyboard path working, and that

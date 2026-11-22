@@ -13,6 +13,14 @@ import { shortName } from './explain';
 type SummaryLine = { key: string; item_id: string | null; qty: string; uom_code: string; sign: 1 | -1 };
 type Effect = { negative: boolean; itemId: string | null; before: number; after: number; reorder: number; unit: string };
 
+/** What a line does to its item against the reorder point; shared by this panel and the post dialog (EDT-5). */
+export function crossing(eff: Pick<Effect, 'negative' | 'before' | 'after' | 'reorder'>): 'negative' | 'down' | 'up' | null {
+  if (eff.negative) return 'negative';
+  if (eff.reorder > 0 && eff.before >= eff.reorder && eff.after < eff.reorder) return 'down';
+  if (eff.before < eff.reorder && eff.after >= eff.reorder) return 'up';
+  return null;
+}
+
 /**
  * Desktop side panel for a document (xl+). While editing it answers "what will posting do?":
  * totals per unit, each item's balance before → after against its reorder point, and what is
@@ -112,8 +120,9 @@ export function DocSummary({
             <ul className="space-y-4">
               {impacts.map(({ line, eff }) => {
                 const it = allItems.find((i) => i.id === eff.itemId);
-                const crossesDown = eff.before >= eff.reorder && eff.after < eff.reorder && eff.reorder > 0;
-                const crossesUp = eff.before < eff.reorder && eff.after >= eff.reorder;
+                const cross = crossing(eff);
+                const crossesDown = cross === 'down';
+                const crossesUp = cross === 'up';
                 return (
                   <li key={line.key}>
                     <div className="truncate text-[13.5px] font-medium">{it ? <BidiText text={shortName(it.name_he)} /> : ''}</div>
@@ -185,7 +194,7 @@ export function DocSummary({
   );
 }
 
-const round = (v: number) => Math.round(v * 10) / 10;
+export const round = (v: number) => Math.round(v * 10) / 10;
 
 function Block({ title, children }: { title: string; children: ReactNode }) {
   return (

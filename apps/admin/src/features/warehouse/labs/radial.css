@@ -42,7 +42,7 @@
   padding: 3px 8px;
   border-radius: 999px;
   background: var(--color-ink);
-  color: #fff;
+  color: var(--color-on-accent);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 600;
@@ -80,7 +80,7 @@
 .rd-item:focus {
   border-color: var(--color-bag);
   background: var(--color-bag);
-  color: #fff;
+  color: var(--color-on-accent);
   outline: none;
 }
 .rd-item.is-danger:hover,
@@ -102,7 +102,7 @@
   padding: 2px 7px;
   border-radius: var(--radius-s);
   background: var(--color-ink);
-  color: #fff;
+  color: var(--color-on-accent);
   font-family: var(--font-sans);
   font-size: 12px;
   font-weight: 500;

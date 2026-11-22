@@ -1,4 +1,4 @@
-import { Eraser, GripVertical, Paintbrush, Search, Sparkles, X } from 'lucide-react';
+import { Crosshair, Eraser, GripVertical, MousePointerClick, PackagePlus, Paintbrush, Search, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { toast } from 'sonner';
 import * as THREE from 'three';
@@ -551,7 +551,15 @@ export function useBrush(ctx: LabCtx): LabOutput {
   return {
     onKey,
     overlay,
-    overviewCard: <PlaceCard unplaced={unplaced} items={items} active={itemId} onArm={arm} onShow={ctx.setHighlight} />,
+    panelTab: {
+      id: 'place',
+      label: 'שיבוץ',
+      icon: PackagePlus,
+      badge: unplaced.length,
+      tone: 'signal',
+      modes: ['edit'],
+      content: <PlaceCard unplaced={unplaced} items={items} active={itemId} onArm={arm} onShow={ctx.setHighlight} />,
+    },
   };
 }
 
@@ -583,11 +591,23 @@ function PlaceCard({
 
   return (
     <section aria-labelledby="wh-brush-place" className="rounded-m border border-line bg-paper">
-      <h2 id="wh-brush-place" className="flex items-center gap-2 px-4 pt-3 pb-1 text-title-s font-semibold">
-        <Paintbrush className="size-4 text-ink-2" aria-hidden />
+      <h2 id="wh-brush-place" className="flex min-h-11 items-center gap-2 px-3 pt-2 text-[14px] font-semibold">
+        <span className="wh-ico-chip" aria-hidden>
+          <PackagePlus className="size-4" />
+        </span>
         מוצרים לשיבוץ
       </h2>
-      <p className="px-4 text-[13px] text-ink-2">גררו מוצר אל תא במפה, או בחרו "מברשת" וצבעו תאים.</p>
+      {/* How to place, in two icons: drag a row onto a cell, or paint cells with the brush. */}
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 text-[12.5px] text-ink-2">
+        <span className="inline-flex items-center gap-1">
+          <MousePointerClick className="size-3.5" aria-hidden />
+          גררו לתא
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <Paintbrush className="size-3.5" aria-hidden />
+          או צבעו במברשת
+        </span>
+      </p>
       <div className="relative px-4 pt-2 pb-2">
         <Search className="pointer-events-none absolute start-7 top-1/2 size-4 translate-y-[-25%] text-ink-3" aria-hidden />
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="חיפוש כל מוצר לפי שם או מק״ט" aria-label="חיפוש מוצר לשיבוץ" className="ps-9" />
@@ -616,12 +636,18 @@ function PlaceCard({
                   {i.onHand > 0 ? <> · {fmtQty(i.onHand, i.unit, true)}</> : ' · אין במלאי'}
                 </div>
               </div>
-              <Button size="s" variant="quiet" aria-label={`הצג במפה: ${i.name}`} onClick={() => onShow(i.id)}>
-                הצג
-              </Button>
-              <Button size="s" aria-label={`מברשת: ${i.name}`} icon={<Paintbrush className="size-3.5" aria-hidden />} onClick={() => onArm(i.id)}>
-                מברשת
-              </Button>
+              <IconButton size="s" label={`הצג במפה: ${i.name}`} onClick={() => onShow(i.id)}>
+                <Crosshair className="size-4" />
+              </IconButton>
+              <IconButton
+                size="s"
+                label={`מברשת: ${i.name}`}
+                aria-pressed={active === i.id}
+                className={cx('border border-control', active === i.id && 'border-ink bg-ink text-on-accent hover:bg-ink hover:text-on-accent')}
+                onClick={() => onArm(i.id)}
+              >
+                <Paintbrush className="size-4" />
+              </IconButton>
             </li>
           ))}
         </ul>

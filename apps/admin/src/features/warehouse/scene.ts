@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { getTheme, onThemeChange, type Theme } from '@/lib/theme';
 import type { Pack } from './looks';
 import {
   BAY_W,
@@ -134,6 +135,12 @@ const C = {
   bag: 0x0f6e56,
   ok: 0x0f6e56,
   bad: 0xa32d2d,
+};
+
+/** The floor, walls and sky follow the app's colour theme (G-9); the steel and the goods do not. */
+const THEMED: Record<Theme, { bg: number; ground: number; slab: number; gridMinor: number; gridMajor: number; wall: number; sky: number; skyGround: number; hemi: number; sun: number }> = {
+  light: { bg: 0xeef2f1, ground: 0xe3e9e6, slab: 0xf7f9f8, gridMinor: 0xe1e7e4, gridMajor: 0xc9d3cf, wall: 0xd3dcd8, sky: 0xffffff, skyGround: 0xd8e0dc, hemi: 1.6, sun: 1.9 },
+  dark: { bg: 0x11181c, ground: 0x151d22, slab: 0x1f292f, gridMinor: 0x29343a, gridMajor: 0x3a474e, wall: 0x33414a, sky: 0xc4d0d4, skyGround: 0x1a2228, hemi: 1.15, sun: 1.5 },
 };
 
 const FILL_RAMP = ['#E3F1EC', '#A9D8C6', '#5FB597', '#24876A', '#0F6E56'].map((h) => new THREE.Color(h));
@@ -296,6 +303,7 @@ export class WarehouseScene {
   private hoverPending = false;
   private lastHoverKey = '';
   private resizeObs: ResizeObserver;
+  private offTheme: () => void = () => {};
   private reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(
@@ -337,6 +345,8 @@ export class WarehouseScene {
     this.scene.fog = new THREE.Fog(C.bg, 90, 170);
     this.scene.add(this.world, this.racksGroup);
     this.addLights();
+    this.setTheme(getTheme());
+    this.offTheme = onThemeChange((t) => this.setTheme(t));
 
     this.hoverBox = new THREE.Mesh(
       this.geo.unit,
@@ -518,9 +528,12 @@ export class WarehouseScene {
     const combined = !!this.layout.sites;
     // In 3D the framing is tight (the near floor runs off the bottom edge) so racks and their contents
     // read large; from above the whole floor, walls included, stays clear of the search and switches.
-    const fit = combined ? 1.08 : this.view === 'top' ? 1.05 : 0.94;
+    // A portrait screen (a phone) is framed by the floor's width, and the near edge of a 3D floor is
+    // wider on screen than its middle: a little margin, and less sideways skew, keep both walls in.
+    const portrait = aspect < 1;
+    const fit = combined ? 1.08 : this.view === 'top' || portrait ? 1.08 : 0.94;
     const span = (Math.max(w / aspect, d) * fit) / frac;
-    const skew = (combined ? Math.min(w, 40) : w) * 0.24;
+    const skew = (combined ? Math.min(w, 40) : w) * 0.24 * Math.min(1, aspect);
     // In edit mode the build bar covers the bottom of the stage: frame a little wider and look a
     // little further forward, so the front wall and its docks stay above the bar.
     const k = this.editing ? 1.12 : 1;
@@ -537,7 +550,36 @@ export class WarehouseScene {
   /** True while the camera shows the whole floor as `home()` framed it (cleared by orbit/pan/zoom). */
   private atHome = false;
 
-  focusSlot(ref: SlotRef) {
+  /**
+   * Shifts a camera pose so its target shows `liftPx` above the centre of the uncovered view, keeping
+   * the distance and angle (a phone's half-open details sheet covers more than the camera's insets).
+   */
+  private lifted(pos: THREE.Vector3, target: THREE.Vector3, liftPx: number): [THREE.Vector3, THREE.Vector3] {
+    if (!liftPx) return [pos, target];
+    const fh = this.host.clientHeight + Math.abs(this.insets.top - this.insets.bottom);
+    if (!fh) return [pos, target];
+    const perPx = (2 * pos.distanceTo(target) * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / fh;
+    const dir = target.clone().sub(pos).normalize();
+    const right = dir.clone().cross(this.camera.up).normalize();
+    const shift = right.cross(dir).normalize().multiplyScalar(-liftPx * perPx);
+    return [pos.clone().add(shift), target.clone().add(shift)];
+  }
+
+  /** Pans (no zoom, no turn) so the selection sits in the middle of the view, `liftPx` above it. */
+  centerOn(sel: Selection, liftPx = 0) {
+    let c: THREE.Vector3 | null = null;
+    if (sel?.kind === 'slot') c = this.slotCenter(sel.ref) ?? null;
+    else if (sel?.kind === 'rack') {
+      const r = this.rack(sel.id);
+      if (r) c = new THREE.Vector3(r.x, 0, r.z);
+    }
+    if (!c) return;
+    const off = this.camera.position.clone().sub(this.controls.target);
+    const [pos, target] = this.lifted(c.clone().add(off), c, liftPx);
+    this.flyTo(pos, target, true, 420);
+  }
+
+  focusSlot(ref: SlotRef, liftPx = 0) {
     const c = this.slotCenter(ref);
     if (!c) return;
     const rack = this.rack(ref.rackId)!;
@@ -549,10 +591,10 @@ export class WarehouseScene {
         ? new THREE.Vector3(c.x, 22, c.z + 0.01)
         : // Above the rack tops and a little to the side, so the neighbouring row never fills the view.
           new THREE.Vector3(c.x, 0, c.z).add(dir.multiplyScalar(9)).add(new THREE.Vector3(rack.rot === 0 ? -4 : 0, 16, rack.rot === 0 ? 0 : -4));
-    this.flyTo(pos, c, true);
+    this.flyTo(...this.lifted(pos, c, liftPx), true);
   }
 
-  focusRack(id: string) {
+  focusRack(id: string, liftPx = 0) {
     const r = this.rack(id);
     if (!r) return;
     const target = new THREE.Vector3(r.x, (r.levels * LEVEL_H) / 2, r.z);
@@ -563,7 +605,7 @@ export class WarehouseScene {
         : r.rot === 0
           ? new THREE.Vector3(r.x - len * 0.35, 7 + r.levels, r.z + len * 0.95 + 4)
           : new THREE.Vector3(r.x + len * 0.95 + 4, 7 + r.levels, r.z + len * 0.35);
-    this.flyTo(pos, target, true);
+    this.flyTo(...this.lifted(pos, target, liftPx), true);
   }
 
   focusZone(id: string) {
@@ -598,7 +640,28 @@ export class WarehouseScene {
     this.flyTo(pos, target, true, 280);
   }
 
+  /** Repaints the floor, walls, sky and light for the light or dark theme. */
+  setTheme(t: Theme) {
+    const p = THEMED[t];
+    const changed = C.bg !== p.bg;
+    Object.assign(C, { bg: p.bg, ground: p.ground, slab: p.slab, gridMinor: p.gridMinor, gridMajor: p.gridMajor, wall: p.wall });
+    (this.scene.background as THREE.Color).set(p.bg);
+    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set(p.bg);
+    for (const o of this.scene.children) {
+      if (o instanceof THREE.HemisphereLight) {
+        o.color.set(p.sky);
+        o.groundColor.set(p.skyGround);
+        o.intensity = p.hemi;
+      } else if (o instanceof THREE.DirectionalLight) o.intensity = p.sun;
+    }
+    if (changed && this.layout) {
+      this.buildFloor(this.layout);
+      this.applySelection();
+    }
+  }
+
   dispose() {
+    this.offTheme();
     cancelAnimationFrame(this.raf);
     for (const e of this.exts) e.dispose?.();
     this.exts = [];

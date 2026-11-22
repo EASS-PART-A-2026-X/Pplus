@@ -158,6 +158,7 @@ test.describe('build: products to place', () => {
     await app.goto('/warehouse');
     await page.getByRole('radio', { name: 'מבט־על' }).click();
     await page.getByRole('button', { name: 'ערוך פריסה' }).click();
+    await panel(page).getByRole('tab', { name: 'שיבוץ' }).click();
     const card = panel(page).getByRole('region', { name: 'מוצרים לשיבוץ' });
     await expect(card).toBeVisible();
     const row = card.getByRole('listitem', { name: /שקית אשפה 50×60/ });
@@ -172,6 +173,7 @@ test.describe('build: products to place', () => {
     await page.screenshot({ path: info.outputPath('brush-drop.png') });
     await expect(row).toHaveCount(0); // placed now
 
+    await panel(page).getByRole('tab', { name: 'מדפים' }).click();
     await panel(page).getByRole('button', { name: 'D-01', exact: true }).click();
     await expect(slot(page, '01', 'פנוי')).toBeVisible();
     await expect(panel(page).getByRole('button', { name: /^תא D-01-1-0[23]: ≈ 40$/ })).toHaveCount(1);
@@ -182,6 +184,7 @@ test.describe('build: products to place', () => {
   test('keyboard alternative: a row arms the brush; search finds any product; "הצג" marks it', async ({ app, page }) => {
     await app.goto('/warehouse');
     await page.getByRole('button', { name: 'ערוך פריסה' }).click();
+    await panel(page).getByRole('tab', { name: 'שיבוץ' }).click();
     const card = panel(page).getByRole('region', { name: 'מוצרים לשיבוץ' });
     await card.getByRole('textbox', { name: 'חיפוש מוצר לשיבוץ' }).fill('BAG-100');
     const arm = card.getByRole('button', { name: 'מברשת: שקית אשפה 100×120 ס״מ, 40 מיקרון' });

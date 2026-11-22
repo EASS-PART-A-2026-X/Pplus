@@ -41,7 +41,7 @@ export function SiteBar({
   const tab = (on: boolean) =>
     cx(
       'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-s px-3 text-[14px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50',
-      on ? 'bg-ink text-white' : 'text-ink-2 hover:bg-mist hover:text-ink',
+      on ? 'bg-ink text-on-accent' : 'text-ink-2 hover:bg-mist hover:text-ink',
     );
   return (
     <nav aria-label="מחסנים" className="mb-3 flex flex-wrap items-center gap-2">

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" style="color:var(--bag-color,#8a8f98)" fill="none" stroke-linejoin="round" stroke-linecap="round"><title>שקית שרוך</title><ellipse cx="32" cy="59" rx="20" ry="2.2" fill="#000" opacity=".12"/>
+<path d="M15 20 Q32 22.5 49 20 L51 53 Q51 56.5 47.5 56.5 L16.5 56.5 Q13 56.5 13 53 Z" fill="currentColor"/>
+<path d="M15 20 Q32 22.5 49 20 L49.4 27 Q32 29.5 14.6 27 Z" fill="#000" opacity=".16"/>
+<path d="M14.6 27 Q32 29.5 49.4 27" stroke="#000" stroke-opacity=".3" stroke-width="1" stroke-dasharray="1.6 1.6"/>
+<path d="M18 31 Q19 43 17.5 53 L21 53 Q22.5 42 21.5 31 Z" fill="#fff" opacity=".28"/>
+<path d="M27 29 q1.5 6 0 11 M38 29 q-1.5 6 0 11" stroke="#000" stroke-opacity=".28" stroke-width="1.2"/>
+<path d="M15 20 Q32 22.5 49 20 L51 53 Q51 56.5 47.5 56.5 L16.5 56.5 Q13 56.5 13 53 Z" stroke="#000" stroke-opacity=".5" stroke-width="1.5"/>
+<path d="M14 53 H50" stroke="#000" stroke-opacity=".28" stroke-width="1.2" stroke-dasharray="2 1.6"/>
+<!-- the drawstring: two pulled loops coming out of a centre notch -->
+<g stroke-width="3.4" stroke="#000" stroke-opacity=".5">
+  <path d="M30.5 22 C27 14 21 9 24.5 6.5 C28 4 30.5 12 31.5 21.5"/>
+  <path d="M33.5 22 C37 14 43 9 39.5 6.5 C36 4 33.5 12 32.5 21.5"/>
+</g>
+<g stroke-width="1.8" stroke="currentColor">
+  <path d="M30.5 22 C27 14 21 9 24.5 6.5 C28 4 30.5 12 31.5 21.5"/>
+  <path d="M33.5 22 C37 14 43 9 39.5 6.5 C36 4 33.5 12 32.5 21.5"/>
+</g>
+<g stroke-width=".9" stroke="#fff" stroke-opacity=".5">
+  <path d="M30.5 22 C27 14 21 9 24.5 6.5"/>
+  <path d="M33.5 22 C37 14 43 9 39.5 6.5"/>
+</g>
+<ellipse cx="32" cy="22.3" rx="3.2" ry="1.6" fill="#000" opacity=".45"/></svg>

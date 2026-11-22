@@ -13,7 +13,7 @@ export function BidiText({ text }: { text: string }) {
     <>
       {parts.map((p, i) =>
         i % 2 === 1 ? (
-          <span key={i} dir="ltr" className="tnum" style={{ unicodeBidi: 'isolate' }}>
+          <span key={i} dir="ltr" className="tnum" style={{ unicodeBidi: 'isolate', whiteSpace: 'nowrap' }}>
             {/^\d/.test(p) ? p.replace(/\s*[xX×]\s*/, '×') : p}
           </span>
         ) : (

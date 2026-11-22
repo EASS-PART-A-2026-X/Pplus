@@ -53,13 +53,16 @@
 }
 .bb-tool[aria-pressed='true'] {
   background: var(--color-ink);
-  color: #fff;
+  color: var(--color-on-accent);
 }
 
 .bb-tab {
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   height: 36px;
-  padding-inline: 12px;
+  padding-inline: 10px 12px;
   border-radius: var(--radius-s);
   color: var(--color-ink-2);
   font-size: 14px;
@@ -72,6 +75,10 @@
 .bb-tab:hover {
   background: var(--color-mist);
   color: var(--color-ink);
+}
+.bb-tab[aria-pressed='true'] {
+  background: var(--color-ink);
+  color: var(--color-on-accent);
 }
 .bb-tab[aria-expanded='true'] {
   background: var(--color-mist);
@@ -311,5 +318,15 @@
   .bb-tray,
   .bb-chip-in.is-shake {
     animation: none;
+  }
+}
+
+/* A narrow stage keeps the category icons and drops their words (still their names and tooltips). */
+@container (max-width: 560px) {
+  .bb-tab {
+    padding-inline: 9px;
+  }
+  .bb-tab-label {
+    display: none;
   }
 }
