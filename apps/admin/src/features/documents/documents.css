@@ -1,0 +1,152 @@
+/* Document screens (src/features/documents). */
+
+/* A scanned line flashes once (EDT-1). */
+@keyframes doc-line-flash {
+  from {
+    background-color: var(--color-bag-tint);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+.doc-line-flash {
+  animation: doc-line-flash 1.2s ease-out;
+}
+
+/* ── Print (EDT-7): only the sheet, on A4 ─────────────────────────────── */
+.doc-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 14mm 12mm 16mm;
+  }
+  body:has(> .doc-sheet) > :not(.doc-sheet) {
+    display: none !important;
+  }
+  body:has(> .doc-sheet) {
+    background: #fff !important;
+  }
+  .doc-sheet {
+    display: block;
+    color: #111;
+    font-size: 11pt;
+    line-height: 1.45;
+  }
+  .doc-sheet-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 24px;
+    border-bottom: 2px solid #111;
+    padding-bottom: 10px;
+    margin-bottom: 14px;
+  }
+  .doc-sheet-business {
+    font-size: 10pt;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    color: #444;
+  }
+  .doc-sheet-brand {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .doc-sheet-logo {
+    max-height: 18mm;
+    max-width: 40mm;
+    object-fit: contain;
+  }
+  .doc-sheet-business-meta {
+    font-size: 9pt;
+    color: #555;
+  }
+  .doc-sheet h1 {
+    font-size: 18pt;
+    font-weight: 700;
+    margin: 2px 0 0;
+  }
+  .doc-sheet-status {
+    display: inline-block;
+    margin-top: 4px;
+    border: 1px solid #111;
+    padding: 0 6px;
+    font-size: 9pt;
+  }
+  .doc-sheet-head dl {
+    display: grid;
+    grid-template-columns: auto auto;
+    gap: 2px 12px;
+    margin: 0;
+    font-size: 10pt;
+  }
+  .doc-sheet-head dt {
+    color: #555;
+  }
+  .doc-sheet-head dd {
+    margin: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .doc-sheet-party {
+    margin-bottom: 14px;
+  }
+  .doc-sheet-label {
+    font-size: 9pt;
+    color: #555;
+  }
+  .doc-sheet-name {
+    font-size: 12pt;
+    font-weight: 600;
+  }
+  .doc-sheet-lines {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .doc-sheet-lines th,
+  .doc-sheet-lines td {
+    border-bottom: 1px solid #bbb;
+    padding: 5px 6px;
+    text-align: start;
+    vertical-align: top;
+  }
+  .doc-sheet-lines th {
+    border-bottom: 1.5px solid #111;
+    font-size: 9.5pt;
+    font-weight: 600;
+  }
+  .doc-sheet-lines .num {
+    text-align: end;
+    font-variant-numeric: tabular-nums;
+  }
+  .doc-sheet-lines tr {
+    break-inside: avoid;
+  }
+  .doc-sheet-note {
+    font-size: 9pt;
+    color: #555;
+  }
+  .doc-sheet-notes {
+    margin-top: 12px;
+  }
+  .doc-sheet-sign {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 24px;
+    margin-top: 40px;
+    break-inside: avoid;
+  }
+  .doc-sheet-sign div {
+    border-top: 1px solid #111;
+    padding-top: 4px;
+    font-size: 9.5pt;
+    color: #444;
+  }
+  .doc-sheet-foot {
+    margin-top: 18px;
+    font-size: 8.5pt;
+    color: #777;
+  }
+}
