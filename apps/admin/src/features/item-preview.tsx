@@ -20,7 +20,7 @@ const DAYS = 60;
  * leaving the list (02 §1, Owner A's two-click rule).
  */
 export function ItemPreview({ id, onClose }: { id: string; onClose: () => void }) {
-  const { data: item } = useItem(id);
+  const { data: item, error } = useItem(id);
   const { data: moves } = useRecentMoves(DAYS, id);
   const look = useLookups();
   const docIndex = useDocIndex();
@@ -45,6 +45,17 @@ export function ItemPreview({ id, onClose }: { id: string; onClose: () => void }
     return shipped / 30 / f;
   }, [moves, look, f]);
 
+  if (!item && error)
+    return (
+      <div className="flex items-start justify-between gap-3 p-5">
+        <p className="text-[14px] text-ink-2" role="alert">
+          המוצר לא נמצא. ייתכן שהושבת.
+        </p>
+        <IconButton label="סגור תצוגה מקדימה" size="s" onClick={onClose} className="-me-1.5">
+          <X className="size-4" />
+        </IconButton>
+      </div>
+    );
   if (!item)
     return (
       <div className="space-y-4 p-5">

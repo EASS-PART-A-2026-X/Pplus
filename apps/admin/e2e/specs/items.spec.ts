@@ -1,6 +1,9 @@
 import { expect, ID, problem, test, type App } from '../fixtures';
 
-const firstName = (app: App) => app.page.locator('table tbody tr').first().locator('td').first();
+/** The name cell: the first column after the selection checkbox. */
+const firstName = (app: App) => app.page.locator('table tbody tr').first().locator('td').nth(1);
+const preview = (app: App) => app.page.getByRole('article', { name: 'תצוגה מקדימה של המוצר' });
+const row = (app: App, text: string) => app.rows().filter({ hasText: text }).first();
 
 test.describe('items list', () => {
   test('header counts items and low stock', async ({ app, page }) => {
@@ -9,14 +12,15 @@ test.describe('items list', () => {
     await expect(app.rows()).toHaveCount(12);
   });
 
-  test('default order: out of stock, then low, then the rest', async ({ app }) => {
+  test('default order: out of stock, then low, then the rest; a healthy row has no status (ITM-2)', async ({ app, page }) => {
     await app.goto('/items');
     const rows = app.rows();
     await expect(rows.nth(0)).toContainText('שקית אשפה 100×120');
     await expect(rows.nth(0)).toContainText('אזל');
     await expect(rows.nth(1)).toContainText('שקית אשפה 50×60');
     await expect(rows.nth(1)).toContainText('נמוך');
-    await expect(rows.nth(2)).toContainText('תקין');
+    await expect(rows.nth(2)).not.toContainText(/תקין|אזל|נמוך/);
+    await expect(page.getByRole('columnheader', { name: 'מצב' })).toBeVisible();
   });
 
   test.describe('filters', () => {
@@ -45,6 +49,14 @@ test.describe('items list', () => {
       await expect(app.rows()).toHaveCount(12);
     });
 
+    test('no match offers to create an item with that name', async ({ app, page }) => {
+      await app.goto('/items');
+      await page.getByLabel('סינון מוצרים').fill('שקית חדשה');
+      await page.getByRole('button', { name: 'צור מוצר בשם „שקית חדשה”' }).click();
+      await expect(page).toHaveURL(/\/items\/new\?name=/);
+      await expect(page.getByLabel(/^שם המוצר/)).toHaveValue('שקית חדשה');
+    });
+
     const chips: [string, string, number][] = [
       ['מתחת לנקודת הזמנה', 'filter=low', 2],
       ['מפורסם באתר', 'filter=published', 1],
@@ -68,26 +80,64 @@ test.describe('items list', () => {
       await expect(page.getByRole('button', { name: /^מתחת לנקודת הזמנה/ })).toContainText('2');
     });
 
-    test('category select filters and is reflected in the URL', async ({ app, page }) => {
+    test('categories are chips in the same filter bar (ITM-3)', async ({ app, page }) => {
       await app.goto('/items');
-      const cat = page.getByRole('combobox', { name: 'קטגוריה' });
-      await expect(cat.locator('option')).toHaveText(['כל הקטגוריות', 'שקיות אשפה', 'שקיות גופיה']);
-      await cat.selectOption({ label: 'שקיות גופיה' });
+      await expect(page.getByRole('combobox', { name: 'קטגוריה' })).toHaveCount(0);
+      const group = page.getByRole('group', { name: 'סינון מהיר' });
+      await group.getByRole('button', { name: 'שקיות גופיה' }).click();
       await expect(page).toHaveURL(/category=cat-vest/);
       await expect(app.rows()).toHaveCount(9);
-      await cat.selectOption({ label: 'כל הקטגוריות' });
-      await expect(page).toHaveURL(/\/items$/);
-      await expect(app.rows()).toHaveCount(12);
+      await expect(group.getByRole('button', { name: 'שקיות גופיה' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('button', { name: 'הסר סינון: קטגוריה: שקיות גופיה' })).toBeVisible();
+      // Combines with a status chip.
+      await group.getByRole('button', { name: /^מתחת לנקודת הזמנה/ }).click();
+      await expect(app.rows()).toHaveCount(0);
+      await page.getByRole('button', { name: 'הסר סינון: קטגוריה: שקיות גופיה' }).click();
+      await expect(page).toHaveURL(/\/items\?filter=low$/);
+      await expect(app.rows()).toHaveCount(2);
+    });
+
+    test('search, chips and sort survive a reload', async ({ app, page }) => {
+      await app.goto('/items');
+      await page.getByRole('group', { name: 'סינון מהיר' }).getByRole('button', { name: 'שקיות אשפה' }).click();
+      await page.getByLabel('סינון מוצרים').fill('שקית');
+      await expect(page).toHaveURL(/q=/);
+      await page.getByRole('columnheader', { name: 'מוצר' }).getByRole('button').click();
+      await expect(page).toHaveURL(/sort=name/);
+      await page.reload();
+      await expect(page.getByLabel('סינון מוצרים')).toHaveValue('שקית');
+      await expect(page.getByRole('group', { name: 'סינון מהיר' }).getByRole('button', { name: 'שקיות אשפה' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('columnheader', { name: 'מוצר' })).toHaveAttribute('aria-sort', 'ascending');
+      await expect(app.rows()).toHaveCount(3);
+      await expect(firstName(app)).toContainText('שקית אשפה 50×60');
     });
   });
 
   test.describe('sorting', () => {
+    test('two URL updates in the same moment both land (a filter chip and a sort click)', async ({ app, page }) => {
+      await app.goto('/items');
+      await expect(app.rows()).toHaveCount(12);
+      // Both clicks run before React re-renders: the second update must start from the first one's URL.
+      await page.evaluate(() => {
+        const chip = [...document.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="סינון מהיר"] button')].find((b) =>
+          b.textContent?.includes('מתחת לנקודת הזמנה'),
+        )!;
+        const th = [...document.querySelectorAll('th')].find((h) => h.textContent?.trim().startsWith('מוצר'))!;
+        chip.click();
+        th.querySelector('button')!.click();
+      });
+      await expect(page).toHaveURL(/filter=low/);
+      await expect(page).toHaveURL(/sort=name/);
+    });
+
     test('product name: ascending, then descending', async ({ app, page }) => {
       await app.goto('/items');
       const th = page.getByRole('columnheader', { name: 'מוצר' });
       await th.getByRole('button').click();
       await expect(th).toHaveAttribute('aria-sort', 'ascending');
-      await expect(firstName(app)).toContainText('שקית אשפה 100×120');
+      // Numbers inside names compare as numbers: 50×60 before 75×90 before 100×120.
+      await expect(firstName(app)).toContainText('שקית אשפה 50×60');
+      await expect(app.rows().nth(2)).toContainText('שקית אשפה 100×120');
       await th.getByRole('button').click();
       await expect(th).toHaveAttribute('aria-sort', 'descending');
       await expect(firstName(app)).toContainText('שקית גופיה מספר 9');
@@ -96,6 +146,12 @@ test.describe('items list', () => {
     for (const col of ['במלאי', 'זמין'] as const) {
       test(`"${col}" ascending puts the empty item first`, async ({ app, page }) => {
         await app.goto('/items');
+        if (col === 'במלאי') {
+          // Off by default (ITM-2): turned on from the column picker.
+          await page.getByRole('button', { name: 'עמודות' }).click();
+          await page.getByRole('checkbox', { name: 'במלאי' }).check();
+          await page.keyboard.press('Escape');
+        }
         const th = page.getByRole('columnheader', { name: col, exact: true });
         await th.getByRole('button').click();
         await expect(th).toHaveAttribute('aria-sort', 'ascending');
@@ -125,10 +181,45 @@ test.describe('items list', () => {
     });
   });
 
-  test('CSV export downloads every row with a BOM', async ({ app, page }) => {
+  test.describe('columns (ITM-2)', () => {
+    test('"במלאי" is hidden; "זמין" says "מתוך" only when stock is reserved', async ({ app, api, page }) => {
+      api.db.items.find((i) => i.id === ID.bag7590)!.reserved = 2500;
+      await app.goto('/items');
+      await expect(page.getByRole('columnheader', { name: 'במלאי', exact: true })).toHaveCount(0);
+      await expect(row(app, '75×90')).toContainText('מתוך 30 קר׳');
+      await expect(row(app, '50×60').locator('[data-on-hand]')).toHaveCount(0);
+    });
+
+    test('the column picker hides and shows columns and remembers them', async ({ app, page }) => {
+      await app.goto('/items');
+      await expect(page.getByRole('columnheader', { name: 'אתר' })).toBeVisible();
+      await page.getByRole('button', { name: 'עמודות' }).click();
+      await page.getByRole('checkbox', { name: 'אתר' }).uncheck();
+      await page.getByRole('checkbox', { name: 'משוריין' }).check();
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('columnheader', { name: 'אתר' })).toHaveCount(0);
+      await expect(page.getByRole('columnheader', { name: 'משוריין' })).toBeVisible();
+      await page.reload();
+      await expect(app.rows()).toHaveCount(12);
+      await expect(page.getByRole('columnheader', { name: 'אתר' })).toHaveCount(0);
+      await expect(page.getByRole('columnheader', { name: 'משוריין' })).toBeVisible();
+    });
+  });
+
+  test('product thumbnails are coloured by color_hex with a size tag (ITM-5)', async ({ app, api }) => {
+    api.db.items.find((i) => i.id === ID.bag5060)!.spec.color_hex = '#1f5fa8';
+    await app.goto('/items');
+    const thumb = row(app, '50×60').locator('[data-thumb]');
+    await expect(thumb.locator('[data-size-tag]')).toHaveText('50×60');
+    await expect(thumb.locator('svg g').first()).toHaveAttribute('style', /color: (rgb\(31, 95, 168\)|#1f5fa8)/);
+    await expect(thumb.locator('svg')).toHaveAttribute('width', '32');
+  });
+
+  test('CSV export (in ⋯) downloads every row with a BOM', async ({ app, page }) => {
     await app.goto('/items');
     await expect(app.rows()).toHaveCount(12);
-    const { file, text } = await app.csv(() => page.getByRole('button', { name: 'ייצוא CSV' }).click());
+    await page.getByRole('button', { name: 'פעולות נוספות' }).click();
+    const { file, text } = await app.csv(() => page.getByRole('menuitem', { name: 'ייצוא CSV' }).click());
     expect(file.suggestedFilename()).toMatch(/^pplus-items-\d{4}-\d{2}-\d{2}\.csv$/);
     expect(text.charCodeAt(0)).toBe(0xfeff);
     const lines = text.slice(1).split('\r\n');
@@ -142,7 +233,9 @@ test.describe('items list', () => {
   test('CSV export is disabled when nothing is listed', async ({ app, page }) => {
     await app.goto('/items');
     await page.getByLabel('סינון מוצרים').fill('zzz');
-    await expect(page.getByRole('button', { name: 'ייצוא CSV' })).toBeDisabled();
+    await expect(page.getByText('אין מוצר שמתאים ל„zzz”')).toBeVisible();
+    await page.getByRole('button', { name: 'פעולות נוספות' }).click();
+    await expect(page.getByRole('menuitem', { name: 'ייצוא CSV' })).toHaveAttribute('aria-disabled', 'true');
   });
 
   test('"מוצר חדש" opens the form', async ({ app, page }) => {
@@ -166,16 +259,154 @@ test.describe('items list', () => {
     await expect(page.getByRole('alert')).toContainText('אין חיבור לשרת', { timeout: 15_000 });
   });
 
-  test.describe('desktop split view (≥ 1400 px)', () => {
-    test('the first row is previewed until another is picked', async ({ app, page }) => {
+  test.describe('row actions and selection (ITM-4)', () => {
+    const quick: [string, (id: string) => RegExp][] = [
+      ['קבלה', (id) => new RegExp(`/receipts/new\\?items=${id}$`)],
+      ['משלוח', (id) => new RegExp(`/shipments/new\\?items=${id}$`)],
+      ['התאמה', (id) => new RegExp(`/adjustments/new\\?item=${id}$`)],
+    ];
+    for (const [label, url] of quick) {
+      test(`hover "${label}" opens a new document with the item`, async ({ app, page }) => {
+        await app.goto('/items');
+        const r = row(app, '75×90');
+        await r.hover();
+        await r.getByRole('button', { name: label, exact: true }).click();
+        await expect(page).toHaveURL(url(ID.bag7590));
+      });
+    }
+
+    test('the receipt arrives with the item on its line', async ({ app, page }) => {
       await app.goto('/items');
-      const preview = page.getByRole('article', { name: 'תצוגה מקדימה של המוצר' });
-      await expect(preview.getByRole('heading', { level: 2 })).toHaveText('שקית אשפה 100×120 ס״מ');
-      await expect(app.rows().first()).toHaveAttribute('aria-selected', 'true');
+      const r = row(app, '75×90');
+      await r.hover();
+      await r.getByRole('button', { name: 'קבלה', exact: true }).click();
+      await expect(page.getByRole('button', { name: /^מוצר: שקית אשפה 75×90/ })).toBeVisible();
+    });
+
+    test('select two → "צור קבלה" prefills both', async ({ app, page }) => {
+      await app.goto('/items');
+      await page.getByRole('checkbox', { name: 'בחר שקית אשפה 75×90 ס״מ' }).check();
+      await page.getByRole('checkbox', { name: 'בחר שקית אשפה 50×60 ס״מ' }).check();
+      const bar = page.getByRole('toolbar', { name: 'פעולות על הבחירה' });
+      await expect(bar).toContainText('2 נבחרו');
+      await bar.getByRole('button', { name: 'צור קבלה' }).click();
+      await expect(page).toHaveURL(new RegExp(`/receipts/new\\?items=(${ID.bag5060},${ID.bag7590}|${ID.bag7590},${ID.bag5060})$`));
+      await expect(app.heading()).toHaveText('קבלת סחורה חדשה');
+      await expect(app.rows()).toHaveCount(2);
+    });
+
+    test('"השבת" deactivates at once and "בטל" brings them back', async ({ app, api, page }) => {
+      await app.goto('/items');
+      await page.getByRole('checkbox', { name: 'בחר שקית גופיה מספר 8' }).check();
+      await page.getByRole('checkbox', { name: 'בחר שקית גופיה מספר 9' }).check();
+      await page.getByRole('toolbar', { name: 'פעולות על הבחירה' }).getByRole('button', { name: 'השבת' }).click();
+      await expect(app.toast('2 מוצרים הושבתו')).toBeVisible();
+      await expect(app.rows()).toHaveCount(10);
+      expect(api.callsTo('PATCH', '/items/item-vest-8')[0]!.body).toMatchObject({ is_active: false });
+      await expect(page.getByRole('toolbar', { name: 'פעולות על הבחירה' })).toHaveCount(0);
+      await app.toast('2 מוצרים הושבתו').getByRole('button', { name: 'בטל' }).click();
+      await expect(app.toast('המוצרים הוחזרו לפעילות')).toBeVisible();
+      await expect(app.rows()).toHaveCount(12);
+      expect(api.db.items.find((i) => i.id === 'item-vest-9')!.is_active).toBe(true);
+    });
+
+    test('"פרסם באתר" publishes the unpublished ones, with undo', async ({ app, api, page }) => {
+      await app.goto('/items');
+      await page.getByRole('checkbox', { name: 'בחר שקית אשפה 75×90 ס״מ' }).check();
+      await page.getByRole('checkbox', { name: 'בחר שקית אשפה 50×60 ס״מ' }).check();
+      await page.getByRole('toolbar', { name: 'פעולות על הבחירה' }).getByRole('button', { name: 'פרסם באתר' }).click();
+      await expect(app.toast('מוצר אחד פורסם באתר')).toBeVisible();
+      expect(api.callsTo('POST', `/items/${ID.bag5060}/publish`)).toHaveLength(1);
+      expect(api.callsTo('POST', `/items/${ID.bag7590}/publish`)).toHaveLength(0);
+      await app.toast('מוצר אחד פורסם באתר').getByRole('button', { name: 'בטל' }).click();
+      await expect.poll(() => api.db.items.find((i) => i.id === ID.bag5060)!.is_published).toBe(false);
+    });
+
+    test('"ייצוא" exports only the selected rows', async ({ app, page }) => {
+      await app.goto('/items');
+      await page.getByRole('checkbox', { name: 'בחר שקית אשפה 50×60 ס״מ' }).check();
+      const { text } = await app.csv(() => page.getByRole('toolbar', { name: 'פעולות על הבחירה' }).getByRole('button', { name: 'ייצוא' }).click());
+      const lines = text.slice(1).split('\r\n');
+      expect(lines).toHaveLength(2);
+      expect(lines[1]).toMatch(/^BAG-50x60-18,/);
+    });
+
+    test('X toggles the focused row; select-all takes every row', async ({ app, page }) => {
+      await app.goto('/items');
+      await app.rows().first().focus();
+      await page.keyboard.press('x');
+      await expect(page.getByRole('toolbar', { name: 'פעולות על הבחירה' })).toContainText('שורה אחת נבחרה');
+      await page.getByRole('checkbox', { name: 'בחר הכול' }).check();
+      await expect(page.getByRole('toolbar', { name: 'פעולות על הבחירה' })).toContainText('12 נבחרו');
+      await page.getByRole('button', { name: 'בטל בחירה' }).click();
+      await expect(page.getByRole('toolbar', { name: 'פעולות על הבחירה' })).toHaveCount(0);
+    });
+  });
+
+  test.describe('saved views (ITM-6)', () => {
+    test('save the current filters as a chip; it survives a reload and restores the view', async ({ app, page }) => {
+      await app.goto('/items?filter=low&category=cat-trash');
+      await page.getByRole('button', { name: 'שמור תצוגה' }).click();
+      await expect(page.getByLabel('שם התצוגה')).toHaveValue('מתחת לנקודת הזמנה · שקיות אשפה');
+      await page.getByRole('button', { name: 'שמור', exact: true }).click();
+      const views = page.getByRole('group', { name: 'תצוגות שמורות' });
+      await expect(views.getByRole('button', { name: 'מתחת לנקודת הזמנה · שקיות אשפה', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('button', { name: 'שמור תצוגה' })).toHaveCount(0);
+
+      await page.goto('/items');
+      await expect(app.rows()).toHaveCount(12);
+      await views.getByRole('button', { name: 'מתחת לנקודת הזמנה · שקיות אשפה', exact: true }).click();
+      await expect(page).toHaveURL(/filter=low/);
+      await expect(page).toHaveURL(/category=cat-trash/);
+      await expect(app.rows()).toHaveCount(2);
+      // Pressing the active view again leaves it.
+      await views.getByRole('button', { name: 'מתחת לנקודת הזמנה · שקיות אשפה', exact: true }).click();
+      await expect(page).toHaveURL(/\/items$/);
+    });
+
+    test('a view is deleted with undo', async ({ app, page }) => {
+      await page.addInitScript(() =>
+        localStorage.setItem('pplus.items.views.v1', JSON.stringify([{ id: 'v1', name: 'מפורסמים', params: { filter: 'published' } }])),
+      );
+      await app.goto('/items');
+      const views = page.getByRole('group', { name: 'תצוגות שמורות' });
+      await views.getByRole('button', { name: 'מחק תצוגה: מפורסמים' }).click();
+      await expect(views).toHaveCount(0);
+      await app.toast('התצוגה „מפורסמים” נמחקה').getByRole('button', { name: 'בטל' }).click();
+      await expect(views.getByRole('button', { name: 'מפורסמים', exact: true })).toBeVisible();
+    });
+  });
+
+  test('no camera scan button where BarcodeDetector is missing', async ({ app, page }) => {
+    await page.addInitScript(() => delete (window as { BarcodeDetector?: unknown }).BarcodeDetector);
+    await app.goto('/items');
+    await expect(app.rows()).toHaveCount(12);
+    await expect(page.getByRole('button', { name: 'סריקת ברקוד במצלמה' })).toHaveCount(0);
+  });
+
+  test.describe('preview pane (ITM-1)', () => {
+    test('closed by default; a row click opens it, Esc closes it', async ({ app, page }) => {
+      await app.goto('/items');
+      await expect(app.rows()).toHaveCount(12);
+      await expect(preview(app)).toHaveCount(0);
       await app.rows().nth(1).getByText('נמוך').click();
       await expect(page).toHaveURL(new RegExp(`sel=${ID.bag5060}`));
-      await expect(preview.getByRole('heading', { level: 2 })).toHaveText('שקית אשפה 50×60 ס״מ');
-      await expect(app.rows().nth(1)).toHaveAttribute('aria-selected', 'true');
+      await expect(preview(app).getByRole('heading', { level: 2 })).toHaveText('שקית אשפה 50×60 ס״מ');
+      await expect(app.rows().nth(1)).toHaveAttribute('data-active', 'true');
+      const box = await page.locator('aside').filter({ has: preview(app) }).boundingBox();
+      expect(Math.round(box!.width)).toBe(400);
+      await page.keyboard.press('Escape');
+      await expect(preview(app)).toHaveCount(0);
+      await expect(page).toHaveURL(/\/items$/);
+    });
+
+    test('Space on a focused row toggles its preview', async ({ app, page }) => {
+      await app.goto('/items');
+      await app.rows().first().focus();
+      await page.keyboard.press(' ');
+      await expect(preview(app).getByRole('heading', { level: 2 })).toHaveText('שקית אשפה 100×120 ס״מ');
+      await page.keyboard.press(' ');
+      await expect(preview(app)).toHaveCount(0);
     });
 
     test('the name link selects instead of navigating', async ({ app, page }) => {
@@ -184,59 +415,75 @@ test.describe('items list', () => {
       await expect(page).toHaveURL(new RegExp(`/items\\?sel=${ID.bag7590}$`));
     });
 
+    test('opening an item hands the filtered, sorted list to the item page (ITEM-5)', async ({ app, page }) => {
+      await app.goto('/items?filter=low');
+      await expect(app.rows()).toHaveCount(2);
+      await app.rows().nth(1).dblclick();
+      await expect(page).toHaveURL(new RegExp(`/items/${ID.bag5060}$`));
+      const list = await page.evaluate(() => JSON.parse(sessionStorage.getItem('pplus.items.nav.v1') ?? 'null'));
+      expect(list).toEqual({ ids: [ID.bag100, ID.bag5060], from: '/items?filter=low' });
+    });
+
     test('double-click opens the item', async ({ app, page }) => {
       await app.goto('/items');
       await app.rows().nth(1).getByText('נמוך').dblclick();
       await expect(page).toHaveURL(new RegExp(`/items/${ID.bag5060}$`));
     });
 
-    test('J/K and arrows move the selection; Enter opens', async ({ app, page }) => {
-      await app.goto('/items');
+    test('J/K and arrows move focus, the open pane follows; Enter opens', async ({ app, page }) => {
+      await app.goto(`/items?sel=${ID.bag100}`);
       await app.rows().first().focus();
       await page.keyboard.press('j');
       await expect(app.rows().nth(1)).toBeFocused();
-      await expect(app.rows().nth(1)).toHaveAttribute('aria-selected', 'true');
+      await expect(page).toHaveURL(new RegExp(`sel=${ID.bag5060}`));
       await page.keyboard.press('ArrowDown');
       await expect(app.rows().nth(2)).toBeFocused();
       await page.keyboard.press('k');
       await expect(app.rows().nth(1)).toBeFocused();
       await page.keyboard.press('ArrowUp');
       await expect(app.rows().nth(0)).toBeFocused();
+      await expect(preview(app).getByRole('heading', { level: 2 })).toHaveText('שקית אשפה 100×120 ס״מ');
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(new RegExp(`/items/${ID.bag100}$`));
     });
 
-    test('hide/show preview; the choice survives a reload', async ({ app, page }) => {
+    test('an open pane is remembered: back on the list it reopens on the same item', async ({ app, page }) => {
       await app.goto('/items');
-      await page.getByRole('button', { name: 'הסתר תצוגה מקדימה' }).click();
-      await expect(page.getByRole('article', { name: 'תצוגה מקדימה של המוצר' })).toHaveCount(0);
-      expect(await page.evaluate(() => localStorage.getItem('pplus.items.preview'))).toBe('off');
-      await page.reload();
-      await expect(page.getByRole('button', { name: 'הצג תצוגה מקדימה' })).toHaveAttribute('aria-pressed', 'false');
-      // Without the preview a row click opens the item.
       await app.rows().nth(1).getByText('נמוך').click();
-      await expect(page).toHaveURL(new RegExp(`/items/${ID.bag5060}$`));
-      await page.goBack();
-      await page.getByRole('button', { name: 'הצג תצוגה מקדימה' }).click();
-      await expect(page.getByRole('article', { name: 'תצוגה מקדימה של המוצר' })).toBeVisible();
-    });
-
-    test('preview X closes the pane', async ({ app, page }) => {
-      await app.goto('/items');
+      await expect(preview(app)).toBeVisible();
+      await page.goto('/today');
+      await page.goto('/items');
+      await expect(page).toHaveURL(new RegExp(`sel=${ID.bag5060}`));
+      await expect(preview(app).getByRole('heading', { level: 2 })).toHaveText('שקית אשפה 50×60 ס״מ');
+      // Closed stays closed.
       await page.getByRole('button', { name: 'סגור תצוגה מקדימה' }).click();
-      await expect(page.getByRole('article', { name: 'תצוגה מקדימה של המוצר' })).toHaveCount(0);
-      await expect(page.getByRole('button', { name: 'הצג תצוגה מקדימה' })).toBeVisible();
+      await expect(preview(app)).toHaveCount(0);
+      await page.reload();
+      await expect(app.rows()).toHaveCount(12);
+      await expect(preview(app)).toHaveCount(0);
     });
 
-    test('preview shows figures, cover and recent moves', async ({ app, page }) => {
+    test('the pane is resizable from its edge and keeps the width', async ({ app, page }) => {
       await app.goto(`/items?sel=${ID.bag7590}`);
-      const preview = page.getByRole('article', { name: 'תצוגה מקדימה של המוצר' });
-      await expect(preview).toContainText('שקיות אשפה');
-      await expect(preview).toContainText('BAG-75x90-28-LD');
-      await expect(preview).toContainText('באתר');
-      await expect(preview).toContainText('90 ימים');
-      await expect(preview).toContainText('10 קרטונים');
-      await expect(preview.getByRole('listitem')).toHaveCount(3);
+      const handle = page.getByRole('separator', { name: 'רוחב התצוגה המקדימה' });
+      await expect(handle).toHaveAttribute('aria-valuenow', '400');
+      await handle.focus();
+      await page.keyboard.press('ArrowLeft');
+      await page.keyboard.press('ArrowLeft');
+      await expect(handle).toHaveAttribute('aria-valuenow', '432');
+      await page.reload();
+      await expect(page.getByRole('separator', { name: 'רוחב התצוגה המקדימה' })).toHaveAttribute('aria-valuenow', '432');
+    });
+
+    test('preview shows figures, cover and recent moves', async ({ app }) => {
+      await app.goto(`/items?sel=${ID.bag7590}`);
+      const p = preview(app);
+      await expect(p).toContainText('שקיות אשפה');
+      await expect(p).toContainText('BAG-75x90-28-LD');
+      await expect(p).toContainText('באתר');
+      await expect(p).toContainText('90 ימים');
+      await expect(p).toContainText('10 קרטונים');
+      await expect(p.getByRole('listitem')).toHaveCount(3);
     });
 
     const actions: [string, (id: string) => RegExp][] = [
@@ -248,43 +495,46 @@ test.describe('items list', () => {
     for (const [label, url] of actions) {
       test(`preview "${label}"`, async ({ app, page }) => {
         await app.goto(`/items?sel=${ID.bag7590}`);
-        await page.getByRole('article', { name: 'תצוגה מקדימה של המוצר' }).getByRole('button', { name: label, exact: true }).click();
+        await preview(app).getByRole('button', { name: label, exact: true }).click();
         await expect(page).toHaveURL(url(ID.bag7590));
       });
     }
 
     test('preview title links to the item', async ({ app, page }) => {
       await app.goto(`/items?sel=${ID.bag7590}`);
-      await page.getByRole('article', { name: 'תצוגה מקדימה של המוצר' }).getByRole('link', { name: 'שקית אשפה 75×90 ס״מ' }).click();
+      await preview(app).getByRole('link', { name: 'שקית אשפה 75×90 ס״מ' }).click();
       await expect(page).toHaveURL(new RegExp(`/items/${ID.bag7590}$`));
     });
 
     test('a preview move links to its document', async ({ app, api, page }) => {
       await app.goto(`/items?sel=${ID.bag7590}`);
-      await page.getByRole('article', { name: 'תצוגה מקדימה של המוצר' }).getByRole('link', { name: 'מרכז רפואי שיבא' }).click();
+      await preview(app).getByRole('link', { name: 'מרכז רפואי שיבא' }).click();
       const id = api.db.docs.find((d) => d.display_number === 'SHP-000002')!.id;
       await expect(page).toHaveURL(new RegExp(`/documents/${id}$`));
     });
   });
 
-  test.describe('laptop width (< 1400 px)', () => {
-    test.use({ viewport: { width: 1280, height: 900 } });
+  test.describe('laptop width (< 1280 px): the preview is a drawer', () => {
+    test.use({ viewport: { width: 1100, height: 900 } });
 
-    test('no preview toggle; row click and Enter open the item', async ({ app, page }) => {
+    test('row click opens the drawer over the list; Esc closes; Enter opens the item', async ({ app, page }) => {
       await app.goto('/items');
-      await expect(page.getByRole('button', { name: /תצוגה מקדימה/ })).toHaveCount(0);
       await app.rows().nth(1).getByText('נמוך').click();
-      await expect(page).toHaveURL(new RegExp(`/items/${ID.bag5060}$`));
-      await page.goBack();
+      const drawer = app.dialog('תצוגה מקדימה של המוצר');
+      await expect(drawer).toBeVisible();
+      await expect(drawer.getByRole('article').getByRole('heading', { level: 2 })).toHaveText('שקית אשפה 50×60 ס״מ');
+      await page.keyboard.press('Escape');
+      await expect(drawer).toHaveCount(0);
+      await expect(page).toHaveURL(/\/items$/);
       await app.rows().first().focus();
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(new RegExp(`/items/${ID.bag100}$`));
     });
 
-    test('the name link opens the item', async ({ app, page }) => {
-      await app.goto('/items');
-      await page.getByRole('link', { name: 'שקית אשפה 75×90 ס״מ' }).click();
-      await expect(page).toHaveURL(new RegExp(`/items/${ID.bag7590}$`));
+    test('the drawer\'s X closes it', async ({ app }) => {
+      await app.goto(`/items?sel=${ID.bag7590}`);
+      await app.dialog('תצוגה מקדימה של המוצר').getByRole('button', { name: 'סגור תצוגה מקדימה' }).click();
+      await expect(app.dialog('תצוגה מקדימה של המוצר')).toHaveCount(0);
     });
   });
 });

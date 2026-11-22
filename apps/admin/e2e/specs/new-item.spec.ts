@@ -1,4 +1,5 @@
-import { expect, problem, test } from '../fixtures';
+import type { Page } from '@playwright/test';
+import { expect, ID, problem, test } from '../fixtures';
 
 test.describe('new item', () => {
   test.beforeEach(async ({ app }) => {
@@ -9,7 +10,8 @@ test.describe('new item', () => {
     await page.getByRole('button', { name: 'צור מוצר' }).click();
     await expect(page.getByText('הזן שם מוצר')).toBeVisible();
     await expect(page.getByText('הזן מק״ט')).toBeVisible();
-    await expect(page.getByText('הזן נקודת הזמנה, 0 או יותר')).toBeVisible();
+    // NEW-5: the reorder point is not required (empty = 0).
+    await expect(page.getByText('הזן נקודת הזמנה, 0 או יותר')).toHaveCount(0);
     await expect(page.getByLabel(/^שם המוצר/)).toHaveAttribute('aria-invalid', 'true');
     expect(api.callsTo('POST', '/items')).toHaveLength(0);
     await expect(app.heading()).toHaveText('מוצר חדש');
@@ -28,17 +30,19 @@ test.describe('new item', () => {
   });
 
   test.describe('unit chain builder', () => {
-    test('adds levels with a live conversion check and offers them as display units', async ({ page }) => {
+    test('adds levels with a live unit-ladder sentence and offers them as display units (NEW-3)', async ({ page }) => {
       const add = page.getByRole('button', { name: 'הוסף יחידה גדולה יותר' });
       await add.click();
       await expect(page.getByLabel('יחידה 2')).toHaveValue('roll');
+      const ladder = page.locator('[data-unit-ladder]');
+      await expect(ladder).toHaveCount(0);
       await page.getByLabel('כמה יח׳ בגליל').fill('25');
-      await expect(page.getByText('בדיקה:')).toBeVisible();
-      await expect(page.locator('p', { hasText: 'בדיקה:' })).toContainText('100 גלילים = 2,500 יח׳');
+      await expect(ladder).toHaveText('גליל אחד = 25 יח׳');
       await add.click();
       await page.getByLabel('יחידה 3').selectOption('carton');
+      await expect(ladder).toHaveCount(0);
       await page.getByLabel('כמה גלילים בקרטון').fill('10');
-      await expect(page.locator('p', { hasText: 'בדיקה:' })).toContainText('100 קרטונים = 1,000 גלילים = 25,000 יח׳');
+      await expect(ladder).toHaveText('קרטון אחד = 10 גלילים = 250 יח׳');
       await expect(page.getByLabel(/^יחידת תצוגה/).locator('option')).toHaveText(['יח׳', 'גלילים', 'קרטונים']);
     });
 
@@ -106,26 +110,54 @@ test.describe('new item', () => {
     });
   });
 
-  test('a single-unit item sends units: null and barcode: null', async ({ api, page }) => {
+  test('a single-unit item sends units: null, barcode: null and an empty reorder point as 0', async ({ api, page }) => {
     await page.getByLabel(/^שם המוצר/).fill('פריט');
     await page.getByLabel(/^מק״ט/).fill('X-1');
-    await page.getByLabel(/^נקודת הזמנה/).fill('0');
     await page.getByRole('button', { name: 'צור מוצר' }).click();
     await expect(page).toHaveURL(/\/items\/item-\d+$/);
     const body = api.callsTo('POST', '/items')[0]!.body as Record<string, unknown>;
     expect(body.units).toBeNull();
     expect(body.barcode).toBeNull();
     expect(body.spec).toEqual({});
+    expect(body.reorder_point).toBe('0');
   });
 
-  test('a server field error is shown under the field', async ({ app, page }) => {
+  test('a server field error is shown under the field', async ({ app, api, page }) => {
+    api.failNext({
+      method: 'POST',
+      path: '/items',
+      status: 422,
+      body: problem(422, 'validation.failed', 'הנתונים לא תקינים', {
+        errors: [{ code: 'invalid', loc: ['body', 'sku'], message_he: 'המק״ט שמור במערכת', message_en: 'reserved' }],
+      }),
+    });
     await page.getByLabel(/^שם המוצר/).fill('כפול');
-    await page.getByLabel(/^מק״ט/).fill('BAG-50x60-18');
-    await page.getByLabel(/^נקודת הזמנה/).fill('1');
+    await page.getByLabel(/^מק״ט/).fill('NEW-77');
     await page.getByRole('button', { name: 'צור מוצר' }).click();
-    await expect(page.getByRole('alert').filter({ hasText: 'המק״ט כבר קיים במערכת' })).toBeVisible();
-    await expect(app.toast('המק״ט כבר קיים במערכת')).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'המק״ט שמור במערכת' })).toBeVisible();
+    await expect(app.toast('המק״ט שמור במערכת')).toBeVisible();
     await expect(page).toHaveURL(/\/items\/new$/);
+  });
+
+  test.describe('uniqueness while typing (NEW-2)', () => {
+    test('a SKU that exists is flagged before submit and blocks it', async ({ api, page }) => {
+      await page.getByLabel(/^שם המוצר/).fill('כפול');
+      await page.getByLabel(/^מק״ט/).fill('bag-50x60-18');
+      await expect(page.getByRole('alert').filter({ hasText: 'המק״ט כבר קיים במערכת (שקית אשפה 50×60 ס״מ)' })).toBeVisible();
+      await expect(page.getByLabel(/^מק״ט/)).toHaveAttribute('aria-invalid', 'true');
+      await page.getByRole('button', { name: 'צור מוצר' }).click();
+      expect(api.callsTo('POST', '/items')).toHaveLength(0);
+      await page.getByLabel(/^מק״ט/).fill('BAG-50x60-19');
+      await expect(page.getByText('המק״ט פנוי')).toBeVisible();
+    });
+
+    test('a barcode is looked up exactly', async ({ api, page }) => {
+      await page.getByLabel('ברקוד').fill('7290000000017');
+      await expect(page.getByRole('alert').filter({ hasText: 'הברקוד כבר שייך ל„שקית אשפה 75×90 ס״מ”' })).toBeVisible();
+      expect(api.callsTo('GET', '/items').some((c) => c.query.barcode === '7290000000017')).toBe(true);
+      await page.getByLabel('ברקוד').fill('7290000000999');
+      await expect(page.getByRole('alert').filter({ hasText: 'הברקוד כבר שייך' })).toHaveCount(0);
+    });
   });
 
   test('a non-validation server error shows its message', async ({ app, api, page }) => {
@@ -187,5 +219,141 @@ test.describe('new item', () => {
     await page.getByLabel(/^נקודת הזמנה/).press('Enter');
     await expect(page).toHaveURL(/\/items\/item-\d+$/);
     expect(api.callsTo('POST', '/items')).toHaveLength(1);
+  });
+
+  test('validates on blur, and the message clears as soon as it is fixed', async ({ page }) => {
+    const name = page.getByLabel(/^שם המוצר/);
+    await name.focus();
+    await name.blur();
+    await expect(page.getByText('הזן שם מוצר')).toBeVisible();
+    await name.fill('פ');
+    await expect(page.getByText('הזן שם מוצר')).toHaveCount(0);
+    await page.getByLabel('ברקוד').fill('12');
+    await page.getByLabel('ברקוד').blur();
+    await expect(page.getByText('ברקוד הוא 8–14 ספרות')).toBeVisible();
+    await page.getByLabel(/^נקודת הזמנה/).fill('-3');
+    await page.getByLabel(/^נקודת הזמנה/).blur();
+    await expect(page.getByText('הזן נקודת הזמנה, 0 או יותר')).toBeVisible();
+  });
+
+  test('suggests a SKU and name from category, size and thickness (NEW-1)', async ({ page }) => {
+    const hint = page.getByRole('status', { name: 'הצעה למק״ט ולשם' });
+    await expect(hint).toHaveCount(0);
+    await page.getByLabel('רוחב').fill('60');
+    await page.getByLabel('אורך').fill('80');
+    await page.getByLabel('עובי').fill('20');
+    await expect(hint.locator('[data-suggested-sku]')).toHaveText('BAG-60x80-20');
+    await expect(hint.locator('[data-suggested-name]')).toHaveText('שקית אשפה 60×80 ס״מ, 20 מיקרון');
+    // Nothing is filled until asked.
+    await expect(page.getByLabel(/^מק״ט/)).toHaveValue('');
+    await hint.getByRole('button', { name: 'השתמש בהצעה' }).click();
+    await expect(page.getByLabel(/^מק״ט/)).toHaveValue('BAG-60x80-20');
+    await expect(page.getByLabel(/^שם המוצר/)).toHaveValue('שקית אשפה 60×80 ס״מ, 20 מיקרון');
+    await expect(hint).toHaveCount(0);
+    // Another category: its own SKU prefix and name.
+    await page.getByLabel(/^קטגוריה/).selectOption('cat-vest');
+    await expect(hint.locator('[data-suggested-sku]')).toHaveText('VEST-60x80-20');
+    await expect(hint.locator('[data-suggested-name]')).toHaveText('שקית גופיה 60×80 ס״מ, 20 מיקרון');
+  });
+
+  test('"צור והוסף עוד" creates and keeps category and units for the next size (NEW-2)', async ({ app, api, page }) => {
+    await page.getByLabel(/^קטגוריה/).selectOption('cat-vest');
+    await page.getByRole('button', { name: 'הוסף יחידה גדולה יותר' }).click();
+    await page.getByLabel('כמה יח׳ בגליל').fill('25');
+    await page.getByLabel(/^שם המוצר/).fill('שקית גופיה 30×50');
+    await page.getByLabel(/^מק״ט/).fill('VEST-30x50');
+    await page.getByLabel('רוחב').fill('30');
+    await page.getByRole('button', { name: 'צור והוסף עוד' }).click();
+    const toast = app.toast('המוצר „שקית גופיה 30×50” נוצר');
+    await expect(toast).toBeVisible();
+    await expect(page).toHaveURL(/\/items\/new$/);
+    await expect(page.getByLabel(/^שם המוצר/)).toHaveValue('');
+    await expect(page.getByLabel(/^שם המוצר/)).toBeFocused();
+    await expect(page.getByLabel(/^מק״ט/)).toHaveValue('');
+    await expect(page.getByLabel('רוחב')).toHaveValue('');
+    await expect(page.getByLabel(/^קטגוריה/)).toHaveValue('cat-vest');
+    await expect(page.getByLabel('כמה יח׳ בגליל')).toHaveValue('25');
+    expect(api.callsTo('POST', '/items')).toHaveLength(1);
+    await toast.getByRole('button', { name: 'פתח' }).click();
+    await expect(page).toHaveURL(/\/items\/item-\d+$/);
+  });
+
+  test('Ctrl+S and Ctrl+Enter create from anywhere in the form', async ({ api, page }) => {
+    await page.getByLabel(/^שם המוצר/).fill('פריט');
+    await page.getByLabel(/^מק״ט/).fill('X-7');
+    await page.keyboard.press('Control+s');
+    await expect(page).toHaveURL(/\/items\/item-\d+$/);
+    await page.goto('/items/new');
+    await page.getByLabel(/^שם המוצר/).fill('פריט 2');
+    await page.getByLabel(/^מק״ט/).fill('X-8');
+    await page.keyboard.press('Control+Enter');
+    await expect(page).toHaveURL(/\/items\/item-\d+$/);
+    expect(api.callsTo('POST', '/items')).toHaveLength(2);
+  });
+
+  test('the action bar sticks to the bottom while the form scrolls', async ({ page }) => {
+    await page.setViewportSize({ width: 1600, height: 600 });
+    const bar = page.locator('[data-sticky-actions]');
+    await page.getByLabel(/^שם המוצר/).focus();
+    await expect(bar.getByRole('button', { name: 'צור מוצר' })).toBeInViewport();
+    await expect(bar.getByRole('button', { name: 'צור והוסף עוד' })).toBeInViewport();
+  });
+
+  test('"מראה" is folded with the suggested icon; "שנה" opens the editor (NEW-4)', async ({ page }) => {
+    const summary = page.locator('[data-look-summary]');
+    await expect(page.getByRole('radiogroup', { name: 'סמל המוצר' })).toHaveCount(0);
+    await expect(summary).toContainText('סמל: שקית שרוך (מוצע לפי הקטגוריה)');
+    await page.getByRole('button', { name: 'שנה', exact: true }).click();
+    await page.getByRole('radiogroup', { name: 'סמל המוצר' }).getByRole('radio', { name: 'גליל ניילון' }).click();
+    await page.getByRole('radiogroup', { name: 'צבע המוצר' }).getByRole('radio', { name: 'כחול' }).click();
+    await page.getByRole('button', { name: 'סגור', exact: true }).click();
+    await expect(page.getByRole('radiogroup', { name: 'סמל המוצר' })).toHaveCount(0);
+    await expect(summary).toHaveText('סמל: גליל ניילון · צבע: כחול');
+  });
+
+  test.describe('duplicate from an existing item (NEW-2)', () => {
+    const expectCopied = async (page: Page) => {
+      await expect(page.getByLabel(/^שם המוצר/)).toHaveValue('שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה');
+      await expect(page.getByLabel(/^מק״ט/)).toHaveValue('');
+      await expect(page.getByLabel(/^מק״ט/)).toBeFocused();
+      await expect(page.getByLabel('ברקוד')).toHaveValue('');
+      await expect(page.getByLabel('רוחב')).toHaveValue('75');
+      await expect(page.getByLabel('עובי')).toHaveValue('28');
+      await expect(page.getByLabel('כמה יח׳ בגליל')).toHaveValue('25');
+      await expect(page.getByLabel('כמה גלילים בקרטון')).toHaveValue('10');
+      await expect(page.getByLabel(/^יחידת תצוגה/)).toHaveValue('carton');
+      await expect(page.getByLabel(/^נקודת הזמנה/)).toHaveValue('10');
+      await expect(page.locator('[data-look-summary]')).toContainText('צבע: שחור');
+    };
+
+    test('"שכפל ממוצר קיים" fills everything but SKU and barcode', async ({ app, api, page }) => {
+      await app.pickItem(page.getByRole('button', { name: 'בחר מוצר לשכפול' }), '75x90');
+      await expectCopied(page);
+      await page.getByLabel(/^מק״ט/).fill('BAG-75x90-28-HD');
+      await page.getByRole('button', { name: 'צור מוצר' }).click();
+      await expect(page).toHaveURL(/\/items\/item-\d+$/);
+      const body = api.callsTo('POST', '/items')[0]!.body as Record<string, unknown>;
+      expect(body).toMatchObject({ category_id: 'cat-trash', display_uom_code: 'carton', reorder_point: '2500', barcode: null });
+      expect(body.units).toEqual([
+        { uom_code: 'unit' },
+        { uom_code: 'roll', parent_uom_code: 'unit', factor_to_parent: '25' },
+        { uom_code: 'carton', parent_uom_code: 'roll', factor_to_parent: '10' },
+      ]);
+    });
+
+    test('/items/new?from=<id> starts as a copy', async ({ app, page }) => {
+      await app.goto(`/items/new?from=${ID.bag7590}`);
+      await expectCopied(page);
+      await expect(page.getByText('הועתק מ„שקית אשפה 75×90 ס״מ”')).toBeVisible();
+    });
+  });
+
+  test('leaving a filled form asks first', async ({ page }) => {
+    await page.getByLabel(/^שם המוצר/).fill('טיוטה');
+    await page.getByRole('button', { name: 'ביטול' }).click();
+    const dialog = page.getByRole('dialog', { name: 'לצאת בלי לשמור?' });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'צא בלי לשמור' }).click();
+    await expect(page).toHaveURL(/\/items$/);
   });
 });
