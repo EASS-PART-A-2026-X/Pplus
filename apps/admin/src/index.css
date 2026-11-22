@@ -9,7 +9,7 @@
 
   --color-ink: #16202a;
   --color-ink-2: #4a5660;
-  --color-ink-3: #7b8790;
+  --color-ink-3: #606c75; /* 5.4:1 on paper, ≥ 4.5:1 on mist and the tints (G-8; was #7b8790, 3.7:1) */
   --color-bag: #0f6e56;
   --color-bag-hover: #0b5a46;
   --color-bag-tint: #e3f1ec;
@@ -17,12 +17,14 @@
   --color-line: #c9d3cf;
   --color-line-strong: #9daaa4;
   --color-control: #6e7d77;
-  --color-signal: #b9770e;
+  --color-signal: #94600a; /* 5.3:1 on paper, 4.8:1 on signal-tint; white on it 5.3:1 (G-8; was #b9770e) */
   --color-signal-tint: #fbf1df;
   --color-danger: #a32d2d;
   --color-danger-tint: #f9e7e7;
   --color-paper: #ffffff;
   --color-focus: #1f5eff;
+  /* Text and marks on a solid bag / signal / danger / ink fill. White in light mode. */
+  --color-on-accent: #ffffff;
 
   --radius-s: 4px;
   --radius-m: 8px;
@@ -46,6 +48,56 @@
   --text-kpi--line-height: 1;
 
   --ease-std: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/*
+ * Dark theme (G-9). Same token names, so every component follows without changes. Set on
+ * <html data-theme="dark"> by src/lib/theme.ts (manual choice or prefers-color-scheme).
+ * Contrast on paper (#12181d): ink 15:1, ink-2 9.6:1, ink-3 6.7:1, bag 8.1:1, signal 8.7:1,
+ * danger 7.5:1; on-accent on bag 7.7:1. Accents are lighter than in light mode, so text on a solid
+ * accent fill turns dark: components use `text-on-accent` on solid fills, never `text-white`.
+ * Unlayered on purpose: it must beat the @theme defaults.
+ */
+:root[data-theme='dark'] {
+  --color-ink: #e7edeb;
+  --color-ink-2: #b4c0c1;
+  --color-ink-3: #93a0a4;
+  --color-bag: #4cc29c;
+  --color-bag-hover: #6fd2b1;
+  --color-bag-tint: #15362d;
+  --color-mist: #1a2228;
+  --color-line: #2c373e;
+  --color-line-strong: #4a5961;
+  --color-control: #728289;
+  --color-signal: #e9a94a;
+  --color-signal-tint: #382a12;
+  --color-danger: #f28b82;
+  --color-danger-tint: #3b1d1d;
+  --color-paper: #12181d;
+  --color-focus: #7ea6ff;
+  --color-on-accent: #08201a;
+  --shadow-float: 0 8px 28px rgba(0, 0, 0, 0.55), 0 0 0 1px var(--color-line);
+  color-scheme: dark;
+}
+/* Before the script runs (first paint), follow the OS so a dark-mode user never sees a white flash. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    background: #12181d;
+  }
+}
+/*
+ * Text on solid accent fills uses `text-on-accent` (white in light mode, dark in dark mode). An icon
+ * placed straight on such a fill with its own grey class still has to read, so it follows too.
+ */
+:root[data-theme='dark'] :is(.bg-bag, .bg-signal, .bg-danger, .bg-ink) > svg {
+  color: var(--color-on-accent);
+}
+/* Scrims stay dark: an ink overlay would turn light. */
+:root[data-theme='dark'] :is(.bg-ink\/20, .bg-ink\/25) {
+  background-color: rgb(0 0 0 / 0.6);
+}
+:root[data-theme='dark'] img {
+  color-scheme: light;
 }
 
 @layer base {
@@ -104,9 +156,11 @@
   .tnum {
     font-variant-numeric: tabular-nums;
   }
+  /* LTR islands are codes and numbers (RCT-000003, BAG-75x90-28, 03-5027777): never break at their hyphens (MOV-1). */
   .ltr {
     direction: ltr;
     unicode-bidi: isolate;
+    white-space: nowrap;
   }
 
   /* The quantity-as-control: every stock figure opens "why this number" (02 §2.1). */
@@ -178,7 +232,7 @@
   }
   .dt tbody tr[data-href]:hover,
   .dt tbody tr[data-active='true'] {
-    background: color-mix(in srgb, var(--color-mist) 65%, white);
+    background: color-mix(in srgb, var(--color-mist) 65%, var(--color-paper));
   }
   .dt tbody tr[data-href] {
     cursor: pointer;
@@ -215,7 +269,12 @@
   }
 
   .skeleton {
-    background: linear-gradient(90deg, var(--color-mist) 0%, #f6f8f7 50%, var(--color-mist) 100%);
+    background: linear-gradient(
+      90deg,
+      var(--color-mist) 0%,
+      color-mix(in srgb, var(--color-mist) 40%, var(--color-paper)) 50%,
+      var(--color-mist) 100%
+    );
     background-size: 200% 100%;
     animation: shimmer 1.4s linear infinite;
     border-radius: var(--radius-s);

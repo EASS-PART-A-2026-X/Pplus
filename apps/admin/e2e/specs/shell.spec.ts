@@ -39,6 +39,43 @@ test.describe('shell: sidebar, top bar, shortcuts', () => {
     await expect(sb.getByRole('link', { name: /^התאמות/ }).getByText(/\d/)).toHaveCount(0);
   });
 
+  test('G-11: badges explain themselves on hover', async ({ app }) => {
+    await app.goto('/today');
+    const sb = app.sidebar();
+    await expect(sb.getByLabel('2 מתחת לנקודת הזמנה')).toHaveAttribute('title', '2 מוצרים מתחת לנקודת הזמנה');
+    await expect(sb.getByRole('link', { name: /^קבלות/ }).getByLabel('1 טיוטות')).toHaveAttribute('title', 'טיוטה אחת פתוחה');
+  });
+
+  test('G-11: sidebar groups are labelled "פעולות" and "רשומות"; labels fold away in the rail', async ({ app, page }) => {
+    await app.goto('/today');
+    const sb = app.sidebar();
+    const docs = sb.getByRole('list', { name: 'פעולות' });
+    await expect(docs.getByRole('link')).toHaveText([/^קבלות/, /^משלוחים/, /^התאמות/]);
+    const records = sb.getByRole('list', { name: 'רשומות' });
+    await expect(records.getByRole('link')).toHaveText(['תנועות', 'לקוחות', 'ספקים']);
+    // Everyday screens and settings stay outside the labelled groups.
+    await expect(docs.getByRole('link', { name: 'היום' })).toHaveCount(0);
+    await expect(records.getByRole('link', { name: 'הגדרות' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'כווץ לסרגל סמלים' }).click();
+    await expect(sb.getByText('פעולות', { exact: true })).toHaveCount(0);
+    await expect(sb.getByRole('list', { name: 'פעולות' })).toHaveCount(0);
+  });
+
+  test('G-11: the sidebar fills the window height on a long, scrolled page', async ({ app, page }) => {
+    await app.goto('/moves');
+    await page.evaluate(() => {
+      const tall = document.createElement('div');
+      tall.style.height = '3000px';
+      document.querySelector('main')!.append(tall);
+      window.scrollTo(0, document.body.scrollHeight);
+    });
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(1500);
+    const box = await app.sidebar().boundingBox();
+    const vh = page.viewportSize()!.height;
+    expect(box!.y).toBe(0);
+    expect(box!.height).toBe(vh);
+  });
+
   test('suppliers link is hidden when the capability is off', async ({ app, api }) => {
     api.db.capabilities = api.db.capabilities.filter((c) => c !== 'suppliers');
     await app.goto('/today');
@@ -111,9 +148,14 @@ test.describe('shell: sidebar, top bar, shortcuts', () => {
     await expect(page.getByRole('menu')).toHaveCount(0);
   });
 
-  test('dev-mode user badge explains AUTH_MODE', async ({ app, page }) => {
+  test('dev mode: a thin strip across the top explains AUTH_MODE', async ({ app, page }) => {
     await app.goto('/today');
-    await expect(page.getByTitle(/AUTH_MODE=dev/)).toContainText('מצב פיתוח');
+    const strip = page.getByRole('note').filter({ hasText: 'מצב פיתוח' });
+    await expect(strip).toHaveAttribute('title', /AUTH_MODE=dev/);
+    const box = await strip.boundingBox();
+    expect(box!.y).toBe(0);
+    expect(box!.height).toBeLessThanOrEqual(4);
+    expect(box!.width).toBe(page.viewportSize()!.width);
   });
 
   test.describe('keyboard shortcuts', () => {
@@ -168,6 +210,7 @@ test.describe('shell: sidebar, top bar, shortcuts', () => {
     await page.getByRole('link', { name: 'חזרה להיום' }).click();
     await expect(page).toHaveURL(/\/today$/);
   });
+  // More of the 404 page (search, recent pages, entity messages): not-found.spec.ts.
 
   test('every mutating request carries an Idempotency-Key', async ({ app, api, page }) => {
     await app.goto('/settings/rules');

@@ -8,6 +8,7 @@ import { Shell } from './components/shell';
 import { ExplainProvider } from './features/explain';
 import { GuideProvider } from './features/guide/guide';
 import './index.css';
+import { useTheme } from './lib/theme';
 import { AdjustmentsPage, DocumentPage, NewDocumentPage, ReceiptsPage, ShipmentsPage } from './pages/documents';
 import { ItemPage } from './pages/item';
 import { ItemsPage, NewItemPage } from './pages/items';
@@ -72,17 +73,25 @@ createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router} />
-      <Toaster
-        dir="rtl"
-        position="bottom-right"
-        toastOptions={{
-          classNames: {
-            toast: '!rounded-m !border-line !shadow-float !font-sans !text-[14px] !text-ink',
-            error: '!border-danger/40 !bg-danger-tint !text-danger',
-            actionButton: '!bg-ink !text-white !rounded-s',
-          },
-        }}
-      />
+      <Toasts />
     </QueryClientProvider>
   </StrictMode>,
 );
+
+function Toasts() {
+  const { theme } = useTheme();
+  return (
+    <Toaster
+      dir="rtl"
+      position="bottom-right"
+      theme={theme}
+      toastOptions={{
+        classNames: {
+          toast: '!rounded-m !border-line !shadow-float !font-sans !text-[14px] !text-ink',
+          error: '!border-danger/40 !bg-danger-tint !text-danger',
+          actionButton: '!bg-ink !text-paper !rounded-s',
+        },
+      }}
+    />
+  );
+}
