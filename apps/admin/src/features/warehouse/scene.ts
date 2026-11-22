@@ -550,7 +550,36 @@ export class WarehouseScene {
   /** True while the camera shows the whole floor as `home()` framed it (cleared by orbit/pan/zoom). */
   private atHome = false;
 
-  focusSlot(ref: SlotRef) {
+  /**
+   * Shifts a camera pose so its target shows `liftPx` above the centre of the uncovered view, keeping
+   * the distance and angle (a phone's half-open details sheet covers more than the camera's insets).
+   */
+  private lifted(pos: THREE.Vector3, target: THREE.Vector3, liftPx: number): [THREE.Vector3, THREE.Vector3] {
+    if (!liftPx) return [pos, target];
+    const fh = this.host.clientHeight + Math.abs(this.insets.top - this.insets.bottom);
+    if (!fh) return [pos, target];
+    const perPx = (2 * pos.distanceTo(target) * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / fh;
+    const dir = target.clone().sub(pos).normalize();
+    const right = dir.clone().cross(this.camera.up).normalize();
+    const shift = right.cross(dir).normalize().multiplyScalar(-liftPx * perPx);
+    return [pos.clone().add(shift), target.clone().add(shift)];
+  }
+
+  /** Pans (no zoom, no turn) so the selection sits in the middle of the view, `liftPx` above it. */
+  centerOn(sel: Selection, liftPx = 0) {
+    let c: THREE.Vector3 | null = null;
+    if (sel?.kind === 'slot') c = this.slotCenter(sel.ref) ?? null;
+    else if (sel?.kind === 'rack') {
+      const r = this.rack(sel.id);
+      if (r) c = new THREE.Vector3(r.x, 0, r.z);
+    }
+    if (!c) return;
+    const off = this.camera.position.clone().sub(this.controls.target);
+    const [pos, target] = this.lifted(c.clone().add(off), c, liftPx);
+    this.flyTo(pos, target, true, 420);
+  }
+
+  focusSlot(ref: SlotRef, liftPx = 0) {
     const c = this.slotCenter(ref);
     if (!c) return;
     const rack = this.rack(ref.rackId)!;
@@ -562,10 +591,10 @@ export class WarehouseScene {
         ? new THREE.Vector3(c.x, 22, c.z + 0.01)
         : // Above the rack tops and a little to the side, so the neighbouring row never fills the view.
           new THREE.Vector3(c.x, 0, c.z).add(dir.multiplyScalar(9)).add(new THREE.Vector3(rack.rot === 0 ? -4 : 0, 16, rack.rot === 0 ? 0 : -4));
-    this.flyTo(pos, c, true);
+    this.flyTo(...this.lifted(pos, c, liftPx), true);
   }
 
-  focusRack(id: string) {
+  focusRack(id: string, liftPx = 0) {
     const r = this.rack(id);
     if (!r) return;
     const target = new THREE.Vector3(r.x, (r.levels * LEVEL_H) / 2, r.z);
@@ -576,7 +605,7 @@ export class WarehouseScene {
         : r.rot === 0
           ? new THREE.Vector3(r.x - len * 0.35, 7 + r.levels, r.z + len * 0.95 + 4)
           : new THREE.Vector3(r.x + len * 0.95 + 4, 7 + r.levels, r.z + len * 0.35);
-    this.flyTo(pos, target, true);
+    this.flyTo(...this.lifted(pos, target, liftPx), true);
   }
 
   focusZone(id: string) {

@@ -205,10 +205,12 @@ function makeExt(scene: WarehouseScene, latest: { current: Live }, box: { curren
       resetAt = { at: performance.now() + 120, start: drag.start };
       drag = null;
     },
-    pointerDown(e: PointerEvent, pick: { rackId: string | null }) {
+    pointerDown(e: PointerEvent, pick: { rackId: string | null; ref?: unknown }) {
       const live = latest.current;
       const additive = e.shiftKey || e.ctrlKey || e.metaKey;
       if (!live.layout || !(additive || live.mode)) return false;
+      // Ctrl/Cmd+click on a cell chooses cells, not racks (labs/cells.ts), outside select mode.
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && pick.ref && !live.editing && !live.mode) return false;
       // A build tool in hand (placing, drawing, the brush) owns the click, Shift included.
       if (live.editing && getTool().kind !== 'select') return false;
       // In edit mode with select mode on, a press on a rack that is already in the group drags the

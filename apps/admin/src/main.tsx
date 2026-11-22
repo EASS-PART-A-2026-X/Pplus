@@ -15,6 +15,7 @@ import { ItemsPage, NewItemPage } from './pages/items';
 import { MovesPage } from './pages/moves';
 import { NotFound } from './pages/not-found';
 import { CustomerPage, CustomersPage, SupplierPage, SuppliersPage } from './pages/partners';
+import { RouteError } from './pages/route-error';
 import { SettingsPage } from './pages/settings';
 import { TodayPage } from './pages/today';
 // three.js is heavy: the map loads only when it is opened, keeping the main chunk in budget (00 §9).
@@ -42,29 +43,37 @@ const router = createBrowserRouter([
         </GuideProvider>
       </ExplainProvider>
     ),
+    // A crash in the shell itself still gets a readable page, not the framework's default one.
+    errorElement: <RouteError />,
     children: [
-      // The warehouse map is the front door: people orient by place before they drill into lists.
-      { index: true, element: <Navigate to="/warehouse" replace /> },
-      { path: 'today', element: <TodayPage /> },
-      { path: 'items', element: <ItemsPage /> },
-      { path: 'items/new', element: <NewItemPage /> },
-      { path: 'items/:id', element: <ItemPage /> },
-      { path: 'receipts', element: <ReceiptsPage /> },
-      { path: 'receipts/new', element: <NewDocumentPage kind="receipt" /> },
-      { path: 'shipments', element: <ShipmentsPage /> },
-      { path: 'shipments/new', element: <NewDocumentPage kind="shipment" /> },
-      { path: 'adjustments', element: <AdjustmentsPage /> },
-      { path: 'adjustments/new', element: <NewDocumentPage kind="adjustment" /> },
-      { path: 'documents/:id', element: <DocumentPage /> },
-      { path: 'warehouse', element: <Suspense fallback={null}><WarehousePage /></Suspense> },
-      { path: 'moves', element: <MovesPage /> },
-      { path: 'customers', element: <CustomersPage /> },
-      { path: 'customers/:id', element: <CustomerPage /> },
-      { path: 'suppliers', element: <SuppliersPage /> },
-      { path: 'suppliers/:id', element: <SupplierPage /> },
-      { path: 'settings', element: <SettingsPage /> },
-      { path: 'settings/:tab', element: <SettingsPage /> },
-      { path: '*', element: <NotFound /> },
+      {
+        // A crash inside one screen keeps the shell (menu, search) and shows the error in its place.
+        errorElement: <RouteError />,
+        children: [
+          // The warehouse map is the front door: people orient by place before they drill into lists.
+          { index: true, element: <Navigate to="/warehouse" replace /> },
+          { path: 'today', element: <TodayPage /> },
+          { path: 'items', element: <ItemsPage /> },
+          { path: 'items/new', element: <NewItemPage /> },
+          { path: 'items/:id', element: <ItemPage /> },
+          { path: 'receipts', element: <ReceiptsPage /> },
+          { path: 'receipts/new', element: <NewDocumentPage kind="receipt" /> },
+          { path: 'shipments', element: <ShipmentsPage /> },
+          { path: 'shipments/new', element: <NewDocumentPage kind="shipment" /> },
+          { path: 'adjustments', element: <AdjustmentsPage /> },
+          { path: 'adjustments/new', element: <NewDocumentPage kind="adjustment" /> },
+          { path: 'documents/:id', element: <DocumentPage /> },
+          { path: 'warehouse', element: <Suspense fallback={null}><WarehousePage /></Suspense> },
+          { path: 'moves', element: <MovesPage /> },
+          { path: 'customers', element: <CustomersPage /> },
+          { path: 'customers/:id', element: <CustomerPage /> },
+          { path: 'suppliers', element: <SuppliersPage /> },
+          { path: 'suppliers/:id', element: <SupplierPage /> },
+          { path: 'settings', element: <SettingsPage /> },
+          { path: 'settings/:tab', element: <SettingsPage /> },
+          { path: '*', element: <NotFound /> },
+        ],
+      },
     ],
   },
 ]);

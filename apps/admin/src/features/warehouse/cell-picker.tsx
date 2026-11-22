@@ -4,7 +4,7 @@ import { ItemPicker } from '@/components/item-picker';
 import { IconButton } from '@/components/ui';
 import { cx } from '@/lib/cx';
 import { fmtNum } from '@/lib/format';
-import { slotCode, slotKey, type Layout, type Rack, type SlotRef, type StockMap } from './model';
+import { parseSlotKey, slotCode, slotKey, type Layout, type Rack, type SlotRef, type StockMap } from './model';
 
 /*
  * The rack's front view (levels top to bottom, bays left to right, as you face it from the aisle),
@@ -27,7 +27,12 @@ export function CellPicker({
   onStartEdit,
   onFill,
   readOnly = false,
+  picked,
+  setPicked,
 }: {
+  /** The chosen cells (slot keys), kept by the page so the map shows and edits the same set. */
+  picked: Set<string>;
+  setPicked: (next: Set<string> | ((p: Set<string>) => Set<string>)) => void;
   layout: Layout;
   stock: StockMap;
   rack: Rack;
@@ -42,16 +47,12 @@ export function CellPicker({
   /** Look only (a phone, roadmap WH-6): a tap opens a cell; no choosing several, no filling. */
   readOnly?: boolean;
 }) {
-  const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [mode, setMode] = useState(false);
   const drag = useRef<{ from: SlotRef; to: SlotRef; additive: boolean; moved: boolean; pointer: number } | null>(null);
   const [preview, setPreview] = useState<Set<string> | null>(null);
 
-  // A different rack starts afresh.
-  useEffect(() => {
-    setPicked(new Set());
-    setMode(false);
-  }, [rack.id]);
+  // The chosen cells may span racks (Ctrl+click on the map), so a different rack keeps them.
+  useEffect(() => setMode(false), [rack.id]);
 
   const levels = Array.from({ length: rack.levels }, (_, i) => rack.levels - i);
   const bays = Array.from({ length: rack.bays }, (_, i) => i + 1);
@@ -129,10 +130,7 @@ export function CellPicker({
     };
   });
 
-  const refs = [...picked].map((k) => {
-    const [, l, b] = k.split('/');
-    return refOf(Number(l), Number(b));
-  });
+  const refs = [...picked].flatMap((k) => parseSlotKey(k) ?? []);
   const fill = (itemId: string | null) => {
     if (!editing) onStartEdit();
     if (onFill(refs, itemId)) {

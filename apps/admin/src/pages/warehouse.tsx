@@ -10,7 +10,11 @@ import {
   ChevronUp,
   Map as MapIcon,
   Maximize2,
+  Menu as MenuIcon,
   Minimize2,
+  MoreHorizontal,
+  Eye,
+  EyeOff,
   Minus,
   PanelLeftClose,
   PanelLeftOpen,
@@ -105,6 +109,7 @@ import { DocksEditor, FloorEditor, ZonesEditor } from '@/features/warehouse/stru
 import { Alerts, CapacityField, InspectorTabs, KpiTiles, ZonesRacks, useStoredTab, type PanelTab } from '@/features/warehouse/inspector';
 import { CellPicker } from '@/features/warehouse/cell-picker';
 import { LensMenu } from '@/features/warehouse/lens-menu';
+import { ChipRadios, MapSheet, useMapGestures, useViewportCover, type SheetGeometry, type SheetSnap } from '@/features/warehouse/mobile-map';
 import {
   conflictOf,
   createWarehouse,
@@ -117,6 +122,7 @@ import {
   useStorageMode,
   type ServerSite,
 } from '@/features/warehouse/server';
+import { makeCellsExt, type CellsLive } from '@/features/warehouse/labs/cells';
 import { useCopy } from '@/features/warehouse/labs/copy';
 import { useLenses } from '@/features/warehouse/labs/lenses';
 import { useLive } from '@/features/warehouse/labs/live';
@@ -127,6 +133,7 @@ import { usePlan } from '@/features/warehouse/labs/plan';
 import { useRadial } from '@/features/warehouse/labs/radial';
 import { LabsPanel, useLabs, type LabCtx, type LabOutput } from '@/features/warehouse/labs/registry';
 import { useRoute } from '@/features/warehouse/labs/route';
+import { useSceneExt } from '@/features/warehouse/labs/use-scene-ext';
 import { useXray } from '@/features/warehouse/labs/xray';
 import { useBlueprint } from '@/features/warehouse/build/blueprint';
 import { useBrush } from '@/features/warehouse/build/brush';
@@ -307,6 +314,8 @@ export function WarehousePage() {
 
   /* ── View state ──────────────────────────────────────────────────────── */
   const [selection, setSelection] = useState<Selection>(null);
+  // The cells chosen together (slot keys): ticked in the panel's front view or Ctrl+clicked on the map.
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
   const [hover, setHover] = useState<HoverInfo | null>(null);
   const [colorMode, setColorMode] = useState<ColorMode>('real');
   // From above by default: readable, fast, labels never hide each other (WH-4). The choice is kept.
@@ -325,18 +334,46 @@ export function WarehousePage() {
   // Full-window mode: the map fills the window, the toolbar and the side panel float over it.
   // On a phone the map opens full-window, like a map app: tools folded, details as a bottom sheet
   // that opens when something is chosen.
-  const phone = usePhone();
+  const phone = useCompact();
   const [full, setFull] = useState(phone);
   const [panelOpen, setPanelOpen] = useState(!phone);
   const [toolsOpen, setToolsOpen] = useState(!phone);
+  // Turning the device (a phone to landscape, a tablet to portrait) or resizing across the breakpoint
+  // switches layout; the first render already chose.
+  const wasPhone = useRef(phone);
   useEffect(() => {
-    if (phone && selection) setPanelOpen(true);
+    if (wasPhone.current === phone) return;
+    wasPhone.current = phone;
+    setFull(phone);
+    setPanelOpen(!phone);
+    setToolsOpen(!phone);
+  }, [phone]);
+  // Phone + full window: the map fills the screen; a slim bar, chips, round buttons and a bottom
+  // sheet float over it (src/features/warehouse/mobile-map.tsx).
+  const phoneFull = phone && full;
+  const [snap, setSnap] = useState<SheetSnap>('peek');
+  const [sheetGeo, setSheetGeo] = useState<SheetGeometry | null>(null);
+  /** The top bar steps away while the map is being panned. */
+  const [away, setAway] = useState(false);
+  /** Every overlay hidden: only the map and the button that brings them back. */
+  const [bare, setBare] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  useEffect(() => {
+    if (phone && selection) {
+      setPanelOpen(true);
+      setSnap('half');
+    }
   }, [phone, selection]);
   const topRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const ovTopRef = useRef<HTMLDivElement>(null);
+  const fullRef = useRef<HTMLDivElement>(null);
   // CSS offsets for the stage's own chrome (full-window only), and the camera's covered margins.
-  const [inset, setInset] = useState({ top: 0, end: 0, bottom: 0, left: 0, right: 0, camTop: 0 });
+  const [inset, setInset] = useState({ top: 0, end: 0, bottom: 0, left: 0, right: 0, camTop: 0, camBottom: 0 });
+  /** Phone: how far above the middle of the view a chosen thing should sit so the half sheet leaves it clear. */
+  const liftRef = useRef(0);
+  liftRef.current = phoneFull && sheetGeo ? Math.max(0, Math.round((sheetGeo.half - sheetGeo.peek) / 2)) : 0;
 
   const hostRef = useRef<HTMLDivElement>(null);
   const sceneRef = useRef<WarehouseScene | null>(null);
@@ -359,10 +396,20 @@ export function WarehousePage() {
   const labOut = useRef<LabOutput[]>([]);
   // The scene outlives renders; it always calls the latest handlers through this ref.
   const handlers = useRef({
+    pick: (_sel: Selection) => {},
     validate: (_id: string, _x: number, _z: number): string | null => null,
     dragEnd: (_id: string, _x: number, _z: number) => {},
   });
   handlers.current = {
+    pick: (sel) => {
+      setSelection(sel);
+      setPicked((p) => (p.size ? new Set() : p)); // a plain click starts over
+
+      if (!phoneFull) return;
+      // A tap on the map: the sheet opens half way and the thing slides into the part it leaves clear.
+      if (sel) sceneRef.current?.centerOn(sel, liftRef.current);
+      else setSnap('peek');
+    },
     validate: (id, x, z) => {
       for (const o of labOut.current) {
         const v = o.dragValidate?.(id, x, z);
@@ -382,7 +429,7 @@ export function WarehousePage() {
     if (!host) return;
     try {
       sceneRef.current = new WarehouseScene(host, {
-        onPick: setSelection,
+        onPick: (sel) => handlers.current.pick(sel),
         onHover: setHover,
         onDragState: setDragState,
         validate: (id, x, z) => handlers.current.validate(id, x, z),
@@ -429,11 +476,19 @@ export function WarehousePage() {
   const hasLayout = layout !== null;
   useLayoutEffect(() => {
     const measure = () => {
+      if (phoneFull) {
+        // Layout offsets, not rects: the bar sliding away (a transform) must not move the camera.
+        const t = topRef.current;
+        const peek = sheetGeo?.peek ?? 0;
+        const camTop = t ? Math.round(t.offsetTop + t.offsetHeight) : 0;
+        setInset({ top: 0, end: 0, bottom: peek, left: 0, right: 0, camTop, camBottom: peek });
+        return;
+      }
       const stage = hostRef.current?.parentElement?.getBoundingClientRect();
       const ov = ovTopRef.current?.getBoundingClientRect();
       const camTop = stage && ov ? Math.max(0, Math.round(ov.bottom - stage.top)) : 0;
       if (!full) {
-        setInset({ top: 0, end: 0, bottom: 0, left: 0, right: 0, camTop });
+        setInset({ top: 0, end: 0, bottom: 0, left: 0, right: 0, camTop, camBottom: 0 });
         return;
       }
       const top = topRef.current?.getBoundingClientRect();
@@ -448,6 +503,7 @@ export function WarehousePage() {
         left: onLeft ? side : 0,
         right: onLeft ? 0 : side,
         camTop,
+        camBottom: 0,
       });
     };
     measure();
@@ -458,17 +514,56 @@ export function WarehousePage() {
       obs.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [full, panelOpen, toolsOpen, hasLayout]);
+  }, [full, phoneFull, sheetGeo, panelOpen, toolsOpen, hasLayout]);
   // The camera centres the floor in the part of the window the widgets leave uncovered.
   useEffect(() => {
     // From above, the back wall must clear the search and switches; in 3D only the floating toolbar
     // counts (what hides under the switches there is far floor, and a tight frame matters more).
     // A bottom sheet (phone) covers the map without moving it, as in map apps: re-centring the
-    // camera whenever the sheet opens would slide the floor out from under the finger.
-    const top = view === 'top' ? inset.camTop : inset.top;
-    sceneRef.current?.setInsets({ left: inset.left, right: inset.right, top, bottom: 0 });
-  }, [ready, inset, view]);
+    // camera whenever the sheet opens would slide the floor out from under the finger. Only its
+    // peek height, which is always there, is kept clear (and the bar and chips at the top).
+    const top = phoneFull || view === 'top' ? inset.camTop : inset.top;
+    sceneRef.current?.setInsets({ left: inset.left, right: inset.right, top, bottom: inset.camBottom });
+  }, [ready, inset, view, phoneFull]);
+
+  // Phone: panning or zooming the map folds the sheet to peek and slides the bar away; it comes
+  // back on a tap, or a moment after the map is let go.
+  const backT = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(backT.current), []);
+  useMapGestures(hostRef, phoneFull, {
+    start: () => {
+      clearTimeout(backT.current);
+      setAway(true);
+      setSnap('peek');
+      setMenuOpen(false);
+      setMoreOpen(false);
+    },
+    end: () => {
+      clearTimeout(backT.current);
+      backT.current = setTimeout(() => setAway(false), 1500);
+    },
+    tap: () => {
+      clearTimeout(backT.current);
+      setAway(false);
+      setMenuOpen(false);
+      setMoreOpen(false);
+    },
+  });
+  useViewportCover(phoneFull);
+  /** The round buttons and the select-mode chip ride up with the sheet (transform only), and step aside when it is full. */
+  const onSheetTravel = useCallback(
+    (v: number, animate: boolean) => {
+      const root = fullRef.current;
+      if (!root || !sheetGeo) return;
+      const lift = Math.min(sheetGeo.half, Math.max(0, v)) - sheetGeo.peek;
+      root.style.setProperty('--wh-lift', `${Math.round(lift)}px`);
+      root.classList.toggle('is-sheet-dragging', !animate);
+      root.classList.toggle('is-sheet-full', v > sheetGeo.half + 24);
+    },
+    [sheetGeo],
+  );
   const toggleFull = () => {
+    setMenuOpen(false);
     setFull((f) => !f);
     // Keyboard focus stays on the map, so arrows, R and Esc keep working in the new mode.
     requestAnimationFrame(() => hostRef.current?.parentElement?.focus({ preventScroll: true }));
@@ -485,7 +580,7 @@ export function WarehousePage() {
   useEffect(() => {
     if (!ready || !highlightId || !matches?.length || flownTo.current === highlightId) return;
     flownTo.current = highlightId;
-    sceneRef.current?.focusSlot(matches[0]!);
+    sceneRef.current?.focusSlot(matches[0]!, liftRef.current);
   }, [ready, highlightId, matches]);
 
   const setHighlight = (id: string | null) => {
@@ -494,17 +589,20 @@ export function WarehousePage() {
     else next.delete('item');
     if (!id) flownTo.current = null;
     // On a phone the found cells are a list in the bottom sheet (WH-6).
-    if (id && phone) setPanelOpen(true);
+    if (id && phone) {
+      setPanelOpen(true);
+      setSnap('half');
+    }
     setParams(next, { replace: true });
   };
 
   const selectSlot = (ref: SlotRef, fly = true) => {
     setSelection({ kind: 'slot', ref });
-    if (fly) sceneRef.current?.focusSlot(ref);
+    if (fly) sceneRef.current?.focusSlot(ref, liftRef.current);
   };
   const selectRack = (id: string) => {
     setSelection({ kind: 'rack', id });
-    sceneRef.current?.focusRack(id);
+    sceneRef.current?.focusRack(id, liftRef.current);
   };
 
   /* ── Editing ─────────────────────────────────────────────────────────── */
@@ -615,8 +713,9 @@ export function WarehousePage() {
     );
   };
 
-  // A phone is for finding and picking: no building tools there at all (WH-6).
-  const canEdit = !phone;
+  // Every size can build, a phone too: the tools wait in the map menu, and an edit strip under the
+  // search keeps save, undo and redo within reach.
+  const canEdit = true;
   const startEdit = () => {
     if (!canEdit) return;
     if (showAll) return editFromAll();
@@ -715,6 +814,29 @@ export function WarehousePage() {
   };
 
   const selectedRack = selection?.kind === 'rack' ? layout?.racks.find((r) => r.id === selection.id) : undefined;
+
+  /** Ctrl+click on a cell of the map: adds or removes it; the cell open in the panel joins as the first. */
+  const toggleCell = (ref: SlotRef) => {
+    const key = slotKey(ref);
+    const open = selection?.kind === 'slot' ? slotKey(selection.ref) : null;
+    setPicked((p) => {
+      const n = new Set(p);
+      if (!n.size && open && open !== key) n.add(open);
+      if (n.has(key)) n.delete(key);
+      else n.add(key);
+      return n;
+    });
+    setSelection({ kind: 'slot', ref });
+  };
+  useSceneExt<CellsLive>(sceneObj, true, { picked, layout, editing, toggle: toggleCell }, makeCellsExt);
+  // Nothing open any more, or a cell of a rack that is gone (undo, delete): drop it from the chosen cells.
+  useEffect(() => {
+    if (!picked.size) return;
+    if (!selection || selection.kind === 'fixture') return setPicked(new Set());
+    if (!layout) return;
+    const live = [...picked].filter((k) => layout.racks.some((r) => k.startsWith(`${r.id}/`)));
+    if (live.length !== picked.size) setPicked(new Set(live));
+  }, [selection, layout, picked]);
 
   /** Gives every chosen cell one product (or clears them), as a single undoable edit. */
   const fillCells = (refs: SlotRef[], itemId: string | null) => {
@@ -898,6 +1020,8 @@ export function WarehousePage() {
         onStartEdit={startEdit}
         onAssign={(id) => apply(assignSlot(layout, selection.ref, id))}
         onFill={fillCells}
+        picked={picked}
+        setPicked={setPicked}
       />
     ) : selectedRack ? (
       <RackPanel
@@ -916,6 +1040,8 @@ export function WarehousePage() {
         onRotate={() => apply(rotateRack(layout, selectedRack.id))}
         onRemove={() => apply(removeRack(layout, selectedRack.id)) && setSelection(null)}
         onFill={fillCells}
+        picked={picked}
+        setPicked={setPicked}
         onStartEdit={startEdit}
         extra={
           editing ? (
@@ -1009,43 +1135,69 @@ export function WarehousePage() {
       )}
     </>
   );
+  const addTools = (
+    <>
+      <AddRackMenu layout={layout} onAdd={addNewRack} />
+      {outs.map((o, i) => o.editToolbar && <span key={i} className="contents">{o.editToolbar}</span>)}
+      <Button icon={<Sparkles className="size-4" />} onClick={runAutoPlace}>
+        שבץ אוטומטית
+      </Button>
+    </>
+  );
+  const undoRedo = (
+    <>
+      <Button variant="quiet" icon={<Undo2 className="size-4" />} onClick={undoOne} disabled={!undo.length}>
+        בטל פעולה
+      </Button>
+      <IconButton label="בצע שוב (Ctrl+Shift+Z)" onClick={redoOne} disabled={!redo.length}>
+        <Redo2 className="size-4" />
+      </IconButton>
+    </>
+  );
+  const leaveSave = (
+    <>
+      <Button variant="quiet" onClick={() => (undo.length ? setConfirmDiscard(true) : discard())}>
+        צא בלי לשמור
+      </Button>
+      <Button variant="primary" icon={<Save className="size-4" />} onClick={requestSave} disabled={saving}>
+        {saving ? 'שומר…' : 'שמור פריסה'}
+      </Button>
+    </>
+  );
+  const startButton = canEdit && (
+    <Button
+      variant="primary"
+      icon={<Pencil className="size-4" />}
+      onClick={() => {
+        setMenuOpen(false); // on a phone the menu steps aside for the edit strip
+        startEdit();
+      }}
+      disabled={!layout || (showAll && !selection)}
+      title={showAll && !selection ? 'בחרו מדף או תא כדי לערוך את המחסן שלו' : undefined}
+      data-guide="wh-edit"
+    >
+      ערוך פריסה
+    </Button>
+  );
   const actions = (
     <>
       <LabsPanel labs={labs} />
       {editing ? (
         <>
-          <AddRackMenu layout={layout} onAdd={addNewRack} />
-          {outs.map((o, i) => o.editToolbar && <span key={i} className="contents">{o.editToolbar}</span>)}
-          <Button icon={<Sparkles className="size-4" />} onClick={runAutoPlace}>
-            שבץ אוטומטית
-          </Button>
-          <Button variant="quiet" icon={<Undo2 className="size-4" />} onClick={undoOne} disabled={!undo.length}>
-            בטל פעולה
-          </Button>
-          <IconButton label="בצע שוב (Ctrl+Shift+Z)" onClick={redoOne} disabled={!redo.length}>
-            <Redo2 className="size-4" />
-          </IconButton>
-          <Button variant="quiet" onClick={() => (undo.length ? setConfirmDiscard(true) : discard())}>
-            צא בלי לשמור
-          </Button>
-          <Button variant="primary" icon={<Save className="size-4" />} onClick={requestSave} disabled={saving}>
-            {saving ? 'שומר…' : 'שמור פריסה'}
-          </Button>
+          {addTools}
+          {undoRedo}
+          {leaveSave}
         </>
       ) : (
-        canEdit && (
-          <Button
-            variant="primary"
-            icon={<Pencil className="size-4" />}
-            onClick={startEdit}
-            disabled={!layout || (showAll && !selection)}
-            title={showAll && !selection ? 'בחרו מדף או תא כדי לערוך את המחסן שלו' : undefined}
-            data-guide="wh-edit"
-          >
-            ערוך פריסה
-          </Button>
-        )
+        startButton
       )}
+    </>
+  );
+  /** The map-app layout: the build tools wait in the menu, the four things used all the time are chips. */
+  const phoneMenuActions = (
+    <>
+      <LabsPanel labs={labs} />
+      {editing ? addTools : startButton}
     </>
   );
   const siteBar = planReady && sites && (
@@ -1092,6 +1244,151 @@ export function WarehousePage() {
   ) : (
     <Skeleton className="h-64" />
   );
+  /* ── Phone, full window: the pieces of the map-app layout ─────────────── */
+  const selCode =
+    selection?.kind === 'slot'
+      ? (() => {
+          const r = layout?.racks.find((k) => k.id === selection.ref.rackId);
+          return r ? slotCode(r, selection.ref.level, selection.ref.bay) : null;
+        })()
+      : (selectedRack?.code ?? null);
+  const whereName = showAll ? `כל המחסנים (${siteList.length})` : siteName;
+  const sheetTitle = selCode ? <span className="ltr tnum">{selCode}</span> : whereName;
+  const sheetCount = selCode
+    ? whereName
+    : found && found.cells.length > 0
+      ? `${found.item.name} · ${foundSummary(found.cells.length, foundQty, found.item.unit)}`
+      : total
+        ? `${fmtNum(total.occupied)} מתוך ${fmtNum(total.slots)} תאים תפוסים`
+        : null;
+  const mapControls = outs.map((o) => o.mapControl).filter((c): c is NonNullable<typeof c> => !!c);
+  const legend = layout
+    ? (!dragState && first('legend')) || (
+        <Legend mode={colorMode} layout={layout} editing={editing} drag={dragState && { ...dragState, note: first('dragNote') ?? null }} />
+      )
+    : null;
+  const toggleBare = () => {
+    setBare((b) => !b);
+    setMenuOpen(false);
+    setMoreOpen(false);
+  };
+  const search = layout && (
+    <MapSearch
+      items={items}
+      plc={plc}
+      highlighted={highlighted}
+      onPick={setHighlight}
+      elsewhere={otherSite && { name: otherSite.name, go: () => switchSite(otherSite.id) }}
+      summary={found && found.cells.length > 0 ? foundSummary(found.cells.length, foundQty, found.item.unit) : undefined}
+    />
+  );
+  const phoneTop = (
+    <div ref={topRef} className="wh-m-top">
+      <div className="wh-m-bar">
+        <IconButton
+          label="תפריט המפה"
+          aria-expanded={menuOpen}
+          aria-controls="wh-m-menu"
+          className="wh-m-btn"
+          onClick={() => setMenuOpen((o) => !o)}
+        >
+          {menuOpen ? <X className="size-5" /> : <MenuIcon className="size-5" />}
+        </IconButton>
+        <div className="min-w-0 flex-1">{search}</div>
+        <IconButton label="הסתר את הפקדים" className="wh-m-btn" onClick={toggleBare}>
+          <EyeOff className="size-5" />
+        </IconButton>
+      </div>
+      {/* Kept mounted while closed: the rename and delete dialogs it opens live inside it. */}
+      <div id="wh-m-menu" className="wh-m-menu wh-float" hidden={!menuOpen}>
+        <div className="px-2 pb-2">
+          <h1 className="text-[15px] font-semibold text-ink">מפת המחסן</h1>
+          <p className="text-[12.5px] text-ink-2">{subtitle}</p>
+        </div>
+        {siteBar}
+        <div className="flex flex-wrap items-center gap-2">
+          {phoneMenuActions}
+          <Button variant="quiet" icon={<Minimize2 className="size-4" />} onClick={toggleFull}>
+            צא ממסך מלא
+          </Button>
+        </div>
+      </div>
+      {layout && editing && (
+        <div className="wh-m-chips wh-m-edit" aria-label="עריכת הפריסה" role="group">
+          <button type="button" className="wh-chip is-primary" onClick={requestSave} disabled={saving}>
+            {saving ? 'שומר…' : 'שמור פריסה'}
+          </button>
+          <button type="button" className="wh-chip" onClick={undoOne} disabled={!undo.length}>
+            בטל פעולה
+          </button>
+          <button type="button" className="wh-chip" onClick={redoOne} disabled={!redo.length} aria-label="בצע שוב">
+            בצע שוב
+          </button>
+          <button type="button" className="wh-chip" onClick={() => (undo.length ? setConfirmDiscard(true) : discard())}>
+            צא בלי לשמור
+          </button>
+        </div>
+      )}
+      {layout && (
+        <div className="wh-m-chips" aria-label="תצוגה וצביעה" role="group">
+          <ChipRadios
+            label="זווית מבט"
+            value={view}
+            onChange={setView}
+            options={[
+              { id: 'top', label: 'מבט־על', icon: <MapIcon className="size-[18px]" aria-hidden /> },
+              { id: '3d', label: 'תלת־ממד', icon: <Box className="size-[18px]" aria-hidden /> },
+            ]}
+          />
+          {first('colorControl') ?? (
+            <ChipRadios
+              label="צביעה"
+              value={colorMode}
+              onChange={setColorMode}
+              options={[
+                { id: 'real', label: 'מוצר' },
+                { id: 'zone', label: 'אזור' },
+                { id: 'fill', label: 'מילוי' },
+              ]}
+            />
+          )}
+        </div>
+      )}
+    </div>
+  );
+  // At most four round buttons; more map controls (labs) fold under "⋯".
+  const phoneBottom = (
+    <div className="wh-m-bottom">
+      <div className="wh-fab" role="toolbar" aria-label="כלי המפה">
+        {/* With every overlay hidden, this is the one button left: it brings them back. */}
+        {bare && (
+          <IconButton label="הצג את הפקדים" className="is-keep" onClick={toggleBare}>
+            <Eye className="size-5" />
+          </IconButton>
+        )}
+        <IconButton label="הצג את כל המחסן" onClick={() => sceneRef.current?.home()}>
+          <Scan className="size-5" />
+        </IconButton>
+        {mapControls[0] && <span className="contents">{mapControls[0]}</span>}
+        {mapControls.length > 1 && (
+          <IconButton label="עוד פעולות במפה" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
+            <MoreHorizontal className="size-5" />
+          </IconButton>
+        )}
+        {moreOpen && mapControls.length > 1 && (
+          <div className="wh-fab-more wh-float">
+            {mapControls.slice(1).map((c, i) => (
+              <span key={i} className="contents">
+                {c}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+      <div className="wh-m-legend">{legend}</div>
+    </div>
+  );
+
   const stageVars = {
     '--wh-top': `${inset.top}px`,
     '--wh-end': `${inset.end}px`,
@@ -1143,10 +1440,16 @@ export function WarehousePage() {
       {loadError != null && <ErrorState error={loadError} onRetry={() => setLoadError(null)} />}
 
       <div
-        className={full ? 'wh-full' : 'wh-main grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)]'}
+        ref={fullRef}
+        className={
+          full
+            ? cx('wh-full', phoneFull && 'is-phone', phoneFull && bare && 'is-bare', phoneFull && away && 'is-away')
+            : 'wh-main grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)]'
+        }
         style={stageVars}
       >
-        {full && (
+        {full && phoneFull && phoneTop}
+        {full && !phoneFull && (
           <div ref={topRef} className={cx('wh-widget-top', toolsOpen && 'is-open')}>
             <div className="wh-float flex max-w-full min-w-0 flex-wrap items-center gap-2 p-1.5">
               <div className="min-w-0 px-2">
@@ -1184,15 +1487,10 @@ export function WarehousePage() {
 
           {layout && (
             <>
+              {/* On a phone the search and these switches live in the top bar and its chips. */}
+              {!phoneFull && (
               <div ref={ovTopRef} className="wh-ov-top flex flex-wrap items-start justify-between gap-2">
-                <MapSearch
-                  items={items}
-                  plc={plc}
-                  highlighted={highlighted}
-                  onPick={setHighlight}
-                  elsewhere={otherSite && { name: otherSite.name, go: () => switchSite(otherSite.id) }}
-                  summary={found && found.cells.length > 0 ? foundSummary(found.cells.length, foundQty, found.item.unit) : undefined}
-                />
+                {search}
                 <div className="wh-ov-controls flex flex-wrap gap-2">
                   {first('colorControl') ?? (
                     <LensMenu
@@ -1217,16 +1515,11 @@ export function WarehousePage() {
                   />
                 </div>
               </div>
+              )}
 
+              {phoneFull ? phoneBottom : (
               <div className="wh-ov-bottom pointer-events-none flex flex-wrap items-end justify-between gap-2">
-                {(!dragState && first('legend')) || (
-                  <Legend
-                    mode={colorMode}
-                    layout={layout}
-                    editing={editing}
-                    drag={dragState && { ...dragState, note: first('dragNote') ?? null }}
-                  />
-                )}
+                {legend}
                 <div className="wh-float pointer-events-auto flex flex-col p-1">
                   {/* Zoom buttons are for mouse and keyboard; on a phone fingers pinch and double tap. */}
                   {/* Looking needs only "show all" (wheel and pinch zoom); the steps are for building. */}
@@ -1252,6 +1545,7 @@ export function WarehousePage() {
                   )}
                 </div>
               </div>
+              )}
 
               {outs.map((o, i) => o.overlay && <div key={i} className="contents">{o.overlay}</div>)}
 
@@ -1262,7 +1556,20 @@ export function WarehousePage() {
           )}
         </div>
 
-        {full ? (
+        {phoneFull ? (
+          <MapSheet
+            snap={snap}
+            onSnap={setSnap}
+            hidden={bare}
+            label="פרטים"
+            title={sheetTitle}
+            count={sheetCount}
+            onGeometry={setSheetGeo}
+            onTravel={onSheetTravel}
+          >
+            {asideContent}
+          </MapSheet>
+        ) : full ? (
           <aside
             ref={panelRef}
             aria-label="פרטים"
@@ -1311,17 +1618,21 @@ function loadView(): ViewMode {
   }
 }
 
-/** True below the tablet breakpoint (the app's phone layout), following the window as it changes. */
-function usePhone() {
-  const query = '(max-width: 767px)';
-  const [phone, setPhone] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+/**
+ * True where the map takes the map-app layout (full screen, a slim bar, chips and a bottom sheet):
+ * a phone in portrait, a phone turned to landscape (short and wide), and a touch tablet. A mouse and
+ * keyboard window keeps the desktop layout however narrow it is, from 768 px up. Follows the window.
+ */
+const COMPACT_QUERY = '(max-width: 767px), (pointer: coarse) and (max-height: 500px), (pointer: coarse) and (max-width: 1199px)';
+function useCompact() {
+  const [compact, setCompact] = useState(() => typeof window !== 'undefined' && window.matchMedia(COMPACT_QUERY).matches);
   useEffect(() => {
-    const mq = window.matchMedia(query);
-    const on = () => setPhone(mq.matches);
+    const mq = window.matchMedia(COMPACT_QUERY);
+    const on = () => setCompact(mq.matches);
     mq.addEventListener('change', on);
     return () => mq.removeEventListener('change', on);
   }, []);
-  return phone;
+  return compact;
 }
 
 /* ── Floating controls ─────────────────────────────────────────────────── */
@@ -1795,6 +2106,8 @@ function SlotPanel({
   onStartEdit,
   onAssign,
   onFill,
+  picked,
+  setPicked,
 }: {
   layout: Layout;
   stock: StockMap;
@@ -1811,6 +2124,8 @@ function SlotPanel({
   onStartEdit: () => void;
   onAssign: (itemId: string | null) => void;
   onFill: (refs: SlotRef[], itemId: string | null) => boolean;
+  picked: Set<string>;
+  setPicked: (next: Set<string> | ((p: Set<string>) => Set<string>)) => void;
 }) {
   const { looks, setLook } = useLooks();
   const rack = layout.racks.find((r) => r.id === slot.rackId);
@@ -1945,6 +2260,8 @@ function SlotPanel({
             onStartEdit={onStartEdit}
             onFill={onFill}
             readOnly={!canEdit}
+            picked={picked}
+            setPicked={setPicked}
           />
         </div>
       </div>
@@ -1997,6 +2314,8 @@ function RackPanel({
   onRotate,
   onRemove,
   onFill,
+  picked,
+  setPicked,
   onStartEdit,
   extra,
   canEdit,
@@ -2016,6 +2335,8 @@ function RackPanel({
   onRotate: () => void;
   onRemove: () => void;
   onFill: (refs: SlotRef[], itemId: string | null) => boolean;
+  picked: Set<string>;
+  setPicked: (next: Set<string> | ((p: Set<string>) => Set<string>)) => void;
   onStartEdit: () => void;
 }) {
   const zone = layout.zones.find((z) => z.id === rack.zoneId);
@@ -2054,6 +2375,8 @@ function RackPanel({
             onStartEdit={onStartEdit}
             onFill={onFill}
             readOnly={!canEdit}
+            picked={picked}
+            setPicked={setPicked}
           />
         </div>
 
