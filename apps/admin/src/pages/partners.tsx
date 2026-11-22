@@ -1,17 +1,56 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Plus, Search } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { Download, FileText, History, Pencil, Plus, StickyNote, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
-import { api, ApiError, unwrap, type Customer, type Supplier } from '@/api/client';
-import { qk, useCustomers, useDocuments, useSuppliers } from '@/api/hooks';
-import { Modal, ModalClose } from '@/components/overlay';
-import { Button, Chip, EmptyState, ErrorState, Field, FilterChip, Input, PageHeader, Select, Skeleton } from '@/components/ui';
-import { fmtDate, fmtWhen } from '@/lib/format';
+import { api, ApiError, unwrap, type Audit, type Customer, type DocSummary, type Supplier } from '@/api/client';
+import { qk, useAllItems, useAudit, useCustomers, useLookups, useRecentMoves, useSuppliers } from '@/api/hooks';
+import { DataTable, useTableRows, useTableState, type Column } from '@/components/data-table';
+import { UnsavedChangesDialog } from '@/components/form-status';
+import { ConfirmDialog, Modal, ModalClose } from '@/components/overlay';
+import { Button, Chip, EmptyState, ErrorState, Field, FilterChip, IconButton, Input, Kbd, PageHeader, Select, Skeleton, Textarea } from '@/components/ui';
+import { ContactActions, ContactRow } from '@/features/partners/contact';
+import { usePartnerActivity, usePartnerDocs, WINDOW_DAYS, type PartnerKind } from '@/features/partners/data';
+import { usePartnerNotes, type PartnerNote } from '@/features/partners/notes';
+import {
+  cadence,
+  cancelledDocs,
+  daysSince,
+  daysText,
+  flowByItem,
+  fmtAgo,
+  isDormant,
+  nextOrderText,
+  totalsByUnit,
+  validEmail,
+  validPhone,
+  validTaxId,
+} from '@/features/partners/stats';
+import { downloadCsv } from '@/lib/csv';
+import { fmtDate, fmtQty, linesText } from '@/lib/format';
+import { useHotkeys, useUnsavedGuard } from '@/lib/forms';
 import { CUSTOMER_KIND, DOC_KIND, PAYMENT_TERMS } from '@/lib/labels';
+import { toastUndo } from '@/lib/undo';
+import { useMedia } from '@/lib/use-media';
 import { StatusChip } from './documents';
+import { EntityNotFound } from './not-found';
 
-type Kind = 'customer' | 'supplier';
+type Kind = PartnerKind;
+type Partner = Customer | Supplier;
+
+/** Customers who ordered before but not in this many days are "dormant" (PRT-6). */
+const DORMANT_DAYS = 60;
+const DORMANT_LABEL = `לא הזמין ${DORMANT_DAYS}+ יום`;
+
+const byName = (a: Partner, b: Partner) => a.name.localeCompare(b.name, 'he');
+const primaryContact = (p: Partner) => p.contacts.find((x) => x.is_primary) ?? p.contacts[0];
+
+/** "6 קרטונים · 25 גלילים +1" — quantities per unit as entered; units never mix. */
+function unitTotalsText(totals: [string, string][], max = 2): string | null {
+  if (!totals.length) return null;
+  const shown = totals.slice(0, max).map(([u, q]) => fmtQty(q, u));
+  return shown.join(' · ') + (totals.length > max ? ` +${totals.length - max}` : '');
+}
 
 /* ═══ Lists ═══════════════════════════════════════════════════════════ */
 
@@ -19,160 +58,269 @@ export const CustomersPage = () => <PartnerList kind="customer" />;
 export const SuppliersPage = () => <PartnerList kind="supplier" />;
 
 function PartnerList({ kind }: { kind: Kind }) {
+  const isC = kind === 'customer';
   const customers = useCustomers();
   const suppliers = useSuppliers();
-  const q = kind === 'customer' ? customers : suppliers;
+  const q = isC ? customers : suppliers;
   const navigate = useNavigate();
-  const [text, setText] = useState('');
-  const [type, setType] = useState<string>('all');
-  const [creating, setCreating] = useState(false);
-  // Last activity per partner from the newest documents.
-  const docs = useDocuments({ kind: kind === 'customer' ? 'shipment' : 'receipt', status: 'posted' });
-  const last = useMemo(() => {
-    const m = new Map<string, { at: string; n: number }>();
-    docs.data?.pages
-      .flatMap((p) => p.items)
-      .forEach((d) => {
-        if (!d.partner_id) return;
-        const cur = m.get(d.partner_id);
-        m.set(d.partner_id, { at: !cur || d.occurred_at > cur.at ? d.occurred_at : cur.at, n: (cur?.n ?? 0) + 1 });
-      });
-    return m;
-  }, [docs.data]);
+  const activity = usePartnerActivity(kind);
+  const t = useTableState({ filters: isC ? ['kind', 'dormant'] : [], defaultSort: { key: 'last', dir: 'desc' } });
+  const [creating, setCreating] = useState<string | null>(null);
 
-  const rows = ((q.data ?? []) as (Customer | Supplier)[])
-    .filter((p) => !text.trim() || p.name.includes(text.trim()))
-    .filter((p) => type === 'all' || (p as Customer).kind === type)
-    .sort((a, b) => (last.get(b.id)?.at ?? '').localeCompare(last.get(a.id)?.at ?? '') || a.name.localeCompare(b.name, 'he'));
+  const title = isC ? 'לקוחות' : 'ספקים';
+  const newLabel = isC ? 'לקוח חדש' : 'ספק חדש';
+  const lastLabel = isC ? 'משלוח אחרון' : 'קבלה אחרונה';
+  const recentLabel = `${isC ? 'משלוחים' : 'קבלות'} (${WINDOW_DAYS} יום)`;
+  const kindF = t.filters.kind;
+  const dormantF = t.filters.dormant === '1';
 
-  const title = kind === 'customer' ? 'לקוחות' : 'ספקים';
+  const all = useMemo(() => ((q.data ?? []) as Partner[]).slice().sort(byName), [q.data]);
+  const dormantCount = useMemo(() => (isC ? all.filter((p) => isDormant(activity.map.get(p.id), DORMANT_DAYS)).length : 0), [all, activity.map, isC]);
+  const filtered = useMemo(
+    () =>
+      q.data
+        ? all
+            .filter((p) => !isC || !kindF || (p as Customer).kind === kindF)
+            .filter((p) => !isC || !dormantF || isDormant(activity.map.get(p.id), DORMANT_DAYS))
+        : undefined,
+    [q.data, all, isC, kindF, dormantF, activity.map],
+  );
+
+  const columns: Column<Partner>[] = [
+    {
+      id: 'name',
+      header: 'שם',
+      sortValue: (p) => p.name,
+      cellClassName: 'font-medium',
+      cell: (p) => (
+        <>
+          {p.name}
+          {!p.is_active && (
+            <span className="ms-2">
+              <Chip>לא פעיל</Chip>
+            </span>
+          )}
+        </>
+      ),
+    },
+    ...(isC
+      ? ([
+          { id: 'kind', header: 'סוג', sortValue: (p) => CUSTOMER_KIND[(p as Customer).kind], cellClassName: 'text-ink-2', cell: (p) => CUSTOMER_KIND[(p as Customer).kind] },
+          {
+            id: 'terms',
+            header: 'תנאי תשלום',
+            className: 'hidden @min-[640px]:table-cell',
+            cellClassName: 'text-ink-2',
+            cell: (p) => ((p as Customer).payment_terms ? PAYMENT_TERMS[(p as Customer).payment_terms!] : '—'),
+          },
+        ] satisfies Column<Partner>[])
+      : ([
+          {
+            id: 'lead',
+            header: 'זמן אספקה',
+            sortValue: (p) => (p as Supplier).lead_time_days,
+            cellClassName: 'tnum text-ink-2',
+            cell: (p) => `${(p as Supplier).lead_time_days} ימים`,
+          },
+        ] satisfies Column<Partner>[])),
+    {
+      id: 'contact',
+      header: 'איש קשר',
+      className: 'hidden @min-[560px]:table-cell',
+      cellClassName: 'text-ink-2',
+      cell: (p) => {
+        const contact = primaryContact(p);
+        // PRT-1: one flex wrapper with a gap, so the LTR phone never sticks to the name.
+        return contact ? (
+          <span className="inline-flex flex-wrap items-baseline gap-x-2" data-testid="contact">
+            <span>{contact.name}</span>
+            {contact.phone && <span className="ltr tnum text-ink-3">{contact.phone}</span>}
+          </span>
+        ) : (
+          '—'
+        );
+      },
+    },
+    {
+      id: 'last',
+      header: lastLabel,
+      firstDir: 'desc',
+      sortValue: (p) => activity.map.get(p.id)?.lastAt ?? null,
+      cell: (p) => {
+        const a = activity.map.get(p.id);
+        if (!a?.lastAt) return <span className="text-ink-3">—</span>;
+        const dormant = isC && isDormant(a, DORMANT_DAYS);
+        return (
+          <span className={dormant ? 'font-medium text-signal' : 'text-ink-2'} title={fmtDate(a.lastAt)}>
+            {fmtAgo(a.lastAt)}
+          </span>
+        );
+      },
+    },
+    {
+      id: 'recent',
+      header: recentLabel,
+      num: true,
+      firstDir: 'desc',
+      sortValue: (p) => activity.map.get(p.id)?.recent ?? 0,
+      cell: (p) => activity.map.get(p.id)?.recent ?? 0,
+    },
+  ];
+
+  const rows = useTableRows(filtered, {
+    state: t,
+    columns,
+    searchText: (p) => [p.name, ...p.contacts.flatMap((c) => [c.name, c.phone ?? '', c.email ?? '']), (p as Customer).tax_id ?? ''].join(' '),
+  });
+
+  const exportCsv = () => {
+    const list = rows ?? [];
+    downloadCsv(
+      isC ? 'customers' : 'suppliers',
+      ['שם', isC ? 'סוג' : 'זמן אספקה (ימים)', ...(isC ? ['תנאי תשלום', 'ח.פ.'] : []), 'איש קשר', 'טלפון', 'דוא״ל', lastLabel, recentLabel, 'פעיל'],
+      list.map((p) => {
+        const c = primaryContact(p);
+        const a = activity.map.get(p.id);
+        const cu = p as Customer;
+        return [
+          p.name,
+          isC ? CUSTOMER_KIND[cu.kind] : (p as Supplier).lead_time_days,
+          ...(isC ? [cu.payment_terms ? PAYMENT_TERMS[cu.payment_terms] : '', cu.tax_id ?? ''] : []),
+          c?.name ?? '',
+          c?.phone ?? '',
+          c?.email ?? '',
+          a?.lastAt ? fmtDate(a.lastAt) : '',
+          a?.recent ?? 0,
+          p.is_active ? 'כן' : 'לא',
+        ];
+      }),
+    );
+  };
+
+  const createButton = (name?: string) => (
+    <Button variant="primary" onClick={() => setCreating(name ?? '')}>
+      {newLabel}
+    </Button>
+  );
+
   return (
     <div className="page-mid">
       <PageHeader
         title={title}
-        meta={q.data ? `${q.data.length} ${title}` : undefined}
-        actions={
-          <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => setCreating(true)}>
-            {kind === 'customer' ? 'לקוח חדש' : 'ספק חדש'}
-          </Button>
+        meta={
+          q.data ? (
+            <>
+              {q.data.length} {title}
+              {isC && dormantCount > 0 && <span className="text-signal"> · {dormantCount} {DORMANT_LABEL.replace('לא הזמין', 'לא הזמינו')}</span>}
+            </>
+          ) : undefined
         }
+        primary={{ label: newLabel, icon: <Plus className="size-4" />, onClick: () => setCreating('') }}
+        overflow={[{ label: 'ייצוא CSV', icon: <Download className="size-4" />, onSelect: exportCsv, disabled: !rows?.length }]}
       />
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        <div className="relative w-full sm:w-72">
-          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-ink-2" aria-hidden />
-          <Input
-            data-page-filter
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder={kind === 'customer' ? 'שם לקוח' : 'שם ספק'}
-            aria-label="סינון לפי שם"
-            className="ps-9"
-          />
-        </div>
-        {kind === 'customer' && (
-          <div className="flex flex-wrap gap-2" role="group" aria-label="סוג לקוח">
-            <FilterChip active={type === 'all'} onClick={() => setType('all')}>
-              הכול
+      <DataTable
+        label={title}
+        rows={rows}
+        columns={columns}
+        rowKey={(p) => p.id}
+        state={t}
+        search={{ placeholder: isC ? 'שם לקוח, איש קשר או טלפון' : 'שם ספק, איש קשר או טלפון', label: 'סינון לפי שם' }}
+        quickFilters={
+          isC
+            ? [{ param: 'kind', value: null, label: 'הכול' }, ...Object.entries(CUSTOMER_KIND).map(([k, v]) => ({ param: 'kind', value: k, label: v }))]
+            : undefined
+        }
+        quickLabel="סוג לקוח"
+        toolbar={
+          isC ? (
+            <FilterChip
+              active={dormantF}
+              count={activity.loading ? undefined : dormantCount}
+              title={`לקוחות שהזמינו בעבר ולא הזמינו ${DORMANT_DAYS} יום או יותר`}
+              onClick={() => t.setFilter('dormant', dormantF ? null : '1')}
+            >
+              {DORMANT_LABEL}
             </FilterChip>
-            {Object.entries(CUSTOMER_KIND).map(([k, v]) => (
-              <FilterChip key={k} active={type === k} onClick={() => setType(k)}>
-                {v}
-              </FilterChip>
-            ))}
-          </div>
-        )}
-      </div>
-      {q.error ? (
-        <ErrorState error={q.error} onRetry={() => q.refetch()} />
-      ) : q.isLoading ? (
-        <Skeleton className="h-64" />
-      ) : !rows.length ? (
-        <EmptyState
-          text={text ? `אין ${title} בשם „${text}”.` : `עוד אין ${title}.`}
-          action={
-            <Button variant="primary" onClick={() => setCreating(true)}>
-              {kind === 'customer' ? 'לקוח חדש' : 'ספק חדש'}
-            </Button>
-          }
-        />
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="dt min-w-[720px]">
-            <thead>
-              <tr>
-                <th scope="col">שם</th>
-                <th scope="col">{kind === 'customer' ? 'סוג' : 'זמן אספקה'}</th>
-                {kind === 'customer' && <th scope="col">תנאי תשלום</th>}
-                <th scope="col">איש קשר</th>
-                <th scope="col">{kind === 'customer' ? 'משלוח אחרון' : 'קבלה אחרונה'}</th>
-                <th scope="col" className="num">
-                  ב-100 המסמכים האחרונים
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((p) => {
-                const c = p as Customer;
-                const s = p as Supplier;
-                const contact = p.contacts.find((x) => x.is_primary) ?? p.contacts[0];
-                const l = last.get(p.id);
-                return (
-                  <tr key={p.id} data-href tabIndex={0} onClick={() => navigate(`/${kind}s/${p.id}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`/${kind}s/${p.id}`)}>
-                    <td className="font-medium">
-                      {p.name}
-                      {!p.is_active && (
-                        <span className="ms-2">
-                          <Chip>לא פעיל</Chip>
-                        </span>
-                      )}
-                    </td>
-                    <td className="text-ink-2">{kind === 'customer' ? CUSTOMER_KIND[c.kind] : `${s.lead_time_days} ימים`}</td>
-                    {kind === 'customer' && <td className="text-ink-2">{c.payment_terms ? PAYMENT_TERMS[c.payment_terms] : '—'}</td>}
-                    <td className="text-ink-2">
-                      {contact ? (
-                        <>
-                          {contact.name}
-                          {contact.phone && <span className="ltr tnum ms-2 text-ink-3">{contact.phone}</span>}
-                        </>
-                      ) : (
-                        '—'
-                      )}
-                    </td>
-                    <td className="tnum text-ink-2">{l ? fmtWhen(l.at) : '—'}</td>
-                    <td className="num">{l?.n ?? 0}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <PartnerForm kind={kind} open={creating} onOpenChange={setCreating} />
+          ) : undefined
+        }
+        loading={q.isLoading}
+        error={q.error}
+        onRetry={() => q.refetch()}
+        empty={`עוד אין ${title}.`}
+        emptyAction={createButton()}
+        noResults={t.query ? `אין ${title} בשם „${t.query}”.` : `אין ${title} שמתאימים לסינון.`}
+        noResultsAction={createButton(t.query)}
+        onRowClick={(p) => navigate(`/${kind}s/${p.id}`)}
+        minWidth={isC ? 720 : undefined}
+      />
+      <PartnerForm kind={kind} open={creating !== null} onOpenChange={(o) => !o && setCreating(null)} initialName={creating ?? ''} />
     </div>
   );
 }
 
 /* ═══ Create / edit form ═════════════════════════════════════════════ */
 
+type FormValues = {
+  name: string;
+  kind: Customer['kind'];
+  payment_terms: NonNullable<Customer['payment_terms']>;
+  tax_id: string;
+  lead_time_days: string;
+  contact_name: string;
+  contact_phone: string;
+  contact_email: string;
+};
+type FieldKey = keyof FormValues;
+
+function validate(f: FormValues, kind: Kind): Partial<Record<FieldKey, string>> {
+  const e: Partial<Record<FieldKey, string>> = {};
+  if (!f.name.trim()) e.name = 'הזן שם';
+  if (kind === 'customer' && f.tax_id.trim() && !validTaxId(f.tax_id.trim())) e.tax_id = 'מספר ח.פ. לא תקין';
+  if (kind === 'supplier' && !/^\d{1,4}$/.test(f.lead_time_days.trim())) e.lead_time_days = 'הזן מספר ימים שלם';
+  if (f.contact_phone.trim() && !validPhone(f.contact_phone.trim())) e.contact_phone = 'מספר טלפון לא תקין';
+  if (f.contact_email.trim() && !validEmail(f.contact_email.trim())) e.contact_email = 'כתובת דוא״ל לא תקינה';
+  return e;
+}
+
+/** Server field names (last part of `loc`) → form fields. */
+const SERVER_FIELD: Record<string, FieldKey> = { phone: 'contact_phone', email: 'contact_email' };
+const FIELD_ID: Record<FieldKey, string> = {
+  name: 'p-name',
+  kind: 'p-kind',
+  payment_terms: 'p-terms',
+  tax_id: 'p-tax',
+  lead_time_days: 'p-lead',
+  contact_name: 'p-cn',
+  contact_phone: 'p-cp',
+  contact_email: 'p-ce',
+};
+
+/**
+ * One form for create and edit (G-4): errors on blur once a field was changed, a sticky actions
+ * bar, Ctrl+S / Ctrl+Enter to save, and a question before closing or leaving with changes.
+ */
 function PartnerForm({
   kind,
   open,
   onOpenChange,
   partner,
+  initialName = '',
 }: {
   kind: Kind;
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  partner?: Customer | Supplier;
+  partner?: Partner;
+  initialName?: string;
 }) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const formRef = useRef<HTMLFormElement>(null);
   const c = partner as Customer | undefined;
   const s = partner as Supplier | undefined;
-  const contact = partner?.contacts[0];
-  const init = useMemo(
+  const contact = partner ? primaryContact(partner) : undefined;
+  const init = useMemo<FormValues>(
     () => ({
-      name: partner?.name ?? '',
+      name: partner?.name ?? initialName,
       kind: c?.kind ?? 'municipality',
       payment_terms: c?.payment_terms ?? 'net60',
       tax_id: c?.tax_id ?? '',
@@ -181,246 +329,582 @@ function PartnerForm({
       contact_phone: contact?.phone ?? '',
       contact_email: contact?.email ?? '',
     }),
-    [partner, c, s, contact],
+    [partner, c, s, contact, initialName],
   );
   const [f, setF] = useState(init);
-  const [err, setErr] = useState<Record<string, string>>({});
+  const [err, setErr] = useState<Partial<Record<FieldKey, string>>>({});
+  const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
+  const [askClose, setAskClose] = useState(false);
   useEffect(() => {
     if (open) {
       setF(init);
       setErr({});
+      setTouched({});
     }
   }, [open, init]);
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const dirty = JSON.stringify(f) !== JSON.stringify(init);
+
+  const set = (k: FieldKey) => (e: { target: { value: string } }) => {
+    const next = { ...f, [k]: e.target.value };
+    setF(next);
+    setTouched((x) => ({ ...x, [k]: true }));
+    // A shown error clears as soon as the value is fixed; new errors wait for blur.
+    if (err[k] && !validate(next, kind)[k]) setErr((x) => ({ ...x, [k]: undefined }));
+  };
+  const blur = (k: FieldKey) => () => {
+    if (touched[k]) setErr((x) => ({ ...x, [k]: validate(f, kind)[k] }));
+  };
+  const fieldProps = (k: FieldKey) => ({ value: f[k], onChange: set(k), onBlur: blur(k), invalid: Boolean(err[k]), 'aria-describedby': err[k] ? `${FIELD_ID[k]}-err` : undefined });
 
   const save = useMutation({
     mutationFn: (): Promise<{ id: string }> => {
+      const others = partner ? partner.contacts.filter((x) => x !== contact) : [];
       const contacts = f.contact_name.trim()
-        ? [{ name: f.contact_name.trim(), phone: f.contact_phone.trim() || null, email: f.contact_email.trim() || null, is_primary: true }]
-        : [];
+        ? [
+            {
+              ...(contact ?? {}),
+              name: f.contact_name.trim(),
+              phone: f.contact_phone.trim() || null,
+              email: f.contact_email.trim() || null,
+              is_primary: true,
+            },
+            ...others,
+          ]
+        : others;
       if (kind === 'customer') {
         const body = { name: f.name.trim(), kind: f.kind, payment_terms: f.payment_terms, tax_id: f.tax_id.trim() || null, contacts };
         return (partner
           ? unwrap(api.PATCH('/api/v1/customers/{customer_id}', { params: { path: { customer_id: partner.id } }, body: body as never }))
           : unwrap(api.POST('/api/v1/customers', { body: body as never }))) as Promise<{ id: string }>;
       }
-      const body = { name: f.name.trim(), lead_time_days: Number(f.lead_time_days) || 0, contacts };
+      const body = { name: f.name.trim(), lead_time_days: Number.parseInt(f.lead_time_days.trim(), 10) || 0, contacts };
       return (partner
         ? unwrap(api.PATCH('/api/v1/suppliers/{supplier_id}', { params: { path: { supplier_id: partner.id } }, body: body as never }))
         : unwrap(api.POST('/api/v1/suppliers', { body: body as never }))) as Promise<{ id: string }>;
     },
     onSuccess: (p) => {
       qc.invalidateQueries({ queryKey: kind === 'customer' ? qk.customers : qk.suppliers });
+      qc.invalidateQueries({ queryKey: ['audit', kind, p.id] });
       toast.success(partner ? 'הפרטים נשמרו' : kind === 'customer' ? 'הלקוח נוסף' : 'הספק נוסף');
       onOpenChange(false);
       if (!partner) navigate(`/${kind}s/${p.id}`);
     },
     onError: (e) => {
       if (e instanceof ApiError && e.problem?.errors?.length) {
-        const m: Record<string, string> = {};
-        e.problem.errors.forEach((x) => (m[String(x.loc[x.loc.length - 1])] = x.message_he));
+        const m: Partial<Record<FieldKey, string>> = {};
+        e.problem.errors.forEach((x) => {
+          const k = String(x.loc[x.loc.length - 1]);
+          m[SERVER_FIELD[k] ?? (k as FieldKey)] = x.message_he;
+        });
         setErr(m);
       }
       toast.error(e instanceof ApiError ? e.userMessage : 'השמירה נכשלה.');
     },
   });
 
+  // Leaving the page (a link, Back) while the form holds changes asks first.
+  const guard = useUnsavedGuard(open && dirty && !save.isPending);
+  useHotkeys(
+    { 'mod+s': () => formRef.current?.requestSubmit(), 'mod+enter': () => formRef.current?.requestSubmit() },
+    { enabled: open && !askClose },
+  );
+
+  const requestClose = (o: boolean) => {
+    if (o) return onOpenChange(true);
+    if (dirty && !save.isPending) setAskClose(true);
+    else onOpenChange(false);
+  };
+
+  const submit = () => {
+    if (save.isPending) return;
+    const e = validate(f, kind);
+    const first = (Object.keys(e) as FieldKey[])[0];
+    if (first) {
+      setErr(e);
+      document.getElementById(FIELD_ID[first])?.focus();
+      return;
+    }
+    save.mutate();
+  };
+
+  const contactHint =
+    !f.contact_name.trim() && (f.contact_phone.trim() || f.contact_email.trim()) ? 'בלי שם, הטלפון והדוא״ל לא יישמרו' : undefined;
+
   return (
-    <Modal
-      open={open}
-      onOpenChange={onOpenChange}
-      title={partner ? `עריכת ${partner.name}` : kind === 'customer' ? 'לקוח חדש' : 'ספק חדש'}
-    >
-      <form
-        className="grid gap-4 sm:grid-cols-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!f.name.trim()) return setErr({ name: 'הזן שם' });
-          save.mutate();
-        }}
-        noValidate
-      >
-        <Field label="שם" htmlFor="p-name" required error={err.name} className="sm:col-span-2">
-          <Input id="p-name" value={f.name} onChange={set('name')} invalid={!!err.name} placeholder={kind === 'customer' ? 'עיריית חולון' : 'פלסטופק'} />
-        </Field>
-        {kind === 'customer' ? (
-          <>
-            <Field label="סוג" htmlFor="p-kind">
-              <Select id="p-kind" value={f.kind} onChange={set('kind')}>
-                {Object.entries(CUSTOMER_KIND).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="תנאי תשלום" htmlFor="p-terms">
-              <Select id="p-terms" value={f.payment_terms} onChange={set('payment_terms')}>
-                {Object.entries(PAYMENT_TERMS).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="ח.פ. / ע.מ." htmlFor="p-tax" error={err.tax_id} hint="9 ספרות, נבדק בספרת ביקורת">
-              <Input id="p-tax" numeric value={f.tax_id} onChange={set('tax_id')} invalid={!!err.tax_id} />
-            </Field>
-          </>
-        ) : (
-          <Field label="זמן אספקה" htmlFor="p-lead">
-            <Input id="p-lead" numeric value={f.lead_time_days} onChange={set('lead_time_days')} suffix="ימים" />
+    <>
+      <Modal open={open} onOpenChange={requestClose} title={partner ? `עריכת ${partner.name}` : kind === 'customer' ? 'לקוח חדש' : 'ספק חדש'}>
+        <form
+          ref={formRef}
+          className="grid gap-4 sm:grid-cols-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit();
+          }}
+          noValidate
+        >
+          <Field label="שם" htmlFor="p-name" required error={err.name} className="sm:col-span-2">
+            <Input id="p-name" {...fieldProps('name')} placeholder={kind === 'customer' ? 'עיריית חולון' : 'פלסטופק'} />
           </Field>
-        )}
-        <div className="sm:col-span-2 mt-2 border-t border-line pt-4 text-title-s font-semibold">איש קשר</div>
-        <Field label="שם" htmlFor="p-cn">
-          <Input id="p-cn" value={f.contact_name} onChange={set('contact_name')} placeholder="מחלקת רכש" />
-        </Field>
-        <Field label="טלפון" htmlFor="p-cp">
-          <Input id="p-cp" type="tel" dir="ltr" className="text-end" value={f.contact_phone} onChange={set('contact_phone')} />
-        </Field>
-        <Field label="דוא״ל" htmlFor="p-ce" className="sm:col-span-2">
-          <Input id="p-ce" type="email" dir="ltr" className="text-end" value={f.contact_email} onChange={set('contact_email')} />
-        </Field>
-        <div className="mt-2 flex flex-row-reverse justify-start gap-2 sm:col-span-2">
-          <Button type="submit" variant="primary" loading={save.isPending}>
-            {partner ? 'שמור פרטים' : kind === 'customer' ? 'הוסף לקוח' : 'הוסף ספק'}
-          </Button>
-          <ModalClose asChild>
-            <Button type="button" variant="quiet">
-              ביטול
+          {kind === 'customer' ? (
+            <>
+              <Field label="סוג" htmlFor="p-kind">
+                <Select id="p-kind" value={f.kind} onChange={set('kind')}>
+                  {Object.entries(CUSTOMER_KIND).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="תנאי תשלום" htmlFor="p-terms">
+                <Select id="p-terms" value={f.payment_terms} onChange={set('payment_terms')}>
+                  {Object.entries(PAYMENT_TERMS).map(([k, v]) => (
+                    <option key={k} value={k}>
+                      {v}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field label="ח.פ. / ע.מ." htmlFor="p-tax" error={err.tax_id} hint="9 ספרות, נבדק בספרת ביקורת">
+                <Input id="p-tax" numeric {...fieldProps('tax_id')} />
+              </Field>
+            </>
+          ) : (
+            <Field label="זמן אספקה" htmlFor="p-lead" error={err.lead_time_days} hint="מה שהספק מתחייב לו">
+              <Input id="p-lead" numeric suffix="ימים" {...fieldProps('lead_time_days')} />
+            </Field>
+          )}
+          <div className="mt-2 border-t border-line pt-4 text-title-s font-semibold sm:col-span-2">איש קשר</div>
+          <Field label="שם" htmlFor="p-cn" hint={contactHint}>
+            <Input id="p-cn" {...fieldProps('contact_name')} placeholder="מחלקת רכש" />
+          </Field>
+          <Field label="טלפון" htmlFor="p-cp" error={err.contact_phone}>
+            <Input id="p-cp" type="tel" dir="ltr" className="text-end" {...fieldProps('contact_phone')} />
+          </Field>
+          <Field label="דוא״ל" htmlFor="p-ce" error={err.contact_email} className="sm:col-span-2">
+            <Input id="p-ce" type="email" dir="ltr" className="text-end" {...fieldProps('contact_email')} />
+          </Field>
+          {/* Sticky actions bar (G-4): stays at the bottom of the dialog while it scrolls. */}
+          <div className="sticky -bottom-6 z-10 -mx-6 -mb-6 mt-2 flex flex-wrap items-center gap-2 border-t border-line bg-paper px-6 py-3 sm:col-span-2">
+            <span className="me-auto text-[12.5px] text-ink-3" aria-live="polite">
+              {dirty ? 'יש שינויים שלא נשמרו · ' : ''}
+              <span className="hidden sm:inline">
+                <Kbd>Ctrl</Kbd>+<Kbd>S</Kbd> לשמירה
+              </span>
+            </span>
+            <ModalClose asChild>
+              <Button type="button" variant="quiet">
+                ביטול
+              </Button>
+            </ModalClose>
+            <Button type="submit" variant="primary" loading={save.isPending}>
+              {partner ? 'שמור פרטים' : kind === 'customer' ? 'הוסף לקוח' : 'הוסף ספק'}
             </Button>
-          </ModalClose>
-        </div>
-      </form>
-    </Modal>
+          </div>
+        </form>
+      </Modal>
+      <ConfirmDialog
+        open={askClose}
+        onOpenChange={setAskClose}
+        title="לסגור בלי לשמור?"
+        body="יש בטופס שינויים שלא נשמרו. אם תסגור עכשיו הם יאבדו."
+        confirm="סגור בלי לשמור"
+        tone="danger"
+        onConfirm={() => {
+          setAskClose(false);
+          onOpenChange(false);
+        }}
+      />
+      <UnsavedChangesDialog guard={guard} />
+    </>
   );
 }
 
-/* ═══ One partner: details and history (02 §7.7) ═════════════════════ */
+/* ═══ One partner: figures, details, contacts, timeline (02 §7.7) ════ */
 
 export const CustomerPage = () => <PartnerPage kind="customer" />;
 export const SupplierPage = () => <PartnerPage kind="supplier" />;
 
+function Kpi({ label, value, sub, tone }: { label: string; value: ReactNode; sub?: ReactNode; tone?: 'signal' }) {
+  return (
+    <div className="border-line px-5 py-4 max-sm:[&:nth-child(odd)]:border-e sm:[&:not(:last-child)]:border-e max-sm:[&:nth-child(-n+2)]:border-b">
+      <dt className="text-[13px] text-ink-2">{label}</dt>
+      <dd className={tone === 'signal' ? 'mt-1 text-[17px] font-medium text-signal' : 'mt-1 text-[17px] font-medium'}>{value}</dd>
+      {sub && <dd className="mt-0.5 text-[12.5px] text-ink-3">{sub}</dd>}
+    </div>
+  );
+}
+
+const PARTNER_FIELD: Record<string, string> = {
+  name: 'שם',
+  kind: 'סוג',
+  payment_terms: 'תנאי תשלום',
+  tax_id: 'ח.פ.',
+  contacts: 'אנשי קשר',
+  addresses: 'כתובות',
+  lead_time_days: 'זמן אספקה',
+  is_active: 'פעיל',
+};
+
+function auditValue(field: string, v: unknown): string | null {
+  if (v === null || v === undefined || v === '') return '—';
+  if (field === 'payment_terms') return PAYMENT_TERMS[v as keyof typeof PAYMENT_TERMS] ?? String(v);
+  if (field === 'kind') return CUSTOMER_KIND[v as keyof typeof CUSTOMER_KIND] ?? String(v);
+  if (field === 'lead_time_days') return `${String(v)} ימים`;
+  if (field === 'is_active') return v ? 'כן' : 'לא';
+  return typeof v === 'string' || typeof v === 'number' ? String(v) : null;
+}
+
+function auditText(a: Audit): string {
+  if (a.action === 'create') return 'הרשומה נוצרה';
+  const parts = Object.entries(a.diff ?? {}).map(([k, d]) => {
+    const label = PARTNER_FIELD[k] ?? k;
+    const ch = d as { from?: unknown; to?: unknown } | null;
+    const to = ch && typeof ch === 'object' && 'to' in ch ? auditValue(k, ch.to) : null;
+    const from = ch && typeof ch === 'object' && 'from' in ch ? auditValue(k, ch.from) : null;
+    return to !== null && from !== null ? `${label}: ${to} (היה ${from})` : label;
+  });
+  return parts.length ? `הפרטים עודכנו — ${parts.join(', ')}` : 'הפרטים עודכנו';
+}
+
+type Entry =
+  | { type: 'doc'; at: string; key: string; doc: DocSummary }
+  | { type: 'note'; at: string; key: string; note: PartnerNote }
+  | { type: 'audit'; at: string; key: string; audit: Audit };
+type TimelineFilter = 'all' | 'doc' | 'note' | 'audit';
+
 function PartnerPage({ kind }: { kind: Kind }) {
+  const isC = kind === 'customer';
   const { id } = useParams();
   const navigate = useNavigate();
+  const phone = useMedia('(max-width: 767px)');
   const customers = useCustomers();
   const suppliers = useSuppliers();
-  const list = kind === 'customer' ? customers : suppliers;
-  const p = (list.data as (Customer | Supplier)[] | undefined)?.find((x) => x.id === id);
-  const docs = useDocuments({ partner_id: id }, Boolean(id));
-  const rows = docs.data?.pages.flatMap((x) => x.items) ?? [];
+  const list = isC ? customers : suppliers;
+  const p = (list.data as Partner[] | undefined)?.find((x) => x.id === id);
+  const docsQ = usePartnerDocs(id);
+  const moves = useRecentMoves(WINDOW_DAYS);
+  const items = useAllItems();
+  const look = useLookups();
+  const audit = useAudit(kind, id);
+  const notes = usePartnerNotes(kind, id);
   const [editing, setEditing] = useState(false);
+  const [filter, setFilter] = useState<TimelineFilter>('all');
+  const [limit, setLimit] = useState(30);
+  const [draft, setDraft] = useState('');
+
+  const docs = docsQ.data ?? [];
+  const deliveryKind = isC ? 'shipment' : 'receipt';
+  const m = useMemo(() => {
+    const mv = moves.data ?? [];
+    const skip = cancelledDocs(mv);
+    const real = docs.filter((d) => d.status === 'posted' && d.kind === deliveryKind && !skip.has(d.id));
+    const recent = real.filter((d) => daysSince(d.occurred_at) < WINDOW_DAYS);
+    const posted = new Set(docs.filter((d) => d.status === 'posted').map((d) => d.id));
+    const flows = flowByItem(mv, posted, look.internal, isC ? 'out' : 'in');
+    return { real, recent, flows, totals: totalsByUnit(flows), cad: isC ? cadence(real.map((d) => d.occurred_at)) : null, last: real[0] };
+  }, [docs, moves.data, look.internal, isC, deliveryKind]);
+  const itemName = useMemo(() => new Map((items.data ?? []).map((it) => [it.id, it.name_he] as const)), [items.data]);
+
+  const entries = useMemo<Entry[]>(() => {
+    const out: Entry[] = [
+      ...docs.map((d) => ({ type: 'doc' as const, at: d.occurred_at, key: `d-${d.id}`, doc: d })),
+      ...notes.notes.map((n) => ({ type: 'note' as const, at: n.at, key: `n-${n.id}`, note: n })),
+      ...(audit.data ?? []).map((a) => ({ type: 'audit' as const, at: a.at, key: `a-${a.id}`, audit: a })),
+    ];
+    return out.sort((a, b) => b.at.localeCompare(a.at));
+  }, [docs, notes.notes, audit.data]);
 
   if (list.error) return <ErrorState error={list.error} onRetry={() => list.refetch()} />;
-  if (!p) return list.isLoading ? <Skeleton className="h-64" /> : <EmptyState text="הרשומה לא נמצאה." />;
+  if (!p) return list.isLoading ? <Skeleton className="h-64" /> : <EntityNotFound entity={kind} />;
   const c = p as Customer;
   const s = p as Supplier;
-  const posted = rows.filter((d) => d.status === 'posted');
+  const contact = primaryContact(p);
+  const a = { lastAt: m.last?.occurred_at ?? null, recent: m.recent.length };
+  const dormant = isC && isDormant(a, DORMANT_DAYS);
+  const totalsText = unitTotalsText(m.totals);
+  const countText = (n: number) => (isC ? (n === 1 ? 'משלוח אחד' : `${n} משלוחים`) : n === 1 ? 'קבלה אחת' : `${n} קבלות`);
+  const lastKpi = (
+    <Kpi
+      label={isC ? 'משלוח אחרון' : 'קבלה אחרונה'}
+      value={m.last ? fmtAgo(m.last.occurred_at) : '—'}
+      sub={m.last ? <span className="tnum">{fmtDate(m.last.occurred_at)}</span> : undefined}
+      tone={dormant ? 'signal' : undefined}
+    />
+  );
+  const moved = (
+    <Kpi
+      label={`${isC ? 'נשלח' : 'התקבל'} ב-${WINDOW_DAYS} יום`}
+      value={totalsText ?? '—'}
+      sub={m.recent.length ? countText(m.recent.length) : isC ? 'אין משלוחים בתקופה' : 'אין קבלות בתקופה'}
+    />
+  );
+  const expectedAt = m.cad ? new Date(Date.now() + m.cad.nextInDays * 86_400_000) : null;
 
-  const facts: [string, React.ReactNode][] =
-    kind === 'customer'
-      ? [
-          ['סוג', CUSTOMER_KIND[c.kind]],
-          ['תנאי תשלום', c.payment_terms ? PAYMENT_TERMS[c.payment_terms] : '—'],
-          ['ח.פ.', c.tax_id ? <span className="ltr tnum">{c.tax_id}</span> : '—'],
-          ['משלוחים', posted.length],
-        ]
-      : [
-          ['זמן אספקה', `${s.lead_time_days} ימים`],
-          ['קבלות', posted.length],
-          ['אחרונה', posted[0] ? fmtDate(posted[0].occurred_at) : '—'],
-        ];
+  const shown = entries.filter((e) => filter === 'all' || e.type === filter);
+  const counts = { doc: docs.length, note: notes.notes.length, audit: audit.data?.length ?? 0 };
+
+  const addNote = () => {
+    if (notes.add(draft)) {
+      setDraft('');
+      toast.success('ההערה נשמרה');
+    }
+  };
+  const removeNote = (n: PartnerNote) => {
+    notes.remove(n.id);
+    toastUndo({ message: 'ההערה נמחקה', undo: () => notes.restore(n) });
+  };
 
   return (
     <div className="page-mid">
       <PageHeader
         back={
           <Link to={`/${kind}s`} className="mb-1 inline-block text-[13px] text-ink-2 hover:text-ink">
-            {kind === 'customer' ? 'לקוחות' : 'ספקים'}
+            {isC ? 'לקוחות' : 'ספקים'}
           </Link>
         }
         title={p.name}
-        actions={
-          <>
-            <Button onClick={() => setEditing(true)}>ערוך פרטים</Button>
-            <Button variant="primary" onClick={() => navigate(kind === 'customer' ? '/shipments/new' : '/receipts/new')}>
-              {kind === 'customer' ? 'משלוח ללקוח' : 'קבלה מהספק'}
-            </Button>
-          </>
+        meta={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            {isC ? CUSTOMER_KIND[c.kind] : 'ספק'}
+            {!p.is_active && <Chip>לא פעיל</Chip>}
+            {dormant && <Chip tone="signal">{DORMANT_LABEL}</Chip>}
+          </span>
         }
+        primary={{ label: isC ? 'משלוח ללקוח' : 'קבלה מהספק', to: isC ? '/shipments/new' : '/receipts/new' }}
+        secondary={
+          <Button icon={<Pencil className="size-4" />} onClick={() => setEditing(true)}>
+            ערוך פרטים
+          </Button>
+        }
+        overflow={phone ? [{ label: 'ערוך פרטים', icon: <Pencil className="size-4" />, onSelect: () => setEditing(true) }] : undefined}
       />
-      <dl className="mb-8 grid grid-cols-2 overflow-hidden rounded-m border border-line sm:grid-cols-4">
-        {facts.map(([k, v]) => (
-          <div key={k} className="border-line px-5 py-4 [&:not(:last-child)]:border-e">
-            <dt className="text-[13px] text-ink-2">{k}</dt>
-            <dd className="mt-1 text-[17px] font-medium">{v}</dd>
-          </div>
-        ))}
-      </dl>
-      {p.contacts.length > 0 && (
-        <section className="mb-8">
-          <h2 className="mb-2 text-title-s font-semibold">אנשי קשר</h2>
-          <ul className="divide-y divide-line border-y border-line">
-            {p.contacts.map((x, i) => (
-              <li key={i} className="flex flex-wrap gap-x-6 gap-y-1 py-2.5 text-[14px]">
-                <span className="font-medium">{x.name}</span>
-                {x.role && <span className="text-ink-2">{x.role}</span>}
-                {x.phone && (
-                  <a href={`tel:${x.phone}`} className="ltr tnum text-bag hover:underline">
-                    {x.phone}
-                  </a>
-                )}
-                {x.email && (
-                  <a href={`mailto:${x.email}`} className="ltr text-bag hover:underline">
-                    {x.email}
-                  </a>
-                )}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      <section>
-        <h2 className="mb-3 text-title-s font-semibold">היסטוריה</h2>
-        {docs.isLoading ? (
-          <Skeleton className="h-40" />
-        ) : !rows.length ? (
-          <EmptyState text={kind === 'customer' ? 'עוד לא נשלחה סחורה ללקוח הזה.' : 'עוד לא התקבלה סחורה מהספק הזה.'} />
+
+      {contact && <ContactActions contact={contact} className="mb-4 md:hidden" />}
+
+      <dl aria-label="מדדים" className="mb-6 grid grid-cols-2 overflow-hidden rounded-m border border-line sm:grid-cols-4">
+        {isC ? (
+          <>
+            {moved}
+            <Kpi
+              label="תדירות הזמנה"
+              value={m.cad ? `כל ~${daysText(Math.max(1, Math.round(m.cad.everyDays)))}` : '—'}
+              sub={m.cad ? `לפי ${m.cad.basis} ימי משלוח` : 'צריך לפחות שני משלוחים'}
+            />
+            <Kpi
+              label="הזמנה צפויה"
+              value={m.cad ? nextOrderText(m.cad) : '—'}
+              sub={expectedAt ? <span className="tnum">{fmtDate(expectedAt)}</span> : undefined}
+              tone={m.cad && m.cad.nextInDays < 0 ? 'signal' : undefined}
+            />
+            {lastKpi}
+          </>
         ) : (
-          <table className="dt">
-            <thead>
-              <tr>
-                <th scope="col">מסמך</th>
-                <th scope="col">תאריך</th>
-                <th scope="col">אסמכתא</th>
-                <th scope="col" className="num">
-                  שורות
-                </th>
-                <th scope="col">מצב</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((d) => (
-                <tr key={d.id} data-href onClick={() => navigate(`/documents/${d.id}`)}>
-                  <td className="font-medium">
-                    {DOC_KIND[d.kind].one} <span className="ltr tnum">{d.display_number ?? ''}</span>
-                  </td>
-                  <td className="tnum text-ink-2">{fmtDate(d.occurred_at)}</td>
-                  <td className="text-ink-2">{d.external_ref ? <span className="ltr tnum">{d.external_ref}</span> : '—'}</td>
-                  <td className="num">{d.line_count}</td>
-                  <td>
-                    <StatusChip status={d.status} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <>
+            <Kpi label="זמן אספקה" value={`${s.lead_time_days} ימים`} sub="מוצהר · בפועל: אין עדיין הזמנות רכש במערכת" />
+            {moved}
+            <Kpi label="מוצרים מהספק" value={<span className="tnum">{m.flows.length}</span>} sub={`ב-${WINDOW_DAYS} יום`} />
+            {lastKpi}
+          </>
         )}
-      </section>
+      </dl>
+
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="min-w-0 space-y-8">
+          {p.contacts.length > 0 && (
+            <section aria-labelledby="sec-contacts">
+              <h2 id="sec-contacts" className="mb-2 text-title-s font-semibold">
+                אנשי קשר
+              </h2>
+              <ul className="divide-y divide-line border-y border-line">
+                {p.contacts.map((x, i) => (
+                  <ContactRow key={i} contact={x} />
+                ))}
+              </ul>
+            </section>
+          )}
+
+          <section aria-labelledby="sec-timeline">
+            <h2 id="sec-timeline" className="mb-3 text-title-s font-semibold">
+              ציר זמן
+            </h2>
+            <form
+              className="mb-4 flex flex-col gap-2"
+              onSubmit={(e) => {
+                e.preventDefault();
+                addNote();
+              }}
+            >
+              <label htmlFor="p-note" className="text-[13px] font-medium text-ink-2">
+                הערה חדשה
+              </label>
+              <Textarea
+                id="p-note"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+                    e.preventDefault();
+                    addNote();
+                  }
+                }}
+                placeholder={isC ? 'למשל: מעדיפים משלוח בימי ראשון; לשאול על הזמנה לחורף' : 'למשל: מינימום הזמנה 20 קרטונים'}
+                className="min-h-16"
+              />
+              <div className="flex flex-wrap items-center gap-3">
+                <Button type="submit" size="s" disabled={!draft.trim()}>
+                  הוסף הערה
+                </Button>
+                <span className="text-[12.5px] text-ink-3">ההערות נשמרות בדפדפן הזה בלבד (עדיין לא בשרת).</span>
+              </div>
+            </form>
+            {entries.length > 0 && (
+              <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="סינון ציר הזמן">
+                {(
+                  [
+                    ['all', 'הכול', undefined],
+                    ['doc', 'מסמכים', counts.doc],
+                    ['note', 'הערות', counts.note],
+                    ['audit', 'שינויי פרטים', counts.audit],
+                  ] as const
+                ).map(([k, label, n]) => (
+                  <FilterChip key={k} active={filter === k} count={n} onClick={() => setFilter(k)}>
+                    {label}
+                  </FilterChip>
+                ))}
+              </div>
+            )}
+            {docsQ.isLoading ? (
+              <Skeleton className="h-40" />
+            ) : (
+              <>
+                {shown.length > 0 && (
+                  <ol aria-label="ציר זמן" className="divide-y divide-line border-y border-line">
+                    {shown.slice(0, limit).map((e) => (
+                      <TimelineItem key={e.key} entry={e} onOpen={(d) => navigate(`/documents/${d.id}`)} onRemoveNote={removeNote} />
+                    ))}
+                  </ol>
+                )}
+                {shown.length > limit && (
+                  <Button variant="quiet" size="s" className="mt-2" onClick={() => setLimit((l) => l + 30)}>
+                    הצג עוד {Math.min(30, shown.length - limit)}
+                  </Button>
+                )}
+                {!docs.length && (filter === 'all' || filter === 'doc') && (
+                  <div className={shown.length ? 'mt-4' : undefined}>
+                    <EmptyState text={isC ? 'עוד לא נשלחה סחורה ללקוח הזה.' : 'עוד לא התקבלה סחורה מהספק הזה.'} />
+                  </div>
+                )}
+              </>
+            )}
+          </section>
+        </div>
+
+        <aside className="space-y-8">
+          <section aria-labelledby="sec-details">
+            <h2 id="sec-details" className="mb-2 text-title-s font-semibold">
+              פרטים
+            </h2>
+            <dl className="divide-y divide-line border-y border-line text-[14px]">
+              {(isC
+                ? ([
+                    ['סוג', CUSTOMER_KIND[c.kind]],
+                    ['תנאי תשלום', c.payment_terms ? PAYMENT_TERMS[c.payment_terms] : '—'],
+                    ['ח.פ.', c.tax_id ? <span className="ltr tnum">{c.tax_id}</span> : '—'],
+                  ] as [string, ReactNode][])
+                : ([['זמן אספקה מוצהר', `${s.lead_time_days} ימים`]] as [string, ReactNode][])
+              )
+                .concat([
+                  ['מצב', p.is_active ? 'פעיל' : 'לא פעיל'],
+                  [isC ? 'לקוח מאז' : 'ספק מאז', <span className="tnum">{fmtDate(p.created_at)}</span>],
+                ])
+                .map(([k, v]) => (
+                  <div key={k} className="flex items-baseline justify-between gap-4 py-2">
+                    <dt className="text-ink-2">{k}</dt>
+                    <dd className="font-medium">{v}</dd>
+                  </div>
+                ))}
+            </dl>
+          </section>
+
+          <section aria-labelledby="sec-items">
+            <h2 id="sec-items" className="mb-2 text-title-s font-semibold">
+              {isC ? 'מוצרים עיקריים' : 'מוצרים שהוא מספק'} <span className="text-[13px] font-normal text-ink-3">({WINDOW_DAYS} יום)</span>
+            </h2>
+            {moves.isLoading ? (
+              <Skeleton className="h-24" />
+            ) : !m.flows.length ? (
+              <p className="text-[14px] text-ink-2">{isC ? 'לא נשלחו מוצרים בתקופה.' : 'לא התקבלו מוצרים בתקופה.'}</p>
+            ) : (
+              <ul className="divide-y divide-line border-y border-line text-[14px]">
+                {m.flows.slice(0, 5).map((fl) => (
+                  <li key={fl.item_id} className="py-2">
+                    <Link to={`/items/${fl.item_id}`} className="font-medium hover:underline">
+                      {itemName.get(fl.item_id) ?? 'מוצר לא פעיל'}
+                    </Link>
+                    <div className="tnum text-[13px] text-ink-2">
+                      {unitTotalsText([...fl.byUnit], 3)} · {countText(fl.docs)}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </aside>
+      </div>
       <PartnerForm kind={kind} open={editing} onOpenChange={setEditing} partner={p} />
     </div>
   );
 }
 
+function TimelineItem({ entry, onOpen, onRemoveNote }: { entry: Entry; onOpen: (d: DocSummary) => void; onRemoveNote: (n: PartnerNote) => void }) {
+  const when = <span className="tnum shrink-0 text-[13px] text-ink-3">{fmtDate(entry.at)}</span>;
+  if (entry.type === 'doc') {
+    const d = entry.doc;
+    return (
+      <li data-kind="doc">
+        <Link
+          to={`/documents/${d.id}`}
+          onClick={(e) => {
+            e.preventDefault();
+            onOpen(d);
+          }}
+          className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5 text-[14px] hover:bg-mist/60"
+        >
+          <FileText className="size-4 shrink-0 text-ink-3" aria-hidden />
+          <span className="font-medium">
+            {DOC_KIND[d.kind].one} <span className="ltr tnum">{d.display_number ?? ''}</span>
+          </span>
+          <span className="text-ink-2">{linesText(d.line_count)}</span>
+          {d.external_ref && (
+            <span className="text-ink-2">
+              אסמכתא <span className="ltr tnum">{d.external_ref}</span>
+            </span>
+          )}
+          <StatusChip status={d.status} />
+          <span className="ms-auto">{when}</span>
+        </Link>
+      </li>
+    );
+  }
+  if (entry.type === 'note') {
+    const n = entry.note;
+    return (
+      <li data-kind="note" className="flex items-start gap-3 py-2.5 text-[14px]">
+        <StickyNote className="mt-0.5 size-4 shrink-0 text-signal" aria-hidden />
+        <p className="min-w-0 flex-1 whitespace-pre-wrap">{n.text}</p>
+        {when}
+        <IconButton size="s" label="מחק הערה" onClick={() => onRemoveNote(n)}>
+          <Trash2 className="size-3.5" />
+        </IconButton>
+      </li>
+    );
+  }
+  return (
+    <li data-kind="audit" className="flex items-start gap-3 py-2.5 text-[14px] text-ink-2">
+      <History className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />
+      <span className="min-w-0 flex-1">{auditText(entry.audit)}</span>
+      {when}
+    </li>
+  );
+}
