@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 
+// Labs are hidden behind a flag (WH-2); these specs exercise them.
+test.use({ labs: true });
+
 /*
  * Lab "radial" (src/features/warehouse/labs/radial.tsx): a right click on a rack or slot opens a
  * ring of actions; "?" opens the shortcut sheet.

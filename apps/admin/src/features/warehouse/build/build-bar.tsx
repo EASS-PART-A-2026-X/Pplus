@@ -1,4 +1,5 @@
 import {
+  Armchair,
   Bath,
   BatteryCharging,
   Briefcase,
@@ -11,10 +12,11 @@ import {
   MousePointer2,
   Package,
   Paintbrush,
+  Pentagon,
   Recycle,
+  Rows3,
   Scale,
   Signpost,
-  SquareDashed,
   Truck,
   type LucideIcon,
 } from 'lucide-react';
@@ -385,7 +387,6 @@ const FIXTURE_ICON: Record<FixtureKind, LucideIcon> = {
 
 const TOOLS: { id: string; name: string; key: string; icon: LucideIcon; tool: () => BuildTool; is: (t: BuildTool) => boolean }[] = [
   { id: 'select', name: 'בחירה', key: 'V', icon: MousePointer2, tool: () => SELECT, is: (t) => t.kind === 'select' },
-  { id: 'zone', name: 'צייר אזור', key: 'Z', icon: SquareDashed, tool: () => ({ kind: 'zone' }), is: (t) => t.kind === 'zone' },
   {
     id: 'brush',
     name: 'מברשת מוצרים',
@@ -400,10 +401,11 @@ const TOOLS: { id: string; name: string; key: string; icon: LucideIcon; tool: ()
   { id: 'eraser', name: 'מחק שיבוץ', key: 'E', icon: Eraser, tool: () => ({ kind: 'eraser' }), is: (t) => t.kind === 'eraser' },
 ];
 
-const TABS: { id: Tab; name: string }[] = [
-  { id: 'racks', name: 'מדפים' },
-  { id: 'furniture', name: 'ריהוט' },
-  { id: 'docks', name: 'רמפות' },
+/** What can be built, by category: each opens its catalog above the bar. */
+const TABS: { id: Tab; name: string; icon: LucideIcon }[] = [
+  { id: 'racks', name: 'מדפים', icon: Rows3 },
+  { id: 'furniture', name: 'ריהוט', icon: Armchair },
+  { id: 'docks', name: 'רמפות', icon: Truck },
 ];
 
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
@@ -603,6 +605,8 @@ function BuildBar({ tool, tab, setTab, layout }: { tool: BuildTool; tab: Tab | n
                 key={t.id}
                 type="button"
                 className="bb-tab"
+                aria-label={t.name}
+                title={t.name}
                 aria-expanded={tab === t.id}
                 data-has-tool={
                   (t.id === 'racks' && tool.kind === 'rack') || (t.id === 'furniture' && tool.kind === 'fixture') || (t.id === 'docks' && tool.kind === 'dock')
@@ -611,9 +615,26 @@ function BuildBar({ tool, tab, setTab, layout }: { tool: BuildTool; tab: Tab | n
                 }
                 onClick={() => setTab(tab === t.id ? null : t.id)}
               >
-                {t.name}
+                <t.icon className="size-[18px]" strokeWidth={1.85} aria-hidden />
+                <span className="bb-tab-label">{t.name}</span>
               </button>
             ))}
+            {/* Zones are drawn, not picked from a catalog: the category arms the drawing tool. */}
+            <button
+              type="button"
+              className="bb-tab"
+              aria-label="צייר אזור"
+              aria-keyshortcuts="Z"
+              title="צייר אזור (Z)"
+              aria-pressed={tool.kind === 'zone'}
+              onClick={() => {
+                setTab(null);
+                setTool(tool.kind === 'zone' ? SELECT : { kind: 'zone' });
+              }}
+            >
+              <Pentagon className="size-[18px]" strokeWidth={1.85} aria-hidden />
+              <span className="bb-tab-label">אזור</span>
+            </button>
           </div>
           <Hint tool={tool} />
         </div>

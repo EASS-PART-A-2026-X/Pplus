@@ -1,110 +1,70 @@
-import { Building2, Crosshair, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import {
+  ArrowLeftToLine,
+  ArrowUpToLine,
+  Crosshair,
+  MousePointerClick,
+  MoveHorizontal,
+  MoveVertical,
+  Pentagon,
+  Plus,
+  Ruler,
+  Trash2,
+  Truck,
+  type LucideIcon,
+} from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { Button, IconButton } from '@/components/ui';
 import { cx } from '@/lib/cx';
-import type { EditResult, Layout, Zone } from './model';
+import { setTool } from './build/tool';
+import { Section } from './inspector';
+import { footprint, type EditResult, type Layout, type Zone } from './model';
 import { addDock, addZone, removeDock, removeZone, resizeFloor, updateDock, updateZone } from './structure';
 
-/**
- * Edit the building itself (edit mode): floor size, zones (name, colour, place, size) and the
- * loading docks along the front wall. Every field commits on blur or Enter through `apply`, so
- * undo and the plan summary see it like any other edit.
+/*
+ * Editing the building itself (edit mode), one inspector tab each: zones, loading docks, and the
+ * floor. Every field commits on blur or Enter through `apply`, so undo and the plan summary see it
+ * like any other edit. Fields show an icon instead of a caption; the caption stays as the field's
+ * accessible name and tooltip.
  *
  * Directions match the 3D view: x runs left → right, z from the back wall to the front (docks).
  */
-export function StructureEditor({
-  layout,
-  apply,
-  onFocusZone,
-}: {
-  layout: Layout;
-  apply: (r: EditResult) => boolean;
-  onFocusZone: (id: string) => void;
-}) {
-  const [open, setOpen] = useState(true);
+
+type Apply = (r: EditResult) => boolean;
+
+/* ── Zones ─────────────────────────────────────────────────────────────── */
+
+export function ZonesEditor({ layout, apply, onFocusZone }: { layout: Layout; apply: Apply; onFocusZone: (id: string) => void }) {
   return (
-    <section className="rounded-m border border-line bg-paper" aria-labelledby="wh-structure-title">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        className="flex w-full items-center gap-2 px-4 pt-3 pb-2 text-start"
-      >
-        <Building2 className="size-4 text-ink-2" aria-hidden />
-        <h2 id="wh-structure-title" className="flex-1 text-title-s font-semibold">
-          מבנה המחסן
-        </h2>
-        <span className="text-[13px] text-ink-2">{open ? 'הסתר' : 'הצג'}</span>
-      </button>
-      {open && (
-        <div className="flex flex-col gap-4 px-4 pb-4">
-          <Group title="גודל">
-            <div className="grid grid-cols-2 gap-3">
-              <NumField label="רוחב (מ׳)" value={layout.width} onCommit={(w) => apply(resizeFloor(layout, w, layout.depth))} />
-              <NumField label="עומק (מ׳)" value={layout.depth} onCommit={(d) => apply(resizeFloor(layout, layout.width, d))} />
-            </div>
-          </Group>
-
-          <Group
-            title="אזורים"
-            action={
-              <Button size="s" variant="quiet" icon={<Plus className="size-3.5" />} onClick={() => apply(addZone(layout))}>
-                הוסף אזור
-              </Button>
-            }
-          >
-            <ul className="flex flex-col gap-3">
-              {layout.zones.map((z) => (
-                <ZoneRow key={z.id} zone={z} layout={layout} apply={apply} onFocus={() => onFocusZone(z.id)} />
-              ))}
-            </ul>
-          </Group>
-
-          <Group
-            title="רמפות (בקיר הקדמי)"
-            action={
-              <Button size="s" variant="quiet" icon={<Plus className="size-3.5" />} onClick={() => apply(addDock(layout))}>
-                הוסף רמפה
-              </Button>
-            }
-          >
-            <ul className="flex flex-col gap-2">
-              {layout.docks.map((d) => (
-                <li key={d.id} className="flex items-end gap-2">
-                  <TextField label="שם" value={d.label} onCommit={(label) => apply(updateDock(layout, d.id, { label }))} className="flex-1" />
-                  <NumField
-                    label="מטרים משמאל"
-                    value={d.x}
-                    onCommit={(x) => apply(updateDock(layout, d.id, { x }))}
-                    className="w-28"
-                  />
-                  <IconButton label={`הסר את ${d.label}`} size="s" onClick={() => apply(removeDock(layout, d.id))}>
-                    <Trash2 className="size-4" />
-                  </IconButton>
-                </li>
-              ))}
-            </ul>
-          </Group>
+    <Section
+      icon={Pentagon}
+      title="אזורים"
+      action={
+        <div className="flex gap-1">
+          <Button size="s" variant="quiet" icon={<Pentagon className="size-3.5" />} onClick={() => setTool({ kind: 'zone' })} title="גררו מלבן על הרצפה">
+            צייר
+          </Button>
+          <Button size="s" icon={<Plus className="size-3.5" />} onClick={() => apply(addZone(layout))} aria-label="הוסף אזור">
+            הוסף
+          </Button>
         </div>
-      )}
-    </section>
+      }
+    >
+      <ul className="flex flex-col gap-2 p-3 pt-1">
+        {layout.zones.map((z) => (
+          <ZoneRow key={z.id} zone={z} layout={layout} apply={apply} onFocus={() => onFocusZone(z.id)} />
+        ))}
+      </ul>
+    </Section>
   );
 }
 
-function ZoneRow({ zone: z, layout, apply, onFocus }: { zone: Zone; layout: Layout; apply: (r: EditResult) => boolean; onFocus: () => void }) {
+function ZoneRow({ zone: z, layout, apply, onFocus }: { zone: Zone; layout: Layout; apply: Apply; onFocus: () => void }) {
   const set = (patch: Parameters<typeof updateZone>[2]) => apply(updateZone(layout, z.id, patch));
   return (
-    <li className="rounded-s border border-line p-3" aria-label={`אזור ${z.name}`}>
-      <div className="flex items-end gap-2">
-        <label className="flex flex-col gap-1 text-[12px] text-ink-2">
-          צבע
-          <input
-            type="color"
-            value={z.color}
-            onChange={(e) => set({ color: e.target.value })}
-            aria-label={`צבע האזור ${z.name}`}
-            className="h-9 w-10 cursor-pointer rounded-s border border-control bg-paper p-0.5"
-          />
+    <li className="rounded-s border border-line p-2" aria-label={`אזור ${z.name}`} style={{ borderInlineStartWidth: 4, borderInlineStartColor: z.color }}>
+      <div className="flex items-center gap-1.5">
+        <label className="wh-swatch" title="צבע" style={{ background: z.color }}>
+          <input type="color" value={z.color} onChange={(e) => set({ color: e.target.value })} aria-label={`צבע האזור ${z.name}`} />
         </label>
         <TextField label="שם האזור" value={z.name} onCommit={(name) => set({ name })} className="flex-1" />
         <IconButton label={`הצג את ${z.name} במפה`} size="s" onClick={onFocus}>
@@ -114,29 +74,117 @@ function ZoneRow({ zone: z, layout, apply, onFocus }: { zone: Zone; layout: Layo
           <Trash2 className="size-4" />
         </IconButton>
       </div>
-      <div className="mt-2 grid grid-cols-4 gap-2">
-        <NumField label="רוחב" value={z.w} onCommit={(w) => set({ w })} />
-        <NumField label="עומק" value={z.d} onCommit={(d) => set({ d })} />
-        <NumField label="משמאל" value={z.x} onCommit={(x) => set({ x })} />
-        <NumField label="מהקיר האחורי" value={z.z} onCommit={(v) => set({ z: v })} />
+      <div className="mt-1.5 grid grid-cols-4 gap-1.5">
+        <NumField icon={MoveHorizontal} label="רוחב" value={z.w} onCommit={(w) => set({ w })} />
+        <NumField icon={MoveVertical} label="עומק" value={z.d} onCommit={(d) => set({ d })} />
+        <NumField icon={ArrowLeftToLine} label="משמאל" value={z.x} onCommit={(x) => set({ x })} />
+        <NumField icon={ArrowUpToLine} label="מהקיר האחורי" value={z.z} onCommit={(v) => set({ z: v })} />
       </div>
     </li>
   );
 }
 
-function Group({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
+/* ── Docks ─────────────────────────────────────────────────────────────── */
+
+export function DocksEditor({ layout, apply }: { layout: Layout; apply: Apply }) {
   return (
-    <div className="border-t border-line pt-3 first:border-t-0 first:pt-0">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h3 className="text-[13px] font-medium text-ink-2">{title}</h3>
-        {action}
+    <Section
+      icon={Truck}
+      title="רמפות"
+      action={
+        <div className="flex gap-1">
+          <Button size="s" variant="quiet" icon={<MousePointerClick className="size-3.5" />} onClick={() => setTool({ kind: 'dock' })} title="לחצו על הקיר הקדמי במפה">
+            במפה
+          </Button>
+          <Button size="s" icon={<Plus className="size-3.5" />} onClick={() => apply(addDock(layout))} aria-label="הוסף רמפה">
+            הוסף
+          </Button>
+        </div>
+      }
+    >
+      {/* The front wall, seen from above, with every dock on it. */}
+      <div className="px-3 pt-1">
+        <svg viewBox={`0 0 ${layout.width} 4`} className="h-9 w-full" role="img" aria-label="הרמפות לאורך הקיר הקדמי" style={{ direction: 'ltr' }}>
+          <rect x={0} y={0} width={layout.width} height={2.2} rx={0.6} className="fill-mist" />
+          <rect x={0} y={2.2} width={layout.width} height={0.5} className="fill-line-strong" />
+          {layout.docks.map((d) => (
+            <g key={d.id}>
+              <rect x={d.x - 1.5} y={2.2} width={3} height={1.6} rx={0.3} fill="#B9770E" opacity={0.85} />
+            </g>
+          ))}
+        </svg>
       </div>
-      {children}
-    </div>
+      <ul className="flex flex-col gap-1.5 p-3 pt-2">
+        {layout.docks.map((d) => (
+          <li key={d.id} className="flex items-center gap-1.5">
+            <Truck className="size-4 shrink-0 text-signal" aria-hidden />
+            <TextField label="שם" value={d.label} onCommit={(label) => apply(updateDock(layout, d.id, { label }))} className="flex-1" />
+            <NumField icon={ArrowLeftToLine} label="מטרים משמאל" value={d.x} onCommit={(x) => apply(updateDock(layout, d.id, { x }))} className="w-24" />
+            <IconButton label={`הסר את ${d.label}`} size="s" onClick={() => apply(removeDock(layout, d.id))}>
+              <Trash2 className="size-4" />
+            </IconButton>
+          </li>
+        ))}
+        {layout.docks.length === 0 && <li className="py-2 text-center text-[13px] text-ink-2">אין רמפות עדיין</li>}
+      </ul>
+    </Section>
   );
 }
 
-const field = 'h-9 w-full rounded-s border border-control bg-paper px-2 text-[14px] outline-none focus:border-ink-2';
+/* ── The floor ─────────────────────────────────────────────────────────── */
+
+export function FloorEditor({ layout, apply, onFocusZone }: { layout: Layout; apply: Apply; onFocusZone: (id: string) => void }) {
+  return (
+    <Section icon={Ruler} title="מבנה המחסן">
+      <div className="px-3 pt-1">
+        <MiniPlan layout={layout} onZone={onFocusZone} />
+      </div>
+      <div className="grid grid-cols-2 gap-2 p-3">
+        <NumField icon={MoveHorizontal} label="רוחב (מ׳)" value={layout.width} onCommit={(w) => apply(resizeFloor(layout, w, layout.depth))} unit="מ׳" />
+        <NumField icon={MoveVertical} label="עומק (מ׳)" value={layout.depth} onCommit={(d) => apply(resizeFloor(layout, layout.width, d))} unit="מ׳" />
+      </div>
+    </Section>
+  );
+}
+
+/** The floor from above, to scale: zones, racks and docks. A zone click shows it on the map. */
+function MiniPlan({ layout: l, onZone }: { layout: Layout; onZone: (id: string) => void }) {
+  return (
+    <svg viewBox={`-1 -1 ${l.width + 2} ${l.depth + 3}`} className="w-full" role="img" aria-label={`תוכנית הרצפה, ${l.width} על ${l.depth} מטרים`} style={{ direction: 'ltr' }}>
+      <rect x={0} y={0} width={l.width} height={l.depth} rx={0.4} className="fill-mist stroke-line-strong" strokeWidth={0.25} />
+      {l.zones.map((z) => (
+        <rect
+          key={z.id}
+          x={z.x}
+          y={z.z}
+          width={z.w}
+          height={z.d}
+          rx={0.3}
+          fill={z.color}
+          fillOpacity={0.16}
+          stroke={z.color}
+          strokeWidth={0.2}
+          strokeDasharray="0.6 0.4"
+          className="cursor-pointer"
+          onClick={() => onZone(z.id)}
+        >
+          <title>{z.name}</title>
+        </rect>
+      ))}
+      {l.racks.map((r) => {
+        const f = footprint(r);
+        return <rect key={r.id} x={f.minX} y={f.minZ} width={f.maxX - f.minX} height={f.maxZ - f.minZ} className="pointer-events-none fill-ink-2" rx={0.1} />;
+      })}
+      {l.docks.map((d) => (
+        <rect key={d.id} x={d.x - 1.5} y={l.depth} width={3} height={1.4} fill="#B9770E" opacity={0.85} rx={0.2} />
+      ))}
+    </svg>
+  );
+}
+
+/* ── Fields ────────────────────────────────────────────────────────────── */
+
+const field = 'h-9 w-full rounded-s border border-control bg-paper text-[14px] outline-none focus:border-ink-2';
 
 /** A text input that commits on blur or Enter, and snaps back when the edit is refused. */
 function TextField({ label, value, onCommit, className }: { label: string; value: string; onCommit: (v: string) => boolean; className?: string }) {
@@ -147,24 +195,38 @@ function TextField({ label, value, onCommit, className }: { label: string; value
     if (!onCommit(text)) setText(value);
   };
   return (
-    <label className={cx('flex min-w-0 flex-col gap-1 text-[12px] text-ink-2', className)}>
-      {label}
-      <input
-        className={field}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
-          if (e.key === 'Escape') setText(value);
-        }}
-      />
-    </label>
+    <input
+      aria-label={label}
+      title={label}
+      placeholder={label}
+      className={cx(field, 'min-w-0 px-2', className)}
+      value={text}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
+        if (e.key === 'Escape') setText(value);
+      }}
+    />
   );
 }
 
-/** Metres, in 0.5 steps. Commits on blur or Enter; a refused value snaps back. */
-function NumField({ label, value, onCommit, className }: { label: string; value: number; onCommit: (v: number) => boolean; className?: string }) {
+/** Metres, in 0.5 steps, with an icon for a caption. Commits on blur or Enter; a refused value snaps back. */
+function NumField({
+  icon: Icon,
+  label,
+  value,
+  onCommit,
+  className,
+  unit,
+}: {
+  icon: LucideIcon;
+  label: string;
+  value: number;
+  onCommit: (v: number) => boolean;
+  className?: string;
+  unit?: string;
+}) {
   const [text, setText] = useState(String(value));
   useEffect(() => setText(String(value)), [value]);
   const commit = () => {
@@ -173,10 +235,11 @@ function NumField({ label, value, onCommit, className }: { label: string; value:
     if (!onCommit(n)) setText(String(value));
   };
   return (
-    <label className={cx('flex min-w-0 flex-col gap-1 text-[12px] text-ink-2', className)}>
-      {label}
+    <label className={cx('relative block min-w-0', className)} title={label}>
+      <Icon className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-ink-3" aria-hidden />
       <input
-        className={cx(field, 'tnum ltr text-end')}
+        aria-label={label}
+        className={cx(field, 'tnum ltr pe-7 text-end', unit ? 'ps-7' : 'ps-1.5')}
         inputMode="decimal"
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -191,6 +254,7 @@ function NumField({ label, value, onCommit, className }: { label: string; value:
           }
         }}
       />
+      {unit && <span className="pointer-events-none absolute top-1/2 left-2 -translate-y-1/2 text-[12px] text-ink-3">{unit}</span>}
     </label>
   );
 }

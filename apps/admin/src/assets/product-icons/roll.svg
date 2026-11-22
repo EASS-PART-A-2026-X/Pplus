@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" style="color:var(--bag-color,#8a8f98)" fill="none" stroke-linejoin="round" stroke-linecap="round"><title>גליל ניילון</title><ellipse cx="32" cy="59" rx="20" ry="2.2" fill="#000" opacity=".12"/>
+<!-- unrolled sheet -->
+<path d="M15 22 H49 V51 Q45 54 40.5 51.5 Q36 49 32 52 Q28 55 23.5 52 Q19 49.5 15 52.5 Z" fill="currentColor"/>
+<path d="M15 22 H49 V51 Q45 54 40.5 51.5 Q36 49 32 52 Q28 55 23.5 52 Q19 49.5 15 52.5 Z" fill="#fff" opacity=".14"/>
+<path d="M19 29 Q20 38 18.5 46 L21.5 46 Q23 37 22 29 Z" fill="#fff" opacity=".28"/>
+<path d="M15 40 H49" stroke="#000" stroke-opacity=".45" stroke-width="1.2" stroke-dasharray="2.2 1.8"/>
+<path d="M15 22 H49 V51 Q45 54 40.5 51.5 Q36 49 32 52 Q28 55 23.5 52 Q19 49.5 15 52.5 Z" stroke="#000" stroke-opacity=".5" stroke-width="1.5"/>
+<!-- the roll -->
+<path d="M14 9 H50 Q54 9 54 16.5 Q54 24 50 24 H14 Z" fill="currentColor"/>
+<path d="M14 11.5 H52.6 Q53.3 12.7 53.6 14 H14 Z" fill="#fff" opacity=".35"/>
+<path d="M14 19.5 H53.4 Q52.5 24 50 24 H14 Z" fill="#000" opacity=".22"/>
+<path d="M22 9 V24 M40 9 V24" stroke="#000" stroke-opacity=".12" stroke-width="1"/>
+<ellipse cx="14" cy="16.5" rx="4" ry="7.5" fill="currentColor"/>
+<ellipse cx="14" cy="16.5" rx="4" ry="7.5" fill="#000" opacity=".12"/>
+<ellipse cx="14" cy="16.5" rx="2.6" ry="5" fill="none" stroke="#000" stroke-opacity=".2" stroke-width=".9"/>
+<ellipse cx="14" cy="16.5" rx="1.5" ry="2.8" fill="#c9a273" stroke="#7a5a33" stroke-width=".9"/>
+<ellipse cx="14" cy="16.5" rx=".7" ry="1.4" fill="#5b4126"/>
+<path d="M14 9 H50 Q54 9 54 16.5 Q54 24 50 24 H14" stroke="#000" stroke-opacity=".5" stroke-width="1.5"/>
+<ellipse cx="14" cy="16.5" rx="4" ry="7.5" stroke="#000" stroke-opacity=".5" stroke-width="1.5"/></svg>

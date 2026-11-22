@@ -210,8 +210,10 @@ export function useRoute(ctx: LabCtx, on: boolean): LabOutput {
   }, [scene, plan, routeId]);
 
   if (!active) return {};
-  if (!routeId) return { overviewCard: <RouteCard onOpen={setRoute} /> };
+  const panelTab = { id: 'route', label: 'ליקוט', icon: RouteIcon, modes: ['view' as const], content: <RouteCard onOpen={setRoute} /> };
+  if (!routeId) return { panelTab };
   return {
+    panelTab,
     aside: (
       <RouteAside
         doc={doc}
@@ -260,7 +262,11 @@ function RouteCard({ onOpen }: { onOpen: (id: string) => void }) {
       ) : q.isError ? (
         <p className="px-4 pb-3 text-[13px] text-danger">לא הצלחנו לטעון את המשלוחים הפתוחים.</p>
       ) : docs.length === 0 ? (
-        <p className="px-4 pb-3 text-[13px] text-ink-2">אין משלוחים פתוחים. כשתיפתח טיוטת משלוח, אפשר יהיה לראות כאן את מסלול הליקוט שלה.</p>
+        <div className="flex flex-col items-center gap-1.5 px-4 pt-3 pb-5 text-center">
+          <Footprints className="size-7 text-ink-3" aria-hidden />
+          <p className="text-[14px] font-medium text-ink">אין משלוחים פתוחים</p>
+          <p className="text-[13px] text-ink-2">טיוטת משלוח חדשה תופיע כאן עם מסלול הליקוט שלה.</p>
+        </div>
       ) : (
         <ul>
           {docs.map((d) => {

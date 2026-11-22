@@ -3,6 +3,7 @@ import * as Sw from '@radix-ui/react-switch';
 import { FlaskConical } from 'lucide-react';
 import { useCallback, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button } from '@/components/ui';
+import type { PanelTab } from '../inspector';
 import type { EditResult, Item, Layout, Rack, StockMap } from '../model';
 import type { ColorMode, Selection, ViewMode, WarehouseScene } from '../scene';
 
@@ -16,6 +17,7 @@ export const LABS = [
   { id: 'xray', name: 'שקיפות וחיתוך קומות', hint: 'מדפים שמסתירים את הבחירה נעשים שקופים. X — שקוף הכל, PgUp/PgDn — עד איזו קומה להציג.', from: 'קירות שנעלמים במשחקי בנייה וטקטיקה' },
   { id: 'lenses', name: 'עדשות צבע (1–6)', hint: 'מוצר, אזור, מילוי, מלאי נמוך, תדירות ליקוט, מלאי עומד — מקש אחד לכל עדשה.', from: 'שכבות מידע במשחקי בניית ערים' },
   { id: 'placement', name: 'עזרי הצבה בגרירה', hint: 'קווי יישור ומגנט לקצוות של מדפים שכנים, ורצועת מעבר מלגזה שמזהירה כשהמעבר צר.', from: 'תצוגת "רוח" ירוקה/אדומה במשחקי בנייה' },
+  { id: 'minimap', name: 'מפה מוקטנת ומבטים שמורים', hint: 'תוכנית הרצפה בפינה עם מסגרת המבט (לחיצה מזיזה את המבט). Alt+Shift+ספרה שומר מבט, Alt+ספרה חוזר אליו.', from: 'מפה מוקטנת וסימניות מצלמה במשחקי אסטרטגיה' },
   { id: 'plan', name: 'מצב תוכנית', hint: 'בעריכה רואים מה השתנה מול הפריסה השמורה, ולפני שמירה — סיכום, כולל משטחים שיצטרכו לזוז.', from: 'שכבת שרטוט במשחקי ניהול' },
   { id: 'copy', name: 'העתקה ושורת מדפים', hint: 'Ctrl+C / Ctrl+V / Ctrl+D להעתקת מדפים, ו"שורה" שמשכפלת מדף כמה פעמים במרווח קבוע.', from: 'שרטוטים במשחקי מפעלים' },
   { id: 'radial', name: 'תפריט עגול ומקשי קיצור', hint: 'לחיצה ימנית על מדף או תא פותחת תפריט פעולות; ? מציג את כל המקשים.', from: 'תפריטי פעולה במשחקי פעולה ואסטרטגיה' },
@@ -35,10 +37,23 @@ function read(): Partial<Record<LabId, boolean>> {
   }
 }
 
-/** Feature flags for the map. Everything is on until switched off. */
+/**
+ * Labs are hidden from customers (WH-2): they exist only with `?labs=1` in the URL or
+ * localStorage `pplus.labs` = '1'. Read once per page visit.
+ */
+export function labsEnabled(): boolean {
+  try {
+    return new URLSearchParams(window.location.search).get('labs') === '1' || localStorage.getItem('pplus.labs') === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** Feature flags for the map. With labs enabled, everything is on until switched off. */
 export function useLabs() {
+  const [enabled] = useState(labsEnabled);
   const [flags, setFlags] = useState(read);
-  const on = useCallback((id: LabId) => flags[id] !== false, [flags]);
+  const on = useCallback((id: LabId) => enabled && flags[id] !== false, [enabled, flags]);
   const set = useCallback((id: LabId, v: boolean) => {
     setFlags((f) => {
       const next = { ...f, [id]: v };
@@ -50,7 +65,7 @@ export function useLabs() {
       return next;
     });
   }, []);
-  return { on, set };
+  return { on, set, enabled };
 }
 
 export type Labs = ReturnType<typeof useLabs>;
@@ -99,6 +114,8 @@ export interface LabOutput {
   editToolbar?: ReactNode;
   /** A card at the top of the side panel's overview (no selection). */
   overviewCard?: ReactNode;
+  /** A tab of its own in the side panel's icon tabs. */
+  panelTab?: PanelTab;
   /** Replaces the whole side panel while set (e.g. an open pick route). */
   aside?: ReactNode;
   /** Extra controls in the rack panel while editing. */
@@ -114,6 +131,7 @@ export interface LabOutput {
 
 export function LabsPanel({ labs }: { labs: Labs }) {
   const count = LABS.filter((l) => labs.on(l.id)).length;
+  if (!labs.enabled) return null;
   return (
     <P.Root>
       <P.Trigger asChild>

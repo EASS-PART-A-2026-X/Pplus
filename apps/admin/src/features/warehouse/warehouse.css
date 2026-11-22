@@ -49,7 +49,7 @@
   padding: 2px 9px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-s);
-  background: rgb(255 255 255 / 0.92);
+  background: color-mix(in srgb, var(--color-paper) 92%, transparent);
   color: var(--color-ink);
   font-size: 14px;
   font-weight: 600;
@@ -107,7 +107,7 @@
   padding: 3px 12px;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-s);
-  background: rgb(255 255 255 / 0.94);
+  background: color-mix(in srgb, var(--color-paper) 94%, transparent);
   color: var(--color-ink);
   font-family: var(--font-sans);
   font-size: 16px;
@@ -146,7 +146,7 @@
 .wh-float {
   border: 1px solid var(--color-line);
   border-radius: var(--radius-m);
-  background: rgb(255 255 255 / 0.94);
+  background: color-mix(in srgb, var(--color-paper) 94%, transparent);
   box-shadow: var(--shadow-float);
   backdrop-filter: blur(8px);
 }
@@ -335,8 +335,14 @@
   .wh-ov-top .kbd {
     display: none;
   }
+  /* Beside the map's button column (on the right in this RTL layout), not over it. */
   .wh-ms-chip {
     bottom: calc(var(--wh-bottom, 0px) + 12px);
+    left: 12px;
+    right: 72px;
+    max-width: none;
+    justify-content: space-between;
+    transform: none;
   }
 }
 
@@ -372,4 +378,187 @@
     top: auto;
     bottom: 12px;
   }
+}
+
+/* ── Inspector (side panel): icon tabs, icon chips, figure tiles ───────────── */
+.wh-tabs {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  gap: 2px;
+  margin-bottom: 12px;
+  padding: 4px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-m);
+  background: var(--color-paper);
+}
+.wh-tab {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 7px 2px 6px;
+  border-radius: var(--radius-s);
+  color: var(--color-ink-2);
+  transition:
+    background-color 120ms var(--ease-std),
+    color 120ms var(--ease-std);
+}
+.wh-tab:hover {
+  background: var(--color-mist);
+  color: var(--color-ink);
+}
+.wh-tab[aria-selected='true'] {
+  background: var(--color-ink);
+  color: #fff;
+}
+.wh-tab:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 1px;
+}
+.wh-tab-label {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 14px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wh-tab-badge {
+  position: absolute;
+  top: -6px;
+  inset-inline-start: 12px;
+  min-width: 17px;
+  height: 17px;
+  padding-inline: 4px;
+  border: 2px solid var(--color-paper);
+  border-radius: 9px;
+  background: var(--color-ink-2);
+  color: #fff;
+  font-size: 10px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 13px;
+  text-align: center;
+}
+.wh-tab-badge.is-signal {
+  background: var(--color-signal);
+}
+.wh-tab[aria-selected='true'] .wh-tab-badge {
+  border-color: var(--color-ink);
+}
+
+/* A small tinted square holding an icon: the visual anchor of a card or a figure. */
+.wh-ico-chip {
+  display: inline-flex;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: var(--color-mist);
+  color: var(--color-ink-2);
+}
+.wh-ico-chip.is-signal {
+  background: var(--color-signal-tint);
+  color: var(--color-signal);
+}
+.wh-kpi {
+  display: block;
+  min-width: 0;
+  padding: 10px 10px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-m);
+  background: var(--color-paper);
+  text-align: start;
+  transition: border-color 120ms var(--ease-std);
+}
+
+/* Zone colour: the swatch is the colour picker. */
+.wh-swatch {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 2px solid var(--color-paper);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--color-line-strong);
+  cursor: pointer;
+}
+.wh-swatch input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* ── View mode (roadmap WH-1/WH-3/WH-5) ─────────────────────────────────── */
+
+/* "Where is …?" is the first thing on the map: a little larger and firmer than the other widgets. */
+.wh-search {
+  border-color: var(--color-line-strong);
+}
+.wh-search.is-found {
+  border-color: var(--color-focus);
+  box-shadow: var(--shadow-float), 0 0 0 1px var(--color-focus);
+}
+.wh-lens-trigger {
+  cursor: pointer;
+  transition: border-color 150ms;
+}
+.wh-lens-trigger:hover,
+.wh-lens-trigger[data-state='open'] {
+  border-color: var(--color-ink-3);
+}
+
+/* First visit: three steps to a real plan, in place of the old standing warning. */
+.wh-onboard {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem 1.5rem;
+  border: 1px solid var(--color-line);
+  border-inline-start: 4px solid var(--color-bag);
+  border-radius: var(--radius-m);
+  background: var(--color-paper);
+  padding: 0.75rem 1rem;
+}
+.wh-onboard-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+  font-size: 13.5px;
+  color: var(--color-ink);
+}
+.wh-onboard-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+/* "←" between steps: in RTL the next step is to the left. */
+.wh-onboard-steps li + li::before {
+  content: '←';
+  color: var(--color-ink-3);
+  margin-inline-end: 0.25rem;
+}
+.wh-onboard-num {
+  display: inline-flex;
+  width: 1.25rem;
+  height: 1.25rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: var(--color-bag-tint);
+  color: var(--color-bag);
+  font-size: 12px;
+  font-weight: 600;
 }

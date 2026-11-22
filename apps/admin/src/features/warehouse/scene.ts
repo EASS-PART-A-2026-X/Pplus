@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DObject, CSS2DRenderer } from 'three/addons/renderers/CSS2DRenderer.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { getTheme, onThemeChange, type Theme } from '@/lib/theme';
 import type { Pack } from './looks';
 import {
   BAY_W,
@@ -134,6 +135,12 @@ const C = {
   bag: 0x0f6e56,
   ok: 0x0f6e56,
   bad: 0xa32d2d,
+};
+
+/** The floor, walls and sky follow the app's colour theme (G-9); the steel and the goods do not. */
+const THEMED: Record<Theme, { bg: number; ground: number; slab: number; gridMinor: number; gridMajor: number; wall: number; sky: number; skyGround: number; hemi: number; sun: number }> = {
+  light: { bg: 0xeef2f1, ground: 0xe3e9e6, slab: 0xf7f9f8, gridMinor: 0xe1e7e4, gridMajor: 0xc9d3cf, wall: 0xd3dcd8, sky: 0xffffff, skyGround: 0xd8e0dc, hemi: 1.6, sun: 1.9 },
+  dark: { bg: 0x11181c, ground: 0x151d22, slab: 0x1f292f, gridMinor: 0x29343a, gridMajor: 0x3a474e, wall: 0x33414a, sky: 0xc4d0d4, skyGround: 0x1a2228, hemi: 1.15, sun: 1.5 },
 };
 
 const FILL_RAMP = ['#E3F1EC', '#A9D8C6', '#5FB597', '#24876A', '#0F6E56'].map((h) => new THREE.Color(h));
@@ -296,6 +303,7 @@ export class WarehouseScene {
   private hoverPending = false;
   private lastHoverKey = '';
   private resizeObs: ResizeObserver;
+  private offTheme: () => void = () => {};
   private reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   constructor(
@@ -337,6 +345,8 @@ export class WarehouseScene {
     this.scene.fog = new THREE.Fog(C.bg, 90, 170);
     this.scene.add(this.world, this.racksGroup);
     this.addLights();
+    this.setTheme(getTheme());
+    this.offTheme = onThemeChange((t) => this.setTheme(t));
 
     this.hoverBox = new THREE.Mesh(
       this.geo.unit,
@@ -518,9 +528,12 @@ export class WarehouseScene {
     const combined = !!this.layout.sites;
     // In 3D the framing is tight (the near floor runs off the bottom edge) so racks and their contents
     // read large; from above the whole floor, walls included, stays clear of the search and switches.
-    const fit = combined ? 1.08 : this.view === 'top' ? 1.05 : 0.94;
+    // A portrait screen (a phone) is framed by the floor's width, and the near edge of a 3D floor is
+    // wider on screen than its middle: a little margin, and less sideways skew, keep both walls in.
+    const portrait = aspect < 1;
+    const fit = combined ? 1.08 : this.view === 'top' || portrait ? 1.08 : 0.94;
     const span = (Math.max(w / aspect, d) * fit) / frac;
-    const skew = (combined ? Math.min(w, 40) : w) * 0.24;
+    const skew = (combined ? Math.min(w, 40) : w) * 0.24 * Math.min(1, aspect);
     // In edit mode the build bar covers the bottom of the stage: frame a little wider and look a
     // little further forward, so the front wall and its docks stay above the bar.
     const k = this.editing ? 1.12 : 1;
@@ -598,7 +611,28 @@ export class WarehouseScene {
     this.flyTo(pos, target, true, 280);
   }
 
+  /** Repaints the floor, walls, sky and light for the light or dark theme. */
+  setTheme(t: Theme) {
+    const p = THEMED[t];
+    const changed = C.bg !== p.bg;
+    Object.assign(C, { bg: p.bg, ground: p.ground, slab: p.slab, gridMinor: p.gridMinor, gridMajor: p.gridMajor, wall: p.wall });
+    (this.scene.background as THREE.Color).set(p.bg);
+    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.set(p.bg);
+    for (const o of this.scene.children) {
+      if (o instanceof THREE.HemisphereLight) {
+        o.color.set(p.sky);
+        o.groundColor.set(p.skyGround);
+        o.intensity = p.hemi;
+      } else if (o instanceof THREE.DirectionalLight) o.intensity = p.sun;
+    }
+    if (changed && this.layout) {
+      this.buildFloor(this.layout);
+      this.applySelection();
+    }
+  }
+
   dispose() {
+    this.offTheme();
     cancelAnimationFrame(this.raf);
     for (const e of this.exts) e.dispose?.();
     this.exts = [];

@@ -2,6 +2,11 @@ import * as DM from '@radix-ui/react-dropdown-menu';
 import {
   Box,
   ChevronDown,
+  LayoutDashboard,
+  Pentagon,
+  Rows3,
+  Ruler,
+  Truck,
   ChevronUp,
   Map as MapIcon,
   Maximize2,
@@ -84,6 +89,7 @@ import {
   addSite,
   combine,
   combineStock,
+  emptyLayout,
   loadSites,
   placedElsewhere,
   removeSite,
@@ -95,10 +101,26 @@ import {
   type NewSiteKind,
   type Sites,
 } from '@/features/warehouse/sites';
-import { StructureEditor } from '@/features/warehouse/structure-editor';
+import { DocksEditor, FloorEditor, ZonesEditor } from '@/features/warehouse/structure-editor';
+import { Alerts, CapacityField, InspectorTabs, KpiTiles, ZonesRacks, useStoredTab, type PanelTab } from '@/features/warehouse/inspector';
+import { CellPicker } from '@/features/warehouse/cell-picker';
+import { LensMenu } from '@/features/warehouse/lens-menu';
+import {
+  conflictOf,
+  createWarehouse,
+  errorText,
+  fetchServerSites,
+  loadActive,
+  patchWarehouse,
+  putLayout,
+  saveActive,
+  useStorageMode,
+  type ServerSite,
+} from '@/features/warehouse/server';
 import { useCopy } from '@/features/warehouse/labs/copy';
 import { useLenses } from '@/features/warehouse/labs/lenses';
 import { useLive } from '@/features/warehouse/labs/live';
+import { useMinimap } from '@/features/warehouse/labs/minimap';
 import { useMultiselect } from '@/features/warehouse/labs/multiselect';
 import { usePlacement } from '@/features/warehouse/labs/placement';
 import { usePlan } from '@/features/warehouse/labs/plan';
@@ -127,7 +149,6 @@ const toModel = (it: ApiItem, looks: Looks): Item => ({
   pack: looks[it.id]?.pack ?? defaultPack(it.display_uom_code),
 });
 
-const pct = (r: number) => `${Math.round(r * 100)}%`;
 
 /**
  * The warehouse map: a 3D model of the floor that answers "where is it?" for every item, and an
@@ -149,6 +170,10 @@ export function WarehousePage() {
 
   /* ── The plan: saved warehouses, or a first proposal built from the catalog ── */
   const locationName = locations?.find((l) => l.is_default)?.name ?? 'מחסן ראשי';
+  // Where plans live: the server once the tenant has `locations` (shared by every owner), this
+  // device until then (roadmap WH-3, docs/specs/warehouse-map-api.md).
+  const mode = useStorageMode();
+  const server = mode === 'server';
   const [sites, setSites] = useState<Sites | null>(() => loadSites());
   // `base` is the working copy of the active warehouse's plan; saving writes it back into `sites`.
   const [base, setBase] = useState<Layout | null>(() => (sites ? activeSite(sites).layout : null));
@@ -159,17 +184,106 @@ export function WarehousePage() {
   const [editing, setEditing] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const editStart = useRef<Layout | null>(null);
+  /** Server mode: the plan version last read per warehouse (0 = none saved yet). */
+  const versions = useRef<Record<string, number>>({});
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [saving, setSaving] = useState(false);
+  const [serverReady, setServerReady] = useState(false);
 
+  const firstProposal = useCallback(() => autoPlace(defaultLayout(), items).layout, [items]);
+  const itemIdsNow = useMemo(() => new Set(items.map((i) => i.id)), [items]);
+
+  // Local mode: the device's plan, or a first proposal built from the catalog.
   useEffect(() => {
-    if (base !== null || !itemsQ.isSuccess) return;
-    const first = autoPlace(defaultLayout(), items).layout;
+    if (mode !== 'local' || base !== null || !itemsQ.isSuccess) return;
+    const first = firstProposal();
     setBase(first);
     setSites({ active: 's1', sites: [{ id: 's1', name: locationName, layout: first }] });
     setProposal(true);
-  }, [base, itemsQ.isSuccess, items, locationName]);
+  }, [mode, base, itemsQ.isSuccess, firstProposal, locationName]);
+
+  // Server mode: the warehouses and their plans; on the very first visit the device's plan moves up.
+  const serverLoad = useRef<'idle' | 'busy' | 'done'>('idle');
+  const loadServer = useCallback(async () => {
+    serverLoad.current = 'busy';
+    setLoadError(null);
+    let list: ServerSite[];
+    try {
+      list = await fetchServerSites();
+    } catch (e) {
+      serverLoad.current = 'idle';
+      setLoadError(e);
+      return;
+    }
+    serverLoad.current = 'done';
+    if (!list.length) return; // no warehouse at all: nothing to show (the API always has the default one)
+    versions.current = Object.fromEntries(list.map((w) => [w.id, w.version]));
+    const remembered = loadActive();
+    const pick = (s: Sites) => setBaseAndSites(s);
+    const setBaseAndSites = (s: Sites) => {
+      setServerReady(true);
+      setSites(s);
+      setBase(activeSite(s).layout);
+      setUndo([]);
+      setRedo([]);
+    };
+    if (list.some((w) => w.layout)) {
+      const s: Sites = {
+        active: list.some((w) => w.id === remembered) ? remembered! : (list.find((w) => w.layout) ?? list[0]!).id,
+        sites: list.map((w) => ({ id: w.id, name: w.name, layout: w.layout ?? emptyLayout() })),
+      };
+      setProposal(false);
+      pick(s);
+      return;
+    }
+    // Nothing on the server yet. A plan this device kept before goes up as it is.
+    const local = loadSites(list[0]!.name);
+    if (!local) {
+      const first = firstProposal();
+      setProposal(true);
+      pick({ active: list[0]!.id, sites: list.map((w, i) => ({ id: w.id, name: w.name, layout: i === 0 ? first : emptyLayout() })) });
+      return;
+    }
+    // The device's first warehouse is the default one; the others match by name, or are created.
+    const free = list.slice(1);
+    const mapped: Sites['sites'] = [];
+    const localActive = local.active;
+    let active = list[0]!.id;
+    try {
+      for (const [i, ls] of local.sites.entries()) {
+        let target: { id: string; name: string } | undefined = i === 0 ? list[0] : free.find((w) => w.name === ls.name);
+        if (target && i > 0) free.splice(free.indexOf(target as ServerSite), 1);
+        if (!target) {
+          target = await createWarehouse(ls.name);
+          versions.current[target.id] = 0;
+        }
+        if (ls.id === localActive) active = target.id;
+        mapped.push({ id: target.id, name: target.name, layout: prune(ls.layout, itemIdsNow) });
+      }
+      const all = [...mapped, ...free.map((w) => ({ id: w.id, name: w.name, layout: emptyLayout() }))];
+      pick({ active, sites: all });
+      for (const s of mapped) versions.current[s.id] = await putLayout(s.id, versions.current[s.id] ?? 0, s.layout);
+      setProposal(false);
+      toast.success('הפריסה שנשמרה בדפדפן הזה הועברה לשרת. מעכשיו היא משותפת לכל המשתמשים.');
+    } catch (e) {
+      // What did not go up stays on screen as unsaved; the next save tries again.
+      if (!mapped.length) pick({ active: list[0]!.id, sites: list.map((w, i) => ({ id: w.id, name: w.name, layout: i === 0 ? prune(local.sites[0]!.layout, itemIdsNow) : emptyLayout() })) });
+      setProposal(true);
+      toast.error(`העברת הפריסה לשרת נכשלה: ${errorText(e)}`);
+    }
+  }, [firstProposal, itemIdsNow]);
+  useEffect(() => {
+    if (mode !== 'server' || !itemsQ.isSuccess || serverLoad.current !== 'idle' || loadError) return;
+    void loadServer();
+  }, [mode, itemsQ.isSuccess, loadServer, loadError]);
+  // Until the server answers, nothing from this device is shown as if it were the record.
+  const planReady = mode === 'local' || (server && serverReady);
 
   const itemIds = useMemo(() => new Set(items.map((i) => i.id)), [items]);
-  const workLayout = useMemo(() => (base && itemsQ.isSuccess ? prune(base, itemIds) : base), [base, itemIds, itemsQ.isSuccess]);
+  const workLayout = useMemo(
+    () => (!planReady ? null : base && itemsQ.isSuccess ? prune(base, itemIds) : base),
+    [planReady, base, itemIds, itemsQ.isSuccess],
+  );
   const activeId = sites?.active ?? 's1';
   // Every warehouse as it stands now: the active one with its unsaved edits.
   const siteList = useMemo(
@@ -195,7 +309,16 @@ export function WarehousePage() {
   const [selection, setSelection] = useState<Selection>(null);
   const [hover, setHover] = useState<HoverInfo | null>(null);
   const [colorMode, setColorMode] = useState<ColorMode>('real');
-  const [view, setView] = useState<ViewMode>('3d');
+  // From above by default: readable, fast, labels never hide each other (WH-4). The choice is kept.
+  const [view, setViewState] = useState<ViewMode>(loadView);
+  const setView = useCallback((v: ViewMode) => {
+    setViewState(v);
+    try {
+      localStorage.setItem(VIEW_KEY, v);
+    } catch {
+      /* private window: the choice lasts for this visit */
+    }
+  }, []);
   const [dragState, setDragState] = useState<{ code: string; problem: string | null } | null>(null);
   const [glError, setGlError] = useState(false);
   const [ready, setReady] = useState(false);
@@ -370,6 +493,8 @@ export function WarehousePage() {
     if (id) next.set('item', id);
     else next.delete('item');
     if (!id) flownTo.current = null;
+    // On a phone the found cells are a list in the bottom sheet (WH-6).
+    if (id && phone) setPanelOpen(true);
     setParams(next, { replace: true });
   };
 
@@ -385,7 +510,13 @@ export function WarehousePage() {
   /* ── Editing ─────────────────────────────────────────────────────────── */
   /* ── Warehouses ──────────────────────────────────────────────────────── */
   const pendingEdit = useRef(false);
+  /** Local mode: writes the list to this device. Server mode: the list is only the screen's copy. */
   const commitSites = (next: Sites) => {
+    if (server) {
+      setSites(next);
+      saveActive(next.active);
+      return true;
+    }
     if (!saveSites(next)) {
       toast.error('השמירה נכשלה: לדפדפן אין גישה לאחסון המקומי.');
       return false;
@@ -408,10 +539,22 @@ export function WarehousePage() {
     setCombined(false);
     setSelection(sel);
   };
-  const addWarehouse = (kind: NewSiteKind) => {
+  const addWarehouse = async (kind: NewSiteKind) => {
     const now = sitesNow();
     if (!now) return;
-    const next = addSite(now, kind, workLayout ?? undefined);
+    let next = addSite(now, kind, workLayout ?? undefined);
+    if (server) {
+      // A warehouse is a location on the server; its first plan is saved right away.
+      const draft = activeSite(next);
+      try {
+        const w = await createWarehouse(draft.name);
+        versions.current[w.id] = await putLayout(w.id, 0, draft.layout);
+        next = { active: w.id, sites: next.sites.map((s) => (s.id === draft.id ? { ...s, id: w.id, name: w.name } : s)) };
+      } catch (e) {
+        toast.error(`המחסן לא נוסף: ${errorText(e)}`);
+        return;
+      }
+    }
     if (!commitSites(next)) return;
     setBase(activeSite(next).layout);
     setCombined(false);
@@ -426,15 +569,32 @@ export function WarehousePage() {
       toast.error(r.reason);
       return false;
     }
+    if (server) {
+      const id = activeId;
+      const before = now;
+      patchWarehouse(id, { name: name.trim() }).catch((e: unknown) => {
+        setSites((cur) => (cur ? { ...cur, sites: cur.sites.map((s) => (s.id === id ? { ...s, name: before.sites.find((b) => b.id === id)!.name } : s)) } : cur));
+        toast.error(`השם לא נשמר: ${errorText(e)}`);
+      });
+    }
     return commitSites(r.sites);
   };
-  const removeWarehouse = () => {
+  const removeWarehouse = async () => {
     const now = sitesNow();
     if (!now) return;
     const r = removeSite(now, activeId);
     if (!r.ok) {
       toast.error(r.reason);
       return;
+    }
+    if (server) {
+      try {
+        // Retired, not deleted: moves still point at it. Refused while it holds stock.
+        await patchWarehouse(activeId, { is_active: false });
+      } catch (e) {
+        toast.error(errorText(e));
+        return;
+      }
     }
     if (!commitSites(r.sites)) return;
     setBase(activeSite(r.sites).layout);
@@ -455,7 +615,10 @@ export function WarehousePage() {
     );
   };
 
+  // A phone is for finding and picking: no building tools there at all (WH-6).
+  const canEdit = !phone;
   const startEdit = () => {
+    if (!canEdit) return;
     if (showAll) return editFromAll();
     editStart.current = layout;
     setUndo([]);
@@ -470,14 +633,44 @@ export function WarehousePage() {
     setRedo([]);
     setEditing(true);
   }, [showAll, workLayout, activeId]);
-  const save = () => {
-    if (!workLayout || !sites) return;
-    if (!commitSites(withLayout(sites, activeId, workLayout))) return;
+  const finishSave = (msg: string) => {
     setProposal(false);
     setEditing(false);
     setUndo([]);
     setRedo([]);
-    toast.success('הפריסה נשמרה במכשיר הזה');
+    toast.success(msg);
+  };
+  const reloadFromServer = () => {
+    serverLoad.current = 'idle';
+    setEditing(false);
+    setSelection(null);
+    void loadServer();
+  };
+  const save = async () => {
+    if (!workLayout || !sites || saving) return;
+    if (!server) {
+      if (!commitSites(withLayout(sites, activeId, workLayout))) return;
+      finishSave('הפריסה נשמרה במכשיר הזה');
+      return;
+    }
+    const id = activeId;
+    const plan = workLayout;
+    setSaving(true);
+    try {
+      versions.current[id] = await putLayout(id, versions.current[id] ?? 0, plan);
+      setSites((cur) => (cur ? withLayout(cur, id, plan) : cur));
+      finishSave('הפריסה נשמרה');
+    } catch (e) {
+      const c = conflictOf(e);
+      if (c)
+        toast.error('מישהו אחר שמר את פריסת המחסן בינתיים. טענו את הגרסה העדכנית ובצעו את השינוי שוב.', {
+          duration: 12_000,
+          action: { label: 'טען מחדש', onClick: reloadFromServer },
+        });
+      else toast.error(`הפריסה לא נשמרה: ${errorText(e)}`);
+    } finally {
+      setSaving(false);
+    }
   };
   const discard = () => {
     if (editStart.current) setBase(editStart.current);
@@ -523,6 +716,27 @@ export function WarehousePage() {
 
   const selectedRack = selection?.kind === 'rack' ? layout?.racks.find((r) => r.id === selection.id) : undefined;
 
+  /** Gives every chosen cell one product (or clears them), as a single undoable edit. */
+  const fillCells = (refs: SlotRef[], itemId: string | null) => {
+    if (!layout || !refs.length) return false;
+    let next: Layout = layout;
+    for (const ref of refs) {
+      const r = assignSlot(next, ref, itemId);
+      if (!r.ok) {
+        toast.error(r.reason);
+        return false;
+      }
+      next = r.layout;
+    }
+    if (!apply({ ok: true, layout: next })) return false;
+    const n = refs.length;
+    toast.success(itemId ? (n === 1 ? 'שובץ בתא אחד' : `שובץ ב-${n} תאים`) : n === 1 ? 'התא פונה' : `${n} תאים פונו`);
+    return true;
+  };
+
+  const [viewTab, setViewTab] = useStoredTab('pplus.warehouse.tab.view', 'overview');
+  const [editTab, setEditTab] = useStoredTab('pplus.warehouse.tab.edit', 'racks');
+
   /* ── Labs: optional features, each switchable in the "ניסיוני" panel ─── */
   const labs = useLabs();
   const ctx: LabCtx = {
@@ -557,6 +771,7 @@ export function WarehousePage() {
     useLenses(ctx, labs.on('lenses')), // lab: lenses
     usePlacement(ctx, labs.on('placement')), // lab: placement (before multiselect: it adjusts the lead rack)
     usePlan(ctx, labs.on('plan')), // lab: plan
+    useMinimap(ctx, labs.on('minimap')), // lab: minimap
     useMultiselect(ctx), // multi-select: always on (mouse, keyboard and touch)
     useCopy(ctx, labs.on('copy')), // lab: copy
     useRadial(ctx, labs.on('radial')), // lab: radial
@@ -566,7 +781,7 @@ export function WarehousePage() {
   labOut.current = outs;
   const first = <K extends keyof LabOutput>(k: K): LabOutput[K] | undefined => outs.find((o) => o[k] != null)?.[k];
   const requestSave = () => {
-    if (!outs.some((o) => o.interceptSave?.(save))) save();
+    if (!outs.some((o) => o.interceptSave?.(save))) void save();
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -609,6 +824,36 @@ export function WarehousePage() {
     else if (e.key === 'Delete' && apply(removeRack(layout, selectedRack.id))) setSelection(null);
   };
 
+  /* ── First visit: "build your warehouse in 3 steps" (WH-3) ─────────────── */
+  const [onboardHidden, setOnboardHidden] = useState(() => {
+    try {
+      return localStorage.getItem(ONBOARD_KEY) === 'hidden';
+    } catch {
+      return false;
+    }
+  });
+  const hideOnboarding = () => {
+    setOnboardHidden(true);
+    try {
+      localStorage.setItem(ONBOARD_KEY, 'hidden');
+    } catch {
+      /* private window */
+    }
+  };
+  /** Opens the editor on step 1 (the building's size), from the proposal or from an empty floor. */
+  const startBuilding = (empty: boolean) => {
+    if (!workLayout || !canEdit) return;
+    // Leaving without saving goes back to the proposal, even from an empty floor.
+    editStart.current = workLayout;
+    if (empty) setBase(emptyLayout());
+    setUndo([]);
+    setRedo([]);
+    setCombined(false);
+    setSelection(null);
+    setEditTab('floor');
+    setEditing(true);
+  };
+
   /* ── Derived figures ─────────────────────────────────────────────────── */
   const total = useMemo(() => (layout ? fillOf(layout, stock, layout.racks) : null), [layout, stock]);
   // "No place on the map" means no slot in any warehouse.
@@ -619,6 +864,20 @@ export function WarehousePage() {
   // The searched item lives only in another warehouse: offer to go there.
   const otherSite =
     !showAll && highlightId && !matches?.length ? siteList.find((s) => s.id !== activeId && Object.values(s.layout.assign).includes(highlightId)) : undefined;
+  // What the search found: its cells and how much is in them ("3 תאים · 120 יח'", WH-5).
+  const found = useMemo(
+    () =>
+      layout && highlighted && matches
+        ? {
+            item: highlighted,
+            cells: matches.map((ref) => ({ ref, rack: layout.racks.find((r) => r.id === ref.rackId)!, st: stock[slotKey(ref)] })).filter((c) => c.rack),
+          }
+        : null,
+    [layout, highlighted, matches, stock],
+  );
+  const foundQty = found ? found.cells.reduce((sum, c) => sum + (c.st?.qty ?? 0), 0) : 0;
+  // Unsaved: nothing of this warehouse is on the server yet (or on this device, in local mode).
+  const isProposal = !!workLayout && (server ? (versions.current[activeId] ?? 0) === 0 : proposal);
 
   const panel =
     layout &&
@@ -632,11 +891,13 @@ export function WarehousePage() {
         apiItem={apiById.get(layout.assign[slotKey(selection.ref)] ?? '')}
         highlightId={highlightId}
         editing={editing}
+        canEdit={canEdit}
         onClose={() => setSelection(null)}
         onSelectSlot={selectSlot}
         onHighlight={setHighlight}
         onStartEdit={startEdit}
         onAssign={(id) => apply(assignSlot(layout, selection.ref, id))}
+        onFill={fillCells}
       />
     ) : selectedRack ? (
       <RackPanel
@@ -647,12 +908,15 @@ export function WarehousePage() {
         items={itemById}
         highlightId={highlightId}
         editing={editing}
+        canEdit={canEdit}
         onClose={() => setSelection(null)}
         onSelectSlot={(ref) => selectSlot(ref, false)}
         onHighlight={setHighlight}
         onResize={(bays, levels) => apply(resizeRack(layout, selectedRack.id, bays, levels))}
         onRotate={() => apply(rotateRack(layout, selectedRack.id))}
         onRemove={() => apply(removeRack(layout, selectedRack.id)) && setSelection(null)}
+        onFill={fillCells}
+        onStartEdit={startEdit}
         extra={
           editing ? (
             <>
@@ -662,28 +926,75 @@ export function WarehousePage() {
           ) : null
         }
       />
-    ) : (
-      <>
-        {editing && (
-          <div className="mb-4">
-            <StructureEditor layout={layout} apply={apply} onFocusZone={(id) => sceneRef.current?.focusZone(id)} />
-          </div>
-        )}
-        {outs.map((o, i) => o.overviewCard && <div key={i} className="mb-4">{o.overviewCard}</div>)}
-        <Overview
-        layout={layout}
-        stock={stock}
-        unplaced={unplaced}
-        low={lowPlaced}
-        editing={editing}
-        onZone={(id) => sceneRef.current?.focusZone(id)}
-        onRack={selectRack}
-        onHighlight={setHighlight}
-        onAutoPlace={runAutoPlace}
-        onCapacity={(n) => apply({ ok: true, layout: { ...layout, slotCapacity: n } })}
-        />
-      </>
-    ));
+    ) : null);
+
+  /* ── Inspector tabs: one topic per icon ──────────────────────────────── */
+  const focusZone = (id: string) => sceneRef.current?.focusZone(id);
+  const goPlace = () => {
+    if (!editing) startEdit();
+    setEditTab('place');
+    setSelection(null);
+  };
+  const labTabs = outs.map((o) => o.panelTab).filter((t): t is PanelTab => !!t);
+  const forMode = (t: PanelTab) => !t.modes || t.modes.includes(editing ? 'edit' : 'view');
+  const zonesRacks = layout && <ZonesRacks layout={layout} stock={stock} onZone={focusZone} onRack={selectRack} />;
+  const cards = outs.map((o, i) => o.overviewCard && <div key={i}>{o.overviewCard}</div>);
+  const tabs: PanelTab[] = !layout
+    ? []
+    : editing
+      ? [
+          {
+            id: 'racks',
+            label: 'מדפים',
+            icon: Rows3,
+            content: (
+              <div className="flex flex-col gap-3">
+                {zonesRacks}
+                <CapacityField value={layout.slotCapacity} onChange={(n) => apply({ ok: true, layout: { ...layout, slotCapacity: n } })} />
+              </div>
+            ),
+          },
+          ...labTabs.filter((t) => t.id === 'place' && forMode(t)),
+          { id: 'zones', label: 'אזורים', icon: Pentagon, content: <ZonesEditor layout={layout} apply={apply} onFocusZone={focusZone} /> },
+          { id: 'docks', label: 'רמפות', icon: Truck, content: <DocksEditor layout={layout} apply={apply} /> },
+          { id: 'floor', label: 'מבנה', icon: Ruler, content: <FloorEditor layout={layout} apply={apply} onFocusZone={focusZone} /> },
+          ...labTabs.filter((t) => t.id !== 'place' && forMode(t)),
+        ]
+      : [
+          {
+            id: 'overview',
+            label: 'סקירה',
+            icon: LayoutDashboard,
+            badge: unplaced.length + lowPlaced.length,
+            tone: 'signal',
+            // Looking, not building (WH-1): the figures, then what needs a person, then the floor.
+            content: (
+              <div className="flex flex-col gap-3">
+                <KpiTiles
+                  layout={layout}
+                  stock={stock}
+                  unplaced={unplaced.length}
+                  low={lowPlaced.length}
+                  onAlerts={() => document.getElementById('wh-alerts')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+                />
+                {cards}
+                {(unplaced.length > 0 || lowPlaced.length > 0) && (
+                  <div id="wh-alerts" className="scroll-mt-2">
+                    <Alerts unplaced={unplaced} low={lowPlaced} editing={editing} onHighlight={setHighlight} onPlace={goPlace} canPlace={canEdit} />
+                  </div>
+                )}
+                {zonesRacks}
+              </div>
+            ),
+          },
+          ...labTabs.filter(forMode),
+        ];
+  const tabId = editing ? editTab : viewTab;
+  const current = tabs.find((t) => t.id === tabId) ?? tabs[0];
+  const chooseTab = (id: string) => {
+    (editing ? setEditTab : setViewTab)(id);
+    setSelection(null);
+  };
 
   const subtitle = (
     <>
@@ -717,17 +1028,12 @@ export function WarehousePage() {
           <Button variant="quiet" onClick={() => (undo.length ? setConfirmDiscard(true) : discard())}>
             צא בלי לשמור
           </Button>
-          <Button variant="primary" icon={<Save className="size-4" />} onClick={requestSave}>
-            שמור פריסה
+          <Button variant="primary" icon={<Save className="size-4" />} onClick={requestSave} disabled={saving}>
+            {saving ? 'שומר…' : 'שמור פריסה'}
           </Button>
         </>
       ) : (
-        <>
-          {proposal && (
-            <Button icon={<Save className="size-4" />} onClick={save}>
-              שמור פריסה
-            </Button>
-          )}
+        canEdit && (
           <Button
             variant="primary"
             icon={<Pencil className="size-4" />}
@@ -738,11 +1044,11 @@ export function WarehousePage() {
           >
             ערוך פריסה
           </Button>
-        </>
+        )
       )}
     </>
   );
-  const siteBar = sites && (
+  const siteBar = planReady && sites && (
     <SiteBar
       sites={sites.sites.map((s) => ({ id: s.id, name: s.name }))}
       active={activeId}
@@ -758,7 +1064,34 @@ export function WarehousePage() {
       onRemove={removeWarehouse}
     />
   );
-  const asideContent = first('aside') ?? (panel || <Skeleton className="h-64" />);
+  // The tabs stay on top; under them, what was chosen on the map, or the current tab's topic.
+  const asideContent = layout ? (
+    <>
+      {tabs.length > 1 && (
+        <InspectorTabs tabs={tabs} active={current?.id ?? ''} onChange={chooseTab} label={editing ? 'כלי עריכה' : 'נושאים'} />
+      )}
+      <div
+        id="wh-tabpanel"
+        role={tabs.length > 1 ? 'tabpanel' : undefined}
+        aria-labelledby={tabs.length > 1 && current ? `wh-tab-${current.id}` : undefined}
+      >
+        {first('aside') ??
+          panel ??
+          (found && !editing && current?.id === 'overview' ? (
+            <FoundCard
+              found={found}
+              qty={foundQty}
+              onCell={(ref) => selectSlot(ref)}
+              onClear={() => setHighlight(null)}
+            />
+          ) : (
+            current?.content
+          ))}
+      </div>
+    </>
+  ) : (
+    <Skeleton className="h-64" />
+  );
   const stageVars = {
     '--wh-top': `${inset.top}px`,
     '--wh-end': `${inset.end}px`,
@@ -776,9 +1109,13 @@ export function WarehousePage() {
             <p className="mt-1 text-[14px] text-ink-2">
               {subtitle}
               {' · '}
-              <span title="השרת עדיין לא שומר את תוכנית המחסן. הכמויות מגיעות מהמלאי בזמן אמת; מיקום המדפים והשיבוץ נשמרים בדפדפן הזה.">
-                הפריסה נשמרת במכשיר הזה
-              </span>
+              {server ? (
+                <span title="תוכנית המחסן נשמרת בשרת ומשותפת לכל המשתמשים. הכמויות מגיעות מהמלאי בזמן אמת.">הפריסה נשמרת בשרת</span>
+              ) : (
+                <span title="יכולת 'מיקומים' כבויה, ולכן מיקום המדפים והשיבוץ נשמרים בדפדפן הזה. הפעלתה בהגדרות תשמור את הפריסה בשרת, לכל המשתמשים.">
+                  הפריסה נשמרת במכשיר הזה
+                </span>
+              )}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -792,13 +1129,18 @@ export function WarehousePage() {
 
       {!full && siteBar}
 
-      {!full && proposal && !editing && (
-        <p className="mb-3 rounded-m bg-signal-tint px-4 py-2.5 text-[14px] text-ink">
-          זו הצעה ראשונית: רצפה לדוגמה, והמוצרים שבמלאי שובצו בה אוטומטית. גררו את המדפים לצורת המחסן שלכם, תקנו
-          את השיבוץ ושמרו.
-        </p>
+      {!full && isProposal && !editing && canEdit && !onboardHidden && (
+        <Onboarding
+          server={server}
+          saving={saving}
+          onTemplate={() => startBuilding(false)}
+          onEmpty={() => startBuilding(true)}
+          onSaveAsIs={() => void save()}
+          onHide={hideOnboarding}
+        />
       )}
       {itemsQ.isError && <ErrorState error={itemsQ.error} onRetry={() => itemsQ.refetch()} />}
+      {loadError != null && <ErrorState error={loadError} onRetry={() => setLoadError(null)} />}
 
       <div
         className={full ? 'wh-full' : 'wh-main grid gap-4 lg:grid-cols-[minmax(0,1fr)_340px] lg:grid-rows-[minmax(0,1fr)]'}
@@ -849,17 +1191,18 @@ export function WarehousePage() {
                   highlighted={highlighted}
                   onPick={setHighlight}
                   elsewhere={otherSite && { name: otherSite.name, go: () => switchSite(otherSite.id) }}
+                  summary={found && found.cells.length > 0 ? foundSummary(found.cells.length, foundQty, found.item.unit) : undefined}
                 />
                 <div className="wh-ov-controls flex flex-wrap gap-2">
                   {first('colorControl') ?? (
-                    <Segmented
+                    <LensMenu
                       label="צביעה"
                       value={colorMode}
                       onChange={setColorMode}
                       options={[
-                        ['real', 'מוצר'],
-                        ['zone', 'אזור'],
-                        ['fill', 'מילוי'],
+                        { id: 'real', label: 'מוצר' },
+                        { id: 'zone', label: 'אזור' },
+                        { id: 'fill', label: 'מילוי' },
                       ]}
                     />
                   )}
@@ -886,12 +1229,17 @@ export function WarehousePage() {
                 )}
                 <div className="wh-float pointer-events-auto flex flex-col p-1">
                   {/* Zoom buttons are for mouse and keyboard; on a phone fingers pinch and double tap. */}
-                  <IconButton label="התקרב" className="max-md:hidden" onClick={() => sceneRef.current?.zoom(0.75)}>
-                    <ZoomIn className="size-[18px]" />
-                  </IconButton>
-                  <IconButton label="התרחק" className="max-md:hidden" onClick={() => sceneRef.current?.zoom(1.33)}>
-                    <ZoomOut className="size-[18px]" />
-                  </IconButton>
+                  {/* Looking needs only "show all" (wheel and pinch zoom); the steps are for building. */}
+                  {editing && (
+                    <>
+                      <IconButton label="התקרב" className="max-md:hidden" onClick={() => sceneRef.current?.zoom(0.75)}>
+                        <ZoomIn className="size-[18px]" />
+                      </IconButton>
+                      <IconButton label="התרחק" className="max-md:hidden" onClick={() => sceneRef.current?.zoom(1.33)}>
+                        <ZoomOut className="size-[18px]" />
+                      </IconButton>
+                    </>
+                  )}
                   <IconButton label="הצג את כל המחסן" onClick={() => sceneRef.current?.home()}>
                     <Scan className="size-[18px]" />
                   </IconButton>
@@ -953,6 +1301,16 @@ export function WarehousePage() {
   );
 }
 
+const VIEW_KEY = 'pplus.warehouse.view.v1';
+const ONBOARD_KEY = 'pplus.warehouse.onboarding.v1';
+function loadView(): ViewMode {
+  try {
+    return localStorage.getItem(VIEW_KEY) === '3d' ? '3d' : 'top';
+  } catch {
+    return 'top';
+  }
+}
+
 /** True below the tablet breakpoint (the app's phone layout), following the window as it changes. */
 function usePhone() {
   const query = '(max-width: 767px)';
@@ -990,7 +1348,7 @@ function Segmented<T extends string>({
           onClick={() => onChange(v)}
           className={cx(
             'inline-flex h-9 items-center gap-1.5 rounded-s px-3 text-[13px] font-medium transition-colors duration-150',
-            value === v ? 'bg-ink text-white' : 'text-ink-2 hover:bg-mist hover:text-ink',
+            value === v ? 'bg-ink text-paper' : 'text-ink-2 hover:bg-mist hover:text-ink',
           )}
         >
           {icon}
@@ -1008,6 +1366,7 @@ function MapSearch({
   highlighted,
   onPick,
   elsewhere,
+  summary,
 }: {
   items: Item[];
   plc: Placement[];
@@ -1015,6 +1374,8 @@ function MapSearch({
   onPick: (id: string | null) => void;
   /** The item has slots only in another warehouse. */
   elsewhere?: { name: string; go: () => void };
+  /** "3 תאים · 120 קרטון": the found cells and what is in them. */
+  summary?: string;
 }) {
   const [q, setQ] = useState('');
   const [open, setOpen] = useState(false);
@@ -1024,7 +1385,7 @@ function MapSearch({
 
   if (highlighted)
     return (
-      <div className="wh-float flex h-11 max-w-full min-w-0 items-center gap-2 ps-3 pe-1" role="status">
+      <div className="wh-float wh-search is-found flex h-12 max-w-full min-w-0 items-center gap-2 ps-3 pe-1" role="status">
         <span className="size-2.5 shrink-0 rounded-[2px] bg-focus" aria-hidden />
         <span className="min-w-0 truncate text-[14px] font-medium">
           <BidiText text={highlighted.name} />
@@ -1038,8 +1399,8 @@ function MapSearch({
             נמצא ב{elsewhere.name} — עבור
           </button>
         ) : (
-          <span className="tnum shrink-0 text-[13px] text-ink-2">
-            {slotCount.get(highlighted.id) ? `${slotCount.get(highlighted.id)} תאים` : 'לא משובץ במפה'}
+          <span className="tnum shrink-0 text-[13px] font-medium text-ink-2">
+            {summary ?? (slotCount.get(highlighted.id) ? `${slotCount.get(highlighted.id)} תאים` : 'לא משובץ במפה')}
           </span>
         )}
         <IconButton label="נקה סימון" size="s" onClick={() => onPick(null)}>
@@ -1054,16 +1415,16 @@ function MapSearch({
     setOpen(false);
   };
   return (
-    <div className="relative w-full max-w-[340px]">
-      <div className="wh-float flex h-11 items-center gap-2 px-3 focus-within:border-ink-2">
-        <Search className="size-4 shrink-0 text-ink-2" aria-hidden />
+    <div className="relative w-full max-w-[420px]">
+      <div className="wh-float wh-search flex h-12 items-center gap-2 px-3.5 focus-within:border-ink-2">
+        <Search className="size-[18px] shrink-0 text-ink" aria-hidden />
         <input
           role="combobox"
           aria-expanded={open && hits.length > 0}
           aria-controls="wh-search-list"
           aria-label="איפה המוצר? חיפוש לפי שם או מק״ט"
           placeholder="איפה נמצא… שם מוצר או מק״ט"
-          className="h-full min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-ink-3"
+          className="h-full min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-ink-2"
           value={q}
           onChange={(e) => {
             setQ(e.target.value);
@@ -1087,7 +1448,7 @@ function MapSearch({
         <ul
           id="wh-search-list"
           role="listbox"
-          className="wh-float anim-pop absolute inset-x-0 top-12 z-20 max-h-80 overflow-y-auto p-1"
+          className="wh-float anim-pop absolute inset-x-0 top-[3.25rem] z-20 max-h-80 overflow-y-auto p-1"
         >
           {hits.length === 0 && <li className="px-3 py-2.5 text-[14px] text-ink-2">אין מוצר כזה בקטלוג.</li>}
           {hits.map((it, i) => (
@@ -1243,6 +1604,119 @@ function HoverCard({
   );
 }
 
+/** "3 תאים · ≈ 120 קרטון" — the per-cell quantities are still a split of the item's on-hand (W3). */
+function foundSummary(cells: number, qty: number, unit: string) {
+  return `${cells === 1 ? 'תא אחד' : `${fmtNum(cells)} תאים`} · ≈ ${fmtQty(qty, unit, true)}`;
+}
+
+/** First visit, nothing saved yet: three steps instead of a standing warning (WH-3). */
+function Onboarding({
+  server,
+  saving,
+  onTemplate,
+  onEmpty,
+  onSaveAsIs,
+  onHide,
+}: {
+  server: boolean;
+  saving: boolean;
+  onTemplate: () => void;
+  onEmpty: () => void;
+  onSaveAsIs: () => void;
+  onHide: () => void;
+}) {
+  const steps = ['מידות', 'מדפים', 'שיבוץ'];
+  return (
+    <section aria-labelledby="wh-onboard-title" className="wh-onboard mb-3">
+      <div className="min-w-0 flex-1">
+        <h2 id="wh-onboard-title" className="text-[15px] font-semibold text-ink">
+          בנה את המחסן שלך ב-3 צעדים
+        </h2>
+        <ol className="wh-onboard-steps mt-1.5" aria-label="הצעדים">
+          {steps.map((t, i) => (
+            <li key={t}>
+              <span className="wh-onboard-num tnum" aria-hidden>
+                {i + 1}
+              </span>
+              {t}
+            </li>
+          ))}
+        </ol>
+        <p className="mt-1.5 text-[13px] text-ink-2">
+          במפה עכשיו הצעה: רצפה לדוגמה, והמוצרים שבמלאי שובצו בה אוטומטית.{' '}
+          {server ? 'אחרי השמירה הראשונה הפריסה נשמרת בשרת, לכל המשתמשים.' : 'הפריסה תישמר בדפדפן הזה.'}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button variant="primary" icon={<Sparkles className="size-4" />} onClick={onTemplate}>
+          התחל מתבנית
+        </Button>
+        <Button onClick={onEmpty}>התחל ריק</Button>
+        <Button variant="quiet" icon={<Save className="size-4" />} onClick={onSaveAsIs} disabled={saving}>
+          שמור את ההצעה כמו שהיא
+        </Button>
+        <IconButton label="הסתר את ההדרכה" size="s" onClick={onHide}>
+          <X className="size-4" />
+        </IconButton>
+      </div>
+    </section>
+  );
+}
+
+/** The search result as a list of cells: on a desk the side panel, on a phone the bottom sheet (WH-5, WH-6). */
+function FoundCard({
+  found,
+  qty,
+  onCell,
+  onClear,
+}: {
+  found: { item: Item; cells: { ref: SlotRef; rack: Rack; st: StockMap[string] | undefined }[] };
+  qty: number;
+  onCell: (ref: SlotRef) => void;
+  onClear: () => void;
+}) {
+  const { item, cells } = found;
+  return (
+    <Card>
+      <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
+        <div className="min-w-0">
+          <h2 className="text-title-s font-semibold text-ink">
+            <BidiText text={item.name} />
+          </h2>
+          <p className="tnum text-[13px] text-ink-2" data-testid="wh-found-summary">
+            {cells.length ? foundSummary(cells.length, qty, item.unit) : 'לא משובץ במפה'}
+          </p>
+        </div>
+        <IconButton label="סגור את תוצאת החיפוש" size="s" onClick={onClear}>
+          <X className="size-4" />
+        </IconButton>
+      </div>
+      {cells.length > 0 ? (
+        <ul aria-label="התאים של המוצר" className="py-1">
+          {cells.map(({ ref, rack, st }) => (
+            <li key={slotKey(ref)}>
+              <button type="button" onClick={() => onCell(ref)} className="flex min-h-11 w-full items-center gap-3 px-4 text-start hover:bg-mist">
+                <span className="ltr tnum shrink-0 text-[14px] font-semibold text-ink">{slotCode(rack, ref.level, ref.bay)}</span>
+                <span className="min-w-0 flex-1 truncate text-[13px] text-ink-2">
+                  קומה {ref.level} · תא {ref.bay}
+                </span>
+                <span className="tnum shrink-0 text-[13px] text-ink">{st ? `≈ ${fmtQty(st.qty, item.unit, true)}` : 'ריק'}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="px-4 py-4 text-[14px] text-ink-2">למוצר אין תא במחסן הזה.</p>
+      )}
+      <div className="flex flex-wrap gap-2 border-t border-line px-4 py-3">
+        <Link to={`/items/${item.id}`} className="inline-flex h-8 items-center rounded-s px-3 text-[13px] font-medium text-bag hover:bg-bag-tint">
+          לדף המוצר
+        </Link>
+      </div>
+    </Card>
+  );
+}
+
 function AddRackMenu({ layout, onAdd }: { layout: Layout | null; onAdd: (zoneId: string, kind: RackKind) => void }) {
   const row =
     'flex h-10 cursor-pointer items-center gap-2 rounded-s px-3 text-[14px] text-ink outline-none data-[highlighted]:bg-mist';
@@ -1306,272 +1780,6 @@ function Bar({ ratio, color }: { ratio: number; color?: string }) {
   );
 }
 
-function Overview({
-  layout,
-  stock,
-  unplaced,
-  low,
-  editing,
-  onZone,
-  onRack,
-  onHighlight,
-  onAutoPlace,
-  onCapacity,
-}: {
-  layout: Layout;
-  stock: StockMap;
-  unplaced: Placement[];
-  low: Placement[];
-  editing: boolean;
-  onZone: (id: string) => void;
-  onRack: (id: string) => void;
-  onHighlight: (id: string) => void;
-  onAutoPlace: () => void;
-  onCapacity: (n: number) => void;
-}) {
-  const all = fillOf(layout, stock, layout.racks);
-  return (
-    <div className="flex flex-col gap-4">
-      <Card className="grid grid-cols-3 divide-x divide-line rtl:divide-x-reverse">
-        {(
-          [
-            ['תפוסה', pct(all.ratio), null],
-            ['לא משובצים', fmtNum(unplaced.length), unplaced.length ? 'signal' : null],
-            ['מלאי נמוך', fmtNum(low.length), low.length ? 'signal' : null],
-          ] as const
-        ).map(([label, value, tone]) => (
-          <div key={label} className="px-4 py-3">
-            <div className="text-[13px] text-ink-2">{label}</div>
-            <div className={cx('tnum text-title-l font-semibold', tone === 'signal' ? 'text-signal' : 'text-ink')}>
-              {value}
-            </div>
-          </div>
-        ))}
-      </Card>
-
-      <Card>
-        <h2 className="px-4 pt-3 pb-1 text-title-s font-semibold">אזורים ומדפים</h2>
-        <ul>
-          {layout.zones.map((z) => {
-            const racks = layout.racks.filter((r) => r.zoneId === z.id);
-            const f = fillOf(layout, stock, racks);
-            return (
-              <li key={z.id} className="border-t border-line px-4 py-3 first:border-t-0">
-                <button
-                  type="button"
-                  onClick={() => onZone(z.id)}
-                  className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-2 rounded-s px-2 py-1 text-start hover:bg-mist"
-                >
-                  <span className="size-2.5 shrink-0 rounded-[2px]" style={{ background: z.color }} aria-hidden />
-                  <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{z.name}</span>
-                  <span className="tnum text-[13px] text-ink-2">
-                    {fmtNum(f.occupied)}/{fmtNum(f.slots)} תאים
-                  </span>
-                </button>
-                <div className="mt-1.5">
-                  <Bar ratio={f.ratio} color={z.color} />
-                </div>
-                {racks.length > 0 && (
-                  <div className="mt-2.5 flex flex-wrap gap-1.5">
-                    {racks.map((r) => (
-                      <button
-                        key={r.id}
-                        type="button"
-                        onClick={() => onRack(r.id)}
-                        className="ltr tnum h-8 rounded-s border border-control px-2.5 text-[13px] font-medium text-ink hover:bg-mist"
-                      >
-                        {r.code}
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </Card>
-
-      {/* In edit mode the build module's "מוצרים לשיבוץ" card (drag to a slot, brush) takes this place. */}
-      {unplaced.length > 0 && !editing && (
-        <Card>
-          <div className="flex items-center justify-between gap-3 px-4 pt-3 pb-1">
-            <h2 className="text-title-s font-semibold">במלאי, בלי מקום במפה</h2>
-            {editing && (
-              <Button size="s" icon={<Sparkles className="size-3.5" />} onClick={onAutoPlace}>
-                שבץ
-              </Button>
-            )}
-          </div>
-          <ItemRows rows={unplaced} />
-          <p className="border-t border-line px-4 py-2.5 text-[13px] text-ink-2">
-            {editing
-              ? 'בחרו מדף, לחצו על תא פנוי ובחרו לו מוצר. או שבצו את כולם אוטומטית.'
-              : 'כדי לקבוע להם מקום, עברו לעריכת הפריסה.'}
-          </p>
-        </Card>
-      )}
-
-      {low.length > 0 && (
-        <Card>
-          <h2 className="px-4 pt-3 pb-1 text-title-s font-semibold">מתחת לנקודת הזמנה</h2>
-          <ItemRows rows={low} onPick={onHighlight} />
-        </Card>
-      )}
-
-      {editing && <CapacityField value={layout.slotCapacity} onChange={onCapacity} />}
-    </div>
-  );
-}
-
-function ItemRows({ rows, onPick }: { rows: Placement[]; onPick?: (id: string) => void }) {
-  return (
-    <ul>
-      {rows.slice(0, 12).map(({ item, slots }) => {
-        const body = (
-          <>
-            <span className="min-w-0 flex-1 truncate text-[14px]">
-              <BidiText text={item.name} />
-            </span>
-            <span className="tnum shrink-0 text-[13px] text-ink-2">
-              {fmtQty(item.onHand, item.unit, true)}
-              {slots.length > 0 && ` · ${slots.length} תאים`}
-            </span>
-          </>
-        );
-        return (
-          <li key={item.id} className="border-t border-line first:border-t-0">
-            {onPick ? (
-              <button
-                type="button"
-                onClick={() => onPick(item.id)}
-                title="הצג במפה"
-                className="flex min-h-11 w-full items-center gap-3 px-4 text-start hover:bg-mist"
-              >
-                {body}
-              </button>
-            ) : (
-              <Link to={`/items/${item.id}`} className="flex min-h-11 items-center gap-3 px-4 hover:bg-mist">
-                {body}
-              </Link>
-            )}
-          </li>
-        );
-      })}
-      {rows.length > 12 && (
-        <li className="border-t border-line px-4 py-2.5 text-[13px] text-ink-2">ועוד {rows.length - 12} מוצרים</li>
-      )}
-    </ul>
-  );
-}
-
-function CapacityField({ value, onChange }: { value: number; onChange: (n: number) => void }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
-  const n = Number(text);
-  const invalid = !Number.isFinite(n) || n < 1 || n > 10_000;
-  return (
-    <Card className="px-4 py-3">
-      <label htmlFor="wh-cap" className="text-[13px] font-medium text-ink-2">
-        כמה נכנס בתא אחד (ביחידת התצוגה של המוצר)
-      </label>
-      <input
-        id="wh-cap"
-        inputMode="numeric"
-        className={cx(
-          'tnum mt-1.5 h-10 w-28 rounded-s border bg-paper px-3 text-[14px]',
-          invalid ? 'border-danger' : 'border-control',
-        )}
-        value={text}
-        aria-invalid={invalid}
-        aria-describedby="wh-cap-hint"
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => (invalid ? setText(String(value)) : n !== value && onChange(Math.round(n)))}
-      />
-      <p id="wh-cap-hint" className={cx('mt-1.5 text-[13px]', invalid ? 'text-danger' : 'text-ink-3')}>
-        {invalid ? 'מספר שלם בין 1 ל-10,000.' : 'לפי זה המפה מחלקת את כמות המוצר בין התאים שלו.'}
-      </p>
-    </Card>
-  );
-}
-
-/** Front view of a rack: levels top to bottom, bays left to right, as you face it from the aisle. */
-function Elevation({
-  layout,
-  stock,
-  rack,
-  selected,
-  highlightId,
-  onSelect,
-}: {
-  layout: Layout;
-  stock: StockMap;
-  rack: Rack;
-  selected?: SlotRef;
-  highlightId: string | null;
-  onSelect: (ref: SlotRef) => void;
-}) {
-  const levels = Array.from({ length: rack.levels }, (_, i) => rack.levels - i);
-  const bays = Array.from({ length: rack.bays }, (_, i) => i + 1);
-  return (
-    <div className="overflow-x-auto" dir="ltr">
-      <table className="border-separate border-spacing-1" aria-label={`תאי המדף ${rack.code}`}>
-        <tbody>
-          {levels.map((level) => (
-            <tr key={level}>
-              <th scope="row" className="tnum pe-1 text-[12px] font-medium text-ink-2">
-                {level}
-              </th>
-              {bays.map((bay) => {
-                const ref = { rackId: rack.id, level, bay };
-                const key = slotKey(ref);
-                const itemId = layout.assign[key];
-                const st = stock[key];
-                const isSel = selected && slotKey(selected) === key;
-                const ratio = st ? Math.min(1, st.qty / st.capacity) : 0;
-                const state = st ? `≈ ${fmtNum(st.qty)}` : itemId ? 'שמור למוצר, אין במלאי' : 'פנוי';
-                return (
-                  <td key={bay} className="p-0">
-                    <button
-                      type="button"
-                      onClick={() => onSelect(ref)}
-                      aria-label={`תא ${slotCode(rack, level, bay)}: ${state}`}
-                      aria-pressed={Boolean(isSel)}
-                      className={cx(
-                        'tnum relative flex h-9 w-9 items-end justify-center overflow-hidden rounded-s border text-[11px] font-medium transition-colors',
-                        isSel ? 'border-focus ring-2 ring-focus' : 'border-line-strong hover:border-ink',
-                        !itemId && 'border-dashed bg-paper',
-                        itemId && !st && 'border-signal bg-signal-tint',
-                        highlightId && itemId !== highlightId && 'opacity-40',
-                      )}
-                    >
-                      {st && (
-                        <span
-                          className="absolute inset-x-0 bottom-0 bg-bag"
-                          style={{ height: `${Math.max(12, ratio * 100)}%`, opacity: 0.25 + ratio * 0.6 }}
-                          aria-hidden
-                        />
-                      )}
-                      {st && <span className={cx('relative pb-0.5', ratio > 0.55 ? 'text-white' : 'text-ink')}>{fmtNum(st.qty)}</span>}
-                    </button>
-                  </td>
-                );
-              })}
-            </tr>
-          ))}
-          <tr>
-            <td />
-            {bays.map((bay) => (
-              <th key={bay} scope="col" className="tnum text-[12px] font-medium text-ink-2">
-                {bay}
-              </th>
-            ))}
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 function SlotPanel({
   layout,
   stock,
@@ -1580,11 +1788,13 @@ function SlotPanel({
   apiItem,
   highlightId,
   editing,
+  canEdit,
   onClose,
   onSelectSlot,
   onHighlight,
   onStartEdit,
   onAssign,
+  onFill,
 }: {
   layout: Layout;
   stock: StockMap;
@@ -1593,11 +1803,14 @@ function SlotPanel({
   apiItem: ApiItem | undefined;
   highlightId: string | null;
   editing: boolean;
+  /** False on a phone: look and pick only (WH-6). */
+  canEdit: boolean;
   onClose: () => void;
   onSelectSlot: (ref: SlotRef) => void;
   onHighlight: (id: string | null) => void;
   onStartEdit: () => void;
   onAssign: (itemId: string | null) => void;
+  onFill: (refs: SlotRef[], itemId: string | null) => boolean;
 }) {
   const { looks, setLook } = useLooks();
   const rack = layout.racks.find((r) => r.id === slot.rackId);
@@ -1682,14 +1895,29 @@ function SlotPanel({
                 לדף המוצר
               </Link>
             </div>
+            {/* What a person does about a cell's contents: count it, or see what moved (WH-5). */}
+            <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="פעולות על התכולה">
+              <Link
+                to={`/adjustments/new?item=${item.id}`}
+                className="inline-flex h-8 items-center rounded-s border border-control px-3 text-[13px] font-medium text-ink hover:bg-mist"
+              >
+                התאמת מלאי
+              </Link>
+              <Link
+                to={`/moves?item=${item.id}`}
+                className="inline-flex h-8 items-center rounded-s border border-control px-3 text-[13px] font-medium text-ink hover:bg-mist"
+              >
+                תנועות המוצר
+              </Link>
+            </div>
           </div>
         ) : (
           <p className="text-[14px] text-ink-2">התא פנוי. {editing ? 'בחרו מוצר כדי לשבץ אותו כאן.' : ''}</p>
         )}
 
-        {item && <LookEditor item={item} look={looks[item.id]} onChange={(patch) => setLook(item.id, patch)} />}
+        {item && canEdit && <LookEditor item={item} look={looks[item.id]} onChange={(patch) => setLook(item.id, patch)} />}
 
-        {editing ? (
+        {!canEdit && !editing ? null : editing ? (
           <div className="flex flex-col gap-2 border-t border-line pt-4">
             <span className="text-[13px] font-medium text-ink-2">המוצר שמקומו בתא הזה</span>
             <ItemPicker value={item?.id ?? null} onChange={(it) => onAssign(it.id)} label="מוצר לתא" />
@@ -1706,10 +1934,18 @@ function SlotPanel({
         )}
 
         <div className="border-t border-line pt-4">
-          <div className="mb-2 text-[13px] font-medium text-ink-2">
-            המדף <span className="ltr">{rack.code}</span> מהחזית
-          </div>
-          <Elevation layout={layout} stock={stock} rack={rack} selected={slot} highlightId={highlightId} onSelect={onSelectSlot} />
+          <CellPicker
+            layout={layout}
+            stock={stock}
+            rack={rack}
+            selected={slot}
+            highlightId={highlightId}
+            editing={editing}
+            onSelect={onSelectSlot}
+            onStartEdit={onStartEdit}
+            onFill={onFill}
+            readOnly={!canEdit}
+          />
         </div>
       </div>
     </Card>
@@ -1760,7 +1996,10 @@ function RackPanel({
   onResize,
   onRotate,
   onRemove,
+  onFill,
+  onStartEdit,
   extra,
+  canEdit,
 }: {
   extra?: ReactNode;
   layout: Layout;
@@ -1769,12 +2008,15 @@ function RackPanel({
   items: Map<string, Item>;
   highlightId: string | null;
   editing: boolean;
+  canEdit: boolean;
   onClose: () => void;
   onSelectSlot: (ref: SlotRef) => void;
   onHighlight: (id: string | null) => void;
   onResize: (bays: number, levels: number) => void;
   onRotate: () => void;
   onRemove: () => void;
+  onFill: (refs: SlotRef[], itemId: string | null) => boolean;
+  onStartEdit: () => void;
 }) {
   const zone = layout.zones.find((z) => z.id === rack.zoneId);
   const f = fillOf(layout, stock, [rack]);
@@ -1802,8 +2044,17 @@ function RackPanel({
         </div>
 
         <div>
-          <div className="mb-2 text-[13px] font-medium text-ink-2">מבט מהחזית. לחצו על תא לפרטים</div>
-          <Elevation layout={layout} stock={stock} rack={rack} highlightId={highlightId} onSelect={onSelectSlot} />
+          <CellPicker
+            layout={layout}
+            stock={stock}
+            rack={rack}
+            highlightId={highlightId}
+            editing={editing}
+            onSelect={onSelectSlot}
+            onStartEdit={onStartEdit}
+            onFill={onFill}
+            readOnly={!canEdit}
+          />
         </div>
 
         {editing && (

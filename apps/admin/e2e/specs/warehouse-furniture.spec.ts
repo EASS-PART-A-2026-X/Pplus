@@ -17,6 +17,7 @@ async function seed(page: Page, fixtures: Fixture[]) {
   await page.addInitScript(
     ([key, value]) => {
       localStorage.setItem('pplus.warehouse.labs.v1', JSON.stringify({ plan: false, radial: false }));
+      localStorage.setItem('pplus.warehouse.view.v1', '3d'); // the clicks below aim at the 3D view
       // Only once: a reload after saving must see the saved plan, not the seed.
       if (!sessionStorage.getItem('seeded')) {
         localStorage.setItem(key!, value!);
@@ -42,6 +43,7 @@ test.describe('warehouse furniture', () => {
     await expect(office).toBeVisible();
     await expect(page.locator('.wh-fixture', { hasText: 'יציאה' })).toBeVisible();
     await expect(page.locator('.wh-fixture')).toHaveCount(2); // the pillar is not a labelled kind
+    await panel(page).getByRole('tab', { name: 'ריהוט' }).click();
     await expect(list(page).getByRole('button')).toHaveCount(3);
 
     // A click on the room itself, just below its label, selects it.
@@ -57,6 +59,7 @@ test.describe('warehouse furniture', () => {
 
     // Edit mode: pick it from the list, R turns it, the label field renames, Delete removes it.
     await page.getByRole('button', { name: 'ערוך פריסה' }).click();
+    await panel(page).getByRole('tab', { name: 'ריהוט' }).click();
     await list(page).getByRole('button', { name: 'משרד מנהל' }).click();
     await expect(panel(page).getByRole('button', { name: 'סובב 90°' })).toBeVisible();
     await page.locator('.wh-stage').focus();
@@ -86,6 +89,7 @@ test.describe('warehouse furniture', () => {
     await seed(page, [{ id: 'f-pack', kind: 'packing', x: 6, z: 20, rot: 0 }]);
     await app.goto('/warehouse');
     await page.getByRole('button', { name: 'ערוך פריסה' }).click();
+    await panel(page).getByRole('tab', { name: 'ריהוט' }).click();
     await list(page).getByRole('button', { name: 'שולחן אריזה' }).click();
     await page.waitForTimeout(900); // the camera flies to it
     const canvas = page.locator('canvas.wh-canvas');
@@ -124,6 +128,7 @@ test.describe('warehouse furniture', () => {
     ];
     await seed(page, row);
     await app.goto('/warehouse');
+    await panel(page).getByRole('tab', { name: 'ריהוט' }).click();
     await expect(list(page).getByRole('button')).toHaveCount(12);
     await expect(page.locator('.wh-fixture')).toHaveCount(3); // office, kitchen, sign
     await page.screenshot({ path: info.outputPath('furniture-overview.png') });

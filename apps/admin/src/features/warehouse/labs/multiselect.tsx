@@ -35,6 +35,7 @@ import {
 } from '../model';
 import { SCENE_COLORS, type Selection, type WarehouseScene } from '../scene';
 import { alignRacks, distributeRacks, dragRacks, moveRacks, removeRacks, rotateRacks, type AlignEdge } from '../tools';
+import { getTool } from '../build/tool';
 import type { LabCtx, LabOutput } from './registry';
 import { useSceneExt } from './use-scene-ext';
 
@@ -208,6 +209,8 @@ function makeExt(scene: WarehouseScene, latest: { current: Live }, box: { curren
       const live = latest.current;
       const additive = e.shiftKey || e.ctrlKey || e.metaKey;
       if (!live.layout || !(additive || live.mode)) return false;
+      // A build tool in hand (placing, drawing, the brush) owns the click, Shift included.
+      if (live.editing && getTool().kind !== 'select') return false;
       // In edit mode with select mode on, a press on a rack that is already in the group drags the
       // group (the core handles it); every other press toggles or draws a box.
       if (!additive && live.editing && pick.rackId && live.sel.length >= 2 && live.sel.includes(pick.rackId) && e.pointerType !== 'touch')
@@ -278,6 +281,7 @@ function makeExt(scene: WarehouseScene, latest: { current: Live }, box: { curren
     },
     longPress(pick: { rackId: string | null }) {
       if (!pick.rackId || !latest.current.layout) return false;
+      if (latest.current.editing && getTool().kind !== 'select') return false;
       latest.current.enterMode();
       toggle(pick.rackId);
       return true;
@@ -456,7 +460,7 @@ export function useMultiselect(ctx: LabCtx): LabOutput {
       label={mode ? 'סיים בחירה מרובה' : 'בחירה מרובה'}
       aria-pressed={mode}
       onClick={() => setMode((m) => !m)}
-      className={cx(mode && 'bg-ink text-white hover:bg-ink hover:text-white')}
+      className={cx(mode && 'bg-ink text-on-accent hover:bg-ink hover:text-on-accent')}
       data-guide="wh-multi"
     >
       <SquareDashedMousePointer className="size-[18px]" />
@@ -582,7 +586,7 @@ function GroupPanel({
             <span className="tnum">{fmtNum(racks.length)}</span> מדפים נבחרו
           </h2>
           <p className="text-[13px] text-ink-2">
-            {editing ? 'גררו אחד מהם כדי להזיז את כולם' : 'לחיצה ארוכה או Shift+לחיצה מוסיפה ומוציאה מדפים'}
+            {editing ? 'גררו אחד מהם כדי להזיז את כולם' : 'לחיצה ארוכה על מדף (או Shift+לחיצה) מוסיפה ומוציאה מדפים'}
           </p>
         </div>
         <IconButton label="נקה את הבחירה" size="s" onClick={onClear}>

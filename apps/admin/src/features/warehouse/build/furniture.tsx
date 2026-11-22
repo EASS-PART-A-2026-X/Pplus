@@ -1,4 +1,4 @@
-import { Pencil, RotateCw, Trash2, X } from 'lucide-react';
+import { Armchair, Pencil, RotateCw, Trash2, X } from 'lucide-react';
 import { useEffect, useState, type KeyboardEvent } from 'react';
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
@@ -452,7 +452,9 @@ export function useFurniture(ctx: LabCtx): LabOutput {
   return {
     onKey,
     aside: fixture ? <FixturePanel ctx={ctx} fixture={fixture} /> : undefined,
-    overviewCard: list.length ? <FixtureList ctx={ctx} list={list} /> : undefined,
+    panelTab: list.length
+      ? { id: 'furniture', label: 'ריהוט', icon: Armchair, badge: list.length, tone: 'quiet', content: <FixtureList ctx={ctx} list={list} /> }
+      : undefined,
     overlay: note?.problem ? (
       <div className="wh-fixture-note" role="status" style={{ left: note.x, top: note.y }}>
         {note.problem}

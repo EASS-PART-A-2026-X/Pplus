@@ -91,6 +91,6 @@ test.describe('warehouses', () => {
     await expect(go).toHaveText(`נמצא ב${first.trim()} — עבור`);
     await go.click();
     await expect(tabs(page).getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('.wh-stage').getByRole('status')).toContainText('1 תאים');
+    await expect(page.locator('.wh-stage').getByRole('status')).toContainText('תא אחד');
   });
 });

@@ -1,5 +1,8 @@
 import { expect, test } from '../fixtures';
 
+// Labs are hidden behind a flag (WH-2); these specs exercise them.
+test.use({ labs: true });
+
 /*
  * Multi-select (src/features/warehouse/labs/multiselect.tsx, always on): Ctrl+A takes every rack
  * of the template (12), the group moves as one and Ctrl+Z takes the move back; in the map a
@@ -7,6 +10,10 @@ import { expect, test } from '../fixtures';
  */
 
 test.describe('warehouse: multi-select', () => {
+  // The clicks aim at racks as the 3D view draws them (the map opens from above, WH-4).
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('pplus.warehouse.view.v1', '3d'));
+  });
   const group = (page: import('@playwright/test').Page) => page.getByRole('group', { name: 'פעולות על המדפים שנבחרו' });
 
   test('Ctrl+A selects every rack; arrows move the group; Ctrl+Z undoes it', async ({ app, page }, info) => {

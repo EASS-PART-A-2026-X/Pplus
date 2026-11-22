@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import * as THREE from 'three';
 import { useRecentMoves } from '@/api/hooks';
-import { Kbd } from '@/components/ui';
-import { cx } from '@/lib/cx';
+import { LensMenu } from '../lens-menu';
 import { SCENE_COLORS, type ColorMode } from '../scene';
 import { pickHeat } from '../tools';
 import type { LabCtx, LabOutput } from './registry';
@@ -163,27 +162,8 @@ export function useLenses(ctx: LabCtx, on: boolean): LabOutput {
       choose(l.id);
       return true;
     },
-    colorControl: (
-      <div role="radiogroup" aria-label="עדשה" className="wh-float flex max-w-full flex-wrap gap-0.5 p-1">
-        {LENSES.map((l) => (
-          <button
-            key={l.id}
-            type="button"
-            role="radio"
-            aria-checked={active === l.id}
-            aria-keyshortcuts={l.key}
-            onClick={() => choose(l.id)}
-            className={cx(
-              'inline-flex h-9 items-center gap-1.5 rounded-s px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors duration-150',
-              active === l.id ? 'bg-ink text-white [&_.kbd]:border-white/30 [&_.kbd]:bg-transparent [&_.kbd]:text-white' : 'text-ink-2 hover:bg-mist hover:text-ink',
-            )}
-          >
-            <Kbd>{l.key}</Kbd>
-            {l.label}
-          </button>
-        ))}
-      </div>
-    ),
+    // One active lens; the other five in its dropdown (and on keys 1–6).
+    colorControl: <LensMenu label="עדשה" value={active} options={LENSES} onChange={choose} />,
     legend,
   };
 }

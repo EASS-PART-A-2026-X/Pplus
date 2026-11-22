@@ -52,8 +52,12 @@ async function settled(page: Page, name: string): Promise<Pt> {
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
 
-/** Opens the map (full-window on a phone); `mid` is the middle of the floor the widgets leave free. */
+/**
+ * Opens the map (full-window on a phone); `mid` is the middle of the floor the widgets leave free.
+ * The gestures below are about the 3D camera, so the view is set to 3D (a phone opens from above).
+ */
 async function open(page: Page, app: { goto: (p: string) => Promise<void> }) {
+  await page.addInitScript(() => localStorage.setItem('pplus.warehouse.view.v1', '3d'));
   await app.goto('/warehouse');
   await expect(page.locator('.wh-full')).toBeVisible();
   await expect(page.locator('.wh-rack', { hasText: 'A-04' })).toBeVisible();
@@ -226,10 +230,37 @@ test.describe('warehouse map on a phone', () => {
     expect(box.y + box.height).toBeLessThanOrEqual(vp.height);
     await page.screenshot({ path: info.outputPath('mobile-sheet.png') });
     await panel.getByRole('button', { name: 'מזער את לוח הפרטים' }).click();
+    // A phone is for finding and picking (WH-6): no building tools, not even behind the fold.
     await page.getByRole('button', { name: 'הצג את הכלים' }).click();
-    await expect(page.getByRole('toolbar', { name: 'כלי המפה' }).getByRole('button', { name: 'ערוך פריסה' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'ערוך פריסה' })).toHaveCount(0);
     await page.getByRole('button', { name: 'צא ממסך מלא (Esc)' }).first().click();
     await expect(page.locator('.wh-full')).toHaveCount(0);
     await expect(app.heading()).toHaveText('מפת המחסן');
+    await expect(page.getByRole('button', { name: 'ערוך פריסה' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'בנה את המחסן שלך ב-3 צעדים' })).toHaveCount(0);
+  });
+
+  test('picking: opens from above, search sits on top, the found cells are a list in the bottom sheet', async ({ app, page }, info) => {
+    await app.goto('/warehouse');
+    await expect(page.locator('.wh-rack', { hasText: 'A-01' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'מבט־על' })).toHaveAttribute('aria-checked', 'true');
+    const search = page.getByRole('combobox', { name: /איפה המוצר/ });
+    const sb = (await search.boundingBox())!;
+    expect(sb.y).toBeLessThan(page.viewportSize()!.height * 0.25);
+    await search.fill('bag-50');
+    await page.getByRole('option').filter({ hasText: 'BAG-50x60' }).click();
+    const panel = page.getByRole('complementary', { name: 'פרטים' });
+    const list = panel.getByRole('list', { name: 'התאים של המוצר' });
+    await expect(list.getByRole('button')).toHaveCount(2);
+    await expect(panel).toContainText('2 תאים · ≈ 50');
+    const box = (await panel.boundingBox())!;
+    expect(box.y).toBeGreaterThan(page.viewportSize()!.height / 2);
+    await page.screenshot({ path: info.outputPath('mobile-found.png') });
+    // A cell opens its contents and actions — and nothing to rebuild it with.
+    await list.getByRole('button', { name: /A-01-1-01/ }).click();
+    await expect(panel.getByRole('heading', { level: 2 })).toHaveText('A-01-1-01');
+    await expect(panel.getByRole('link', { name: 'התאמת מלאי' })).toBeVisible();
+    await expect(panel.getByRole('button', { name: 'שנה את השיבוץ' })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'בחירת כמה תאים' })).toHaveCount(0);
   });
 });
