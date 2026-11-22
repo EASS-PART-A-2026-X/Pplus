@@ -10,7 +10,7 @@ const html = (el: ReactElement) => renderToStaticMarkup(el);
 test.describe('BidiText: dimensions can never render reversed (00 §3)', () => {
   test('N×M becomes an LTR island with a real × sign', () => {
     const out = html(<BidiText text="שקית אשפה 75x90 ס״מ" />);
-    expect(out).toContain('<span dir="ltr" class="tnum" style="unicode-bidi:isolate">75×90</span>');
+    expect(out).toContain('<span dir="ltr" class="tnum" style="unicode-bidi:isolate;white-space:nowrap">75×90</span>');
     expect(out.startsWith('שקית אשפה ')).toBe(true);
   });
   test('spaces and capital X are normalised; order is preserved', () => {
@@ -18,7 +18,7 @@ test.describe('BidiText: dimensions can never render reversed (00 §3)', () => {
     expect(html(<BidiText text="1.5×2.25" />)).toContain('>1.5×2.25<');
   });
   test('Latin codes are isolated too; plain Hebrew is untouched', () => {
-    expect(html(<BidiText text="חומר LDPE-2 שחור" />)).toContain('<span dir="ltr" class="tnum" style="unicode-bidi:isolate">LDPE-2</span>');
+    expect(html(<BidiText text="חומר LDPE-2 שחור" />)).toContain('<span dir="ltr" class="tnum" style="unicode-bidi:isolate;white-space:nowrap">LDPE-2</span>');
     expect(html(<BidiText text="שקית גופיה" />)).toBe('שקית גופיה');
   });
 });

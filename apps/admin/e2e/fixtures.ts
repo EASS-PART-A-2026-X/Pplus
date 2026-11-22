@@ -12,6 +12,11 @@ type Options = {
    * guide.spec.ts sets `test.use({ guide: 'fresh' })` to start as a first-time visitor.
    */
   guide: 'hidden' | 'fresh';
+  /**
+   * Turns on the warehouse map's experimental features (hidden from customers, WH-2) by setting
+   * localStorage `pplus.labs` = '1'. Lab specs set `test.use({ labs: true })`.
+   */
+  labs: boolean;
 };
 
 /**
@@ -21,8 +26,10 @@ type Options = {
  */
 export const test = base.extend<Fixtures & Options>({
   guide: ['hidden', { option: true }],
+  labs: [false, { option: true }],
   api: [
-    async ({ page, guide }, use) => {
+    async ({ page, guide, labs }, use) => {
+      if (labs) await page.addInitScript(() => localStorage.setItem('pplus.labs', '1'));
       if (guide === 'hidden') {
         // Only when nothing is stored yet, so a test that changes the guide keeps its change on reload.
         await page.addInitScript(() => {

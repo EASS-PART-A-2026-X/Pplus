@@ -82,6 +82,16 @@ function audit(db: Db, entity: string, entity_id: string, action: string, diff: 
   db.audit.unshift({ id: db.nextId('aud'), entity, entity_id, action, at: new Date().toISOString(), diff, user_id: 'user-seed', request_id: null });
 }
 
+/** Changed fields of a partner PATCH, as the audit log records them ({ field: { from, to } }). */
+function partnerDiff(cur: object, body: Record<string, unknown>): Record<string, unknown> {
+  const diff: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(body)) {
+    const was = (cur as Record<string, unknown>)[k];
+    if (JSON.stringify(was ?? null) !== JSON.stringify(v ?? null)) diff[k] = { from: was ?? null, to: v ?? null };
+  }
+  return diff;
+}
+
 function buildUnits(base: string, units: { uom_code: string; parent_uom_code?: string; factor_to_parent?: string }[] | null): Unit[] {
   if (!units?.length) return [{ uom_code: base, parent_uom_code: null, factor_to_parent: null, factor_to_base: '1', rounding: 'none', sort: 0 }];
   const out: Unit[] = [];
@@ -155,7 +165,9 @@ const routes: [string, RegExp, Handler][] = [
   ],
   ['GET', /^\/uoms$/, (db) => ok({ items: db.uoms })],
   ['GET', /^\/categories$/, (db) => ok({ items: db.categories })],
+  ...catalogRefRoutes(),
   ['GET', /^\/locations$/, (db) => ok({ items: db.locations })],
+  ...warehouseRoutes(),
   ['GET', /^\/adjustment-reasons$/, (db) => ok({ items: [...db.reasons].sort((a, b) => a.sort - b.sort) })],
   [
     'POST',
@@ -200,6 +212,7 @@ const routes: [string, RegExp, Handler][] = [
       const c = db.customers.find((x) => x.id === params[0]);
       if (!c) return notFound('customer');
       if (body.tax_id && !validTaxId(body.tax_id)) return invalid('tax_id', 'מספר ח.פ. לא תקין');
+      audit(db, 'customer', c.id, 'update', partnerDiff(c, body));
       Object.assign(c, body, { updated_at: new Date().toISOString() });
       return ok(c);
     },
@@ -221,6 +234,7 @@ const routes: [string, RegExp, Handler][] = [
     (db, { params, body }) => {
       const s = db.suppliers.find((x) => x.id === params[0]);
       if (!s) return notFound('supplier');
+      audit(db, 'supplier', s.id, 'update', partnerDiff(s, body));
       Object.assign(s, body, { updated_at: new Date().toISOString() });
       return ok(s);
     },
@@ -240,6 +254,7 @@ const routes: [string, RegExp, Handler][] = [
       if (query.get('category_id')) list = list.filter((i) => i.category_id === query.get('category_id'));
       if (query.get('below_reorder_point') === 'true') list = list.filter((i) => i.on_hand - i.reserved < Number(i.reorder_point));
       if (query.get('is_published') === 'true') list = list.filter((i) => i.is_published);
+      if (query.get('barcode')) list = list.filter((i) => i.barcode === query.get('barcode'));
       return page(
         list.map((i) => db.itemSummary(i)),
         query,
@@ -380,6 +395,8 @@ const routes: [string, RegExp, Handler][] = [
       if (f('status')) list = list.filter((d) => d.status === f('status'));
       if (f('partner_id')) list = list.filter((d) => (d.supplier_id ?? d.customer_id) === f('partner_id'));
       if (f('item_id')) list = list.filter((d) => d.lines.some((l) => l.item_id === f('item_id')));
+      if (f('occurred_from')) list = list.filter((d) => d.occurred_at >= f('occurred_from')!);
+      if (f('occurred_to')) list = list.filter((d) => d.occurred_at <= f('occurred_to')!);
       return page(
         list.sort(byNewest).map((d) => db.docSummary(d)),
         query,
@@ -576,5 +593,204 @@ function matches(p: RegExp | string, path: string) {
   return typeof p === 'string' ? path === p : p.test(path);
 }
 
+/* ── warehouse map (docs/specs/warehouse-map-api.md) ─────────────────── */
+
+type StoredLayout = { version: number; plan: Record<string, unknown>; updated_at: string };
+/** Saved floor plans per mock Db (kept off the Db class so the seed stays as it was). */
+const layoutsOf = new WeakMap<Db, Map<string, StoredLayout>>();
+export function warehouseLayouts(db: Db) {
+  let m = layoutsOf.get(db);
+  if (!m) layoutsOf.set(db, (m = new Map()));
+  return m;
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+function warehouseRoutes(): [string, RegExp, Handler][] {
+  const off = (db: Db) => (db.capabilities.includes('locations') ? null : fail(404, 'capability.off', 'היכולת "מיקומים" כבויה'));
+  const loc = (db: Db, id: string) => db.locations.find((l) => l.id === id) as (Db['locations'][number] & { is_active?: boolean; code?: string | null }) | undefined;
+  const isWarehouse = (l: ReturnType<typeof loc>) => !!l && l.kind === 'internal' && l.parent_id === null && l.is_active !== false;
+  const locOut = (l: NonNullable<ReturnType<typeof loc>>) => ({
+    code: null,
+    is_active: true,
+    retired_at: null,
+    rack_id: null,
+    level: null,
+    bay: null,
+    ...l,
+  });
+  // Decimals go out as strings, as the real API sends them.
+  const s = (v: unknown) => (typeof v === 'number' ? String(v) : v);
+  const normPlan = (p: any) => ({
+    width: s(p.width),
+    depth: s(p.depth),
+    slot_capacity: s(p.slot_capacity ?? 40),
+    zones: (p.zones ?? []).map((z: any) => ({ ...z, x: s(z.x), z: s(z.z), w: s(z.w), d: s(z.d) })),
+    racks: (p.racks ?? []).map((r: any) => ({ ...r, x: s(r.x), z: s(r.z) })),
+    docks: (p.docks ?? []).map((d: any) => ({ ...d, x: s(d.x) })),
+    fixtures: (p.fixtures ?? []).map((f: any) => ({ label: null, locked: false, ...f, x: s(f.x), z: s(f.z) })),
+    assign: p.assign ?? {},
+  });
+  const layoutOut = (id: string, l: StoredLayout) => {
+    const racks = (l.plan.racks ?? []) as { id: string; code: string; bays: number; levels: number }[];
+    const slots = racks.flatMap((r) =>
+      Array.from({ length: r.levels * r.bays }, (_, i) => {
+        const level = Math.floor(i / r.bays) + 1;
+        const bay = (i % r.bays) + 1;
+        return { key: `${r.id}/${level}/${bay}`, location_id: `slot-${id}-${r.id}-${level}-${bay}`, rack_id: r.id, level, bay, code: `${r.code}-${level}-${String(bay).padStart(2, '0')}` };
+      }),
+    );
+    return { location_id: id, version: l.version, plan: l.plan, slots, updated_at: l.updated_at, updated_by: 'user-seed' };
+  };
+  return [
+    [
+      'GET',
+      /^\/warehouses$/,
+      (db) =>
+        off(db) ??
+        ok({
+          items: db.locations
+            .filter((l) => isWarehouse(l))
+            .sort((a, b) => Number(b.is_default) - Number(a.is_default))
+            .map((l) => ({ location: locOut(l), layout_version: warehouseLayouts(db).get(l.id)?.version ?? null })),
+          next_cursor: null,
+        }),
+    ],
+    [
+      'GET',
+      /^\/warehouses\/([^/]+)\/layout$/,
+      (db, { params }) => {
+        const id = params[0]!;
+        if (off(db)) return off(db)!;
+        if (!isWarehouse(loc(db, id))) return fail(422, 'location.not_warehouse', 'המיקום אינו מחסן');
+        const l = warehouseLayouts(db).get(id);
+        return l ? ok(layoutOut(id, l)) : fail(404, 'not_found', 'הרשומה לא נמצאה', { detail: 'warehouse_layout' });
+      },
+    ],
+    [
+      'PUT',
+      /^\/warehouses\/([^/]+)\/layout$/,
+      (db, { params, body, headers }) => {
+        const id = params[0]!;
+        if (off(db)) return off(db)!;
+        if (!headers['idempotency-key']) return fail(428, 'idempotency.required', 'חסר Idempotency-Key');
+        if (!isWarehouse(loc(db, id))) return fail(422, 'location.not_warehouse', 'המיקום אינו מחסן');
+        const cur = warehouseLayouts(db).get(id);
+        const current = cur?.version ?? 0;
+        if (body?.version !== current)
+          return fail(409, 'version.conflict', 'הרשומה שונתה בינתיים', { current_version: current, changed_by: cur ? 'user-seed' : null, changed_at: cur?.updated_at ?? null });
+        for (const itemId of Object.values((body.plan?.assign ?? {}) as Record<string, string>))
+          if (!item(db, itemId)) return invalid('plan', 'מוצר לא קיים');
+        const next = { version: current + 1, plan: normPlan(body.plan), updated_at: new Date().toISOString() };
+        warehouseLayouts(db).set(id, next);
+        return ok(layoutOut(id, next));
+      },
+    ],
+    [
+      'POST',
+      /^\/locations$/,
+      (db, { body }) => {
+        if (off(db)) return off(db)!;
+        if (!body?.name?.trim()) return invalid('name', 'למיקום צריך שם');
+        const l = { id: db.nextId('loc'), name: body.name.trim(), kind: 'internal', is_default: false, is_system: false, parent_id: body.parent_id ?? null } as unknown as Db['locations'][number];
+        db.locations.push(l);
+        return created(locOut(l));
+      },
+    ],
+    [
+      'PATCH',
+      /^\/locations\/([^/]+)$/,
+      (db, { params, body }) => {
+        if (off(db)) return off(db)!;
+        const l = loc(db, params[0]!);
+        if (!l) return notFound('location');
+        if (body?.is_active === false && (l.is_default || l.is_system)) return fail(409, 'location.protected', 'אי אפשר להסיר את המיקום הזה');
+        if (body?.name) l.name = body.name;
+        if (body?.is_active === false) l.is_active = false;
+        return ok(locOut(l));
+      },
+    ],
+  ];
+}
+
+/** Category and unit-of-measure CRUD (settings → קטגוריות ויחידות, use case C08). */
+function catalogRefRoutes(): [string, RegExp, Handler][] {
+  const dup = (field: string) =>
+    fail(422, 'validation.failed', 'הנתונים לא תקינים', {
+      errors: [{ code: 'duplicate', loc: ['body', field], message_he: 'הערך כבר קיים', message_en: 'duplicate' }],
+    });
+  return [
+    [
+      'POST',
+      /^\/categories$/,
+      (db, { body }) => {
+        if (!body?.name_he?.trim()) return invalid('name_he', 'הזן שם');
+        if (!/^[a-z0-9-]{1,64}$/.test(body?.slug ?? '')) return invalid('slug', 'מזהה לא תקין');
+        if (db.categories.some((c) => c.slug === body.slug)) return dup('slug');
+        const at = new Date().toISOString();
+        const c = { id: db.nextId('cat'), slug: body.slug, name_he: body.name_he, name_en: body.name_en ?? null, sort: body.sort ?? 0, created_at: at, updated_at: at };
+        db.categories.push(c as Db['categories'][number]);
+        return created(c);
+      },
+    ],
+    [
+      'PATCH',
+      /^\/categories\/([^/]+)$/,
+      (db, { params, body }) => {
+        const c = db.categories.find((x) => x.id === params[0]);
+        if (!c) return notFound('category');
+        if (body?.slug && db.categories.some((x) => x !== c && x.slug === body.slug)) return dup('slug');
+        Object.assign(c, body, { updated_at: new Date().toISOString() });
+        return ok(c);
+      },
+    ],
+    [
+      'DELETE',
+      /^\/categories\/([^/]+)$/,
+      (db, { params }) => {
+        const c = db.categories.find((x) => x.id === params[0]);
+        if (!c) return notFound('category');
+        if (db.items.some((i) => i.category_id === c.id)) return fail(409, 'category.in_use', 'יש מוצרים בקטגוריה הזו');
+        db.categories = db.categories.filter((x) => x !== c);
+        return { status: 204 };
+      },
+    ],
+    [
+      'POST',
+      /^\/uoms$/,
+      (db, { body }) => {
+        if (!body?.name_he?.trim()) return invalid('name_he', 'הזן שם');
+        if (!/^[a-z_]{1,16}$/.test(body?.code ?? '')) return invalid('code', 'קוד לא תקין');
+        if (db.uoms.some((u) => u.code === body.code)) return dup('code');
+        const u = { code: body.code, name_he: body.name_he, name_en: body.name_en ?? null, precision: body.precision ?? 0, is_weight: !!body.is_weight };
+        db.uoms.push(u as Db['uoms'][number]);
+        return created(u);
+      },
+    ],
+    [
+      'PATCH',
+      /^\/uoms\/([^/]+)$/,
+      (db, { params, body }) => {
+        const u = db.uoms.find((x) => x.code === params[0]);
+        if (!u) return notFound('uom');
+        Object.assign(u, body);
+        return ok(u);
+      },
+    ],
+    [
+      'DELETE',
+      /^\/uoms\/([^/]+)$/,
+      (db, { params }) => {
+        const u = db.uoms.find((x) => x.code === params[0]);
+        if (!u) return notFound('uom');
+        if (db.items.some((i) => i.base_uom_code === u.code || i.display_uom_code === u.code || i.units.some((x) => x.uom_code === u.code)))
+          return fail(409, 'uom.in_use', 'יש מוצרים שמשתמשים ביחידה הזו');
+        db.uoms = db.uoms.filter((x) => x !== u);
+        return { status: 204 };
+      },
+    ],
+  ];
+}
+
 export { daysAgo };
 export type { Db, MDoc, MItem };
+/* eslint-enable @typescript-eslint/no-explicit-any */

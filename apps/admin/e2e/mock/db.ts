@@ -177,7 +177,10 @@ const DAY = 86_400_000;
 export const daysAgo = (d: number, hour = 10) => {
   const t = new Date(Date.now() - d * DAY);
   t.setUTCHours(hour - 2, 0, 0, 0); // ~10:00 Israel time, safely inside the calendar day
-  return t.toISOString();
+  // Run before 10:00 and "today 10:00" would be in the future (and "3 days ago" under 3 full days):
+  // never later than exactly d days ago, on the same calendar day.
+  const latest = Date.now() - d * DAY - 60_000;
+  return new Date(Math.min(t.getTime(), latest)).toISOString();
 };
 const nowIso = () => new Date().toISOString();
 

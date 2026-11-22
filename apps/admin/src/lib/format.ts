@@ -93,3 +93,64 @@ export const toDateInput = (iso: string | Date) => dayKey(iso);
 /** "שורה אחת" / "3 שורות". */
 export const linesText = (n: number) => (n === 1 ? 'שורה אחת' : `${n} שורות`);
 export const movesText = (n: number) => (n === 1 ? 'תנועה אחת' : `${n} תנועות`);
+
+/* ── Numbers with context (G-7) ───────────────────────────────────────── */
+
+const pctFmt = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 0 });
+const pctFmt1 = new Intl.NumberFormat('he-IL', { maximumFractionDigits: 1 });
+
+/** Percent change from `previous` to `current`; null when there is no base to compare with (0). */
+export function pctChange(current: number, previous: number): number | null {
+  if (!Number.isFinite(current) || !Number.isFinite(previous) || previous === 0) return null;
+  return ((current - previous) / Math.abs(previous)) * 100;
+}
+
+export type DeltaInfo = { dir: 'up' | 'down' | 'flat'; pct: number | null; text: string };
+
+/**
+ * "▲12%" / "▼8%" / "ללא שינוי" / "חדש" (nothing in the previous period). Under 10% keeps one
+ * decimal ("▲2.5%"); a change that rounds to 0 is flat.
+ */
+export function fmtDelta(current: number, previous: number): DeltaInfo {
+  const pct = pctChange(current, previous);
+  if (pct === null) {
+    if (current === previous) return { dir: 'flat', pct: null, text: 'ללא שינוי' };
+    return current > 0 ? { dir: 'up', pct: null, text: 'חדש' } : { dir: 'down', pct: null, text: `▼${fmtNum(Math.abs(current))}` };
+  }
+  const abs = Math.abs(pct);
+  const shown = abs < 10 ? pctFmt1.format(abs) : pctFmt.format(abs);
+  if (Number(shown.replace(/[^\d.]/g, '')) === 0) return { dir: 'flat', pct, text: 'ללא שינוי' };
+  return pct > 0 ? { dir: 'up', pct, text: `▲${shown}%` } : { dir: 'down', pct, text: `▼${shown}%` };
+}
+
+/** A unit of an item with its factor to the base unit (`ItemOut.units`). */
+export type UnitFactor = { uom_code: string; factor_to_base: string | number };
+
+/** Base quantity in another unit: 250 יח׳ with a 25-per-roll factor → 10 rolls. */
+export function convertQty(qtyBase: number, factorToBase: string | number): number {
+  const f = num(factorToBase);
+  return f > 0 ? qtyBase / f : qtyBase;
+}
+
+/** The item's units smallest first, without duplicates or broken factors. */
+export function unitLadder(units: readonly UnitFactor[]): UnitFactor[] {
+  const seen = new Set<string>();
+  return [...units]
+    .filter((u) => num(u.factor_to_base) > 0 && !seen.has(u.uom_code) && seen.add(u.uom_code))
+    .sort((a, b) => num(a.factor_to_base) - num(b.factor_to_base));
+}
+
+/** The unit after `current` in the ladder (wrapping): יח׳ → גליל → קרטון → יח׳. */
+export function nextUnit(units: readonly UnitFactor[], current: string): string {
+  const ladder = unitLadder(units);
+  if (!ladder.length) return current;
+  const i = ladder.findIndex((u) => u.uom_code === current);
+  return ladder[(i + 1) % ladder.length]!.uom_code;
+}
+
+/** "10 גלילים" for a base quantity shown in `code` (falls back to the base figure for an unknown unit). */
+export function fmtQtyIn(qtyBase: number, units: readonly UnitFactor[], code: string, short = false): string {
+  const u = units.find((x) => x.uom_code === code);
+  const v = u ? convertQty(qtyBase, u.factor_to_base) : qtyBase;
+  return fmtQty(Math.round(v * 1000) / 1000, code, short);
+}
