@@ -360,6 +360,20 @@
   }
 }
 
+/* Windows high contrast: colours are replaced, so borders and the focus ring must survive (design system: Accessibility). */
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+  }
+  button,
+  [role='button'],
+  input,
+  select,
+  textarea {
+    border: 1px solid ButtonText;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

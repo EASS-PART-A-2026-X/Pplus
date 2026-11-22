@@ -53,7 +53,7 @@
 }
 .bb-tool[aria-pressed='true'] {
   background: var(--color-ink);
-  color: #fff;
+  color: var(--color-on-accent);
 }
 
 .bb-tab {
@@ -78,7 +78,7 @@
 }
 .bb-tab[aria-pressed='true'] {
   background: var(--color-ink);
-  color: #fff;
+  color: var(--color-on-accent);
 }
 .bb-tab[aria-expanded='true'] {
   background: var(--color-mist);

@@ -63,7 +63,7 @@
 .wh-rack.is-active {
   border-color: var(--color-ink);
   background: var(--color-ink);
-  color: #fff;
+  color: var(--color-on-accent);
 }
 .wh-zone {
   display: inline-flex;
@@ -121,7 +121,7 @@
   padding: 4px 11px;
   border-radius: var(--radius-s);
   background: var(--color-focus);
-  color: #fff;
+  color: var(--color-on-accent);
   font-size: 15px;
   font-weight: 600;
   box-shadow: var(--shadow-float);
@@ -288,7 +288,7 @@
 }
 .wh-ms-chip-btn.is-primary {
   background: var(--color-ink);
-  color: #fff;
+  color: var(--color-on-accent);
 }
 /* No text selection or iOS callout while long-pressing the map. */
 .wh-stage {
@@ -414,7 +414,7 @@
 }
 .wh-tab[aria-selected='true'] {
   background: var(--color-ink);
-  color: #fff;
+  color: var(--color-on-accent);
 }
 .wh-tab:focus-visible {
   outline: 2px solid var(--color-focus);
@@ -439,7 +439,7 @@
   border: 2px solid var(--color-paper);
   border-radius: 9px;
   background: var(--color-ink-2);
-  color: #fff;
+  color: var(--color-on-accent);
   font-size: 10px;
   font-variant-numeric: tabular-nums;
   font-weight: 700;

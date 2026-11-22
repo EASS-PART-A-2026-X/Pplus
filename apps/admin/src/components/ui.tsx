@@ -18,15 +18,19 @@ import { useMedia } from '@/lib/use-media';
 type Variant = 'primary' | 'secondary' | 'quiet' | 'danger';
 type Size = 's' | 'm' | 'l';
 
+// Pressed = one step past hover (design system: 10% ink mix, primary to bag-hover). Not while disabled.
+const pressed = 'active:enabled:bg-[color-mix(in_srgb,var(--color-ink)_10%,var(--color-paper))]';
 const variants: Record<Variant, string> = {
-  primary: 'bg-bag text-on-accent hover:bg-bag-hover border border-bag hover:border-bag-hover disabled:bg-mist disabled:border-line disabled:text-ink-3',
-  secondary: 'bg-paper text-ink border border-control hover:bg-mist disabled:text-ink-3 disabled:border-line',
-  quiet: 'text-ink-2 hover:text-ink hover:bg-mist border border-transparent disabled:text-ink-3',
-  danger: 'bg-paper text-danger border border-danger hover:bg-danger-tint disabled:text-ink-3 disabled:border-line',
+  primary:
+    'bg-bag text-on-accent hover:bg-bag-hover border border-bag hover:border-bag-hover active:enabled:translate-y-px disabled:bg-mist disabled:border-line disabled:text-ink-3',
+  secondary: `bg-paper text-ink border border-control hover:bg-mist ${pressed} disabled:text-ink-3 disabled:border-line`,
+  quiet: `text-ink-2 hover:text-ink hover:bg-mist ${pressed} border border-transparent disabled:text-ink-3`,
+  danger: 'bg-paper text-danger border border-danger hover:bg-danger-tint active:enabled:bg-danger-tint disabled:text-ink-3 disabled:border-line',
 };
+// Coarse pointers (phones, warehouse tablets) get 44px targets (design system: Accessibility).
 const sizes: Record<Size, string> = {
-  s: 'h-8 px-3 text-[13px] gap-1.5',
-  m: 'h-10 px-4 text-[14px] gap-2',
+  s: 'h-8 px-3 text-[13px] gap-1.5 pointer-coarse:h-11',
+  m: 'h-10 px-4 text-[14px] gap-2 pointer-coarse:h-11',
   l: 'h-12 px-5 text-[15px] gap-2',
 };
 
@@ -76,7 +80,7 @@ export const IconButton = forwardRef<
       title={label}
       className={cx(
         'inline-flex items-center justify-center rounded-s text-ink-2 transition-colors hover:bg-mist hover:text-ink',
-        size === 's' ? 'size-8' : 'size-10',
+        size === 's' ? 'size-8 pointer-coarse:size-11' : 'size-10 pointer-coarse:size-11',
         className,
       )}
       {...rest}
@@ -124,8 +128,10 @@ export function FilterChip({
       type="button"
       aria-pressed={active}
       className={cx(
-        'inline-flex h-8 items-center gap-1.5 rounded-s border px-3 text-[13px] font-medium whitespace-nowrap transition-colors',
-        active ? 'border-ink bg-ink text-on-accent' : 'border-control bg-paper text-ink hover:bg-mist',
+        'inline-flex h-8 items-center gap-1.5 rounded-s border px-3 text-[13px] font-medium whitespace-nowrap transition-colors pointer-coarse:h-11',
+        active
+          ? 'border-ink bg-ink text-on-accent'
+          : 'border-control bg-paper text-ink hover:bg-mist active:bg-[color-mix(in_srgb,var(--color-ink)_10%,var(--color-paper))]',
       )}
       {...rest}
     >
@@ -208,7 +214,7 @@ export const Input = forwardRef<
       aria-invalid={invalid || undefined}
       className={cx(
         controlBase,
-        'h-10 px-3',
+        'h-10 px-3 pointer-coarse:h-11',
         numeric && 'tnum text-end',
         invalid ? 'border-danger' : 'border-control',
         // A numeric field is an LTR island: its suffix sits on the physical left (inline-end of the RTL form).
@@ -236,7 +242,7 @@ export const Select = forwardRef<HTMLSelectElement, SelectHTMLAttributes<HTMLSel
         <select
           ref={ref}
           aria-invalid={invalid || undefined}
-          className={cx(controlBase, 'h-10 appearance-none ps-3 pe-9', invalid ? 'border-danger' : 'border-control')}
+          className={cx(controlBase, 'h-10 pointer-coarse:h-11 appearance-none ps-3 pe-9', invalid ? 'border-danger' : 'border-control')}
           {...rest}
         >
           {children}

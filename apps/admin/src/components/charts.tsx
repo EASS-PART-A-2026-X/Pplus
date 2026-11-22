@@ -307,7 +307,7 @@ function Tip({ x, width, children }: { x: number; width: number; children: React
   return (
     <div
       dir="rtl"
-      className="pointer-events-none absolute -top-2 z-10 flex -translate-x-1/2 -translate-y-full flex-col items-start gap-0.5 rounded-s bg-ink px-2.5 py-1.5 text-[12.5px] whitespace-nowrap text-on-accent shadow-float [&_.text-ink-2]:text-on-accent/70 [&_.text-bag]:text-[#7fd3b8]"
+      className="pointer-events-none absolute -top-2 z-10 flex -translate-x-1/2 -translate-y-full flex-col items-start gap-0.5 rounded-s bg-ink px-2.5 py-1.5 text-[12.5px] whitespace-nowrap text-on-accent shadow-float [&_.text-ink-2]:text-on-accent/70 [&_.text-bag]:text-on-accent"
       style={{ left }}
     >
       {children}

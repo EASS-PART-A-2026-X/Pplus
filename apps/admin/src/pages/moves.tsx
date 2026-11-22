@@ -598,7 +598,7 @@ function GroupSwitch({ on, disabled, onChange }: { on: boolean; disabled: boolea
       >
         <span
           className={cx(
-            'absolute top-0.5 size-4 rounded-full bg-white shadow transition-[inset-inline-start]',
+            'absolute top-0.5 size-4 rounded-full bg-paper shadow-sm transition-[inset-inline-start]',
             on ? 'start-[18px]' : 'start-0.5',
           )}
         />
