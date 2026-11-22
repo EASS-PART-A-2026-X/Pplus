@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Search, SlidersHorizontal, X } from 'lucide-react';
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -87,16 +88,26 @@ export function useTableState(opts: TableStateOptions = {}): TableState {
   // search + header click, chip + sort) would each start from the same stale URL and the second
   // would drop the first. So every update starts from the last params *written*, until the URL
   // itself changes (then the URL is the truth again: back/forward, links).
-  const seen = useRef(params);
+  // Only a committed URL that we did not write resets it. The router navigates in a transition and
+  // commits behind the address bar, so an older write of ours can land after a newer one was made,
+  // and a render it interrupts can show the URL from before: neither may reset to it, or the next
+  // write would drop a filter (tests: items list "survive a reload", "two URL updates").
   const latest = useRef(params);
-  if (seen.current !== params) {
-    seen.current = params;
+  const pending = useRef<string[]>([]);
+  useLayoutEffect(() => {
+    const i = pending.current.indexOf(params.toString());
+    if (i >= 0) {
+      pending.current.splice(0, i + 1);
+      return;
+    }
     latest.current = params;
-  }
+    pending.current = [];
+  }, [params]);
   const update = useCallback(
     (changes: Record<string, string | null | undefined>) => {
       const next = withParams(latest.current, changes);
       latest.current = next;
+      pending.current.push(next.toString());
       setParams(next, { replace: true });
     },
     [setParams],
@@ -259,6 +270,16 @@ export type DataTableProps<T> = {
   /* selection */
   /** Turns on checkboxes and the floating bar; renders the bar's actions. */
   bulkActions?: (selected: T[], clear: () => void) => ReactNode;
+  /** Controlled selection (row keys), for pages that select rows from outside the table too. */
+  selected?: ReadonlySet<string>;
+  onSelectedChange?: (next: ReadonlySet<string>) => void;
+  /**
+   * Replaces a row's checkbox with another control (the items list selects by its product icon).
+   * `toggle(true)` selects the range from the last toggled row (Shift-click).
+   */
+  selectCell?: (row: T, ctx: { checked: boolean; label: string; toggle: (range: boolean) => void }) => ReactNode;
+  /** Between the filter bar and the table (a facet panel). */
+  beforeTable?: ReactNode;
 
   /* long lists */
   /** Rows rendered before "הצג עוד". Default 50; 0 renders all. */
@@ -320,7 +341,21 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const onRowOpen = props.onRowOpen ?? onRowClick;
   const interactive = Boolean(onRowClick || onRowOpen);
   const tbodyRef = useRef<HTMLTableSectionElement>(null);
-  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const [ownSelected, setOwnSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const selected = props.selected ?? ownSelected;
+  const onSelectedChange = props.onSelectedChange;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const setSelected = useCallback(
+    (next: ReadonlySet<string> | ((s: ReadonlySet<string>) => ReadonlySet<string>)) => {
+      const value = typeof next === 'function' ? next(selectedRef.current) : next;
+      selectedRef.current = value;
+      if (onSelectedChange) onSelectedChange(value);
+      else setOwnSelected(value);
+    },
+    [onSelectedChange],
+  );
+  const lastToggled = useRef<string | null>(null);
 
   // "Show more" window: back to the first page whenever the view changes.
   const viewSig = state ? `${state.query}|${serializeSort(state.sort)}|${JSON.stringify(state.filters)}` : '';
@@ -330,14 +365,21 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const all = rows ?? [];
   const shown = pageSize > 0 ? all.slice(0, limit) : all;
   const selectedRows = useMemo(() => all.filter((r) => selected.has(rowKey(r))), [all, selected, rowKey]);
-  const clearSelection = useCallback(() => setSelected(new Set()), []);
-  const toggle = (key: string) =>
+  const clearSelection = useCallback(() => setSelected(new Set()), [setSelected]);
+  const toggle = (key: string, range = false) => {
+    const keys = shown.map(rowKey);
+    const from = lastToggled.current ? keys.indexOf(lastToggled.current) : -1;
+    const to = keys.indexOf(key);
+    lastToggled.current = key;
     setSelected((s) => {
       const n = new Set(s);
-      if (n.has(key)) n.delete(key);
+      if (range && from >= 0 && to >= 0) {
+        for (const k of keys.slice(Math.min(from, to), Math.max(from, to) + 1)) n.add(k);
+      } else if (n.has(key)) n.delete(key);
       else n.add(key);
       return n;
     });
+  };
   const allShownSelected = shown.length > 0 && shown.every((r) => selected.has(rowKey(r)));
   const someSelected = selectedRows.length > 0;
   const headBox = useRef<HTMLInputElement>(null);
@@ -384,7 +426,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     <thead>
       <tr>
         {bulkActions && (
-          <th scope="col" className="w-10 !pe-0">
+          <th scope="col" className={cx('!pe-0', props.selectCell ? 'w-px' : 'w-10')}>
             <input
               ref={headBox}
               type="checkbox"
@@ -510,15 +552,27 @@ export function DataTable<T>(props: DataTableProps<T>) {
               className={cx('group outline-offset-[-2px]', rowClassName?.(row))}
             >
               {bulkActions && (
-                <td className="relative w-10 !pe-0" onClick={(e) => e.stopPropagation()}>
+                <td
+                  className={cx('relative !pe-0', props.selectCell ? 'w-px py-1.5' : 'w-10')}
+                  onClick={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                >
                   {isActive && <ActiveBar />}
-                  <input
-                    type="checkbox"
-                    className="size-4 cursor-pointer accent-bag align-middle"
-                    checked={isSel}
-                    onChange={() => toggle(key)}
-                    aria-label={rowLabel ? `בחר ${rowLabel(row)}` : `בחר שורה ${i + 1}`}
-                  />
+                  {props.selectCell ? (
+                    props.selectCell(row, {
+                      checked: isSel,
+                      label: rowLabel ? `בחר ${rowLabel(row)}` : `בחר שורה ${i + 1}`,
+                      toggle: (range) => toggle(key, range),
+                    })
+                  ) : (
+                    <input
+                      type="checkbox"
+                      className="size-4 cursor-pointer accent-bag align-middle"
+                      checked={isSel}
+                      onChange={() => toggle(key)}
+                      aria-label={rowLabel ? `בחר ${rowLabel(row)}` : `בחר שורה ${i + 1}`}
+                    />
+                  )}
                 </td>
               )}
               {columns.map((c, ci) => {
@@ -550,6 +604,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   return (
     <div className={cx('min-w-0', className)}>
       <FilterBar {...props} />
+      {props.beforeTable}
       {content}
       {showFooter && (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-[13px] text-ink-2">

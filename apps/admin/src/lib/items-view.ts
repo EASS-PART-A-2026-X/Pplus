@@ -5,7 +5,7 @@
  */
 
 /** URL params a saved view restores. Anything else (`sel`) is left alone. */
-export const VIEW_PARAMS = ['q', 'filter', 'category', 'sort'] as const;
+export const VIEW_PARAMS = ['q', 'filter', 'category', 'size', 'mic', 'color', 'stock', 'web', 'sort'] as const;
 
 export type SavedView = { id: string; name: string; params: Record<string, string> };
 

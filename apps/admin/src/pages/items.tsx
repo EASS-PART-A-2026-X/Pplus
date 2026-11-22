@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDownToLine,
+  Check,
   ChevronDown,
   Copy,
   Download,
@@ -29,15 +30,15 @@ import {
 } from '@/api/hooks';
 import { BidiText } from '@/components/bidi';
 import { Sparkline, StockGauge } from '@/components/charts';
-import { DataTable, useTableState, type ActiveFilter, type Column, type QuickFilter, type Sort } from '@/components/data-table';
+import { DataTable, useTableState, type ActiveFilter, type Column, type Sort } from '@/components/data-table';
 import { UnsavedChangesDialog } from '@/components/form-status';
 import { ItemPicker } from '@/components/item-picker';
-import { Button, Chip, Field, IconButton, Input, Kbd, PageHeader, Select, Skeleton, Stamp } from '@/components/ui';
+import { Button, Chip, Field, FilterChip, IconButton, Input, Kbd, PageHeader, Select, Skeleton, Stamp } from '@/components/ui';
 import { BarcodeScanButton } from '@/features/barcode-scan';
 import { ItemSpecLine, Qty, shortName } from '@/features/explain';
 import { ItemPreview } from '@/features/item-preview';
+import { FacetPanel, type FacetRow } from '@/features/item-facets-panel';
 import {
-  CategoryList,
   ColumnPicker,
   FilterSheetButton,
   PreviewDrawer,
@@ -51,6 +52,19 @@ import { cx } from '@/lib/cx';
 import { downloadCsv } from '@/lib/csv';
 import { fmtNum, fmtQty, num, unitName } from '@/lib/format';
 import { useHotkeys, useUnsavedGuard } from '@/lib/forms';
+import {
+  BANDS,
+  FACET_PARAMS,
+  facetCount,
+  facetParams,
+  factsOf,
+  matches,
+  parseFacets,
+  STOCKS,
+  toggleFacet,
+  type FacetKey,
+  type Facets,
+} from '@/lib/item-facets';
 import { rememberItemList } from '@/lib/item-nav';
 import { chainLevels, cleanSize, ladderSentence, suggestItem } from '@/lib/item-suggest';
 import {
@@ -77,10 +91,8 @@ import { useMedia } from '@/lib/use-media';
 const WINDOW = 30;
 const DEFAULT_SORT: Sort = { key: 'state', dir: 'asc' };
 const RANK = { out: 0, low: 1, ok: 2 } as const;
-/** Up to this many categories show as chips; more go into a searchable popover (ITM-3). */
-const CATEGORY_CHIPS = 6;
-
-const FILTER_LABEL: Record<string, string> = { low: 'מתחת לנקודת הזמנה', published: 'מפורסם באתר' };
+/** "צריך להזמין": out of stock or under the reorder point (the old `filter=low`). */
+const isReorder = (f: Facets) => f.stock.size === 2 && f.stock.has('out') && f.stock.has('low');
 
 export function ItemsPage() {
   const [params, setParams] = useSearchParams();
@@ -89,9 +101,12 @@ export function ItemsPage() {
   const phone = useMedia('(max-width: 767px)');
   // From 1280 px the preview takes a column beside the table; below that it is a drawer (ITM-1).
   const inline = useMedia('(min-width: 1280px)');
-  const t = useTableState({ filters: ['filter', 'category'], defaultSort: DEFAULT_SORT });
-  const filter = t.filters.filter;
-  const category = t.filters.category ?? '';
+  const t = useTableState({ filters: FACET_PARAMS, defaultSort: DEFAULT_SORT });
+  const facets = useMemo(() => parseFacets((k) => t.filters[k]), [t.filters]);
+  const setFacets = (f: Facets) => t.setFilters(facetParams(f));
+  const toggle = (key: FacetKey, value: string) => setFacets(toggleFacet(facets, key, value));
+  // Selection lives here, so a facet's "בחר את כולם" can add to it (ITM-8).
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set());
   const selected = params.get('sel');
   const [pref, setPref] = useState(() => parsePreview(readStore(PREVIEW_KEY)));
   const [cols, setCols] = useState(() => parseColumns(readStore(COLUMNS_KEY)));
@@ -144,12 +159,9 @@ export function ItemsPage() {
     return () => window.removeEventListener('keydown', on);
   }, [phone, setParams]);
 
-  const apiFilters: ItemFilters = {
-    q: t.query || undefined,
-    category_id: category || undefined,
-    below_reorder_point: filter === 'low' ? true : undefined,
-    is_published: filter === 'published' ? true : undefined,
-  };
+  // The server searches (name, SKU, barcode, "75x90"); the facets filter here, so every option can
+  // show how many products it would leave.
+  const apiFilters: ItemFilters = { q: t.query || undefined };
   const list = useItems(apiFilters);
   const lowCount = useItems({ below_reorder_point: true }).data?.total;
   const categories = useCategories().data ?? [];
@@ -190,7 +202,13 @@ export function ItemsPage() {
         return null;
     }
   };
-  const items = list.data?.items;
+  const facetRows = useMemo<FacetRow[] | undefined>(
+    () => list.data?.items.map((it) => ({ row: it, facts: factsOf(it, stockState(it), catSlug.get(it.category_id)) })),
+    // catSlug is rebuilt every render from `categories`
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [list.data, categories.length],
+  );
+  const items = useMemo(() => facetRows?.filter((r) => matches(r.facts, facets)).map((r) => r.row), [facetRows, facets]);
   const rows = useMemo(
     () => (items ? sortRows(items, t.sort, sortValue) : undefined),
     // sortValue reads factors / coverage / categories, which arrive after the items
@@ -299,27 +317,46 @@ export function ItemsPage() {
     }
   };
 
-  /* ── filters (ITM-3) ── */
+  /* ── icon filters (ITM-8) ── */
 
-  const chipsForCategories = !phone && categories.length <= CATEGORY_CHIPS;
-  const quickFilters: QuickFilter[] = [
-    { param: 'filter', value: null, label: 'הכול' },
-    { param: 'filter', value: 'low', label: 'מתחת לנקודת הזמנה', count: lowCount },
-    { param: 'filter', value: 'published', label: 'מפורסם באתר' },
-    ...(chipsForCategories ? categories.map((c) => ({ param: 'category', value: c.id, label: c.name_he })) : []),
-  ];
+  const stockLabel = (k: string) => STOCKS.find((x) => x.key === k)?.label ?? k;
+  const bandLabel = (k: string) => BANDS.find((x) => x.key === k)?.label ?? k;
+  const remove = (key: FacetKey, value: string) => () => toggle(key, value);
   const activeFilters: ActiveFilter[] = [
-    ...(category ? [{ param: 'category', label: `קטגוריה: ${catName.get(category) ?? '…'}` }] : []),
-    ...(phone && filter && FILTER_LABEL[filter] ? [{ param: 'filter', label: FILTER_LABEL[filter]! }] : []),
+    ...(facets.category ? [{ label: `קטגוריה: ${catName.get(facets.category) ?? '…'}`, onRemove: remove('category', facets.category) }] : []),
+    ...(isReorder(facets)
+      ? [{ label: 'צריך להזמין', onRemove: () => setFacets({ ...facets, stock: new Set() }) }]
+      : [...facets.stock].map((k) => ({ label: `מלאי: ${stockLabel(k)}`, onRemove: remove('stock', k) }))),
+    ...(facets.web ? [{ label: 'באתר', onRemove: remove('web', '1') }] : []),
+    ...[...facets.size].map((k) => ({ label: `מידה: ${k}`, onRemove: remove('size', k) })),
+    ...[...facets.band].map((k) => ({ label: `עובי: ${bandLabel(k)}`, onRemove: remove('band', k) })),
+    ...[...facets.color].map((k) => ({ label: `צבע: ${k}`, onRemove: remove('color', k) })),
   ];
+  const pick = (hits: Item[], name: string) => {
+    const next = new Set([...picked, ...hits.map((h) => h.id)]);
+    const added = next.size - picked.size;
+    setPicked(next);
+    toast(added ? `${countText(added)} נוספו לבחירה (${name})` : `כל המוצרים של „${name}” כבר נבחרו`);
+  };
+  const reorderChip = (
+    <FilterChip
+      active={isReorder(facets)}
+      count={lowCount}
+      onClick={() => setFacets({ ...facets, stock: isReorder(facets) ? new Set() : new Set(['out', 'low'] as const) })}
+    >
+      צריך להזמין
+    </FilterChip>
+  );
+  const panel = facetRows ? (
+    <FacetPanel rows={facetRows} facets={facets} categories={categories} onToggle={toggle} onPick={pick} />
+  ) : null;
 
   /* ── saved views (ITM-6) ── */
 
   const current = viewParams(params);
   const activeView = views.find((v) => sameView(v.params, current)) ?? null;
   const viewName = [
-    filter ? FILTER_LABEL[filter] : null,
-    category ? catName.get(category) : null,
+    ...activeFilters.map((f) => f.label.replace(/^(קטגוריה|מלאי|מידה|עובי|צבע): /, '')),
     t.query ? `„${t.query}”` : null,
   ]
     .filter(Boolean)
@@ -348,7 +385,6 @@ export function ItemsPage() {
     cellClassName: 'py-2',
     cell: (it) => (
       <div className="flex items-center gap-3">
-        <ProductThumb spec={it.spec} categorySlug={catSlug.get(it.category_id)} name={it.name_he} />
         <div className="min-w-0">
           <Link
             to={`/items/${it.id}`}
@@ -497,7 +533,7 @@ export function ItemsPage() {
   ];
 
   const preview = selected ? <ItemPreview key={selected} id={selected} onClose={close} /> : null;
-  const filterCount = (category ? 1 : 0) + (filter ? 1 : 0);
+  const filterCount = facetCount(facets);
 
   const table = (
     <div ref={wrapRef} className={cx('relative min-w-0', phone && '[&_input[type=search]]:pe-20')}>
@@ -507,41 +543,9 @@ export function ItemsPage() {
         <div className={cx('absolute end-1 z-10 flex h-10 items-center gap-0.5', views.length ? 'top-11' : 'top-0')}>
           <BarcodeScanButton onScan={(code) => t.setQ(code)} />
           <FilterSheetButton active={filterCount}>
-            {(done) => (
-              <div className="flex flex-col gap-5">
-                <section>
-                  <h3 className="mb-2 text-[13px] font-medium text-ink-2">מצב</h3>
-                  <div className="flex flex-wrap gap-2">
-                    {quickFilters.map((f) => (
-                      <button
-                        key={f.value ?? 'all'}
-                        type="button"
-                        aria-pressed={(filter ?? null) === f.value}
-                        onClick={() => t.setFilter('filter', f.value)}
-                        className={cx(
-                          'inline-flex h-10 items-center gap-1.5 rounded-s border px-3 text-[14px] font-medium',
-                          (filter ?? null) === f.value ? 'border-ink bg-ink text-on-accent' : 'border-control bg-paper text-ink',
-                        )}
-                      >
-                        {f.label}
-                        {f.count !== undefined && <span className="tnum text-[12px] opacity-75">{f.count}</span>}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-                <section>
-                  <h3 className="mb-2 text-[13px] font-medium text-ink-2">קטגוריה</h3>
-                  <CategoryList
-                    categories={categories}
-                    value={category}
-                    onChange={(id) => {
-                      t.setFilter('category', id);
-                      done();
-                    }}
-                  />
-                </section>
-              </div>
-            )}
+            {() =>
+              facetRows ? <FacetPanel rows={facetRows} facets={facets} categories={categories} onToggle={toggle} layout="sheet" /> : null
+            }
           </FilterSheetButton>
         </div>
       )}
@@ -553,17 +557,43 @@ export function ItemsPage() {
         rowLabel={(it) => shortName(it.name_he)}
         state={t}
         search={{ placeholder: 'שם, מק״ט, ברקוד או מידה (75×90)' }}
-        quickFilters={quickFilters}
-        moreFilters={
-          !phone && !chipsForCategories ? (
-            <CategoryList categories={categories} value={category} onChange={(id) => t.setFilter('category', id)} />
-          ) : undefined
-        }
-        moreFiltersCount={!phone && !chipsForCategories && category ? 1 : 0}
         activeFilters={activeFilters}
+        beforeTable={phone ? null : panel}
+        selected={picked}
+        onSelectedChange={setPicked}
+        selectCell={(it, s) => (
+          <button
+            type="button"
+            role="checkbox"
+            aria-checked={s.checked}
+            aria-label={s.label}
+            title={s.checked ? 'בטל בחירה' : 'בחר (Shift לטווח)'}
+            onClick={(e) => s.toggle(e.shiftKey)}
+            className={cx(
+              'group/sel relative grid rounded-m border-2 p-0.5 transition-colors',
+              s.checked ? 'border-bag bg-bag-tint' : 'border-transparent hover:border-line-strong',
+            )}
+          >
+            <ProductThumb spec={it.spec} categorySlug={catSlug.get(it.category_id)} name={it.name_he} />
+            <span
+              aria-hidden
+              className={cx(
+                'absolute -start-1.5 -top-1.5 grid size-5 place-items-center rounded-full transition-transform',
+                s.checked
+                  ? 'scale-100 bg-bag text-on-accent'
+                  : 'scale-0 border border-line-strong bg-paper text-transparent group-hover/sel:scale-100 group-focus-visible/sel:scale-100',
+              )}
+            >
+              <Check className="size-3" strokeWidth={3} />
+            </span>
+          </button>
+        )}
         toolbar={
-          phone ? undefined : (
+          phone ? (
+            reorderChip
+          ) : (
             <>
+              {reorderChip}
               <BarcodeScanButton onScan={(code) => t.setQ(code)} />
               {Object.keys(current).length > 0 && !activeView && <SaveViewButton suggest={viewName || 'התצוגה שלי'} onSave={saveView} />}
               <ColumnPicker value={cols} onChange={setCols} />
@@ -631,7 +661,11 @@ export function ItemsPage() {
             </Button>
           </>
         )}
-        hint={phone ? undefined : 'לחיצה או רווח פותחים תצוגה מקדימה, Esc סוגר. לחיצה כפולה או Enter פותחים את הכרטיס. J/K לדפדוף, X לבחירה.'}
+        hint={
+          phone
+            ? undefined
+            : 'לחיצה על תמונת המוצר בוחרת אותו (Shift לטווח). לחיצה על השורה או רווח פותחים תצוגה מקדימה, Esc סוגר. Enter פותח את הכרטיס. J/K לדפדוף, X לבחירה.'
+        }
       />
     </div>
   );

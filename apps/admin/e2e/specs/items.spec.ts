@@ -57,56 +57,83 @@ test.describe('items list', () => {
       await expect(page.getByLabel(/^שם המוצר/)).toHaveValue('שקית חדשה');
     });
 
-    const chips: [string, string, number][] = [
-      ['מתחת לנקודת הזמנה', 'filter=low', 2],
-      ['מפורסם באתר', 'filter=published', 1],
-    ];
-    for (const [chip, param, n] of chips) {
-      test(`quick filter "${chip}"`, async ({ app, page }) => {
-        await app.goto('/items');
-        const group = page.getByRole('group', { name: 'סינון מהיר' });
-        await group.getByRole('button', { name: new RegExp(`^${chip}`) }).click();
-        await expect(page).toHaveURL(new RegExp(`\\?${param}$`));
-        await expect(group.getByRole('button', { name: new RegExp(`^${chip}`) })).toHaveAttribute('aria-pressed', 'true');
-        await expect(app.rows()).toHaveCount(n);
-        await group.getByRole('button', { name: 'הכול' }).click();
-        await expect(page).toHaveURL(/\/items$/);
-        await expect(app.rows()).toHaveCount(12);
-      });
-    }
+    const group = (app: App, name: string) => app.page.getByRole('group', { name, exact: true });
+    const tile = (app: App, groupName: string, name: string) => group(app, groupName).getByRole('button', { name: new RegExp(`^${name} \\d`) });
 
-    test('the low chip shows its count', async ({ app, page }) => {
+    test('"צריך להזמין" shows out-of-stock and low items with its count, and toggles off', async ({ app, page }) => {
       await app.goto('/items');
-      await expect(page.getByRole('button', { name: /^מתחת לנקודת הזמנה/ })).toContainText('2');
+      const chip = page.getByRole('button', { name: /^צריך להזמין/ });
+      await expect(chip).toContainText('2');
+      await chip.click();
+      await expect(page).toHaveURL(/\?stock=out%2Clow$/);
+      await expect(chip).toHaveAttribute('aria-pressed', 'true');
+      await expect(app.rows()).toHaveCount(2);
+      await chip.click();
+      await expect(page).toHaveURL(/\/items$/);
+      await expect(app.rows()).toHaveCount(12);
     });
 
-    test('categories are chips in the same filter bar (ITM-3)', async ({ app, page }) => {
+    test('old links still work: filter=low and filter=published', async ({ app, page }) => {
+      await app.goto('/items?filter=low');
+      await expect(app.rows()).toHaveCount(2);
+      await expect(page.getByRole('button', { name: /^צריך להזמין/ })).toHaveAttribute('aria-pressed', 'true');
+      await app.goto('/items?filter=published');
+      await expect(app.rows()).toHaveCount(1);
+      await expect(tile(app, 'מלאי ואתר', 'באתר')).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    test('icon tiles filter, combine, and count what each would leave (ITM-8)', async ({ app, page }) => {
+      await app.goto('/items');
+      await expect(tile(app, 'קטגוריה', 'שקיות גופיה')).toHaveAccessibleName('שקיות גופיה 9 מוצרים');
+      await tile(app, 'מידה', '50×60').click();
+      await expect(page).toHaveURL(/size=50%C3%9760/);
+      await expect(app.rows()).toHaveCount(1);
+      // Counts follow: no vest bag is 50×60, and the 50×60 bag is low, not out.
+      await expect(tile(app, 'קטגוריה', 'שקיות גופיה')).toBeDisabled();
+      await expect(tile(app, 'מלאי ואתר', 'אזל')).toBeDisabled();
+      await expect(tile(app, 'מלאי ואתר', 'נמוך')).toHaveAccessibleName('נמוך 1 מוצר');
+      // Sizes still count by the other facets, so another size can be added.
+      await tile(app, 'מידה', '75×90').click();
+      await expect(app.rows()).toHaveCount(2);
+      await page.getByRole('button', { name: 'הסר סינון: מידה: 50×60' }).click();
+      await expect(app.rows()).toHaveCount(1);
+      await expect(app.rows().first()).toContainText('75×90');
+    });
+
+    test('categories are icon tiles; one at a time, combining with the stock tiles (ITM-3)', async ({ app, page }) => {
       await app.goto('/items');
       await expect(page.getByRole('combobox', { name: 'קטגוריה' })).toHaveCount(0);
-      const group = page.getByRole('group', { name: 'סינון מהיר' });
-      await group.getByRole('button', { name: 'שקיות גופיה' }).click();
+      await tile(app, 'קטגוריה', 'שקיות גופיה').click();
       await expect(page).toHaveURL(/category=cat-vest/);
       await expect(app.rows()).toHaveCount(9);
-      await expect(group.getByRole('button', { name: 'שקיות גופיה' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(tile(app, 'קטגוריה', 'שקיות גופיה')).toHaveAttribute('aria-pressed', 'true');
       await expect(page.getByRole('button', { name: 'הסר סינון: קטגוריה: שקיות גופיה' })).toBeVisible();
-      // Combines with a status chip.
-      await group.getByRole('button', { name: /^מתחת לנקודת הזמנה/ }).click();
+      await page.getByRole('button', { name: /^צריך להזמין/ }).click();
       await expect(app.rows()).toHaveCount(0);
       await page.getByRole('button', { name: 'הסר סינון: קטגוריה: שקיות גופיה' }).click();
-      await expect(page).toHaveURL(/\/items\?filter=low$/);
+      await expect(page).toHaveURL(/\/items\?stock=out%2Clow$/);
       await expect(app.rows()).toHaveCount(2);
+    });
+
+    test('the ✓ on a tile selects all of its products', async ({ app, page }) => {
+      await app.goto('/items');
+      await page.getByRole('button', { name: 'בחר את כל המוצרים: שקיות גופיה' }).click();
+      await expect(page.getByRole('toolbar', { name: 'פעולות על הבחירה' })).toContainText('9 נבחרו');
+      await expect(app.toast('9 מוצרים נוספו לבחירה (שקיות גופיה)')).toBeVisible();
+      // Nothing was filtered: selecting is not filtering.
+      await expect(app.rows()).toHaveCount(12);
     });
 
     test('search, chips and sort survive a reload', async ({ app, page }) => {
       await app.goto('/items');
-      await page.getByRole('group', { name: 'סינון מהיר' }).getByRole('button', { name: 'שקיות אשפה' }).click();
+      await page.getByRole('group', { name: 'קטגוריה', exact: true }).getByRole('button', { name: /^שקיות אשפה \d/ }).click();
       await page.getByLabel('סינון מוצרים').fill('שקית');
       await expect(page).toHaveURL(/q=/);
       await page.getByRole('columnheader', { name: 'מוצר' }).getByRole('button').click();
       await expect(page).toHaveURL(/sort=name/);
       await page.reload();
       await expect(page.getByLabel('סינון מוצרים')).toHaveValue('שקית');
-      await expect(page.getByRole('group', { name: 'סינון מהיר' }).getByRole('button', { name: 'שקיות אשפה' })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('group', { name: 'קטגוריה', exact: true }).getByRole('button', { name: /^שקיות אשפה \d/ })).toHaveAttribute('aria-pressed', 'true');
       await expect(page.getByRole('columnheader', { name: 'מוצר' })).toHaveAttribute('aria-sort', 'ascending');
       await expect(app.rows()).toHaveCount(3);
       await expect(firstName(app)).toContainText('שקית אשפה 50×60');
@@ -119,14 +146,14 @@ test.describe('items list', () => {
       await expect(app.rows()).toHaveCount(12);
       // Both clicks run before React re-renders: the second update must start from the first one's URL.
       await page.evaluate(() => {
-        const chip = [...document.querySelectorAll<HTMLButtonElement>('[role="group"][aria-label="סינון מהיר"] button')].find((b) =>
-          b.textContent?.includes('מתחת לנקודת הזמנה'),
+        const chip = [...document.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')].find((b) =>
+          b.textContent?.includes('צריך להזמין'),
         )!;
         const th = [...document.querySelectorAll('th')].find((h) => h.textContent?.trim().startsWith('מוצר'))!;
         chip.click();
         th.querySelector('button')!.click();
       });
-      await expect(page).toHaveURL(/filter=low/);
+      await expect(page).toHaveURL(/stock=out%2Clow/);
       await expect(page).toHaveURL(/sort=name/);
     });
 
@@ -331,6 +358,16 @@ test.describe('items list', () => {
       expect(lines[1]).toMatch(/^BAG-50x60-18,/);
     });
 
+    test('the product icon is the checkbox; Shift-click selects a range (ITM-8)', async ({ app, page }) => {
+      await app.goto('/items');
+      await app.rows().nth(2).getByRole('checkbox').click();
+      await app.rows().nth(5).getByRole('checkbox').click({ modifiers: ['Shift'] });
+      await expect(page.getByRole('toolbar', { name: 'פעולות על הבחירה' })).toContainText('4 נבחרו');
+      await expect(app.rows().nth(4).getByRole('checkbox')).toHaveAttribute('aria-checked', 'true');
+      // Selecting does not open the preview.
+      await expect(preview(app)).toHaveCount(0);
+    });
+
     test('X toggles the focused row; select-all takes every row', async ({ app, page }) => {
       await app.goto('/items');
       await app.rows().first().focus();
@@ -347,20 +384,20 @@ test.describe('items list', () => {
     test('save the current filters as a chip; it survives a reload and restores the view', async ({ app, page }) => {
       await app.goto('/items?filter=low&category=cat-trash');
       await page.getByRole('button', { name: 'שמור תצוגה' }).click();
-      await expect(page.getByLabel('שם התצוגה')).toHaveValue('מתחת לנקודת הזמנה · שקיות אשפה');
+      await expect(page.getByLabel('שם התצוגה')).toHaveValue('שקיות אשפה · צריך להזמין');
       await page.getByRole('button', { name: 'שמור', exact: true }).click();
       const views = page.getByRole('group', { name: 'תצוגות שמורות' });
-      await expect(views.getByRole('button', { name: 'מתחת לנקודת הזמנה · שקיות אשפה', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(views.getByRole('button', { name: 'שקיות אשפה · צריך להזמין', exact: true })).toHaveAttribute('aria-pressed', 'true');
       await expect(page.getByRole('button', { name: 'שמור תצוגה' })).toHaveCount(0);
 
       await page.goto('/items');
       await expect(app.rows()).toHaveCount(12);
-      await views.getByRole('button', { name: 'מתחת לנקודת הזמנה · שקיות אשפה', exact: true }).click();
+      await views.getByRole('button', { name: 'שקיות אשפה · צריך להזמין', exact: true }).click();
       await expect(page).toHaveURL(/filter=low/);
       await expect(page).toHaveURL(/category=cat-trash/);
       await expect(app.rows()).toHaveCount(2);
       // Pressing the active view again leaves it.
-      await views.getByRole('button', { name: 'מתחת לנקודת הזמנה · שקיות אשפה', exact: true }).click();
+      await views.getByRole('button', { name: 'שקיות אשפה · צריך להזמין', exact: true }).click();
       await expect(page).toHaveURL(/\/items$/);
     });
 

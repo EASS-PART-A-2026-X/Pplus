@@ -45,7 +45,7 @@ test.describe('Today', () => {
       await app.goto('/today');
       await page.getByRole('button', { name: 'פתח רשימה' }).click();
       await expect(page).toHaveURL(/\/items\?filter=low$/);
-      await expect(page.getByRole('button', { name: /מתחת לנקודת הזמנה/ })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('button', { name: /^צריך להזמין/ })).toHaveAttribute('aria-pressed', 'true');
     });
 
     test('item names in the queue link to the item', async ({ app, page }) => {

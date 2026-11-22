@@ -66,23 +66,20 @@ test.describe('mobile navigation', () => {
       await expect(page).toHaveURL(/\/items\/new$/);
     });
 
-    test('quick chips stay on one scrolling row', async ({ app, page }) => {
+    test('"צריך להזמין" sits next to the search; the icon panel is not on the page', async ({ app, page }) => {
       await app.goto('/items');
-      const group = page.getByRole('group', { name: 'סינון מהיר' });
-      await expect(group).toHaveCSS('overflow-x', 'auto');
-      const ys = await group.getByRole('button').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().top)));
-      expect(new Set(ys).size).toBe(1);
-      // Categories are not chips here; they live in the filter sheet.
-      await expect(group.getByRole('button', { name: 'שקיות גופיה' })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: /^צריך להזמין/ })).toBeVisible();
+      await expect(page.getByRole('group', { name: 'קטגוריה', exact: true })).toHaveCount(0);
     });
 
-    test('category is chosen in the "סינון" bottom sheet', async ({ app, page }) => {
+    test('icon filters are in the "סינון" bottom sheet', async ({ app, page }) => {
       await app.goto('/items');
       await page.getByRole('button', { name: 'סינון', exact: true }).click();
       const sheet = app.dialog('סינון');
-      await sheet.getByRole('radio', { name: 'שקיות גופיה' }).click();
-      await expect(sheet).toHaveCount(0);
+      await sheet.getByRole('group', { name: 'קטגוריה', exact: true }).getByRole('button', { name: /^שקיות גופיה \d/ }).click();
       await expect(page).toHaveURL(/category=cat-vest/);
+      await page.keyboard.press('Escape');
+      await expect(sheet).toHaveCount(0);
       await expect(app.rows()).toHaveCount(9);
       await expect(page.getByRole('button', { name: 'סינון (1 פעיל)' })).toBeVisible();
       await page.getByRole('button', { name: 'הסר סינון: קטגוריה: שקיות גופיה' }).click();
