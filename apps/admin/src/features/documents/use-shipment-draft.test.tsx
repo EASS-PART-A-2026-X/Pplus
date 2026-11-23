@@ -71,6 +71,15 @@ describe('useShipmentDraft', () => {
     expect(store.doc.lines.find((l) => l.item_id === 'i2')?.qty).toBe('10');
   });
 
+  it('saves a change that is still waiting when the screen is left', async () => {
+    const store = serve(draft(1, [dline('i1', '1')]));
+    const { result, unmount } = await mount();
+    act(() => void result.current.add('i2', 'v1'));
+    unmount();
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    await waitFor(() => expect(store.doc.lines.some((l) => l.item_id === 'i2')).toBe(true));
+  });
+
   it('adds one pallet, or one display unit when the item has no pallet unit', async () => {
     serve(draft(1, [dline('i1', '1')]));
     client.setQueryData(qk.item('i3'), items[2]);

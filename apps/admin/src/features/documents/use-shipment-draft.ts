@@ -164,6 +164,11 @@ export function useShipmentDraft(documentId: string): ShipmentDraft {
     },
   });
 
+  // Leaving the screen (the map's "back to the warehouse") must not drop a change still waiting out its pause.
+  const flushRef = useRef(auto.flush);
+  flushRef.current = auto.flush;
+  useEffect(() => () => void flushRef.current(), []);
+
   // First copy of the draft: the lines, counted as saved.
   useEffect(() => {
     if (ready || !doc) return;
