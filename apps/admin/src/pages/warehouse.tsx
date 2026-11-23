@@ -81,7 +81,8 @@ import {
   type SlotRef,
   type StockMap,
 } from '@/features/warehouse/model';
-import { WarehouseScene, type ColorMode, type HoverInfo, type Selection, type ViewMode } from '@/features/warehouse/scene';
+import { useHostedScene } from '@/features/warehouse/scene-host';
+import type { WarehouseScene, ColorMode, HoverInfo, Selection, ViewMode } from '@/features/warehouse/scene';
 import { defaultLayout } from '@/features/warehouse/template';
 import { LookEditor } from '@/features/warehouse/look-editor';
 import { defaultPack, useLooks, type Looks } from '@/features/warehouse/looks';
@@ -424,28 +425,22 @@ export function WarehousePage() {
     },
   };
 
+  const hosted = useHostedScene(
+    hostRef,
+    {
+      onPick: (sel) => handlers.current.pick(sel),
+      onHover: setHover,
+      onDragState: setDragState,
+      validate: (id, x, z) => handlers.current.validate(id, x, z),
+      onDragEnd: (id, x, z) => handlers.current.dragEnd(id, x, z),
+    },
+    () => setGlError(true), // no WebGL: the side panel and rack elevations still work
+  );
   useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    try {
-      sceneRef.current = new WarehouseScene(host, {
-        onPick: (sel) => handlers.current.pick(sel),
-        onHover: setHover,
-        onDragState: setDragState,
-        validate: (id, x, z) => handlers.current.validate(id, x, z),
-        onDragEnd: (id, x, z) => handlers.current.dragEnd(id, x, z),
-      });
-      setSceneObj(sceneRef.current);
-      setReady(true);
-    } catch {
-      setGlError(true); // no WebGL: the side panel and rack elevations still work
-    }
-    return () => {
-      sceneRef.current?.dispose();
-      sceneRef.current = null;
-      setSceneObj(null);
-    };
-  }, []);
+    sceneRef.current = hosted;
+    setSceneObj(hosted);
+    setReady(!!hosted);
+  }, [hosted]);
 
   // Switching warehouse (or to all of them) re-frames the camera once the new floor is in.
   const framed = useRef('');

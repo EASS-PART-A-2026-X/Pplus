@@ -19,6 +19,7 @@ import {
   Warehouse,
   X,
 } from 'lucide-react';
+import { sceneHost } from '@/features/warehouse/scene-host';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useDocuments, useItems, useShape } from '@/api/hooks';
@@ -198,7 +199,20 @@ export function Shell() {
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
       <GuideLayer />
       <DevStrip />
+      <SceneParking />
     </div>
+  );
+}
+
+/** One hidden element, outside the routed screens, where the shared warehouse canvas waits. */
+function SceneParking() {
+  return (
+    <div
+      hidden
+      ref={(el) => {
+        if (el && !el.contains(sceneHost.parking)) el.appendChild(sceneHost.parking);
+      }}
+    />
   );
 }
 

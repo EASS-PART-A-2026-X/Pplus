@@ -303,6 +303,8 @@ export class WarehouseScene {
   private hoverPending = false;
   private lastHoverKey = '';
   private resizeObs: ResizeObserver;
+  /** Where the canvas waits while no screen shows the scene. */
+  private parked: HTMLElement;
   private offTheme: () => void = () => {};
   private reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -310,6 +312,7 @@ export class WarehouseScene {
     private host: HTMLElement,
     private cb: SceneCallbacks,
   ) {
+    this.parked = host;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     // Render above the screen's own density (supersampled on a 1× display, capped for 4K/retina):
     // thin rack edges, labels' anchors and pallet seams stay crisp instead of shimmering.
@@ -391,6 +394,33 @@ export class WarehouseScene {
     this.resize();
     this.home(false);
     this.loop();
+  }
+
+  /* ── Moving between screens ─────────────────────────────────────────── */
+
+  /** Moves the canvas and its labels into `container` and resumes drawing. */
+  attach(container: HTMLElement): void {
+    this.host = container;
+    container.append(this.renderer.domElement, this.labels.domElement);
+    this.resizeObs.disconnect();
+    this.resizeObs.observe(container);
+    this.resize();
+    if (!this.raf) this.loop();
+  }
+
+  /** Parks the canvas back where it was built and pauses drawing; the scene itself stays alive. */
+  detach(): void {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.resizeObs.disconnect();
+    this.cb.onHover(null);
+    this.host = this.parked;
+    this.parked.append(this.renderer.domElement, this.labels.domElement);
+  }
+
+  /** Swaps who hears about picks, hovers and drags (the next screen's handlers). */
+  setCallbacks(cb: SceneCallbacks): void {
+    this.cb = cb;
   }
 
   /* ── Extensions ─────────────────────────────────────────────────────── */
