@@ -75,6 +75,7 @@ export class SceneHost {
     scene.setSelection(null);
     scene.setEditing(false);
     scene.setMatches(null);
+    scene.resetForNextScreen();
     scene.detach();
     this.current = null;
     this.clearIdle();

@@ -105,4 +105,41 @@ describe('SceneHost', () => {
     expect(second.onPick).toHaveBeenCalled();
     expect(first.onPick).not.toHaveBeenCalled();
   });
+
+  it('release drops an in-flight gesture, so the next tap is a single finger', async () => {
+    const h = new SceneHost();
+    const a = box();
+    const b = box();
+    const s = await h.acquire(a, cb());
+    const priv = s as unknown as { touchAt: Map<number, unknown>; down: unknown };
+    const canvas = a.querySelector('canvas')!;
+    const touch = (type: string, id: number) =>
+      new PointerEvent(type, { clientX: 10, clientY: 10, button: 0, buttons: 1, bubbles: true, pointerId: id, pointerType: 'touch' } as never);
+    canvas.dispatchEvent(touch('pointerdown', 1));
+    expect(priv.touchAt.size).toBe(1);
+    h.release(a);
+    expect(priv.touchAt.size).toBe(0);
+    expect(priv.down).toBeNull();
+    await h.acquire(b, cb());
+    b.querySelector('canvas')!.dispatchEvent(touch('pointerdown', 2));
+    expect(priv.touchAt.size).toBe(1);
+  });
+
+  it('release restores colour, view and insets and re-homes the camera for the next container', async () => {
+    const h = new SceneHost();
+    const a = box();
+    const b = box();
+    const s = await h.acquire(a, cb());
+    const priv = s as unknown as { colorMode: string; view: string; insets: object; camera: { position: { set(x: number, y: number, z: number): void; x: number } } };
+    s.setColorMode('fill');
+    s.setView('top');
+    s.setInsets({ left: 10, right: 20, top: 30, bottom: 40 });
+    priv.camera.position.set(999, 999, 999);
+    h.release(a);
+    await h.acquire(b, cb());
+    expect(priv.colorMode).toBe('real');
+    expect(priv.view).toBe('3d');
+    expect(priv.insets).toEqual({ left: 0, right: 0, top: 0, bottom: 0 });
+    expect(priv.camera.position.x).not.toBe(999);
+  });
 });

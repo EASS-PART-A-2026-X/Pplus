@@ -305,6 +305,7 @@ export class WarehouseScene {
   private resizeObs: ResizeObserver;
   /** Where the canvas waits while no screen shows the scene. */
   private parked: HTMLElement;
+  private framedFor: HTMLElement | null = null;
   private offTheme: () => void = () => {};
   private reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -405,6 +406,11 @@ export class WarehouseScene {
     this.resizeObs.disconnect();
     this.resizeObs.observe(container);
     this.resize();
+    // A different screen frames the map for its own container; the same one keeps its camera.
+    if (this.framedFor !== container) {
+      this.framedFor = container;
+      this.home(false);
+    }
     if (!this.raf) this.loop();
   }
 
@@ -413,9 +419,35 @@ export class WarehouseScene {
     cancelAnimationFrame(this.raf);
     this.raf = 0;
     this.resizeObs.disconnect();
+    this.cancelGestures();
     this.cb.onHover(null);
     this.host = this.parked;
     this.parked.append(this.renderer.domElement, this.labels.domElement);
+  }
+
+  /** Drops any pointer gesture in flight, so the next screen starts from a clean slate. */
+  private cancelGestures() {
+    if (this.touch) clearTimeout(this.touch.long);
+    this.touch = null;
+    this.touchAt.clear();
+    if (this.claimed) {
+      this.claimed.ext.pointerCancel?.();
+      this.claimed = null;
+      this.controls.enabled = true;
+    }
+    if (this.drag) this.cancelDrag();
+    this.down = null;
+    this.rightDown = null;
+    this.flight = null;
+    this.fling = null;
+  }
+
+  /** Puts everything a screen may have changed back to its defaults, for the next screen. */
+  resetForNextScreen(): void {
+    this.setColorMode('real');
+    this.setView('3d');
+    this.setInsets({ left: 0, right: 0, top: 0, bottom: 0 });
+    this.framedFor = null;
   }
 
   /** Swaps who hears about picks, hovers and drags (the next screen's handlers). */
