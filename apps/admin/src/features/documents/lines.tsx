@@ -8,6 +8,7 @@ import { ItemPicker } from '@/components/item-picker';
 import { IconButton, Input, Select, Skeleton } from '@/components/ui';
 import { Qty } from '@/features/explain';
 import { cx } from '@/lib/cx';
+import { incQty } from './logic';
 import { fmtNum, fmtQty, fmtSigned, num, unitName } from '@/lib/format';
 
 export type Line = {
@@ -50,6 +51,26 @@ export const newLine = (p: Partial<Line> = {}): Line => ({
   vehicle_id: null,
   ...p,
 });
+
+/** Adds one `uom` of an item on a truck: +1 on the same item and truck, else a new line. */
+export function addPlannerLine(ls: Line[], itemId: string, vehicleId: string, uom = 'pallet', key?: string): Line[] {
+  const hit = ls.find((l) => l.item_id === itemId && l.vehicle_id === vehicleId);
+  if (hit) return ls.map((l) => (l === hit ? { ...l, qty: incQty(l.qty || '0') } : l));
+  const fresh = newLine({ ...(key ? { key } : {}), item_id: itemId, uom_code: uom, qty: '1', sign: 1, vehicle_id: vehicleId });
+  return [...ls.filter((l) => l.item_id), fresh];
+}
+
+/** Removes a line. The editor never shows an empty table (`keepBlank`: its last line becomes a blank row); the map may end up with none. */
+export function removePlannerLine(ls: Line[], key: string, keepBlank = true): Line[] {
+  return keepBlank && ls.length <= 1 ? [newLine({ sign: 1 })] : ls.filter((x) => x.key !== key);
+}
+
+export type PlannerLineInput = { item_id: string; qty: string; uom_code: string; vehicle_id: string };
+
+export function replacePlannerLines(next: PlannerLineInput[], keepBlank = true): Line[] {
+  return next.length || !keepBlank ? next.map((n) => newLine({ ...n, sign: 1 })) : [newLine({ sign: 1 })];
+}
+
 
 export const pickerId = (key: string) => `pick-${key}`;
 export const qtyId = (key: string) => `qty-${key}`;

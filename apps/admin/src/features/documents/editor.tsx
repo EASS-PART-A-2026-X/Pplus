@@ -20,10 +20,9 @@ import { useMedia } from '@/lib/use-media';
 import { LastDocCard, PostImpact, PrintSheet, ScanButton, ScanDialog, scanFeedback } from './extras';
 import { LoadPlanner, summarize, type PlannerHandle } from '@/features/shipping/load-planner';
 import { kgText, toSpec } from '@/features/shipping/fleet-parts';
-import { LineRow, newLine, pickerId, PostedRow, qtyId, type Line, type LineEffect, type TruckOption } from './lines';
+import { addPlannerLine, LineRow, newLine, removePlannerLine, replacePlannerLines, type PlannerLineInput, pickerId, PostedRow, qtyId, type Line, type LineEffect, type TruckOption } from './lines';
 import { divQty, incQty, isPositiveQty, ScanDetector } from './logic';
 import { itemByBarcode, StatusChip, useDocDetail } from './shared';
-import { addPlannerLine, removePlannerLine, replacePlannerLines, type PlannerLineInput } from './use-shipment-draft';
 import './documents.css';
 
 /* ═══ Routes ══════════════════════════════════════════════════════════ */

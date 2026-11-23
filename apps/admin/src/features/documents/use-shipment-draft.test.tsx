@@ -40,7 +40,7 @@ const sleep = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, m
 
 async function mount() {
   const hook = renderHook(() => useShipmentDraft('d1'), { wrapper });
-  await waitFor(() => expect(hook.result.current.lines).toHaveLength(1));
+  await waitFor(() => expect(hook.result.current.lines.length).toBeGreaterThan(0));
   return hook;
 }
 
@@ -104,6 +104,24 @@ describe('useShipmentDraft', () => {
       ['i1', '2'],
       ['i2', '2'],
     ]);
+  });
+
+  it('409 re-applies a pending move and a pending remove', async () => {
+    const store = serve(draft(1, [dline('i1', '1'), dline('i2', '2')]));
+    const { result } = await mount();
+    await waitFor(() => expect(result.current.lines).toHaveLength(2));
+    const [k1, k2] = result.current.lines.map((l) => l.key) as [string, string];
+    // Another writer saved first (same lines, newer version).
+    store.doc = draft(5, [dline('i1', '1'), dline('i2', '2')]);
+    act(() => {
+      result.current.move(k1, 'v2');
+      result.current.remove(k2);
+    });
+    await waitFor(() => expect(result.current.status).toBe('saved'), { timeout: 3000 });
+    await sleep(500);
+    expect(store.patches.map((p) => p.version)).toEqual([1, 5]);
+    expect(store.doc.lines.map((l) => [l.item_id, l.vehicle_id])).toEqual([['i1', 'v2']]);
+    expect(result.current.lines.map((l) => [l.item_id, l.vehicle_id])).toEqual([['i1', 'v2']]);
   });
 
   it('second 409 sets conflict and adopts server lines', async () => {

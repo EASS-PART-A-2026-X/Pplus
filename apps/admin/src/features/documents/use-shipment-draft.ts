@@ -3,29 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, unwrap, type Doc, type ItemFull } from '@/api/client';
 import { qk, useAllItems, useInvalidateStock } from '@/api/hooks';
 import { useAutosave, type AutosaveStatus } from '@/lib/forms';
-import { newLine, type Line } from './lines';
+import { addPlannerLine, newLine, removePlannerLine, replacePlannerLines, type Line, type PlannerLineInput } from './lines';
 import { incQty, isPositiveQty } from './logic';
 import { useDocDetail } from './shared';
-
-/* ═══ Line rules shared with the editor's load planner ═══════════════════ */
-
-/** Adds one `uom` of an item on a truck: +1 on the same item and truck, else a new line. */
-export function addPlannerLine(ls: Line[], itemId: string, vehicleId: string, uom = 'pallet', key?: string): Line[] {
-  const hit = ls.find((l) => l.item_id === itemId && l.vehicle_id === vehicleId);
-  if (hit) return ls.map((l) => (l === hit ? { ...l, qty: incQty(l.qty || '0') } : l));
-  const fresh = newLine({ ...(key ? { key } : {}), item_id: itemId, uom_code: uom, qty: '1', sign: 1, vehicle_id: vehicleId });
-  return [...ls.filter((l) => l.item_id), fresh];
-}
-
-export function removePlannerLine(ls: Line[], key: string): Line[] {
-  return ls.length > 1 ? ls.filter((x) => x.key !== key) : [newLine({ sign: 1 })];
-}
-
-export type PlannerLineInput = { item_id: string; qty: string; uom_code: string; vehicle_id: string };
-
-export function replacePlannerLines(next: PlannerLineInput[]): Line[] {
-  return next.length ? next.map((n) => newLine({ ...n, sign: 1 })) : [newLine({ sign: 1 })];
-}
 
 /* ═══ The hook ════════════════════════════════════════════════════════ */
 
@@ -44,7 +24,7 @@ function applyOp(ls: Line[], op: Op): Line[] {
     case 'qty':
       return ls.map((l) => (l.key === op.key ? { ...l, qty: op.qty } : l));
     case 'remove':
-      return ls.filter((l) => l.key !== op.key);
+      return removePlannerLine(ls, op.key, false);
     case 'move':
       return ls.map((l) => (l.key === op.key ? { ...l, vehicle_id: op.vehicleId } : l));
     case 'replace':
@@ -157,7 +137,7 @@ export function useShipmentDraft(documentId: string): ShipmentDraft {
           queryFn: () => unwrap(api.GET('/api/v1/documents/{document_id}', { params: { path: { document_id: documentId } } })) as Promise<Doc>,
         });
         versionRef.current = fresh.version;
-        baseRef.current = fromDoc(fresh, linesRef.current);
+        baseRef.current = fromDoc(fresh, baseRef.current);
         if (retriedRef.current) {
           // Conflicted again right after re-applying: show the server's copy.
           retriedRef.current = false;
@@ -229,7 +209,7 @@ export function useShipmentDraft(documentId: string): ShipmentDraft {
   const setQty = useCallback((key: string, qty: string) => push({ t: 'qty', key, qty }), [push]);
   const remove = useCallback((key: string) => push({ t: 'remove', key }), [push]);
   const move = useCallback((key: string, vehicleId: string) => push({ t: 'move', key, vehicleId }), [push]);
-  const replace = useCallback((next: PlannerLineInput[]) => push({ t: 'replace', lines: next.map((n) => newLine({ ...n, sign: 1 })) }), [push]);
+  const replace = useCallback((next: PlannerLineInput[]) => push({ t: 'replace', lines: replacePlannerLines(next, false) }), [push]);
 
   const post = useCallback(async () => {
     if (!(await auto.flush())) throw new Error('save failed');
