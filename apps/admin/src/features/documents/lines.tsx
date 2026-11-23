@@ -19,7 +19,12 @@ export type Line = {
   /** Expected quantity in the line's unit (receipts, EDT-3). */
   expected: string;
   note: string;
+  /** The truck a shipment line travels on (backlog F2); null elsewhere or not yet planned. */
+  vehicle_id: string | null;
 };
+
+/** A truck as the lines table lists it. */
+export type TruckOption = { id: string; name: string; plate: string };
 
 /** What a line does to its item's balance; reported up for the summary panel and the post dialog. */
 export type LineEffect = {
@@ -42,6 +47,7 @@ export const newLine = (p: Partial<Line> = {}): Line => ({
   sign: 1,
   expected: '',
   note: '',
+  vehicle_id: null,
   ...p,
 });
 
@@ -62,6 +68,8 @@ export function LineRow({
   onRemove,
   onEffect,
   onQtyEnter,
+  trucks,
+  defaultUom,
 }: {
   n: number;
   kind: DocKind;
@@ -74,6 +82,10 @@ export function LineRow({
   onRemove?: () => void;
   onEffect: (e: LineEffect) => void;
   onQtyEnter: () => void;
+  /** Shipments: the trucks this line may travel on (a column appears when there are any). */
+  trucks?: TruckOption[];
+  /** The unit a newly picked item starts in (shipments: `pallet`); missing units fall back to display. */
+  defaultUom?: string;
 }) {
   const { data: item } = useItem(line.item_id ?? undefined);
   const units = item?.units ?? [];
@@ -122,7 +134,7 @@ export function LineRow({
           id={pickerId(line.key)}
           value={line.item_id}
           exclude={exclude}
-          onChange={(it) => onChange({ item_id: it.id, uom_code: it.display_uom_code })}
+          onChange={(it) => onChange({ item_id: it.id, uom_code: defaultUom ?? it.display_uom_code })}
         />
         {negative && (
           <p className="mt-1 text-[12.5px] text-danger" role="alert">
@@ -198,6 +210,18 @@ export function LineRow({
           />
         </td>
       )}
+      {trucks && trucks.length > 0 && (
+        <td data-label="משאית">
+          <Select aria-label={`משאית בשורה ${n}`} value={line.vehicle_id ?? ''} onChange={(e) => onChange({ vehicle_id: e.target.value || null })} disabled={!line.item_id}>
+            <option value="">לא שובץ</option>
+            {trucks.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name} · {t.plate}
+              </option>
+            ))}
+          </Select>
+        </td>
+      )}
       <td data-label="במלאי כעת" className="num">
         {item ? <Qty item={item} figure="on_hand" /> : <span className="text-ink-3">—</span>}
       </td>
@@ -217,7 +241,7 @@ export function LineRow({
 
 /* ── A posted line (read-only): the item links to its page (EDT-7) ── */
 
-export function PostedRow({ n, kind, line }: { n: number; kind: DocKind; line: DocLine }) {
+export function PostedRow({ n, kind, line, trucks }: { n: number; kind: DocKind; line: DocLine; trucks?: TruckOption[] }) {
   const { data: item } = useItem(line.item_id);
   return (
     <tr>
@@ -239,6 +263,7 @@ export function PostedRow({ n, kind, line }: { n: number; kind: DocKind; line: D
         <span dir="ltr">{fmtNum(line.qty.replace(/^-/, ''))}</span>
       </td>
       <td data-label="יחידה">{unitName(line.uom_code, num(line.qty))}</td>
+      {trucks && trucks.length > 0 && <td data-label="משאית">{trucks.find((t) => t.id === line.vehicle_id)?.name ?? '—'}</td>}
       <td
         data-label="ביחידת בסיס"
         className="num text-ink-2"

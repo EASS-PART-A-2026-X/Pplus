@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { api, ApiError, unwrap, type Doc, type DocKind, type Item, type ItemFull } from '@/api/client';
-import { qk, useAllItems, useCustomers, useInvalidateStock, useLookups, useReasons, useShape, useSuppliers } from '@/api/hooks';
+import { qk, useAllItems, useCustomers, useInvalidateStock, useLookups, useReasons, useShape, useSuppliers, useVehicles } from '@/api/hooks';
 import { AutosaveStatusText, UnsavedChangesDialog } from '@/components/form-status';
 import { ConfirmDialog } from '@/components/overlay';
 import { Button, ErrorState, Field, Input, PageHeader, Select, Skeleton, type OverflowItem } from '@/components/ui';
@@ -18,7 +18,9 @@ import { fmtDate, fmtDateTime, fmtWhen, linesText, movesText, toDateInput, unitN
 import { DOC_KIND } from '@/lib/labels';
 import { useMedia } from '@/lib/use-media';
 import { LastDocCard, PostImpact, PrintSheet, ScanButton, ScanDialog, scanFeedback } from './extras';
-import { LineRow, newLine, pickerId, PostedRow, qtyId, type Line, type LineEffect } from './lines';
+import { LoadPlanner, summarize, type PlannerHandle } from '@/features/shipping/load-planner';
+import { kgText, toSpec } from '@/features/shipping/fleet-parts';
+import { LineRow, newLine, pickerId, PostedRow, qtyId, type Line, type LineEffect, type TruckOption } from './lines';
 import { divQty, incQty, isPositiveQty, ScanDetector } from './logic';
 import { itemByBarcode, StatusChip, useDocDetail } from './shared';
 import './documents.css';
@@ -68,7 +70,7 @@ export function NewDocumentPage({ kind }: { kind: DocKind }) {
       const active = new Set((allItems.data ?? []).filter((i) => i.is_active).map((i) => i.id));
       const lines = d.lines
         .filter((l) => !allItems.data || active.has(l.item_id))
-        .map((l) => newLine({ item_id: l.item_id, qty: l.qty.replace(/^-/, ''), uom_code: l.uom_code, sign: l.qty.startsWith('-') ? -1 : 1 }));
+        .map((l) => newLine({ item_id: l.item_id, qty: l.qty.replace(/^-/, ''), uom_code: l.uom_code, sign: l.qty.startsWith('-') ? -1 : 1, vehicle_id: l.vehicle_id ?? null }));
       return {
         head: { ...emptyHead(), partner: d.supplier_id ?? d.customer_id ?? '', reason: d.reason_code ?? '' },
         lines: lines.length ? lines : [newLine({ sign })],
@@ -111,7 +113,7 @@ type Payload = {
   external_ref: string;
   notes: string;
   date: string | null;
-  lines: { item_id: string; qty: string; uom_code: string; note: string | null; expected: string | null }[];
+  lines: { item_id: string; qty: string; uom_code: string; note: string | null; expected: string | null; vehicle_id: string | null }[];
 };
 
 const EMPTY_PAYLOAD: Payload = { partner: '\u0000', reason: '', external_ref: '', notes: '', date: null, lines: [] };
@@ -133,6 +135,7 @@ function payloadOf(kind: DocKind, head: Head, lines: Line[], baseDate: string): 
           uom_code: l.uom_code,
           note: l.note.trim() || null,
           expected: kind === 'receipt' && isPositiveQty(l.expected) ? incQty(l.expected, '0') : null,
+          vehicle_id: kind === 'shipment' ? l.vehicle_id : null,
         };
       }),
   };
@@ -158,6 +161,7 @@ function linesFromDoc(doc: Doc, units: (itemId: string) => ItemFull['units'] | u
       uom_code: l.uom_code,
       expected: l.expected_qty_base && factor ? divQty(l.expected_qty_base, String(factor)) : '',
       note: l.note ?? '',
+      vehicle_id: l.vehicle_id ?? null,
     });
   });
 }
@@ -220,6 +224,15 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
 
   const [head, setHead] = useState<Head>(seed.head);
   const [lines, setLines] = useState<Line[]>(seed.lines);
+
+  /* ── trucks (shipments, backlog F2): which fleet trucks carry this shipment ── */
+  const isShipment = kind === 'shipment';
+  const vehicles = useVehicles().data;
+  const plannerRef = useRef<PlannerHandle>(null);
+  const [planTrucks, setPlanTrucks] = useState<string[]>(() => [...new Set(seed.lines.map((l) => l.vehicle_id).filter((v): v is string => Boolean(v)))]);
+  const [activeTruck, setActiveTruck] = useState<string | null>(() => seed.lines.find((l) => l.vehicle_id)?.vehicle_id ?? null);
+  const activeTruckRef = useRef(activeTruck);
+  activeTruckRef.current = activeTruck;
   const [baseDate, setBaseDate] = useState(seed.head.date);
   const [showExpected, setShowExpected] = useState(kind === 'receipt' && seed.lines.some((l) => l.expected));
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -231,6 +244,47 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
   const [leaveTo, setLeaveTo] = useState<string | null>(null);
   const linesRef = useRef(lines);
   linesRef.current = lines;
+
+  // Every truck a line names is in the plan; with no truck yet, the fleet's first active one.
+  useEffect(() => {
+    if (!isShipment) return;
+    const named = [...new Set(lines.map((l) => l.vehicle_id).filter((v): v is string => Boolean(v)))];
+    const missing = named.filter((v) => !planTrucks.includes(v));
+    if (missing.length) setPlanTrucks((t) => [...t, ...missing]);
+    else if (!planTrucks.length && editable && vehicles) {
+      const first = vehicles.find((v) => v.is_active);
+      if (first) setPlanTrucks([first.id]);
+    }
+  }, [isShipment, lines, planTrucks, vehicles, editable]);
+  useEffect(() => {
+    if (isShipment && (!activeTruck || !planTrucks.includes(activeTruck)) && planTrucks[0]) setActiveTruck(planTrucks[0]);
+  }, [isShipment, activeTruck, planTrucks]);
+  // One truck in the plan: every line travels on it (the user's rule, and the server's default).
+  useEffect(() => {
+    if (!isShipment || !editable || planTrucks.length !== 1) return;
+    const only = planTrucks[0]!;
+    if (lines.some((l) => l.item_id && !l.vehicle_id)) setLines((ls) => ls.map((l) => (l.item_id && !l.vehicle_id ? { ...l, vehicle_id: only } : l)));
+  }, [isShipment, editable, planTrucks, lines]);
+  const truckOptions: TruckOption[] = useMemo(
+    () => (isShipment ? planTrucks.map((id) => vehicles?.find((v) => v.id === id)).filter((v): v is NonNullable<typeof v> => Boolean(v)).map((v) => ({ id: v.id, name: v.name, plate: v.plate })) : []),
+    [isShipment, planTrucks, vehicles],
+  );
+  const lineItemIds = useMemo(() => (isShipment ? [...new Set(lines.map((l) => l.item_id).filter((x): x is string => Boolean(x)))] : []), [isShipment, lines]);
+  const lineItems = useQueries({
+    queries: lineItemIds.map((id) => ({
+      queryKey: qk.item(id),
+      queryFn: () => unwrap(api.GET('/api/v1/items/{item_id}', { params: { path: { item_id: id } } })) as Promise<ItemFull>,
+    })),
+  });
+  const unitsKey = lineItems.map((q) => q.dataUpdatedAt).join(',');
+  const truckLoads = useMemo(() => {
+    if (!isShipment || !vehicles) return [];
+    const units = new Map<string, ItemFull>();
+    for (const q of lineItems) if (q.data) units.set(q.data.id, q.data);
+    return summarize(vehicles.map(toSpec), planTrucks, lines, units);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isShipment, vehicles, planTrucks, lines, unitsKey]);
+  const overloaded = truckLoads.filter((t) => t.overKg || t.overSpots);
   const mountSig = useRef(JSON.stringify([seed.head, seed.lines.map(({ key: _k, ...l }) => l)]));
   const localSig = JSON.stringify([head, lines.map(({ key: _k, ...l }) => l)]);
 
@@ -325,6 +379,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
       uom_code: l.uom_code,
       note: l.note,
       ...(kind === 'receipt' && l.expected ? { expected_qty: l.expected } : {}),
+      ...(kind === 'shipment' && l.vehicle_id ? { vehicle_id: l.vehicle_id } : {}),
     }));
     const occurred_at = p.date
       ? p.date === toDateInput(new Date())
@@ -409,6 +464,10 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
     });
     if (forPost && !allowNegative && negatives.length) e.lines = 'יש שורות שיגרמו ליתרה שלילית. תקן את הכמות או רשום קודם קבלה.';
     if (forPost && bigDeltas.length && !ackDelta) e.ack = 'סמן שבדקת את ההפרש מההזמנה';
+    if (forPost && overloaded.length)
+      e.trucks = overloaded
+        .map((t) => (t.overKg ? `${t.vehicle.name} מעל המשקל המותר ב-${kgText(t.weightKg - t.vehicle.payloadKg)}` : `ב${t.vehicle.name} אין מקום ל-${t.pallets - t.spots} משטחים`))
+        .join('. ');
     setErrors(e);
     if (e.notes && phone) setMoreOpen(true);
     if (Object.keys(e).length) toast.error(Object.values(e)[0]);
@@ -455,6 +514,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
     },
     onSuccess: async (d) => {
       setConfirm(null);
+      if (isShipment) await plannerRef.current?.driveOff();
       versionRef.current = d.version;
       qc.setQueryData(qk.doc(d.id), d);
       await invalidateStock();
@@ -523,7 +583,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
   const defaultSign: 1 | -1 = kind === 'adjustment' ? -1 : 1;
   const changeLine = useCallback((key: string, p: Partial<Line>) => setLines((ls) => ls.map((x) => (x.key === key ? { ...x, ...p } : x))), []);
   const addLine = () => {
-    const l = newLine({ sign: defaultSign });
+    const l = newLine({ sign: defaultSign, vehicle_id: isShipment ? activeTruck : null });
     pendingFocus.current = pickerId(l.key);
     setLines((ls) => [...ls, l]);
   };
@@ -571,7 +631,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
         unit = it.display_uom_code;
         next = ls.map((l) => (l === empty ? { ...l, item_id: it.id, uom_code: it.display_uom_code, qty } : l));
       } else {
-        const l = newLine({ item_id: it.id, uom_code: it.display_uom_code, qty: '1', sign: defaultSign });
+        const l = newLine({ item_id: it.id, uom_code: it.display_uom_code, qty: '1', sign: defaultSign, vehicle_id: kind === 'shipment' ? activeTruckRef.current : null });
         key = l.key;
         qty = '1';
         unit = it.display_uom_code;
@@ -589,7 +649,23 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
       toast.success(`נסרק: ${text}`, { id: 'scan' });
       return text;
     },
-    [defaultSign],
+    [defaultSign, kind],
+  );
+
+  /* ── the load planner's actions (shipments) ── */
+  const plannerAdd = useCallback((itemId: string, vehicleId: string) => {
+    setLines((ls) => {
+      const hit = ls.find((l) => l.item_id === itemId && l.vehicle_id === vehicleId);
+      if (hit) return ls.map((l) => (l === hit ? { ...l, qty: incQty(l.qty || '0') } : l));
+      const fresh = newLine({ item_id: itemId, uom_code: 'pallet', qty: '1', sign: 1, vehicle_id: vehicleId });
+      const kept = ls.filter((l) => l.item_id);
+      return [...kept, fresh];
+    });
+  }, []);
+  const plannerRemove = useCallback((key: string) => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== key) : [newLine({ sign: 1 })])), []);
+  const plannerReplace = useCallback(
+    (next: { item_id: string; qty: string; uom_code: string; vehicle_id: string }[]) => setLines(next.length ? next.map((n) => newLine({ ...n, sign: 1 })) : [newLine({ sign: 1 })]),
+    [],
   );
 
   const restoreField = useCallback((el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
@@ -876,6 +952,23 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
             <LastDocCard kind={kind} partnerId={head.partner} partnerName={partnerName} onCopy={copyFrom} />
           )}
 
+          {isShipment && (
+            <LoadPlanner
+              ref={plannerRef}
+              lines={lines}
+              editable={editable}
+              trucks={planTrucks}
+              active={activeTruck}
+              onTrucks={setPlanTrucks}
+              onActive={setActiveTruck}
+              onAdd={plannerAdd}
+              onQty={(key, qty) => changeLine(key, { qty })}
+              onRemove={plannerRemove}
+              onMove={(key, vehicleId) => changeLine(key, { vehicle_id: vehicleId })}
+              onReplaceLines={plannerReplace}
+            />
+          )}
+
           <section aria-labelledby="lines-h">
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
               <h2 id="lines-h" className="text-title-s font-semibold">
@@ -888,6 +981,12 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
               )}
             </div>
             {editable && <ScanButton onClick={() => setScanOpen(true)} />}
+            {errors.trucks && (
+              <p role="alert" className="mb-3 flex items-center gap-2 rounded-s bg-danger-tint px-3 py-2 text-[14px] text-danger">
+                <TriangleAlert className="size-4 shrink-0" />
+                {errors.trucks}
+              </p>
+            )}
             {errors.lines && (
               <p role="alert" className="mb-3 flex items-center gap-2 rounded-s bg-danger-tint px-3 py-2 text-[14px] text-danger">
                 <TriangleAlert className="size-4 shrink-0" />
@@ -911,6 +1010,11 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
                     <th scope="col" className="w-36">
                       יחידה
                     </th>
+                    {truckOptions.length > 0 && (
+                      <th scope="col" className="w-44">
+                        משאית
+                      </th>
+                    )}
                     {editable && showExpected && (
                       <th scope="col" className="num w-28" title="הכמות בתעודה או בהזמנה, להשוואה">
                         צפוי
@@ -936,7 +1040,9 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
                           kind={kind}
                           line={l}
                           errors={errors}
-                          exclude={lines.map((x) => x.item_id ?? '')}
+                          exclude={lines.filter((x) => x.key !== l.key && (!isShipment || x.vehicle_id === l.vehicle_id)).map((x) => x.item_id ?? '')}
+                          trucks={truckOptions}
+                          defaultUom={isShipment ? 'pallet' : undefined}
                           showExpected={showExpected}
                           flash={flashKey === l.key}
                           onChange={(p) => changeLine(l.key, p)}
@@ -949,7 +1055,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
                           onQtyEnter={() => onQtyEnter(l.key)}
                         />
                       ))
-                    : cur.lines.map((l, i) => <PostedRow key={l.id} n={i + 1} kind={kind} line={l} />)}
+                    : cur.lines.map((l, i) => <PostedRow key={l.id} n={i + 1} kind={kind} line={l} trucks={truckOptions} />)}
                 </tbody>
               </table>
             </div>
@@ -997,6 +1103,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
             [kind === 'adjustment' ? 'נבחרה סיבה' : kind === 'receipt' ? 'נבחר ספק' : 'נבחר לקוח', kind === 'adjustment' ? !!head.reason : !!head.partner],
             ['לכל שורה מוצר וכמות', effective.length > 0 && effective.every((l) => isPositiveQty(l.qty))],
             ['אין יתרה שלילית', allowNegative || negatives.length === 0],
+            ...(isShipment && truckLoads.length ? ([['המשאיות בתוך המשקל והמקום', overloaded.length === 0]] as [string, boolean][]) : []),
             ...(bigDeltas.length ? ([['ההפרש מהצפוי אושר', ackDelta]] as [string, boolean][]) : []),
           ]}
         />
@@ -1028,8 +1135,8 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
                 <Button
                   variant="primary"
                   onClick={requestPost}
-                  disabled={busy || (!allowNegative && negatives.length > 0)}
-                  title={!allowNegative && negatives.length ? 'יש שורות שיגרמו ליתרה שלילית' : 'Ctrl+Enter'}
+                  disabled={busy || (!allowNegative && negatives.length > 0) || overloaded.length > 0}
+                  title={overloaded.length ? 'יש משאית מעל המשקל או המקום המותר' : !allowNegative && negatives.length ? 'יש שורות שיגרמו ליתרה שלילית' : 'Ctrl+Enter'}
                 >
                   {meta.post}
                 </Button>

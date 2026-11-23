@@ -960,6 +960,58 @@ export interface paths {
         patch: operations["patch_uom_api_v1_uoms__code__patch"];
         trace?: never;
     };
+    "/api/v1/vehicles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List vehicles
+         * @description Cursor-paginated vehicles; filter by active flag. `pallet_spots` is the number of 1.2 x 0.8 m pallets that fit on the cargo floor (one layer).
+         */
+        get: operations["list_vehicles_api_v1_vehicles_get"];
+        put?: never;
+        /**
+         * Add a vehicle
+         * @description Adds a truck to the fleet: plate (`12-345-67` or `123-45-678`, unique), legal payload in kg and the inside size of the cargo box in metres. Requires `Idempotency-Key`.
+         */
+        post: operations["create_vehicle_api_v1_vehicles_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/vehicles/{vehicle_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a vehicle
+         * @description One vehicle by id.
+         */
+        get: operations["get_vehicle_api_v1_vehicles__vehicle_id__get"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete a vehicle
+         * @description Deletes a vehicle that no shipment line names (`409 vehicle.in_use`).
+         */
+        delete: operations["delete_vehicle_api_v1_vehicles__vehicle_id__delete"];
+        options?: never;
+        head?: never;
+        /**
+         * Update a vehicle
+         * @description Partial update; `is_active: false` retires a vehicle that shipments already name.
+         */
+        patch: operations["patch_vehicle_api_v1_vehicles__vehicle_id__patch"];
+        trace?: never;
+    };
     "/api/v1/warehouses": {
         parameters: {
             query?: never;
@@ -2185,7 +2237,9 @@ export interface components {
          * LineIn
          * @description A receipt/shipment line; `qty` in `uom_code` (> 0). A receipt line may name its
          *     putaway slot (`location_to_id`), a shipment line its pick slot (`location_from_id`);
-         *     without one the default location is used (backlog W4).
+         *     without one the default location is used (backlog W4). A shipment line may name the
+         *     truck that carries it (`vehicle_id`, backlog F2); when the fleet has exactly one active
+         *     vehicle, a shipment line without one gets it.
          */
         LineIn: {
             /** Expected Qty */
@@ -2205,6 +2259,8 @@ export interface components {
             qty: number | string;
             /** Uom Code */
             uom_code: string;
+            /** Vehicle Id */
+            vehicle_id?: string | null;
             /** Weight Kg */
             weight_kg?: number | string | null;
         };
@@ -2240,6 +2296,8 @@ export interface components {
             uom_code: string;
             /** Uom Factor Snapshot */
             uom_factor_snapshot: string | null;
+            /** Vehicle Id */
+            vehicle_id: string | null;
             /** Weight Kg */
             weight_kg: string | null;
         };
@@ -2417,6 +2475,13 @@ export interface components {
             /** Next Cursor */
             next_cursor?: string | null;
         };
+        /** Page[VehicleOut] */
+        Page_VehicleOut_: {
+            /** Items */
+            items: components["schemas"]["VehicleOut"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+        };
         /** Page[WarehouseOut] */
         Page_WarehouseOut_: {
             /** Items */
@@ -2447,6 +2512,8 @@ export interface components {
             qty: number | string;
             /** Uom Code */
             uom_code: string;
+            /** Vehicle Id */
+            vehicle_id?: string | null;
             /** Weight Kg */
             weight_kg?: number | string | null;
         };
@@ -2842,7 +2909,8 @@ export interface components {
          *         {
          *           "item_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
          *           "qty": "20",
-         *           "uom_code": "carton"
+         *           "uom_code": "carton",
+         *           "vehicle_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70"
          *         }
          *       ],
          *       "notes": "משלוח לעיריית חולון",
@@ -3307,6 +3375,115 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * VehicleIn
+         * @example {
+         *       "cargo_height_m": "2.24",
+         *       "cargo_length_m": "4.80",
+         *       "cargo_width_m": "2.36",
+         *       "driver_name": "דני אברהם",
+         *       "kind": "medium",
+         *       "name": "משאית 2",
+         *       "payload_kg": "3000",
+         *       "plate": "23-456-78"
+         *     }
+         */
+        VehicleIn: {
+            /** Cargo Height M */
+            cargo_height_m: number | string;
+            /** Cargo Length M */
+            cargo_length_m: number | string;
+            /** Cargo Width M */
+            cargo_width_m: number | string;
+            /** Driver Name */
+            driver_name?: string | null;
+            /**
+             * Is Active
+             * @default true
+             */
+            is_active: boolean;
+            kind: components["schemas"]["VehicleKind"];
+            /** Name */
+            name: string;
+            /** Payload Kg */
+            payload_kg: number | string;
+            /** Plate */
+            plate: string;
+        };
+        /**
+         * VehicleKind
+         * @enum {string}
+         */
+        VehicleKind: "light" | "medium" | "heavy";
+        /** VehicleOut */
+        VehicleOut: {
+            /** Cargo Height M */
+            cargo_height_m: string;
+            /** Cargo Length M */
+            cargo_length_m: string;
+            /** Cargo Width M */
+            cargo_width_m: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Driver Name */
+            driver_name: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            kind: components["schemas"]["VehicleKind"];
+            /** Name */
+            name: string;
+            /**
+             * Pallet Spots
+             * @description Floor positions for 1.2 x 0.8 m pallets, one layer (backlog F4).
+             */
+            readonly pallet_spots: number;
+            /** Payload Kg */
+            payload_kg: string;
+            /** Plate */
+            plate: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * VehiclePatch
+         * @description Partial update; only `driver_name` may be set to null.
+         * @example {
+         *       "payload_kg": "2800"
+         *     }
+         * @example {
+         *       "is_active": false
+         *     }
+         */
+        VehiclePatch: {
+            /** Cargo Height M */
+            cargo_height_m?: number | string | null;
+            /** Cargo Length M */
+            cargo_length_m?: number | string | null;
+            /** Cargo Width M */
+            cargo_width_m?: number | string | null;
+            /** Driver Name */
+            driver_name?: string | null;
+            /** Is Active */
+            is_active?: boolean | null;
+            kind?: components["schemas"]["VehicleKind"] | null;
+            /** Name */
+            name?: string | null;
+            /** Payload Kg */
+            payload_kg?: number | string | null;
+            /** Plate */
+            plate?: string | null;
         };
         /**
          * VersionIn
@@ -6641,6 +6818,245 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UomOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    list_vehicles_api_v1_vehicles_get: {
+        parameters: {
+            query?: {
+                is_active?: boolean | null;
+                cursor?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_VehicleOut_"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    create_vehicle_api_v1_vehicles_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehicleIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    get_vehicle_api_v1_vehicles__vehicle_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    delete_vehicle_api_v1_vehicles__vehicle_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    patch_vehicle_api_v1_vehicles__vehicle_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VehiclePatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VehicleOut"];
                 };
             };
             /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */

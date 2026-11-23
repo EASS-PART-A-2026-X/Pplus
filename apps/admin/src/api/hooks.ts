@@ -22,6 +22,7 @@ import {
   type Shape,
   type Supplier,
   type Uom,
+  type Vehicle,
 } from './client';
 
 type Page<T> = { items: T[]; next_cursor?: string | null };
@@ -51,6 +52,7 @@ export const qk = {
   moves: ['moves'] as const,
   customers: ['customers'] as const,
   suppliers: ['suppliers'] as const,
+  vehicles: ['vehicles'] as const,
 };
 
 /* ── tenant & reference data ─────────────────────────────────────────── */
@@ -101,6 +103,16 @@ export const useSuppliers = () =>
     queryKey: qk.suppliers,
     queryFn: () =>
       all<Supplier>((cursor) => unwrap(api.GET('/api/v1/suppliers', { params: { query: { cursor, limit: 200 } } }))),
+  });
+
+/** The fleet (backlog F1): every vehicle, active first, then in the order they were added. */
+export const useVehicles = () =>
+  useQuery({
+    queryKey: qk.vehicles,
+    queryFn: async () => {
+      const list = await all<Vehicle>((cursor) => unwrap(api.GET('/api/v1/vehicles', { params: { query: { cursor, limit: 200 } } })));
+      return list.sort((a, b) => Number(b.is_active) - Number(a.is_active) || a.created_at.localeCompare(b.created_at));
+    },
   });
 
 /** Lookup maps for rendering ids as names. */
