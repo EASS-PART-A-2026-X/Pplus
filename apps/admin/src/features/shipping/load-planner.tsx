@@ -1,8 +1,7 @@
-import { useQueries } from '@tanstack/react-query';
-import { Box, Eye, Maximize2, Minus, MoveHorizontal, Plus, Search, Settings2, Split, Trash2, TriangleAlert, Warehouse } from 'lucide-react';
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { api, unwrap, type Item, type ItemFull } from '@/api/client';
-import { qk, useAllItems, useVehicles } from '@/api/hooks';
+import { Box, Eye, Maximize2, Minus, MoveHorizontal, Plus, Settings2, Split, TriangleAlert, Warehouse } from 'lucide-react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from 'react';
+import type { Item, ItemFull } from '@/api/client';
+import { useAllItems, useVehicles } from '@/api/hooks';
 import { shortName } from '@/features/explain';
 import { ProductThumb } from '@/features/product-icon';
 import { cx } from '@/lib/cx';
@@ -12,49 +11,16 @@ import { useTheme } from '@/lib/theme';
 import type { Line } from '@/features/documents/lines';
 import { FleetDrawer } from './fleet-drawer';
 import { kgText, Meter, Plate, spotsOf, toSpec, TruckGlyph } from './fleet-parts';
-import { autoSplit, loadOf, loadState, palletSlots, palletsFor, type VehicleSpec } from './load';
+import { palletSlots } from './load';
+import { PalletDetails } from './pallet-details';
+import { ShelfSearch, useProductShelf } from './product-shelf';
+import { palletFactor, qtyBaseOf, splitLines, summarize, useLineUnits } from './truck-summary';
+import { DragGhost, useDragToTruck } from './use-drag-to-truck';
 import { useYardLayout } from './use-layout';
 import './shipping.css';
 import type { YardHit, YardScene, YardTruck, YardView } from './yard-scene';
 
-/* ── derived numbers per truck ─────────────────────────────────────────── */
-
-type Units = Map<string, ItemFull>;
-const factorOf = (it: ItemFull | undefined, code: string) => num(it?.units.find((u) => u.uom_code === code)?.factor_to_base ?? 0);
-const palletFactor = (it: ItemFull | undefined) => factorOf(it, 'pallet') || null;
-const netWeight = (it: Item | ItemFull | undefined) => {
-  const w = (it?.spec as { net_weight_g?: string | number | null } | undefined)?.net_weight_g;
-  return w == null || w === '' ? null : num(w);
-};
-const qtyBaseOf = (l: Line, units: Units) => num(l.qty) * factorOf(units.get(l.item_id ?? ''), l.uom_code);
-
-export interface TruckSummary {
-  vehicle: VehicleSpec;
-  lines: Line[];
-  weightKg: number;
-  pallets: number;
-  spots: number;
-  unknownWeight: string[];
-  overKg: boolean;
-  overSpots: boolean;
-}
-
-export function summarize(vehicles: VehicleSpec[], ids: string[], lines: Line[], units: Units): TruckSummary[] {
-  return ids
-    .map((id) => vehicles.find((v) => v.id === id))
-    .filter((v): v is VehicleSpec => Boolean(v))
-    .map((v) => {
-      const mine = lines.filter((l) => l.item_id && l.vehicle_id === v.id && num(l.qty) > 0);
-      const load = loadOf(
-        mine.map((l) => {
-          const it = units.get(l.item_id!);
-          return { itemId: l.item_id!, qtyBase: qtyBaseOf(l, units), netWeightG: netWeight(it), palletFactor: palletFactor(it) };
-        }),
-      );
-      const spots = spotsOf(v);
-      return { vehicle: v, lines: mine, ...load, spots, overKg: loadState(load.weightKg, v.payloadKg) === 'over', overSpots: load.pallets > spots };
-    });
-}
+export { summarize, palletHint, type TruckSummary } from './truck-summary';
 
 /* ── the planner ───────────────────────────────────────────────────────── */
 
@@ -100,15 +66,7 @@ export const LoadPlanner = forwardRef<PlannerHandle, Props>(function LoadPlanner
   const yard = useYardLayout();
   const { theme } = useTheme();
 
-  // Full items (unit trees) for every item on a line: pallet factors and base quantities.
-  const ids = useMemo(() => [...new Set(lines.map((l) => l.item_id).filter((x): x is string => Boolean(x)))], [lines]);
-  const full = useQueries({
-    queries: ids.map((id) => ({
-      queryKey: qk.item(id),
-      queryFn: () => unwrap(api.GET('/api/v1/items/{item_id}', { params: { path: { item_id: id } } })) as Promise<ItemFull>,
-    })),
-  });
-  const units: Units = useMemo(() => new Map(full.filter((q) => q.data).map((q) => [q.data!.id, q.data!] as const)), [full]);
+  const units = useLineUnits(lines);
   const trucksSum = useMemo(() => summarize(vehicles, trucks, lines, units), [vehicles, trucks, lines, units]);
   const activeIdx = Math.max(0, trucksSum.findIndex((t) => t.vehicle.id === active));
   const cur = trucksSum[activeIdx];
@@ -247,13 +205,7 @@ export const LoadPlanner = forwardRef<PlannerHandle, Props>(function LoadPlanner
     if (active === id && target) onActive(target);
   };
 
-  /* ── drag a product onto a truck (pointer events: mouse, pen, and touch after a short hold) ── */
-  const [drag, setDrag] = useState<null | { itemId: string; over: number | null }>(null);
-  const ghostRef = useRef<HTMLDivElement>(null);
-  const lastPos = useRef({ x: 0, y: 0 });
-  const dragRef = useRef<{ itemId: string; x: number; y: number; on: boolean; over: number | null; timer: number | null; pointer: number; touch: boolean } | null>(null);
-  const suppressClick = useRef(false);
-
+  /* ── drag a product onto a truck ── */
   const nextSpot = (ti: number, itemId: string): number | null => {
     const t = trucksSum[ti];
     if (!t) return null;
@@ -263,100 +215,24 @@ export const LoadPlanner = forwardRef<PlannerHandle, Props>(function LoadPlanner
     if (!pf && t.lines.some((l) => l.item_id === itemId)) return null;
     return used < t.spots ? used : null;
   };
-
-  const dropTarget = (x: number, y: number): number | null => {
-    const s = sceneRef.current;
-    const r = stageRef.current?.getBoundingClientRect();
-    if (!s || !r || x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
-    const hit = s.pick(x, y);
-    return hit && hit.truck >= 0 ? hit.truck : trucksSum.length ? activeIdx : null;
-  };
-
-  const startDrag = (itemId: string, e: React.PointerEvent) => {
-    if (!editable || !trucksSum.length || e.button !== 0) return;
-    const touch = e.pointerType === 'touch';
-    const d = { itemId, x: e.clientX, y: e.clientY, on: false, over: null as number | null, timer: null as number | null, pointer: e.pointerId, touch };
-    dragRef.current = d;
-    if (touch) {
-      // Hold to lift (the strip still scrolls sideways under a quick swipe).
-      d.timer = window.setTimeout(() => {
-        if (dragRef.current === d) lift(d, e.currentTarget as HTMLElement);
-      }, 260);
-    }
-  };
-  const lift = (d: NonNullable<typeof dragRef.current>, el?: HTMLElement) => {
-    d.on = true;
-    try {
-      el?.setPointerCapture(d.pointer);
-    } catch {
-      /* the element may be gone */
-    }
-    navigator.vibrate?.(8);
-    setPop(null);
-    setDrag({ itemId: d.itemId, over: null });
-    document.body.classList.add('cursor-grabbing', 'select-none');
-    moveGhost(d.x, d.y);
-  };
-  const moveGhost = (x: number, y: number) => {
-    lastPos.current = { x, y };
-    const g = ghostRef.current;
-    if (g) g.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -60%) rotate(-3deg)`;
-  };
-  useLayoutEffect(() => {
-    if (drag) moveGhost(lastPos.current.x, lastPos.current.y);
-  }, [drag]);
-  useEffect(() => {
-    const move = (e: PointerEvent) => {
-      const d = dragRef.current;
-      if (!d) return;
-      if (!d.on) {
-        const far = Math.hypot(e.clientX - d.x, e.clientY - d.y) > 6;
-        if (d.touch) {
-          if (far && d.timer) {
-            clearTimeout(d.timer);
-            dragRef.current = null;
-          }
-          return;
-        }
-        if (!far) return;
-        lift(d);
-      }
-      e.preventDefault();
-      moveGhost(e.clientX, e.clientY);
-      const over = dropTarget(e.clientX, e.clientY);
-      if (over !== d.over) {
-        d.over = over;
-        setDrag({ itemId: d.itemId, over });
-        sceneRef.current?.showGhost(over, over == null ? null : nextSpot(over, d.itemId));
-      }
-    };
-    const up = () => {
-      const d = dragRef.current;
-      dragRef.current = null;
-      if (!d) return;
-      if (d.timer) clearTimeout(d.timer);
-      if (!d.on) return;
-      suppressClick.current = true;
-      setTimeout(() => (suppressClick.current = false), 0);
-      document.body.classList.remove('cursor-grabbing', 'select-none');
-      sceneRef.current?.showGhost(null);
-      setDrag(null);
-      const t = d.over != null ? trucksSum[d.over] : undefined;
-      if (t) {
-        if (t.vehicle.id !== active) onActive(t.vehicle.id);
-        onAdd(d.itemId, t.vehicle.id);
-        navigator.vibrate?.(12);
-        window.setTimeout(() => setPop({ truck: d.over!, itemId: d.itemId }), 380);
-      }
-    };
-    window.addEventListener('pointermove', move, { passive: false });
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
-    return () => {
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
-    };
+  const { drag, startDrag, ghostRef, suppressClick } = useDragToTruck<number>({
+    enabled: editable && trucksSum.length > 0,
+    dropTarget: (x, y) => {
+      const s = sceneRef.current;
+      const r = stageRef.current?.getBoundingClientRect();
+      if (!s || !r || x < r.left || x > r.right || y < r.top || y > r.bottom) return null;
+      const hit = s.pick(x, y);
+      return hit && hit.truck >= 0 ? hit.truck : trucksSum.length ? activeIdx : null;
+    },
+    onLift: () => setPop(null),
+    onOver: (over, itemId) => sceneRef.current?.showGhost(over, over == null ? null : nextSpot(over, itemId)),
+    onDrop: (over, itemId) => {
+      const t = trucksSum[over];
+      if (!t) return;
+      if (t.vehicle.id !== active) onActive(t.vehicle.id);
+      onAdd(itemId, t.vehicle.id);
+      window.setTimeout(() => setPop({ truck: over, itemId }), 380);
+    },
   });
 
   /* ── pointer on the stage: hover highlight, click a pallet or another truck ── */
@@ -415,11 +291,7 @@ export const LoadPlanner = forwardRef<PlannerHandle, Props>(function LoadPlanner
   };
 
   /* ── products strip ── */
-  const [q, setQ] = useState('');
-  const shelf = useMemo(() => {
-    const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    return (allItems ?? []).filter((i) => i.is_active && words.every((w) => `${i.name_he} ${i.sku}`.toLowerCase().includes(w)));
-  }, [allItems, q]);
+  const { q, setQ, shelf } = useProductShelf(allItems);
 
   const popLine = pop ? trucksSum[pop.truck]?.lines.find((l) => l.item_id === pop.itemId) : undefined;
   const popItem = pop ? (units.get(pop.itemId) ?? summaries.get(pop.itemId)) : undefined;
@@ -440,36 +312,7 @@ export const LoadPlanner = forwardRef<PlannerHandle, Props>(function LoadPlanner
   }, [popKey, placeOverlays]);
 
   const split = () => {
-    const input = lines
-      .filter((l) => l.item_id && num(l.qty) > 0)
-      .map((l) => {
-        const it = units.get(l.item_id!);
-        return { itemId: l.item_id!, qtyBase: qtyBaseOf(l, units), netWeightG: netWeight(it), palletFactor: palletFactor(it) };
-      });
-    const merged = new Map<string, (typeof input)[number]>();
-    for (const l of input) {
-      const m = merged.get(l.itemId);
-      if (m) m.qtyBase += l.qtyBase;
-      else merged.set(l.itemId, { ...l });
-    }
-    const out = autoSplit(
-      [...merged.values()],
-      trucksSum.map((t) => ({ id: t.vehicle.id, payloadKg: t.vehicle.payloadKg, spots: t.spots })),
-    );
-    onReplaceLines(
-      out.map((o) => {
-        const it = units.get(o.itemId);
-        const pf = palletFactor(it);
-        // Whole pallets stay in pallets; anything else in the item's base unit (exact).
-        const inPallets = pf && Math.abs(o.qtyBase / pf - Math.round(o.qtyBase / pf)) < 1e-9;
-        return {
-          item_id: o.itemId,
-          qty: String(inPallets ? Math.round(o.qtyBase / pf!) : o.qtyBase),
-          uom_code: inPallets ? 'pallet' : (it?.base_uom_code ?? 'unit'),
-          vehicle_id: o.vehicleId,
-        };
-      }),
-    );
+    onReplaceLines(splitLines(lines, trucksSum, units));
     chooseView('yard');
   };
 
@@ -601,56 +444,7 @@ export const LoadPlanner = forwardRef<PlannerHandle, Props>(function LoadPlanner
         {/* a pallet's popover: quantity, move, remove */}
         {pop && popLine && (
           <div ref={popRef} role="dialog" aria-label="שורה על המשאית" className="yard-anchor z-[5] w-[280px] rounded-l border border-line bg-paper p-3 shadow-float" style={{ visibility: 'hidden' }}>
-            <div className="mb-2 flex items-center gap-2">
-              {popItem && <ProductThumb spec={popItem.spec as never} name={popItem.name_he} size={28} />}
-              <div className="min-w-0">
-                <div className="truncate text-[14px] font-semibold">{popItem ? shortName(popItem.name_he) : ''}</div>
-                <div className="tnum text-[12px] text-ink-3">{kgText((qtyBaseOf(popLine, units) * (netWeight(units.get(pop.itemId)) ?? 0)) / 1000)}</div>
-              </div>
-            </div>
-            {editable ? (
-              <>
-                <div className="flex items-center gap-2">
-                  <span className="inline-flex items-center overflow-hidden rounded-s border border-control">
-                    <button type="button" className="grid size-9 place-items-center text-ink-2 hover:bg-mist" aria-label="פחות" onClick={() => (num(popLine.qty) > 1 ? onQty(popLine.key, String(num(popLine.qty) - 1)) : onRemove(popLine.key))}>
-                      <Minus className="size-4" />
-                    </button>
-                    <input
-                      dir="ltr"
-                      inputMode="numeric"
-                      aria-label="כמות"
-                      className="tnum h-9 w-14 border-x border-line bg-transparent text-center text-[15px] font-semibold outline-none"
-                      value={popLine.qty}
-                      onChange={(e) => onQty(popLine.key, e.target.value.replace(/[^\d.]/g, ''))}
-                      onKeyDown={(e) => (e.key === 'Enter' || e.key === 'Escape') && setPop(null)}
-                    />
-                    <button type="button" className="grid size-9 place-items-center text-ink-2 hover:bg-mist" aria-label="עוד" onClick={() => onQty(popLine.key, String(num(popLine.qty) + 1))}>
-                      <Plus className="size-4" />
-                    </button>
-                  </span>
-                  <span className="text-[13px] text-ink-2">{unitName(popLine.uom_code, num(popLine.qty))}</span>
-                  <button type="button" className="ms-auto grid size-9 place-items-center rounded-s text-danger hover:bg-danger-tint" aria-label="הורד מהמשאית" onClick={() => (onRemove(popLine.key), setPop(null))}>
-                    <Trash2 className="size-4" />
-                  </button>
-                </div>
-                {trucksSum.length > 1 && (
-                  <div className="mt-3 flex flex-wrap gap-1.5">
-                    {trucksSum.map((t) =>
-                      t.vehicle.id === popLine.vehicle_id ? null : (
-                        <button key={t.vehicle.id} type="button" className="inline-flex h-8 items-center gap-1.5 rounded-s border border-line px-2 text-[12.5px] hover:border-bag hover:text-bag" onClick={() => (onMove(popLine.key, t.vehicle.id), setPop(null))}>
-                          <MoveHorizontal className="size-3.5" />
-                          העבר ל{t.vehicle.name}
-                        </button>
-                      ),
-                    )}
-                  </div>
-                )}
-              </>
-            ) : (
-              <div className="tnum text-[14px]">
-                {fmtNum(popLine.qty)} {unitName(popLine.uom_code, num(popLine.qty))}
-              </div>
-            )}
+            <PalletDetails line={popLine} item={popItem} units={units} editable={editable} trucks={trucksSum} onQty={onQty} onRemove={onRemove} onMove={onMove} onDone={() => setPop(null)} />
           </div>
         )}
 
@@ -802,16 +596,7 @@ export const LoadPlanner = forwardRef<PlannerHandle, Props>(function LoadPlanner
       {editable && trucksSum.length > 0 && (
         <div className="mt-3 rounded-l border border-line p-2.5">
           <div className="mb-2 flex items-center gap-2">
-            <label className="relative block w-[min(320px,100%)]">
-              <span className="sr-only">חיפוש מוצר להעמסה</span>
-              <Search className="pointer-events-none absolute start-2.5 top-2.5 size-4 text-ink-3" />
-              <input
-                value={q}
-                onChange={(e) => setQ(e.target.value)}
-                placeholder="מוצר להעמסה: מידה, צבע או מק״ט"
-                className="h-9 w-full rounded-s border border-control bg-paper ps-8 pe-3 text-[13.5px] placeholder:text-ink-3"
-              />
-            </label>
+            <ShelfSearch value={q} onChange={setQ} />
             <span className="text-[12.5px] text-ink-3 max-md:hidden">גרור אל משאית, או לחץ כדי להעמיס משטח על {cur?.vehicle.name}</span>
           </div>
           <ul className="flex gap-2 overflow-x-auto pb-1 [touch-action:pan-x] [scrollbar-width:thin]" aria-label="מוצרים">
@@ -853,21 +638,9 @@ export const LoadPlanner = forwardRef<PlannerHandle, Props>(function LoadPlanner
         </div>
       )}
 
-      {drag && (
-        <div ref={ghostRef} className="pointer-events-none fixed top-0 left-0 z-[80] flex items-center gap-2 rounded-m bg-paper px-2.5 py-1.5 text-[13px] font-semibold shadow-float will-change-transform">
-          {summaries.get(drag.itemId) && <ProductThumb spec={summaries.get(drag.itemId)!.spec as never} size={24} />}
-          <span>{summaries.get(drag.itemId) ? shortName(summaries.get(drag.itemId)!.name_he) : ''}</span>
-          <span className="text-ink-3">{drag.over != null && trucksSum[drag.over] ? `← ${trucksSum[drag.over]!.vehicle.name}` : ''}</span>
-        </div>
-      )}
+      {drag && <DragGhost ghostRef={ghostRef} item={summaries.get(drag.itemId)} target={drag.over != null && trucksSum[drag.over] ? `← ${trucksSum[drag.over]!.vehicle.name}` : ''} />}
 
       <FleetDrawer open={Boolean(fleetOpen)} startNew={fleetOpen === 'new'} onOpenChange={(o) => !o && setFleetOpen(false)} />
     </section>
   );
 });
-
-/** Pallets an item needs on its truck (for the lines table's hint). */
-export function palletHint(qtyBase: number, it: ItemFull | undefined) {
-  const pf = palletFactor(it);
-  return pf ? palletsFor(qtyBase, pf) : null;
-}

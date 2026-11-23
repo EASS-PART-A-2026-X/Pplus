@@ -74,6 +74,12 @@ export type ShipmentDraft = {
 };
 
 /**
+ * What a screen that loads a shipment needs from its draft. The hook returns it; the shipment editor
+ * passes an adapter with the same shape, so the loading panel takes this, not the hook.
+ */
+export type ShipmentDraftApi = ShipmentDraft;
+
+/**
  * A shipment draft's lines and their autosave, for screens that edit it directly (the warehouse map).
  * One save in flight; changes made meanwhile are coalesced (300 ms) and go out with the version the
  * previous save returned. On `409 version.conflict` the draft is refetched, the changes since the
