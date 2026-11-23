@@ -38,6 +38,7 @@ import {
 import { cx } from '@/lib/cx';
 import { fmtDateTime, fmtNum } from '@/lib/format';
 import { useAutosave } from '@/lib/forms';
+import { useForkliftAnimation } from '@/lib/motion-prefs';
 import { CAPABILITY, PROFILE } from '@/lib/labels';
 import { matchesSearch } from '@/lib/table';
 import { searchSettings, SETTINGS_TABS, type SettingsTab } from '@/lib/settings-index';
@@ -210,6 +211,7 @@ function ProfileTab() {
     mutationFn: (body: { on?: Capability[]; off?: Capability[] }) => unwrap(api.PATCH('/api/v1/tenant/capabilities', { body: body as never })),
     onSettled: () => qc.invalidateQueries({ queryKey: ['tenant'] }),
   });
+  const [forklift, setForklift] = useForkliftAnimation();
   if (!caps.data) return <Skeleton className="h-96" />;
   const active = new Set(caps.data.capabilities);
   const profile = caps.data.profile;
@@ -310,6 +312,23 @@ function ProfileTab() {
               </li>
             );
           })}
+        </ul>
+      </section>
+      <section aria-labelledby="motion-h">
+        <h2 id="motion-h" className="mb-1 text-title-s font-semibold">
+          אנימציות
+        </h2>
+        <p className="mb-3 text-[13px] text-ink-2">ההגדרה נשמרת במכשיר הזה בלבד.</p>
+        <ul className="divide-y divide-line rounded-m border border-line">
+          <li className="flex items-start gap-4 px-4 py-3.5">
+            <div className="mt-0.5">
+              <Toggle checked={forklift} label="טעינה במלגזה" onChange={setForklift} />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[14.5px] font-medium">טעינה במלגזה</div>
+              <div className="text-[13px] text-ink-2">מלגזות מעמיסות משטחים על המשאיות במפת המחסן. כיבוי משאיר את התנועה בלי אנימציה.</div>
+            </div>
+          </li>
         </ul>
       </section>
     </div>
