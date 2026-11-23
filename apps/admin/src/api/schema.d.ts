@@ -256,6 +256,26 @@ export interface paths {
         patch: operations["patch_customer_api_v1_customers__customer_id__patch"];
         trace?: never;
     };
+    "/api/v1/docks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the trucks at a warehouse's docks
+         * @description Every truck of an open (unposted) shipment that loads in the warehouse. `dock_id` is the dock's id in the warehouse plan; null means the truck waits in the staging lane.
+         */
+        get: operations["list_docks_api_v1_docks_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents": {
         parameters: {
             query?: never;
@@ -379,6 +399,30 @@ export interface paths {
          */
         post: operations["reverse_document_api_v1_documents__document_id__reverse_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{document_id}/trucks/{vehicle_id}/dock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Put a shipment's truck at a dock
+         * @description Stores where the truck loads. With `dock_id` it claims exactly that dock (`409 dock.taken` if another truck holds it, `422 dock.unknown` if the warehouse's saved plan has no such dock). With `dock_id` null the server takes the first of `candidates` that is free in the warehouse (under a lock, so two devices never get the same dock) or the staging lane (`dock_id` null) when none is. Draft shipments only. Requires `Idempotency-Key`.
+         */
+        put: operations["put_dock_api_v1_documents__document_id__trucks__vehicle_id__dock_put"];
+        post?: never;
+        /**
+         * Take a shipment's truck off its dock
+         * @description Frees the dock; no row is fine. Draft shipments only. Requires `Idempotency-Key`.
+         */
+        delete: operations["delete_dock_api_v1_documents__document_id__trucks__vehicle_id__dock_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1570,6 +1614,90 @@ export interface components {
             label: string;
             /** X */
             x: string;
+        };
+        /**
+         * DockAssignmentIn
+         * @description `dock_id` given: claim exactly that dock. `dock_id` null: the server takes the first
+         *     of `candidates` that is free in the warehouse, or the staging lane (null) if none is.
+         * @example {
+         *       "candidates": [
+         *         "d1",
+         *         "d2",
+         *         "d3"
+         *       ],
+         *       "location_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+         *     }
+         * @example {
+         *       "candidates": [],
+         *       "dock_id": "d2",
+         *       "location_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+         *     }
+         */
+        DockAssignmentIn: {
+            /**
+             * Candidates
+             * @default []
+             */
+            candidates: string[];
+            /** Dock Id */
+            dock_id?: string | null;
+            /**
+             * Location Id
+             * Format: uuid
+             */
+            location_id: string;
+        };
+        /** DockAssignmentOut */
+        DockAssignmentOut: {
+            /** Dock Id */
+            dock_id: string | null;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /**
+             * Location Id
+             * Format: uuid
+             */
+            location_id: string;
+            /**
+             * Vehicle Id
+             * Format: uuid
+             */
+            vehicle_id: string;
+        };
+        /**
+         * DockRow
+         * @description One truck of an open shipment draft in a warehouse (`dock_id` null = staging).
+         */
+        DockRow: {
+            /** Dock Id */
+            dock_id: string | null;
+            /**
+             * Document Date
+             * Format: date
+             */
+            document_date: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Document Number */
+            document_number: string | null;
+            /**
+             * Location Id
+             * Format: uuid
+             */
+            location_id: string;
+            /** Partner Name */
+            partner_name: string | null;
+            /**
+             * Vehicle Id
+             * Format: uuid
+             */
+            vehicle_id: string;
         };
         /**
          * DocumentPatch
@@ -4598,6 +4726,46 @@ export interface operations {
             };
         };
     };
+    list_docks_api_v1_docks_get: {
+        parameters: {
+            query: {
+                location_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DockRow"][];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
     list_documents_api_v1_documents_get: {
         parameters: {
             query?: {
@@ -5005,6 +5173,132 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ReceiptOut"] | components["schemas"]["ShipmentOut"] | components["schemas"]["AdjustmentOut"] | components["schemas"]["TransferOut"];
                 };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    put_dock_api_v1_documents__document_id__trucks__vehicle_id__dock_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                document_id: string;
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DockAssignmentIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DockAssignmentOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    delete_dock_api_v1_documents__document_id__trucks__vehicle_id__dock_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                document_id: string;
+                vehicle_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
             404: {

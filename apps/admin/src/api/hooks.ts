@@ -53,6 +53,7 @@ export const qk = {
   customers: ['customers'] as const,
   suppliers: ['suppliers'] as const,
   vehicles: ['vehicles'] as const,
+  docks: (locationId: string) => ['docks', locationId] as const,
 };
 
 /* ── tenant & reference data ─────────────────────────────────────────── */

@@ -27,6 +27,8 @@ export type Problem = Schemas['ProblemOut'];
 export type Vehicle = Schemas['VehicleOut'];
 export type VehicleIn = Schemas['VehicleIn'];
 export type VehiclePatch = Schemas['VehiclePatch'];
+export type DockRow = Schemas['DockRow'];
+export type DockAssignment = Schemas['DockAssignmentOut'];
 
 /** A document as the API returns it: receipt / shipment / adjustment share one anatomy. */
 export type Doc = {
