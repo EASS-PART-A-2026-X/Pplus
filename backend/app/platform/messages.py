@@ -133,6 +133,18 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "המשאית אינה בשימוש",
         "The vehicle is retired.",
     ),
+    "dock.taken": (
+        "הרמפה כבר תפוסה על ידי משאית אחרת",
+        "The dock is already taken by another truck.",
+    ),
+    "dock.unknown": (
+        "הרמפה אינה קיימת במחסן",
+        "The warehouse has no such dock.",
+    ),
+    "document.kind_mismatch": (
+        "הפעולה מתאימה למשלוח בלבד",
+        "This only applies to a shipment.",
+    ),
     "shipment.overweight": (
         "המטען כבד מהמשקל המותר למשאית",
         "The load is heavier than the vehicle's payload.",

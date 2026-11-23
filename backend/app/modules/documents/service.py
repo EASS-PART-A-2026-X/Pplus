@@ -44,6 +44,7 @@ from app.modules.documents.schemas import (
     VersionIn,
 )
 from app.modules.documents.types import PlanDocument, PlanLine, PostableDoc
+from app.modules.fleet.dock_service import DockService
 from app.modules.fleet.loading import LoadLine, loads
 from app.modules.fleet.service import VehicleService
 from app.modules.ledger.service import LedgerService, LocationService
@@ -752,6 +753,7 @@ class DocumentService:
         if doc.status != "draft":
             raise Conflict("document.immutable")
         before = {"kind": doc.kind, **_header(doc)}
+        await DockService.release(uow, document_id)
         await uow.session.delete(doc)
         await uow.session.flush()
         await AuditService.record(
@@ -771,6 +773,7 @@ class DocumentService:
         await LedgerService.post_document(
             uow, ctx, actor, document_id, version=data.version, port=DocumentPostingPort()
         )
+        await DockService.release(uow, document_id)
         return await DocumentService.get(uow, document_id)
 
     @staticmethod
@@ -815,6 +818,7 @@ class DocumentService:
         doc.cancelled_by = actor.principal.user_id
         doc.version += 1
         await uow.session.flush()
+        await DockService.release(uow, doc.id)
         await AuditService.record(
             uow,
             entity=AuditEntity.document,

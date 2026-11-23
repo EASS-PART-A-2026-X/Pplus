@@ -1420,6 +1420,168 @@
         "title": "Dock",
         "type": "object"
       },
+      "DockAssignmentIn": {
+        "additionalProperties": false,
+        "description": "`dock_id` given: claim exactly that dock. `dock_id` null: the server takes the first\nof `candidates` that is free in the warehouse, or the staging lane (null) if none is.",
+        "examples": [
+          {
+            "candidates": [
+              "d1",
+              "d2",
+              "d3"
+            ],
+            "location_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+          },
+          {
+            "candidates": [],
+            "dock_id": "d2",
+            "location_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+          }
+        ],
+        "properties": {
+          "candidates": {
+            "default": [],
+            "items": {
+              "pattern": "^[^/\\s]{1,64}$",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Candidates",
+            "type": "array"
+          },
+          "dock_id": {
+            "anyOf": [
+              {
+                "pattern": "^[^/\\s]{1,64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dock Id"
+          },
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "location_id"
+        ],
+        "title": "DockAssignmentIn",
+        "type": "object"
+      },
+      "DockAssignmentOut": {
+        "additionalProperties": false,
+        "properties": {
+          "dock_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dock Id"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          },
+          "vehicle_id": {
+            "format": "uuid",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "vehicle_id",
+          "location_id",
+          "dock_id"
+        ],
+        "title": "DockAssignmentOut",
+        "type": "object"
+      },
+      "DockRow": {
+        "additionalProperties": false,
+        "description": "One truck of an open shipment draft in a warehouse (`dock_id` null = staging).",
+        "properties": {
+          "dock_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dock Id"
+          },
+          "document_date": {
+            "format": "date",
+            "title": "Document Date",
+            "type": "string"
+          },
+          "document_id": {
+            "format": "uuid",
+            "title": "Document Id",
+            "type": "string"
+          },
+          "document_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Number"
+          },
+          "location_id": {
+            "format": "uuid",
+            "title": "Location Id",
+            "type": "string"
+          },
+          "partner_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Partner Name"
+          },
+          "vehicle_id": {
+            "format": "uuid",
+            "title": "Vehicle Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "document_id",
+          "document_number",
+          "partner_name",
+          "document_date",
+          "vehicle_id",
+          "location_id",
+          "dock_id"
+        ],
+        "title": "DockRow",
+        "type": "object"
+      },
       "DocumentPatch": {
         "additionalProperties": false,
         "description": "Partial header update plus optional full line replacement, guarded by `version`.\n\n`partner_id` is the supplier (receipt) or customer (shipment); `external_ref` is not\nvalid on adjustments and `reason_code` only on adjustments (service checks).",
@@ -8660,6 +8822,64 @@
         ]
       }
     },
+    "/api/v1/docks": {
+      "get": {
+        "description": "Every truck of an open (unposted) shipment that loads in the warehouse. `dock_id` is the dock's id in the warehouse plan; null means the truck waits in the staging lane.",
+        "operationId": "list_docks_api_v1_docks_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "location_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Location Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DockRow"
+                  },
+                  "title": "Response List Docks Api V1 Docks Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "List the trucks at a warehouse's docks",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/v1/documents": {
       "get": {
         "description": "Cursor-paginated document summaries; filter by kind, status, partner, item and occurrence period.",
@@ -9591,6 +9811,217 @@
         "summary": "Reverse a posted document",
         "tags": [
           "documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{document_id}/trucks/{vehicle_id}/dock": {
+      "delete": {
+        "description": "Frees the dock; no row is fine. Draft shipments only. Requires `Idempotency-Key`.",
+        "operationId": "delete_dock_api_v1_documents__document_id__trucks__vehicle_id__dock_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "vehicle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vehicle Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Take a shipment's truck off its dock",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "put": {
+        "description": "Stores where the truck loads. With `dock_id` it claims exactly that dock (`409 dock.taken` if another truck holds it, `422 dock.unknown` if the warehouse's saved plan has no such dock). With `dock_id` null the server takes the first of `candidates` that is free in the warehouse (under a lock, so two devices never get the same dock) or the staging lane (`dock_id` null) when none is. Draft shipments only. Requires `Idempotency-Key`.",
+        "operationId": "put_dock_api_v1_documents__document_id__trucks__vehicle_id__dock_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "vehicle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vehicle Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DockAssignmentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DockAssignmentOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Put a shipment's truck at a dock",
+        "tags": [
+          "fleet"
         ]
       }
     },

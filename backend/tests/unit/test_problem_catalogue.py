@@ -38,11 +38,14 @@ APPENDIX_C: list[tuple[int, str]] = [
     (409, "adjustment_reason.in_use"),
     (409, "location.not_empty"),
     (409, "location.protected"),
+    (409, "dock.taken"),
     (409, "vehicle.in_use"),
     (422, "location.not_internal"),
     (422, "location.inactive"),
     (422, "location.not_warehouse"),
     (422, "validation.failed"),
+    (422, "dock.unknown"),
+    (422, "document.kind_mismatch"),
     (422, "vehicle.inactive"),
     (422, "shipment.overweight"),
     (422, "shipment.over_capacity"),
@@ -99,7 +102,7 @@ def asserted_problem_codes(path: Path) -> set[tuple[int, str]]:
 
 
 def test_appendix_c_matches_spec() -> None:
-    assert len(APPENDIX_C) == len(set(APPENDIX_C)) == 48
+    assert len(APPENDIX_C) == len(set(APPENDIX_C)) == 51
     assert spec_appendix_c() == set(APPENDIX_C)
 
 

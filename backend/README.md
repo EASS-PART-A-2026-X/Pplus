@@ -108,6 +108,18 @@ Vehicles and the truck on each shipment line (backlog F1–F5; migration `0008`)
 
 A shipment line may carry `vehicle_id` (`422 vehicle.inactive` for a retired truck; other kinds reject the field). With exactly one active truck in the fleet, a shipment line without one gets it. Posting checks each truck: weight (`qty_base × spec.net_weight_g`) against `payload_kg` (`422 shipment.overweight`) and whole pallets (from the item's `pallet` unit) against `pallet_spots` (`422 shipment.over_capacity`).
 
+### Docks (ramps)
+
+Where each truck of a shipment draft loads (backlog L1–L2; migration `0009`). No capability needed.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/docks?location_id=` | Every truck of an open (draft or approved) shipment in the warehouse: `document_id`, `document_number`, `partner_name`, `document_date`, `vehicle_id`, `location_id`, `dock_id` (null = staging lane) |
+| `PUT /api/v1/documents/{id}/trucks/{vehicle_id}/dock` | Body `{location_id, dock_id, candidates}`. `dock_id` given: claim it (`409 dock.taken`; `422 dock.unknown` when the warehouse has a saved plan without it). `dock_id` null: the first free of `candidates` (max 100), else staging. Draft shipments only (`409 document.not_draft`, `422 document.kind_mismatch`); needs `Idempotency-Key` |
+| `DELETE /api/v1/documents/{id}/trucks/{vehicle_id}/dock` | Frees the dock (`204`, also when there was no row); needs `Idempotency-Key` |
+
+Posting, cancelling or deleting the shipment frees its docks.
+
 ## Seed data
 
 ```bash
