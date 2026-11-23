@@ -293,6 +293,7 @@ export class WarehouseScene {
   private lowItems = new Set<string>();
 
   private exts: SceneExt[] = [];
+  private dimKeep: ((rackId: string) => boolean) | null = null;
   private dragGroupIds = new Set<string>();
   private rightDown: { x: number; y: number } | null = null;
 
@@ -510,8 +511,26 @@ export class WarehouseScene {
     const { clientWidth: w, clientHeight: h } = this.host;
     return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, behind: v.z > 1 };
   }
-  fly(pos: THREE.Vector3, target: THREE.Vector3, ms = 700) {
-    this.flyTo(pos, target, true, ms);
+  fly(pos: THREE.Vector3, target: THREE.Vector3, ms = 700, animate = true) {
+    this.flyTo(pos, target, animate, ms);
+  }
+  /** True when a world point is inside the view (in front of the camera, within the canvas). */
+  isOnScreen(p: THREE.Vector3): boolean {
+    this.camera.updateMatrixWorld();
+    const v = p.clone().project(this.camera);
+    return v.z >= -1 && v.z <= 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1;
+  }
+  /**
+   * Focus mode: racks for which `keep` answers false are dimmed and desaturated (steel, goods and
+   * tag), so the racks that matter stay at full colour. `null` brings everything back.
+   */
+  setDim(keep: ((rackId: string) => boolean) | null): void {
+    this.dimKeep = keep;
+    this.applyDim();
+    this.paintSlots();
+  }
+  isDimmed(rackId: string): boolean {
+    return !!this.dimKeep && !this.dimKeep(rackId);
   }
   makeLabel(className: string, html: string, pos: THREE.Vector3) {
     return this.label(className, html, pos);
@@ -983,8 +1002,41 @@ export class WarehouseScene {
       this.rackGroups.set(r.id, g);
       this.racksGroup.add(g);
     }
+    this.applyDim();
     for (const e of this.exts) e.afterBuild?.();
     this.paintSlots();
+  }
+
+  /** Swaps the steel of every rack to its faded twin (or back) for the current focus; slots follow in paintSlots. */
+  private applyDim() {
+    for (const [id, g] of this.rackGroups) {
+      const off = this.isDimmed(id);
+      g.traverse((o) => {
+        if (o instanceof CSS2DObject) {
+          if (o.userData.rackTag) o.element.style.opacity = off ? '0.3' : '';
+          return;
+        }
+        if (!(o instanceof THREE.Mesh || o instanceof THREE.LineSegments) || o.userData.rackId || o.userData.film || Array.isArray(o.material)) return;
+        const full = (o.userData.fullMat as THREE.Material | undefined) ?? o.material;
+        o.userData.fullMat = full;
+        o.material = off ? this.fadedOf(full) : full;
+      });
+    }
+  }
+
+  private fadedOf(m: THREE.Material) {
+    return this.mat(`faded:${m.uuid}`, () => {
+      const c = m.clone() as THREE.Material & { color?: THREE.Color };
+      if (c.color) {
+        const hsl = { h: 0, s: 0, l: 0 };
+        c.color.getHSL(hsl);
+        c.color.setHSL(hsl.h, hsl.s * 0.15, hsl.l * 0.85 + 0.12);
+      }
+      c.transparent = true;
+      c.opacity = m.opacity * 0.35;
+      c.depthWrite = false;
+      return c;
+    });
   }
 
   /** Rack geometry is built along local +x (bays) and rotated as a whole. */
@@ -1069,7 +1121,7 @@ export class WarehouseScene {
       const maxH = rack?.kind === 'floor' ? 0.85 : LEVEL_H - 0.42;
       if (!st || !rack) {
         const reservedFor = this.layout.assign[key];
-        const dim = this.matches !== null && !this.matches.has(key);
+        const dim = (this.matches !== null && !this.matches.has(key)) || this.isDimmed(rack?.id ?? '');
         if (pallet) pallet.visible = false;
         m.castShadow = false;
         this.slotFilm(m, null);
@@ -1115,10 +1167,16 @@ export class WarehouseScene {
         color = new THREE.Color(zc).lerp(new THREE.Color(0xffffff), 0.12);
       } else color = lookColor(item);
 
-      const dim = this.matches !== null && !this.matches.has(key);
+      const faded = this.isDimmed(rack.id);
+      if (faded) {
+        const hsl = { h: 0, s: 0, l: 0 };
+        color.getHSL(hsl);
+        color = new THREE.Color().setHSL(hsl.h, hsl.s * 0.15, hsl.l * 0.85 + 0.12);
+      }
+      const dim = (this.matches !== null && !this.matches.has(key)) || faded;
       // Woven sacks are matt; nylon bags under film a little glossier than cardboard.
       const rough = pack === 'bag' ? 0.97 : pack === 'wrapped' ? 0.62 : 0.85;
-      m.material = this.std(color, { rough, opacity: dim ? 0.12 : 1 });
+      m.material = this.std(color, { rough, opacity: faded ? 0.35 : dim ? 0.12 : 1 });
       m.castShadow = !dim;
       this.slotFilm(m, pack === 'wrapped' ? (dim ? 'dim' : 'on') : null);
     }
