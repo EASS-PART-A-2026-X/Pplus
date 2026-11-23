@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.documents import service as documents_service
 from app.modules.documents.repo import DocumentRepo
+from app.modules.fleet import service as fleet_service
 from app.modules.idempotency.repo import IdempotencyRepo
 from app.modules.idempotency.service import IdempotencyService
 from app.modules.ledger import service as ledger_service
@@ -108,6 +109,7 @@ def test_tenant_helpers_refuse_an_unbound_unit(unbound: UnitOfWork) -> None:
         partners_service._tenant,
         warehouse_service._tenant,
         documents_service._tenant,
+        fleet_service._tenant,
     )
     for helper in helpers:
         with pytest.raises(RuntimeError, match="bound to a tenant"):
@@ -405,3 +407,11 @@ def test_json_logging_selects_the_json_renderer(monkeypatch: pytest.MonkeyPatch)
     assert any(isinstance(p, structlog.processors.JSONRenderer) for p in processors)
     monkeypatch.setenv("LOG_FORMAT", "console")
     configure_logging(Settings())
+
+
+async def test_vehicle_flush_reraises_an_unmapped_error() -> None:
+    session = _session()
+    session.flush.side_effect = _integrity("23514", "ck_vehicle_payload")
+    async with UnitOfWork(_factory(session), uuid7()) as uow:
+        with pytest.raises(IntegrityError):
+            await fleet_service._flush(uow)

@@ -33,6 +33,8 @@ from app.modules.catalog.units import UnitNodeIn
 from app.modules.documents.models import Document
 from app.modules.documents.schemas import AdjustmentIn, AdjustmentLineIn, ReasonCode, VersionIn
 from app.modules.documents.service import DocumentService
+from app.modules.fleet.schemas import VehicleFilters, VehicleIn
+from app.modules.fleet.service import VehicleService
 from app.modules.identity.schemas import Actor, UserSeed
 from app.modules.identity.service import IdentityService
 from app.modules.ledger.service import LocationService
@@ -49,9 +51,10 @@ DATA_DIR = Path(__file__).resolve().parent / "data"
 TENANT_FILE = "tenant.yaml"
 PARTNERS_FILE = "partners.yaml"
 ITEMS_FILE = "items.yaml"
+FLEET_FILE = "fleet.yaml"
 
 SECTIONS: frozenset[str] = frozenset(
-    {"tenant", "uoms", "categories", "items", "partners", "opening"}
+    {"tenant", "uoms", "categories", "items", "partners", "fleet", "opening"}
 )
 # The opening adjustment's `document.source`; its presence marks the opening as done (D21).
 SEED_SOURCE = "seed"
@@ -69,6 +72,12 @@ class PartnersFile(BaseModel):
 
     customers: list[CustomerIn] = Field(default_factory=list)
     suppliers: list[SupplierIn] = Field(default_factory=list)
+
+
+class FleetFile(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    vehicles: list[VehicleIn] = Field(default_factory=list)
 
 
 class UomSeed(UomIn):
@@ -154,6 +163,14 @@ def read_partners_file(data_dir: Path) -> PartnersFile:
     if not path.exists():
         return PartnersFile()
     return PartnersFile.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
+
+
+def read_fleet_file(data_dir: Path) -> FleetFile:
+    """The vehicles file; a data dir without one has no fleet."""
+    path = data_dir / FLEET_FILE
+    if not path.exists():
+        return FleetFile()
+    return FleetFile.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
 
 
 def read_items_file(data_dir: Path) -> ItemsFile:
@@ -247,6 +264,16 @@ async def _seed_partners(uow: UnitOfWork, actor: Actor, partners: PartnersFile) 
     return len(partners.customers), len(partners.suppliers)
 
 
+async def _seed_fleet(uow: UnitOfWork, actor: Actor, fleet: FleetFile) -> int:
+    """Create the vehicles whose plate is missing (natural key: plate); returns the count."""
+    page = PageParams(limit=200)
+    plates = {v.plate for v in (await VehicleService.list(uow, VehicleFilters(), page)).items}
+    for vehicle in fleet.vehicles:
+        if vehicle.plate not in plates:
+            await VehicleService.create(uow, actor, vehicle)
+    return len(fleet.vehicles)
+
+
 async def _seed_actor(uow: UnitOfWork, spec: TenantFile, section: str) -> Actor:
     """The tenant file's first user, as the actor of the catalog and partner sections."""
     if not spec.users:
@@ -305,7 +332,7 @@ async def load_with_engine(
             report.counts["tenant"] = 1
             report.counts["users"] = len(spec.users)
             report.counts["locations"] = len((await LocationService.list(uow)).items)
-        catalog = {"uoms", "categories", "items", "partners", "opening"} & sections
+        catalog = {"uoms", "categories", "items", "partners", "fleet", "opening"} & sections
         if catalog:
             actor = await _seed_actor(uow, spec, "/".join(sorted(catalog)))
             items_file = read_items_file(data_dir)
@@ -324,6 +351,8 @@ async def load_with_engine(
                 )
                 report.counts["customers"] = n_customers
                 report.counts["suppliers"] = n_suppliers
+            if "fleet" in sections:
+                report.counts["vehicles"] = await _seed_fleet(uow, actor, read_fleet_file(data_dir))
             if "opening" in sections:
                 report.counts["opening"] = await _seed_opening(uow, actor, items_file.opening)
     return report

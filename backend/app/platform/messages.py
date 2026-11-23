@@ -125,6 +125,22 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "חסר מפתח אידמפוטנטיות תקין",
         "A valid Idempotency-Key header is required.",
     ),
+    "vehicle.in_use": (
+        "המשאית רשומה במשלוחים ולא ניתן למחוק אותה; אפשר להוציא אותה משימוש",
+        "The vehicle carries shipments and cannot be deleted; retire it instead.",
+    ),
+    "vehicle.inactive": (
+        "המשאית אינה בשימוש",
+        "The vehicle is retired.",
+    ),
+    "shipment.overweight": (
+        "המטען כבד מהמשקל המותר למשאית",
+        "The load is heavier than the vehicle's payload.",
+    ),
+    "shipment.over_capacity": (
+        "אין במשאית מקום לכל המשטחים",
+        "The vehicle has no room for all the pallets.",
+    ),
     "auth.not_implemented": (
         "מצב האימות המבוקש עדיין אינו נתמך",
         "The requested authentication mode is not implemented yet.",

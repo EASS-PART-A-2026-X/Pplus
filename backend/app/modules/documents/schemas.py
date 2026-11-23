@@ -86,7 +86,9 @@ _MAX_LINES = 500
 class LineIn(BaseModel):
     """A receipt/shipment line; `qty` in `uom_code` (> 0). A receipt line may name its
     putaway slot (`location_to_id`), a shipment line its pick slot (`location_from_id`);
-    without one the default location is used (backlog W4)."""
+    without one the default location is used (backlog W4). A shipment line may name the
+    truck that carries it (`vehicle_id`, backlog F2); when the fleet has exactly one active
+    vehicle, a shipment line without one gets it."""
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -98,6 +100,7 @@ class LineIn(BaseModel):
     note: _LineNote | None = None
     location_from_id: UUID | None = None
     location_to_id: UUID | None = None
+    vehicle_id: UUID | None = None
 
 
 class TransferLineIn(BaseModel):
@@ -154,6 +157,7 @@ class PatchLineIn(BaseModel):
     note: _LineNote | None = None
     location_from_id: UUID | None = None
     location_to_id: UUID | None = None
+    vehicle_id: UUID | None = None
 
 
 class _DocumentIn(BaseModel):
@@ -278,6 +282,7 @@ class LineOut(BaseModel):
     note: str | None
     location_from_id: UUID | None
     location_to_id: UUID | None
+    vehicle_id: UUID | None
     moves: list[StockMoveOut]
 
 

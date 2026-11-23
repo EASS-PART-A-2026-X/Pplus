@@ -142,6 +142,11 @@ No public lead lookup in v1 (FR-LEA-07).
 | GET | `/suppliers/{id}` | Owner | Read | R1 |
 | PATCH | `/suppliers/{id}` | Owner | Update | R1 |
 | DELETE | `/suppliers/{id}` | Owner | `409 supplier.in_use` if referenced | R1 |
+| GET | `/vehicles` | Owner | The fleet. Filter: `is_active`; each row has `pallet_spots` | R1 (backlog F1) |
+| POST | `/vehicles` | Owner | Add a truck: plate, kind, payload kg, inside cargo size | R1 (backlog F1) |
+| GET | `/vehicles/{id}` | Owner | Read | R1 (backlog F1) |
+| PATCH | `/vehicles/{id}` | Owner | Update; `is_active: false` retires | R1 (backlog F1) |
+| DELETE | `/vehicles/{id}` | Owner | `409 vehicle.in_use` if a shipment line names it | R1 (backlog F1) |
 
 A customer's or supplier's history is `GET /documents?partner_id=`.
 

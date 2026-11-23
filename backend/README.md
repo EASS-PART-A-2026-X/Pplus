@@ -97,6 +97,17 @@ make up
 
 The step-by-step `curl` tour (create item, receipt, post, availability, failing shipment, reverse) lives only in the root [`README.md`](../README.md).
 
+## Fleet endpoints
+
+Vehicles and the truck on each shipment line (backlog F1–F5; migration `0008`). No capability needed.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/vehicles` · `POST /api/v1/vehicles` | The fleet (filter `is_active`); add a truck: plate `12-345-67` or `123-45-678` (unique), `kind` `light`/`medium`/`heavy`, legal `payload_kg`, inside cargo size `cargo_length_m`/`cargo_width_m`/`cargo_height_m`. Each vehicle reports `pallet_spots` (1.2 × 0.8 m pallets, one layer) |
+| `GET` · `PATCH` · `DELETE /api/v1/vehicles/{id}` | One truck; partial update (`is_active: false` retires it); delete only while no shipment line names it (`409 vehicle.in_use`) |
+
+A shipment line may carry `vehicle_id` (`422 vehicle.inactive` for a retired truck; other kinds reject the field). With exactly one active truck in the fleet, a shipment line without one gets it. Posting checks each truck: weight (`qty_base × spec.net_weight_g`) against `payload_kg` (`422 shipment.overweight`) and whole pallets (from the item's `pallet` unit) against `pallet_spots` (`422 shipment.over_capacity`).
+
 ## Seed data
 
 ```bash
@@ -104,7 +115,7 @@ make seed           # compose path: runs the seed one-shot service; needs `make 
 make seed-local     # uv run python -m app.seed; runs as DATABASE_URL (pplus_app) on the host
 ```
 
-Seeds the tenant, admin user, locations, units, sample items, customers and a supplier, then posts one opening-balance adjustment (`ADJ-000001`, reason `count_error`) so the item lists and availability show stock on first run; two items (`BAG-50x60-20-LD`, `TIE-300-BLK`) start below their reorder point. Re-running is safe. Existing tenant (by slug): its names, profile, capabilities, rules, business hours and terminology are overwritten with the seed file's values (the file is the source of truth), and the seed users' display name and role are updated; missing default locations and adjustment reasons are added, existing ones untouched. Units (by code), categories (by slug), items (by SKU) and customers and suppliers (by name) are created only when missing; existing ones are skipped and not updated. The opening adjustment is posted only when the tenant has no document with `source = "seed"`; once posted it is never changed (correct stock with a new adjustment). `--only <section>` (repeatable; `tenant`, `uoms`, `categories`, `items`, `partners`, `opening`) seeds a subset.
+Seeds the tenant, admin user, locations, units, sample items, customers and a supplier, then posts one opening-balance adjustment (`ADJ-000001`, reason `count_error`) so the item lists and availability show stock on first run; two items (`BAG-50x60-20-LD`, `TIE-300-BLK`) start below their reorder point. Re-running is safe. Existing tenant (by slug): its names, profile, capabilities, rules, business hours and terminology are overwritten with the seed file's values (the file is the source of truth), and the seed users' display name and role are updated; missing default locations and adjustment reasons are added, existing ones untouched. Units (by code), categories (by slug), items (by SKU) and customers and suppliers (by name) are created only when missing; existing ones are skipped and not updated. The opening adjustment is posted only when the tenant has no document with `source = "seed"`; once posted it is never changed (correct stock with a new adjustment). Three trucks come from `app/seed/data/fleet.yaml` (created by plate when missing); every seed item has a `pallet` unit and a net weight. `--only <section>` (repeatable; `tenant`, `uoms`, `categories`, `items`, `partners`, `fleet`, `opening`) seeds a subset.
 
 ## Tests
 

@@ -65,6 +65,18 @@ Status: W1, W2, W3, W4, W7, W8, W9 have a server side; W5 (capacity from the uni
 
 Decisions made without asking (UI only, reversible): the starting floor is a 40 × 24 m template with four zones; first visit auto-places stocked items by SKU and labels the result a proposal until saved; "low" on the map means `available < reorder_point` or out of stock, the same rule as the items list.
 
+## Fleet and truck loading (migration `0008`)
+
+The shipment screen plans the load on the tenant's trucks in a 3D yard built from the warehouse map (its size, racks and the docks on the front wall). Data model asked and answered: the truck is stored **on each shipment line** (only trucks that exist in the fleet; with one active truck, lines get it). Decisions made without asking (data model, logged per CLAUDE.md):
+
+- F1 `vehicle` is a tenant table (RLS, timestamps, UUIDv7): `name`, `plate` (Israeli format, unique per tenant), `kind` (`light`/`medium`/`heavy`), `payload_kg` (legal load), inside cargo size in metres, `driver_name`, `is_active`. No `version` (like partners) and no audit-log entity (the entity list is fixed by spec §5.6). A duplicate plate is `422 validation.failed` (`duplicate` at `body.plate`, D15).
+- F2 `document_line.vehicle_id` (nullable, FK RESTRICT, partial index). Only shipment lines take it (`extra_forbidden` elsewhere); unknown → `404 not_found` (`vehicle`), retired → `422 vehicle.inactive`. A line without a truck is allowed when the fleet has two or more; the same item on two trucks is two lines.
+- F3 Default truck: when the tenant has exactly one active vehicle, a shipment line written without `vehicle_id` gets it (server and UI).
+- F4 Capacity: Euro pallets (1.2 × 0.8 m), one layer, best of the two orientations (`pallet_spots`); a line takes `ceil(qty_base / pallet factor)` spots, two items never share a spot; lines whose item has no `pallet` unit take no spot. Weight is `qty_base × spec.net_weight_g / 1000` (net weight is grams per **base** unit); an item without a net weight adds nothing (the UI says how many items have no weight). Checked at post, per truck, under the posting lock: `422 shipment.overweight` `{vehicle_id, weight_kg, payload_kg}` / `422 shipment.over_capacity` `{vehicle_id, pallets, pallet_spots}`, first truck in id order. Height and pallet stacking are not modelled.
+- F5 Default packaging is the pallet: the shipment screen adds products in `pallet` (falls back to the display unit when the item has none). Seed items all gained a pallet unit and `net_weight_g` (existing databases keep their items: the seed does not update existing SKUs).
+
+UI only, reversible: the yard uses the warehouse the map shows (server plan with the `locations` capability, else this device's plan, else the sample template); truck *i* parks at dock *i* (docks sorted by x), extra trucks wait in a staging lane; the trucks of a draft are the trucks its lines name plus any added in the planner (not stored until a line names them); auto-split fills trucks heaviest-pallet first.
+
 ## Admin UX overhaul (05-ux-roadmap)
 
 The admin app's UX pass (`docs/design/05-ux-roadmap.md`, status table at its top) is UI-only. Where the API is missing something the UI works around it in the browser; these are the gaps, deduplicated.

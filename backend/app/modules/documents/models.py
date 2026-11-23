@@ -189,6 +189,18 @@ class DocumentLine(Base, IdMixin, TimestampMixin):
             name="fk_document_line_location_to",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["tenant_id", "vehicle_id"],
+            ["vehicle.tenant_id", "vehicle.id"],
+            name="fk_document_line_vehicle",
+            ondelete="RESTRICT",
+        ),
+        Index(
+            "ix_document_line_tenant_id_vehicle_id",
+            "tenant_id",
+            "vehicle_id",
+            postgresql_where=text("vehicle_id IS NOT NULL"),
+        ),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenant.id", ondelete="RESTRICT"))
@@ -203,6 +215,8 @@ class DocumentLine(Base, IdMixin, TimestampMixin):
     weight_kg: Mapped[Decimal | None] = mapped_column(_QTY)
     location_from_id: Mapped[UUID | None] = mapped_column()
     location_to_id: Mapped[UUID | None] = mapped_column()
+    # The truck a shipment line travels on (backlog F2); NULL on every other kind.
+    vehicle_id: Mapped[UUID | None] = mapped_column()
     lot_id: Mapped[UUID | None] = mapped_column()
     note: Mapped[str | None] = mapped_column(Text)
     ai_confidence: Mapped[Decimal | None] = mapped_column(Numeric(5, 4))

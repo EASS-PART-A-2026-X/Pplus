@@ -20,6 +20,10 @@ TAGS_METADATA: Final[list[dict[str, str]]] = [
         "description": "Receipts, shipments and adjustments (draft, post, void).",
     },
     {"name": "ledger", "description": "Locations and stock-ledger reads."},
+    {
+        "name": "fleet",
+        "description": "Vehicles: payload and cargo size; shipment lines name the truck.",
+    },
     {"name": "lots", "description": "Lot tracking (needs the `lots` capability)."},
     {
         "name": "warehouse",

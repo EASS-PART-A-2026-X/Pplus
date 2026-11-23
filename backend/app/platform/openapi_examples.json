@@ -203,7 +203,8 @@
         {
           "item_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
           "qty": "20",
-          "uom_code": "carton"
+          "uom_code": "carton",
+          "vehicle_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70"
         }
       ],
       "notes": "משלוח לעיריית חולון",
@@ -355,6 +356,27 @@
       "status": 422,
       "title": "Request validation failed.",
       "type": "https://pplus.local/problems/validation.failed"
+    }
+  ],
+  "VehicleIn": [
+    {
+      "name": "משאית 2",
+      "plate": "23-456-78",
+      "kind": "medium",
+      "payload_kg": "3000",
+      "cargo_length_m": "4.80",
+      "cargo_width_m": "2.36",
+      "cargo_height_m": "2.24",
+      "driver_name": "דני אברהם"
+    }
+  ],
+  "VehiclePatch": [
+    {
+      "payload_kg": "2800",
+      "driver_name": null
+    },
+    {
+      "is_active": false
     }
   ]
 }

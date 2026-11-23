@@ -3226,7 +3226,7 @@
       },
       "LineIn": {
         "additionalProperties": false,
-        "description": "A receipt/shipment line; `qty` in `uom_code` (> 0). A receipt line may name its\nputaway slot (`location_to_id`), a shipment line its pick slot (`location_from_id`);\nwithout one the default location is used (backlog W4).",
+        "description": "A receipt/shipment line; `qty` in `uom_code` (> 0). A receipt line may name its\nputaway slot (`location_to_id`), a shipment line its pick slot (`location_from_id`);\nwithout one the default location is used (backlog W4). A shipment line may name the\ntruck that carries it (`vehicle_id`, backlog F2); when the fleet has exactly one active\nvehicle, a shipment line without one gets it.",
         "properties": {
           "expected_qty": {
             "anyOf": [
@@ -3300,6 +3300,18 @@
             "pattern": "^[a-z_]{1,16}$",
             "title": "Uom Code",
             "type": "string"
+          },
+          "vehicle_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Id"
           },
           "weight_kg": {
             "anyOf": [
@@ -3425,6 +3437,18 @@
             ],
             "title": "Uom Factor Snapshot"
           },
+          "vehicle_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Id"
+          },
           "weight_kg": {
             "anyOf": [
               {
@@ -3450,6 +3474,7 @@
           "note",
           "location_from_id",
           "location_to_id",
+          "vehicle_id",
           "moves"
         ],
         "title": "LineOut",
@@ -4063,6 +4088,33 @@
         "title": "Page[UomOut]",
         "type": "object"
       },
+      "Page_VehicleOut_": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/VehicleOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "title": "Page[VehicleOut]",
+        "type": "object"
+      },
       "Page_WarehouseOut_": {
         "properties": {
           "items": {
@@ -4165,6 +4217,18 @@
             "pattern": "^[a-z_]{1,16}$",
             "title": "Uom Code",
             "type": "string"
+          },
+          "vehicle_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vehicle Id"
           },
           "weight_kg": {
             "anyOf": [
@@ -5132,7 +5196,8 @@
               {
                 "item_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a60",
                 "qty": "20",
-                "uom_code": "carton"
+                "uom_code": "carton",
+                "vehicle_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a70"
               }
             ],
             "notes": "משלוח לעיריית חולון",
@@ -6316,6 +6381,349 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "VehicleIn": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "cargo_height_m": "2.24",
+            "cargo_length_m": "4.80",
+            "cargo_width_m": "2.36",
+            "driver_name": "דני אברהם",
+            "kind": "medium",
+            "name": "משאית 2",
+            "payload_kg": "3000",
+            "plate": "23-456-78"
+          }
+        ],
+        "properties": {
+          "cargo_height_m": {
+            "anyOf": [
+              {
+                "maximum": 3.2,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Cargo Height M"
+          },
+          "cargo_length_m": {
+            "anyOf": [
+              {
+                "maximum": 13.6,
+                "minimum": 1.5,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Cargo Length M"
+          },
+          "cargo_width_m": {
+            "anyOf": [
+              {
+                "maximum": 2.6,
+                "minimum": 1.2,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Cargo Width M"
+          },
+          "driver_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driver Name"
+          },
+          "is_active": {
+            "default": true,
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/VehicleKind"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "payload_kg": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 40000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "title": "Payload Kg"
+          },
+          "plate": {
+            "pattern": "^[0-9]{2,3}-[0-9]{2,3}-[0-9]{2,3}$",
+            "title": "Plate",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "plate",
+          "kind",
+          "payload_kg",
+          "cargo_length_m",
+          "cargo_width_m",
+          "cargo_height_m"
+        ],
+        "title": "VehicleIn",
+        "type": "object"
+      },
+      "VehicleKind": {
+        "enum": [
+          "light",
+          "medium",
+          "heavy"
+        ],
+        "title": "VehicleKind",
+        "type": "string"
+      },
+      "VehicleOut": {
+        "additionalProperties": false,
+        "properties": {
+          "cargo_height_m": {
+            "title": "Cargo Height M",
+            "type": "string"
+          },
+          "cargo_length_m": {
+            "title": "Cargo Length M",
+            "type": "string"
+          },
+          "cargo_width_m": {
+            "title": "Cargo Width M",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "driver_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driver Name"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/VehicleKind"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "pallet_spots": {
+            "description": "Floor positions for 1.2 x 0.8 m pallets, one layer (backlog F4).",
+            "readOnly": true,
+            "title": "Pallet Spots",
+            "type": "integer"
+          },
+          "payload_kg": {
+            "title": "Payload Kg",
+            "type": "string"
+          },
+          "plate": {
+            "title": "Plate",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "plate",
+          "kind",
+          "payload_kg",
+          "cargo_length_m",
+          "cargo_width_m",
+          "cargo_height_m",
+          "driver_name",
+          "is_active",
+          "created_at",
+          "updated_at",
+          "pallet_spots"
+        ],
+        "title": "VehicleOut",
+        "type": "object"
+      },
+      "VehiclePatch": {
+        "additionalProperties": false,
+        "description": "Partial update; only `driver_name` may be set to null.",
+        "examples": [
+          {
+            "payload_kg": "2800"
+          },
+          {
+            "is_active": false
+          }
+        ],
+        "properties": {
+          "cargo_height_m": {
+            "anyOf": [
+              {
+                "maximum": 3.2,
+                "minimum": 1.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cargo Height M"
+          },
+          "cargo_length_m": {
+            "anyOf": [
+              {
+                "maximum": 13.6,
+                "minimum": 1.5,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cargo Length M"
+          },
+          "cargo_width_m": {
+            "anyOf": [
+              {
+                "maximum": 2.6,
+                "minimum": 1.2,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cargo Width M"
+          },
+          "driver_name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Driver Name"
+          },
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/VehicleKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "payload_kg": {
+            "anyOf": [
+              {
+                "exclusiveMinimum": 0.0,
+                "maximum": 40000.0,
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Payload Kg"
+          },
+          "plate": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9]{2,3}-[0-9]{2,3}-[0-9]{2,3}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Plate"
+          }
+        },
+        "title": "VehiclePatch",
         "type": "object"
       },
       "VersionIn": {
@@ -12185,6 +12593,379 @@
         ]
       }
     },
+    "/api/v1/vehicles": {
+      "get": {
+        "description": "Cursor-paginated vehicles; filter by active flag. `pallet_spots` is the number of 1.2 x 0.8 m pallets that fit on the cargo floor (one layer).",
+        "operationId": "list_vehicles_api_v1_vehicles_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "is_active",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Active"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_VehicleOut_"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "List vehicles",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "post": {
+        "description": "Adds a truck to the fleet: plate (`12-345-67` or `123-45-678`, unique), legal payload in kg and the inside size of the cargo box in metres. Requires `Idempotency-Key`.",
+        "operationId": "create_vehicle_api_v1_vehicles_post",
+        "parameters": [
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehicleIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Add a vehicle",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
+    "/api/v1/vehicles/{vehicle_id}": {
+      "delete": {
+        "description": "Deletes a vehicle that no shipment line names (`409 vehicle.in_use`).",
+        "operationId": "delete_vehicle_api_v1_vehicles__vehicle_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vehicle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vehicle Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Delete a vehicle",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "get": {
+        "description": "One vehicle by id.",
+        "operationId": "get_vehicle_api_v1_vehicles__vehicle_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vehicle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vehicle Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Get a vehicle",
+        "tags": [
+          "fleet"
+        ]
+      },
+      "patch": {
+        "description": "Partial update; `is_active: false` retires a vehicle that shipments already name.",
+        "operationId": "patch_vehicle_api_v1_vehicles__vehicle_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "vehicle_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Vehicle Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VehiclePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VehicleOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Update a vehicle",
+        "tags": [
+          "fleet"
+        ]
+      }
+    },
     "/api/v1/warehouses": {
       "get": {
         "description": "Active internal root locations (the default location is the first warehouse) with the version of their saved floor plan (`null` when none). Returns 404 `capability.off` unless the `locations` capability is on.",
@@ -12409,6 +13190,10 @@
     {
       "description": "Locations and stock-ledger reads.",
       "name": "ledger"
+    },
+    {
+      "description": "Vehicles: payload and cargo size; shipment lines name the truck.",
+      "name": "fleet"
     },
     {
       "description": "Lot tracking (needs the `lots` capability).",

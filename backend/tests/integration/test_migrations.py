@@ -33,6 +33,7 @@ TENANT_TABLES = (
     "balance_check",
     "warehouse_layout",
     "slot_assignment",
+    "vehicle",
 )
 
 
@@ -48,7 +49,7 @@ async def _scalar(url: str, sql: str) -> object:
 async def test_upgrade_downgrade_upgrade(fresh_db_url: PgUrls) -> None:
     urls = fresh_db_url
     run_alembic(urls.migrator_url, urls.app_url, "upgrade", "head")
-    assert await _scalar(urls.migrator_url, "SELECT version_num FROM alembic_version") == "0007"
+    assert await _scalar(urls.migrator_url, "SELECT version_num FROM alembic_version") == "0008"
 
     run_alembic(urls.migrator_url, urls.app_url, "downgrade", "base")
     remaining = await _scalar(
@@ -74,7 +75,7 @@ async def test_upgrade_downgrade_upgrade(fresh_db_url: PgUrls) -> None:
     )
 
     run_alembic(urls.migrator_url, urls.app_url, "upgrade", "head")
-    assert await _scalar(urls.migrator_url, "SELECT version_num FROM alembic_version") == "0007"
+    assert await _scalar(urls.migrator_url, "SELECT version_num FROM alembic_version") == "0008"
 
 
 async def test_app_role_is_not_owner_and_rls_forced(migrator_engine: AsyncEngine) -> None:

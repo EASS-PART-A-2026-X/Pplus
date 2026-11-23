@@ -236,6 +236,14 @@ class ItemRepo:
         return {(item_id, code): factor for item_id, code, factor in rows}
 
     @staticmethod
+    async def net_weights(
+        session: AsyncSession, item_ids: Iterable[UUID]
+    ) -> dict[UUID, Decimal | None]:
+        """`{item_id: spec.net_weight_g}` (grams per base unit, None when unknown)."""
+        rows = await session.execute(select(Item.id, Item.spec).where(Item.id.in_(set(item_ids))))
+        return {row.id: row.spec.net_weight_g for row in rows}
+
+    @staticmethod
     async def reorder_points(
         session: AsyncSession, item_ids: Iterable[UUID]
     ) -> dict[UUID, Decimal]:

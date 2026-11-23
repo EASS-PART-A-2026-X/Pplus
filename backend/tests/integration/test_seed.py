@@ -125,6 +125,7 @@ async def test_loader_creates_a_new_tenant_as_app_role(
         "items": 0,
         "customers": 0,
         "suppliers": 0,
+        "vehicles": 0,
         "opening": 0,
     }
     assert "other" in report.summary()

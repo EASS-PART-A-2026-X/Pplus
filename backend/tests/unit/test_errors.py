@@ -18,6 +18,10 @@ from app.platform.messages import ERROR_ITEM_CODES, MESSAGES, message
 from tests.helpers import assert_problem
 
 APPENDIX_C_CODES = [
+    "vehicle.in_use",
+    "vehicle.inactive",
+    "shipment.overweight",
+    "shipment.over_capacity",
     "request.malformed",
     "not_found",
     "capability.off",
