@@ -23,6 +23,7 @@ import { kgText, toSpec } from '@/features/shipping/fleet-parts';
 import { LineRow, newLine, pickerId, PostedRow, qtyId, type Line, type LineEffect, type TruckOption } from './lines';
 import { divQty, incQty, isPositiveQty, ScanDetector } from './logic';
 import { itemByBarcode, StatusChip, useDocDetail } from './shared';
+import { addPlannerLine, removePlannerLine, replacePlannerLines, type PlannerLineInput } from './use-shipment-draft';
 import './documents.css';
 
 /* ═══ Routes ══════════════════════════════════════════════════════════ */
@@ -653,20 +654,9 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
   );
 
   /* ── the load planner's actions (shipments) ── */
-  const plannerAdd = useCallback((itemId: string, vehicleId: string) => {
-    setLines((ls) => {
-      const hit = ls.find((l) => l.item_id === itemId && l.vehicle_id === vehicleId);
-      if (hit) return ls.map((l) => (l === hit ? { ...l, qty: incQty(l.qty || '0') } : l));
-      const fresh = newLine({ item_id: itemId, uom_code: 'pallet', qty: '1', sign: 1, vehicle_id: vehicleId });
-      const kept = ls.filter((l) => l.item_id);
-      return [...kept, fresh];
-    });
-  }, []);
-  const plannerRemove = useCallback((key: string) => setLines((ls) => (ls.length > 1 ? ls.filter((x) => x.key !== key) : [newLine({ sign: 1 })])), []);
-  const plannerReplace = useCallback(
-    (next: { item_id: string; qty: string; uom_code: string; vehicle_id: string }[]) => setLines(next.length ? next.map((n) => newLine({ ...n, sign: 1 })) : [newLine({ sign: 1 })]),
-    [],
-  );
+  const plannerAdd = useCallback((itemId: string, vehicleId: string) => setLines((ls) => addPlannerLine(ls, itemId, vehicleId)), []);
+  const plannerRemove = useCallback((key: string) => setLines((ls) => removePlannerLine(ls, key)), []);
+  const plannerReplace = useCallback((next: PlannerLineInput[]) => setLines(replacePlannerLines(next)), []);
 
   const restoreField = useCallback((el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
     const id = el.id;
