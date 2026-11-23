@@ -18,12 +18,12 @@ test.describe('warehouse: choosing cells on the map', () => {
     const at = (dy: number) => ({ x: lab.x + lab.width / 2, y: lab.y + lab.height + dy });
 
     // A plain click opens one cell; Ctrl+click on other cells of the rack adds them.
-    await page.mouse.click(at(30).x, at(30).y);
+    await page.mouse.click(at(16).x, at(16).y);
     const bar = page.getByRole('group', { name: 'התאים שנבחרו' });
     await expect(bar).toHaveCount(0);
     await page.keyboard.down('Control');
-    await page.mouse.click(at(60).x, at(60).y);
-    await page.mouse.click(at(95).x, at(95).y);
+    await page.mouse.click(at(32).x, at(32).y);
+    await page.mouse.click(at(50).x, at(50).y);
     await page.keyboard.up('Control');
     await expect(bar).toContainText(/\d+ תאים נבחרו/);
     await page.screenshot({ path: info.outputPath('cells-map-picked.png') });

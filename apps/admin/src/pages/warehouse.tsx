@@ -82,6 +82,9 @@ import {
   type StockMap,
 } from '@/features/warehouse/model';
 import { useHostedScene } from '@/features/warehouse/scene-host';
+import { LoadingView, useOpenShipment } from '@/features/shipping/loading-view';
+import { useYardData, yardFill } from '@/features/shipping/yard-trucks';
+import { ShipmentsList } from '@/features/warehouse/shipments-overlay';
 import type { WarehouseScene, ColorMode, HoverInfo, Selection, ViewMode } from '@/features/warehouse/scene';
 import { defaultLayout } from '@/features/warehouse/template';
 import { LookEditor } from '@/features/warehouse/look-editor';
@@ -169,6 +172,9 @@ export function WarehousePage() {
   const locations = useLocations().data;
   const [params, setParams] = useSearchParams();
   const highlightId = params.get('item');
+  // Loading a truck: `?load=<shipment>&truck=<vehicle>`. Where you are is in the URL, so back, refresh and share land in the truck.
+  const loadId = params.get('load');
+  const loadTruck = params.get('truck');
 
   const apiItems = useMemo(() => (itemsQ.data ?? []).filter((i) => i.is_active), [itemsQ.data]);
   const apiById = useMemo(() => new Map(apiItems.map((i) => [i.id, i])), [apiItems]);
@@ -310,6 +316,10 @@ export function WarehousePage() {
     () => (showAll ? combineStock(perSite) : (perSite.get(activeId) ?? {})),
     [showAll, perSite, activeId],
   );
+  // Which warehouse the trucks load at: the plan on screen (server mode), else the tenant's default.
+  const loadLocation = server ? activeId : (locations?.find((l) => l.is_default)?.id ?? '');
+  const canLoad = planReady && !!layout && !!loadLocation && !showAll && !editing;
+  const inTruck = canLoad && !!loadId && !!loadTruck;
   const plc = useMemo(() => (layout ? placements(layout, items) : []), [layout, items]);
   const lowIds = useMemo(() => new Set(items.filter((i) => i.low).map((i) => i.id)), [items]);
 
@@ -517,9 +527,10 @@ export function WarehousePage() {
     // A bottom sheet (phone) covers the map without moving it, as in map apps: re-centring the
     // camera whenever the sheet opens would slide the floor out from under the finger. Only its
     // peek height, which is always there, is kept clear (and the bar and chips at the top).
+    if (inTruck) return; // the loading view clears room for its panel
     const top = phoneFull || view === 'top' ? inset.camTop : inset.top;
     sceneRef.current?.setInsets({ left: inset.left, right: inset.right, top, bottom: inset.camBottom });
-  }, [ready, inset, view, phoneFull]);
+  }, [ready, inset, view, phoneFull, inTruck]);
 
   // Phone: panning or zooming the map folds the sheet to peek and slides the bar away; it comes
   // back on a tap, or a moment after the map is let go.
@@ -590,6 +601,35 @@ export function WarehousePage() {
     }
     setParams(next, { replace: true });
   };
+
+  const goLoad = useCallback(
+    (documentId: string | null, vehicleId?: string | null) => {
+      const next = new URLSearchParams(params);
+      if (documentId && vehicleId) {
+        next.set('load', documentId);
+        next.set('truck', vehicleId);
+      } else {
+        next.delete('load');
+        next.delete('truck');
+      }
+      setParams(next);
+    },
+    [params, setParams],
+  );
+
+  const yard = useYardData(canLoad ? loadLocation : undefined);
+  const openShipment = useOpenShipment(layout, loadLocation, goLoad);
+  const shipments = canLoad && (
+    <ShipmentsList
+      open={yard.open}
+      rows={yard.rows}
+      vehicles={yard.vehicles}
+      fillOf={(id) => yardFill(yard, id)}
+      loading={yard.loading}
+      iconOnly={phone}
+      onPick={(id) => void openShipment(id)}
+    />
+  );
 
   const selectSlot = (ref: SlotRef, fly = true) => {
     setSelection({ kind: 'slot', ref });
@@ -908,6 +948,7 @@ export function WarehousePage() {
     if ((e.target as HTMLElement).closest?.('[role=menu],[role=dialog]')) return;
     if (outs.some((o) => o.onKey?.(e))) return;
     if (e.key === 'Escape') {
+      if (inTruck) return; // the loading view takes Esc: back to the overview
       if (selection) setSelection(null);
       else if (highlightId) setHighlight(null);
       else if (full) setFull(false);
@@ -1176,6 +1217,7 @@ export function WarehousePage() {
   );
   const actions = (
     <>
+      {shipments}
       <LabsPanel labs={labs} />
       {editing ? (
         <>
@@ -1364,6 +1406,7 @@ export function WarehousePage() {
         <IconButton label="הצג את כל המחסן" onClick={() => sceneRef.current?.home()}>
           <Scan className="size-5" />
         </IconButton>
+        {shipments}
         {mapControls[0] && <span className="contents">{mapControls[0]}</span>}
         {mapControls.length > 1 && (
           <IconButton label="עוד פעולות במפה" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
@@ -1465,13 +1508,14 @@ export function WarehousePage() {
           </div>
         )}
         <div
-          className={cx('wh-stage', !full && 'h-[70dvh] min-h-[460px] lg:h-full lg:min-h-0')}
+          className={cx('wh-stage', inTruck && 'wh-loading', !full && 'h-[70dvh] min-h-[460px] lg:h-full lg:min-h-0')}
           role="application"
           aria-label="מפת המחסן בתלת־ממד. לבחירה במקלדת השתמשו בחיפוש וברשימות שבלוח הצד."
           tabIndex={0}
           onKeyDown={onKeyDown}
         >
-          <div ref={hostRef} className="wh-host" />
+          {/* The loading panel drops a dragged product on whatever carries this mark. */}
+          <div ref={hostRef} className="wh-host" data-loading-stage={inTruck ? '' : undefined} />
 
           {!layout && !glError && <Skeleton className="absolute inset-0 !rounded-none" />}
           {glError && (
@@ -1544,6 +1588,21 @@ export function WarehousePage() {
 
               {outs.map((o, i) => o.overlay && <div key={i} className="contents">{o.overlay}</div>)}
 
+              {canLoad && sceneObj && (
+                <LoadingView
+                  scene={sceneObj}
+                  documentId={inTruck ? loadId : null}
+                  vehicleId={inTruck ? loadTruck : null}
+                  layout={layout}
+                  locationId={loadLocation}
+                  stock={stock}
+                  mode="warehouse"
+                  compact={phone}
+                  onLeave={() => goLoad(null)}
+                  onOpen={(d, v) => goLoad(d, v)}
+                />
+              )}
+
               {hover && !dragState && (
                 <HoverCard hover={hover} layout={layout} stock={stock} items={itemById} editing={editing} />
               )}
@@ -1555,7 +1614,7 @@ export function WarehousePage() {
           <MapSheet
             snap={snap}
             onSnap={setSnap}
-            hidden={bare}
+            hidden={bare || inTruck}
             label="פרטים"
             title={sheetTitle}
             count={sheetCount}

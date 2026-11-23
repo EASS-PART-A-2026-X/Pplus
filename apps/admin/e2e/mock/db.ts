@@ -73,6 +73,8 @@ export type MLine = {
   qty_base: string | null;
   uom_factor_snapshot: string | null;
   weight_kg: string | null;
+  /** The truck a shipment line travels on (fleet, F2). */
+  vehicle_id?: string | null;
   moves: MMove[];
 };
 
@@ -243,6 +245,24 @@ export class Db {
     vat_rate: '18',
     weight_tolerance_pct: '2',
   };
+  /** The fleet; empty unless a spec adds trucks (the shipment screens then offer them). */
+  vehicles: {
+    id: string;
+    name: string;
+    plate: string;
+    kind: 'light' | 'medium' | 'heavy';
+    payload_kg: string;
+    cargo_length_m: string;
+    cargo_width_m: string;
+    cargo_height_m: string;
+    driver_name: string | null;
+    is_active: boolean;
+    pallet_spots: number;
+    created_at: string;
+    updated_at: string;
+  }[] = [];
+  /** Which truck of which open shipment stands at which ramp (`dock_id` null: the staging lane). */
+  docks: { document_id: string; vehicle_id: string; location_id: string; dock_id: string | null }[] = [];
   profile: 'basic' | 'business' | 'advanced' = 'business';
   capabilities: string[] = ['multi_uom', 'reservations', 'photo_receiving', 'suppliers', 'computed_reorder', 'barcode'];
   version = '0.1.0-test';
@@ -358,7 +378,7 @@ export class Db {
     return d;
   }
 
-  setLines(d: MDoc, lines: { item_id: string; qty: string | number; uom_code: string; note?: string | null; expected_qty?: string | null }[]) {
+  setLines(d: MDoc, lines: { item_id: string; qty: string | number; uom_code: string; note?: string | null; expected_qty?: string | null; vehicle_id?: string | null }[]) {
     d.lines = lines.map((l, i) => {
       const it = this.items.find((x) => x.id === l.item_id);
       const f = it ? this.factor(it, l.uom_code) : NaN;
@@ -373,6 +393,7 @@ export class Db {
         qty_base: null,
         uom_factor_snapshot: null,
         weight_kg: null,
+        ...(l.vehicle_id ? { vehicle_id: l.vehicle_id } : {}),
         moves: [],
       };
     });

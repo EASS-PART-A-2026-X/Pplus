@@ -916,3 +916,18 @@
     transition: none;
   }
 }
+
+/* Inside a truck (the loading view): the map's own search, switches and legend step aside so the
+   truck and its panel have the stage; they come back when the camera flies out. */
+.wh-stage.wh-loading .wh-ov-top,
+.wh-stage.wh-loading .wh-ov-bottom {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wh-stage.wh-loading .wh-ov-top,
+  .wh-stage.wh-loading .wh-ov-bottom {
+    transition: none;
+  }
+}

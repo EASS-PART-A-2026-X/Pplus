@@ -291,7 +291,8 @@ export function createLoadingExt(scene: WarehouseScene, cb: LoadingCallbacks): L
 
   function fitDist(r: number) {
     const v = THREE.MathUtils.degToRad(camera.fov) / 2;
-    const h = Math.atan(Math.tan(v) * (camera.aspect || 1));
+    // Fit what the panels leave uncovered, not the whole canvas.
+    const h = Math.atan(Math.tan(v) * (scene.uncoveredAspect || camera.aspect || 1));
     return (r / Math.sin(Math.min(v, h))) * 1.02;
   }
 

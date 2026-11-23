@@ -108,6 +108,8 @@ export interface SceneExt {
   dispose?(): void;
 }
 
+const INPUT_EVENTS = ['pointerdown', 'pointermove', 'wheel', 'keydown'] as const;
+
 export const SCENE_COLORS = {
   focus: 0x1f5eff,
   ok: 0x0f6e56,
@@ -316,9 +318,9 @@ export class WarehouseScene {
   ) {
     this.parked = host;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    // Render above the screen's own density (supersampled on a 1× display, capped for 4K/retina):
-    // thin rack edges, labels' anchors and pallet seams stay crisp instead of shimmering.
-    this.renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio * 1.5, 2), 3));
+    // Render a little above the screen's own density (1.5× on a 1× display, never past 2×): thin rack
+    // edges and pallet seams stay crisp, at under half the fill cost of the old 2-3× supersampling.
+    this.renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -393,6 +395,7 @@ export class WarehouseScene {
 
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(host);
+    for (const t of INPUT_EVENTS) window.addEventListener(t, this.markInput, { passive: true });
     this.resize();
     this.home(false);
     this.loop();
@@ -448,6 +451,7 @@ export class WarehouseScene {
     this.setColorMode('real');
     this.setView('3d');
     this.setInsets({ left: 0, right: 0, top: 0, bottom: 0 });
+    this.setHomeYard(0);
     this.framedFor = null;
   }
 
@@ -595,13 +599,23 @@ export class WarehouseScene {
     this.paintSlots();
   }
 
+  /** Metres in front of the building that `home()` also keeps in frame (the ramps and the trucks standing at them). */
+  private homeYard = 0;
+
+  setHomeYard(metres: number) {
+    if (metres === this.homeYard) return;
+    this.homeYard = metres;
+    if (this.atHome) this.home(true);
+  }
+
   home(animate = true) {
     if (!this.layout) {
       this.camera.position.set(8, 30, 48);
       this.controls.target.set(20, 0, 12);
       return;
     }
-    const { width: w, depth: d } = this.layout;
+    const { width: w } = this.layout;
+    const d = this.layout.depth + this.homeYard;
     const target = new THREE.Vector3(w / 2, 0, d / 2);
     const { aspect, frac } = this.frame();
     // A combined layout (several buildings in a row) gets a little margin and only a single
@@ -742,6 +756,7 @@ export class WarehouseScene {
   }
 
   dispose() {
+    for (const t of INPUT_EVENTS) window.removeEventListener(t, this.markInput);
     this.offTheme();
     cancelAnimationFrame(this.raf);
     for (const e of this.exts) e.dispose?.();
@@ -1332,6 +1347,11 @@ export class WarehouseScene {
     if (wasHome) this.home(true);
   }
 
+  /** Width over height of the part of the stage the floating chrome leaves uncovered (what a framing has to fit). */
+  get uncoveredAspect(): number {
+    return this.frame().aspect;
+  }
+
   /** The uncovered part of the stage: its aspect, and the share of the camera's height it gets. */
   private frame() {
     const { clientWidth: w, clientHeight: h } = this.host;
@@ -1358,8 +1378,23 @@ export class WarehouseScene {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Time of the last pointer / wheel / key input; an idle map redraws at a third of the frame rate. */
+  private lastInput = performance.now();
+  private idleFrame = 0;
+  private markInput = () => {
+    this.lastInput = performance.now();
+  };
+
   private loop = () => {
     this.raf = requestAnimationFrame(this.loop);
+    if (
+      !this.flight &&
+      !this.fling &&
+      performance.now() - this.lastInput > 3000 &&
+      ++this.idleFrame % 3 !== 0
+    ) {
+      return;
+    }
     if (this.flight) {
       const t = Math.min(1, (performance.now() - this.flight.t0) / this.flight.ms);
       const k = easeInOut(t);

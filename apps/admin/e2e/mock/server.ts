@@ -126,7 +126,8 @@ function createDoc(kind: Kind): Handler {
     if (kind === 'receipt' && !db.suppliers.some((s) => s.id === partner)) return invalid('supplier_id', 'בחר ספק');
     if (kind === 'shipment' && !db.customers.some((c) => c.id === partner)) return invalid('customer_id', 'בחר לקוח');
     if (kind === 'adjustment' && !db.reasons.some((r) => r.code === body.reason_code)) return invalid('reason_code', 'בחר סיבה');
-    const bad = validateLines(db, body.lines);
+    // A shipment may start empty: it is opened on a ramp first, and filled by loading the truck.
+    const bad = kind === 'shipment' && !body.lines?.length ? null : validateLines(db, body.lines);
     if (bad) return bad;
     const d = db.draft(kind, {
       partner,
@@ -134,7 +135,7 @@ function createDoc(kind: Kind): Handler {
       external_ref: body.external_ref,
       notes: body.notes,
       occurred_at: body.occurred_at,
-      lines: body.lines,
+      lines: body.lines ?? [],
     });
     return created(d);
   };
@@ -422,7 +423,7 @@ const routes: [string, RegExp, Handler][] = [
       if (!d) return notFound('document');
       if (body.version !== d.version) return conflict();
       if (d.status !== 'draft' && d.status !== 'approved') return fail(409, 'document.not_editable', 'מסמך שנרשם אי אפשר לערוך');
-      const bad = validateLines(db, body.lines);
+      const bad = d.kind === 'shipment' && Array.isArray(body.lines) && !body.lines.length ? null : validateLines(db, body.lines);
       if (bad) return bad;
       d.external_ref = body.external_ref ?? null;
       d.notes = body.notes ?? null;
@@ -480,6 +481,50 @@ const routes: [string, RegExp, Handler][] = [
       if (!d) return notFound('document');
       if (d.status !== 'posted' || d.reversed_by_document_id) return fail(409, 'document.not_reversible', 'אי אפשר לבטל את המסמך');
       return created(db.reverse(d));
+    },
+  ],
+
+  /* fleet and ramps */
+  ['GET', /^\/vehicles$/, (db, { query }) => page(db.vehicles, query)],
+  [
+    'GET',
+    /^\/docks$/,
+    (db, { query }) =>
+      ok(
+        db.docks
+          .filter((r) => r.location_id === query.get('location_id'))
+          .map((r) => ({ r, d: db.docs.find((x) => x.id === r.document_id) }))
+          .filter(({ d }) => d && (d.status === 'draft' || d.status === 'approved'))
+          .map(({ r, d }) => ({
+            ...r,
+            document_date: d!.occurred_at.slice(0, 10),
+            document_number: d!.display_number,
+            partner_name: db.customers.find((c) => c.id === d!.customer_id)?.name ?? null,
+          })),
+      ),
+  ],
+  [
+    'PUT',
+    /^\/documents\/([^/]+)\/trucks\/([^/]+)\/dock$/,
+    (db, { params, body }) => {
+      const d = doc(db, params[0]!);
+      if (!d) return notFound('document');
+      if (d.status !== 'draft') return fail(409, 'document.not_editable', 'אפשר לשנות רמפה רק בטיוטה');
+      const taken = (id: string) => db.docks.some((r) => r.location_id === body.location_id && r.dock_id === id && !(r.document_id === d.id && r.vehicle_id === params[1]));
+      let dockId: string | null = body.dock_id ?? null;
+      if (dockId && taken(dockId)) return fail(409, 'dock.taken', 'הרמפה תפוסה', { location_id: body.location_id, dock_id: dockId });
+      if (!dockId) dockId = ((body.candidates ?? []) as string[]).find((c) => !taken(c)) ?? null;
+      db.docks = db.docks.filter((r) => !(r.document_id === d.id && r.vehicle_id === params[1]));
+      db.docks.push({ document_id: d.id, vehicle_id: params[1]!, location_id: body.location_id, dock_id: dockId });
+      return ok({ document_id: d.id, vehicle_id: params[1], location_id: body.location_id, dock_id: dockId });
+    },
+  ],
+  [
+    'DELETE',
+    /^\/documents\/([^/]+)\/trucks\/([^/]+)\/dock$/,
+    (db, { params }) => {
+      db.docks = db.docks.filter((r) => !(r.document_id === params[0] && r.vehicle_id === params[1]));
+      return { status: 204 };
     },
   ],
 
