@@ -581,6 +581,7 @@ export class YardScene {
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.controls.dispose();
+    this.onDrive = null;
     this.trucks.forEach((t) => t.dispose());
     this.scene.traverse((o) => {
       if (o instanceof THREE.Mesh) {

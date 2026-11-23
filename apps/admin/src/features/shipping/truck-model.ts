@@ -544,6 +544,7 @@ function buildTruck(t: TruckSpec, kit: TruckKit, root: THREE.Group): BuiltTruck 
   add(RB(0.1, H + 0.14, Wd + 0.12, 0.05), M.paint, BX0 + 0.05, FLOOR + H / 2, 0);
   for (const z of [ZH, -ZH]) add(RB(0.1, H + 0.1, 0.1, 0.03), M.paint, BX0 + 0.05, FLOOR + H / 2, z);
   const roof = add(RB(L, 0.08, Wd + 0.12, 0.03), M.paint, BCX, TOP + 0.1, 0);
+  roof.name = 'roof';
   add(RB(L, 0.12, 0.07, 0.03), M.paint, BCX, TOP, ZH);
   add(RB(L, 0.1, 0.07, 0.03), M.plastic, BCX, FLOOR + 0.03, ZH);
   for (const z of [ZH - 0.03, -(ZH - 0.03)]) add(RB(0.12, H + 0.1, 0.12, 0.03), M.paint, BX1 - 0.06, FLOOR + H / 2, z);
@@ -673,8 +674,16 @@ export class TruckModel {
     this.root.clear();
     this.pallets.clear();
     this.drive = null;
+    this.finishDrive();
     this.sag = 0;
     this.root.visible = true;
+  }
+
+  /** Tells whoever started the drive that it is over (it ended, or the truck was rebuilt or removed). */
+  private finishDrive() {
+    const cb = this.onDone;
+    this.onDone = null;
+    cb?.();
   }
 
   /** New pallets or a changed spec are applied in place; a different truck is rebuilt inside the same `root`. */
@@ -951,11 +960,7 @@ export class TruckModel {
           this.drive = null;
         }
       }
-      if (!this.drive && this.onDone) {
-        const cb = this.onDone;
-        this.onDone = null;
-        cb();
-      }
+      if (!this.drive) this.finishDrive();
     }
     return moving;
   }

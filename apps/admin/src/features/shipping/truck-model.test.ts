@@ -125,9 +125,12 @@ describe('TruckModel: the truck and its cargo', () => {
   });
 
   it('hides the roof on request', () => {
+    const roof = model.root.getObjectByName('roof') as THREE.Mesh;
+    expect(roof.visible).toBe(true);
     model.setRoofVisible(false);
+    expect(roof.visible).toBe(false);
     model.setRoofVisible(true);
-    expect(model.tick(later())).toBeDefined();
+    expect(roof.visible).toBe(true);
   });
 });
 
@@ -227,6 +230,18 @@ describe('TruckModel: curtains and driving off', () => {
     vi.unstubAllGlobals();
   });
 
+  it('still reports done when the truck is rebuilt or removed while driving off', () => {
+    const rebuilt = vi.fn();
+    model.driveOff(rebuilt);
+    model.update(spec({ length: 7 }));
+    expect(rebuilt).toHaveBeenCalledTimes(1);
+    expect(model.driving).toBe(false);
+    const removed = vi.fn();
+    model.driveOff(removed);
+    model.dispose();
+    expect(removed).toHaveBeenCalledTimes(1);
+  });
+
   it('arrives from the road, then opens the curtain', () => {
     model.home.set(5, 0, 12);
     model.arrive();
@@ -276,10 +291,16 @@ describe('TruckModel: muted trucks (other shipments)', () => {
   });
 
   it('is a no-op when asked for the state it is already in', () => {
+    const original = meshes().map((m) => m.material);
     model.setMuted(false);
+    expect(meshes().map((m) => m.material)).toEqual(original);
     model.setMuted(true);
+    const muted = meshes().map((m) => m.material);
+    expect(muted).not.toEqual(original);
     model.setMuted(true);
-    expect(meshes().length).toBeGreaterThan(0);
+    expect(meshes().map((m) => m.material)).toEqual(muted);
+    model.setMuted(false);
+    expect(meshes().map((m) => m.material)).toEqual(original);
   });
 });
 
