@@ -49,6 +49,8 @@ export interface LoadingExt extends SceneExt {
   /** Flies back to the overview (`scene.home()`), clears the focus and the pulses. */
   leave(opts?: { instant?: boolean }): void;
   inside(): string | null;
+  /** True while a pulse, a glance or a truck's drive is animating. */
+  readonly busy: boolean;
   setView(v: LoadingView): void;
   /** Dims every rack not in the set (null: no focus). */
   setFocusRacks(rackIds: Set<string> | null): void;
@@ -413,6 +415,10 @@ export function createLoadingExt(scene: WarehouseScene, cb: LoadingCallbacks): L
     },
 
     inside: () => insideId,
+
+    get busy() {
+      return pulses.length > 0 || glanceFrom !== null || [...entries.values()].some((e) => e.model.driving);
+    },
 
     setView(v) {
       view = v;

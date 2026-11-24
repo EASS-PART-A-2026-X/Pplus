@@ -57,7 +57,7 @@ export function LoadingPanel(props: LoadingPanelProps) {
   const units = useLineUnits(draft.lines);
   const sums = useMemo(() => summarize(vehicles, trucks, draft.lines, units), [vehicles, trucks, draft.lines, units]);
   const cur = sums.find((t) => t.vehicle.id === truckId);
-  const editable = draft.doc?.status === 'draft' || draft.doc?.status === 'approved';
+  const editable = draft.doc?.status === 'draft';
   const { q, setQ, shelf } = useProductShelf(allItems);
   const itemsById = useMemo(() => new Map((allItems ?? []).map((i) => [i.id, i] as const)), [allItems]);
 

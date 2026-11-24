@@ -105,6 +105,21 @@ describe('LoadingPanel', () => {
     expect(draft.add).toHaveBeenCalledWith('i1', 't1');
   });
 
+  it('an approved shipment is read-only: no plus, no quantity, move or remove controls', async () => {
+    const approved = fakeDraft([line('k1', 'i1', '2', 't1')], { doc: { id: 'd1', status: 'approved', version: 1, lines: [] } as never });
+    panel(approved);
+    expect(await screen.findByText('המשלוח הזה כבר לא ניתן לעריכה.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /העמס/ })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'מוצרים' })).toBeNull();
+  });
+
+  it('a pallet of an approved shipment opens with no quantity, move or remove controls', async () => {
+    const approved = fakeDraft([line('k1', 'i1', '2', 't1')], { doc: { id: 'd1', status: 'approved', version: 1, lines: [] } as never });
+    panel(approved, { selectedPallet: { vehicleId: 't1', itemId: 'i1' }, mode: 'sheet' });
+    const details = await screen.findByRole('group', { name: 'פרטי משטח' });
+    expect(within(details).queryAllByRole('button')).toHaveLength(0);
+  });
+
   it('hovering a product tells the scene which one to pulse', async () => {
     const user = userEvent.setup();
     const { props } = panel(fakeDraft([]));

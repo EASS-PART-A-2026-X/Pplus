@@ -82,6 +82,8 @@ interface TouchGesture {
  */
 export interface SceneExt {
   frame?(now: number): void;
+  /** True while the extension animates on its own (forklifts, a pulse, a truck driving): the idle throttle stands down. */
+  readonly busy?: boolean;
   afterBuild?(): void;
   afterPaint?(): void;
   /** Colour for a stocked slot; return undefined to leave it to the built-in colour modes. */
@@ -1390,6 +1392,7 @@ export class WarehouseScene {
     if (
       !this.flight &&
       !this.fling &&
+      !this.exts.some((x) => x.busy) &&
       performance.now() - this.lastInput > 3000 &&
       ++this.idleFrame % 3 !== 0
     ) {

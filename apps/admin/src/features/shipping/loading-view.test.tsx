@@ -266,6 +266,16 @@ describe('LoadingView', () => {
     expect(toast.error).toHaveBeenCalledWith(TAKEN_MSG);
   });
 
+  it('an approved shipment is read-only: no move to ramp, no add controls', async () => {
+    h.status = 'approved';
+    h.lines = [line('k1', '1')];
+    h.docLines = 1;
+    mount();
+    expect(await screen.findByText('המשלוח הזה כבר לא ניתן לעריכה.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /העמס/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /העבר לרמפה אחרת/ })).toBeNull();
+  });
+
   describe('pallets', () => {
     function Harness({ extra }: { extra: Over }) {
       const [, bump] = useState(0);

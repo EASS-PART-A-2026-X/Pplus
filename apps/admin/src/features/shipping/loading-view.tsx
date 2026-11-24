@@ -670,7 +670,7 @@ function ActiveLoading(p: ActiveProps) {
           line={pickedLine}
           units={units}
           summaries={sums}
-          editable={editable || status === 'approved'}
+          editable={editable}
           at={picked.at}
           stage={stageSize}
           onQty={draft.setQty}
