@@ -17,9 +17,9 @@ import { createLoadingExt, type DockTruck, type LoadingExt, type Point } from '.
 import { Breadcrumb, EdgeArrows, PalletCard } from './loading-parts';
 import { LoadingPanel } from './loading-panel';
 import type { VehicleSpec } from './load';
-import { palletFactor, summarize, useLineUnits, type Units } from './truck-summary';
-import { useAssignDock, type DockRow } from './use-docks';
-import { badgeText, overweightSpots, truckSlots, truckSpec, useYardData, type PalletSlot, type YardData } from './yard-trucks';
+import { palletFactorInDisplay, summarize, useLineUnits, type Units } from './truck-summary';
+import { useAssignDock, useUnassignDock, type DockRow } from './use-docks';
+import { badgeText, overweightSpots, parseTruckKey, truckKey, truckSlots, truckSpec, useYardData, type PalletSlot, type YardData } from './yard-trucks';
 import type { Item, ItemFull } from '@/api/client';
 import type { Line } from '@/features/documents/lines';
 
@@ -84,13 +84,14 @@ function buildTrucks(a: BuildIn) {
   const seen = new Set<string>();
   const add = (documentId: string, vehicleId: string, dockId: string | null) => {
     const v = a.vehicles.get(vehicleId);
-    if (!v || seen.has(vehicleId)) return;
-    seen.add(vehicleId);
+    const tk = truckKey(documentId, vehicleId);
+    if (!v || seen.has(tk)) return;
+    seen.add(tk);
     const ps = truckSlots(v, a.linesOf(documentId), a.units);
-    slots.set(vehicleId, ps);
+    slots.set(tk, ps);
     const dock = a.layout.docks.find((d) => d.id === dockId);
     const spec = truckSpec(v, ps, documentId === a.activeId ? a.hidden : new Set(), (id) => a.item(id));
-    trucks.push({ ...spec, dockId: dock ? dock.id : null, documentId, editable: a.status(documentId) === 'draft', mine: a.mine(documentId), badge: badgeText(dock?.label ?? null, ps.length, spotsOf(v)) });
+    trucks.push({ ...spec, id: tk, dockId: dock ? dock.id : null, documentId, editable: a.status(documentId) === 'draft', mine: a.mine(documentId), badge: badgeText(dock?.label ?? null, ps.length, spotsOf(v)) });
   };
   for (const r of rows) add(r.document_id, r.vehicle_id, r.dock_id);
   if (a.activeId) for (const v of a.extra) add(a.activeId, v, null);
@@ -146,6 +147,8 @@ function useExts(scene: WarehouseScene, hooks: { current: Hooks }) {
 
 /** How far in front of the building the overview looks: a truck backed onto a ramp. */
 const YARD_DEPTH = 12;
+/** The ramps in x order: what the server takes the first free one of. */
+const candidatesOf = (layout: Layout) => [...layout.docks].sort((a, b) => a.x - b.x).map((d) => d.id);
 const FIRST_FREE_MSG = 'אין רמפה פנויה. המשאית מחכה בשטח ההמתנה.';
 export const TAKEN_MSG = 'הרמפה נתפסה זה עתה. בחרו רמפה אחרת.';
 
@@ -178,7 +181,7 @@ export function useOpenShipment(layout: Layout | null, locationId: string | unde
           }
           need.push(first.id);
         }
-        const candidates = [...layout.docks].sort((a, b) => a.x - b.x).map((d) => d.id);
+        const candidates = candidatesOf(layout);
         let waiting = false;
         for (const v of need) {
           const r = await assign.mutateAsync({ documentId, vehicleId: v, locationId, dockId: null, candidates });
@@ -221,16 +224,20 @@ export function LoadingView(props: LoadingViewProps) {
   rowsRef.current = yard.rows;
   const hooks = useRef<Hooks>(null as never);
   hooks.current = {
-    onTruckTap: (vid) => {
-      const row = rowsRef.current.find((r) => r.vehicle_id === vid);
-      if (row) onOpen(row.document_id, vid);
+    onTruckTap: (tk) => {
+      const { documentId: d, vehicleId: vid } = parseTruckKey(tk);
+      if (rowsRef.current.some((r) => r.document_id === d && r.vehicle_id === vid)) onOpen(d, vid);
     },
     onEmptyDockTap: (dockId, at) => {
       if (modeRef.current === 'editor') return; // a new shipment is made on the map, not from inside one
+      if (rowsRef.current.some((r) => r.dock_id === dockId)) {
+        void yard.refetchDocks(); // somebody holds it: the drawing was behind
+        return;
+      }
       setNewError(null);
       setNewAt({ dockId, at });
     },
-    onPalletTap: (v, i, at) => select.current(v, i, at),
+    onPalletTap: (tk, i, at) => select.current(tk, i, at),
     onLanded: (t) => landed.current(t),
     animate: () => animRef.current && layoutRef.current.docks.length > 0,
     onQueue: setQueued,
@@ -385,6 +392,7 @@ function ActiveLoading(p: ActiveProps) {
   const { loading, forklift } = exts;
   const qc = useQueryClient();
   const assign = useAssignDock();
+  const unassign = useUnassignDock();
   const locations = useLocations().data;
   const own = useLineUnits(draft.lines);
   const units = useMemo(() => new Map([...yard.units, ...own]), [yard.units, own]);
@@ -392,7 +400,7 @@ function ActiveLoading(p: ActiveProps) {
 
   /* the trucks of this shipment: ramp rows, then trucks only its lines name (they wait in staging) */
   const myRows = useMemo(() => yard.rows.filter((r) => r.document_id === documentId), [yard.rows, documentId]);
-  const named = useMemo(() => [...new Set(draft.lines.map((l) => l.vehicle_id).filter((v): v is string => Boolean(v)))], [draft.lines]);
+  const named = useMemo(() => [...new Set([...draft.lines.map((l) => l.vehicle_id).filter((v): v is string => Boolean(v)), ...draft.trucks])], [draft.lines, draft.trucks]);
   const truckIds = useMemo(() => {
     const x = (r: DockRow) => layout.docks.find((d) => d.id === r.dock_id)?.x ?? Infinity;
     const ids = [...myRows].sort((a, b) => x(a) - x(b)).map((r) => r.vehicle_id);
@@ -437,7 +445,7 @@ function ActiveLoading(p: ActiveProps) {
     for (const r of yard.rows) {
       if (r.document_id === documentId) continue;
       const v = vehicles.get(r.vehicle_id);
-      if (v) m.set(r.vehicle_id, truckSlots(v, yard.lines.get(r.document_id) ?? [], units));
+      if (v) m.set(truckKey(r.document_id, r.vehicle_id), truckSlots(v, yard.lines.get(r.document_id) ?? [], units));
     }
     return m;
   }, [yard.rows, yard.lines, vehicles, units, documentId]);
@@ -447,12 +455,13 @@ function ActiveLoading(p: ActiveProps) {
   const trip = useRef(0);
   const dockOf = useCallback(
     (vid: string) => {
-      const id = yard.rows.find((r) => r.vehicle_id === vid)?.dock_id;
+      const id = myRows.find((r) => r.vehicle_id === vid)?.dock_id;
       return id && layout.docks.some((d) => d.id === id) ? id : null;
     },
-    [yard.rows, layout],
+    [myRows, layout],
   );
-  const factorOf = useCallback((id: string) => palletFactor(units.get(id) as ItemFull | undefined), [units]);
+  // The shelves count in the item's display unit: a pallet is that many of it (not of the base unit).
+  const factorOf = useCallback((id: string) => palletFactorInDisplay(units.get(id) as ItemFull | undefined), [units]);
 
   p.landed.current = (t) => {
     if (pending.current.delete(`${t.lineKey}:${t.spot}`)) bump((n) => n + 1);
@@ -525,7 +534,7 @@ function ActiveLoading(p: ActiveProps) {
       const v = vehicles.get(vid);
       const wait = ps.filter((s) => pending.current.has(s.id) && s.spot != null);
       const over = v ? overweightSpots(v, ps) : new Set<number>();
-      loading.truckAt(vid)?.setReserved(
+      loading.truckAt(truckKey(documentId, vid))?.setReserved(
         wait.map((s) => s.spot!),
         wait.filter((s) => over.has(s.spot!)).map((s) => s.spot!),
       );
@@ -545,9 +554,9 @@ function ActiveLoading(p: ActiveProps) {
 
   const key = `${vehicleId}@${row?.dock_id ?? ''}`;
   useEffect(() => {
-    if (!loading.truckAt(vehicleId) || entered.current === key) return;
+    if (!loading.truckAt(truckKey(documentId, vehicleId)) || entered.current === key) return;
     entered.current = key;
-    loading.enter(vehicleId, { instant: p.instant });
+    loading.enter(truckKey(documentId, vehicleId), { instant: p.instant });
     p.onEntered();
   });
   useEffect(
@@ -607,7 +616,10 @@ function ActiveLoading(p: ActiveProps) {
 
   /* ── a tapped pallet ── */
   const [picked, setPicked] = useState<{ vehicleId: string; itemId: string; at: Point } | null>(null);
-  p.select.current = (v, i, at) => setPicked({ vehicleId: v, itemId: i, at });
+  p.select.current = (tk, i, at) => {
+    const t = parseTruckKey(tk);
+    if (t.documentId === documentId) setPicked({ vehicleId: t.vehicleId, itemId: i, at });
+  };
   useEffect(() => setPicked(null), [vehicleId]);
   const sums = useMemo(() => summarize([...vehicles.values()], truckIds, draft.lines, units), [vehicles, truckIds, draft.lines, units]);
   const pickedLine = picked ? draft.lines.find((l) => l.item_id === picked.itemId && l.vehicle_id === picked.vehicleId && num(l.qty) > 0) : undefined;
@@ -628,11 +640,67 @@ function ActiveLoading(p: ActiveProps) {
     }
   };
 
+  /* ── trucks joining and leaving this shipment ── */
+  const toastFail = (e: unknown, msg: string) => toast.error(e instanceof ApiError ? e.userMessage : msg);
+  const addTruck = async (vid: string) => {
+    draft.addTruck(vid);
+    try {
+      const r = await assign.mutateAsync({ documentId, vehicleId: vid, locationId, dockId: null, candidates: candidatesOf(layout) });
+      if (r.dock_id === null) toast.message(FIRST_FREE_MSG);
+      onOpen(documentId, vid);
+    } catch (e) {
+      draft.removeTruck(vid);
+      toastFail(e, 'לא הצלחנו להוסיף את המשאית.');
+    }
+  };
+  /** The truck leaves: its lines (if any) go to `to`, and its ramp is freed. */
+  const leaving = useRef(new Set<string>());
+  useEffect(() => {
+    for (const id of [...leaving.current]) if (!truckIds.includes(id)) leaving.current.delete(id);
+  }, [truckIds]);
+  const dropTruck = (vid: string, to?: string) => {
+    if (leaving.current.has(vid)) return;
+    leaving.current.add(vid);
+    draft.removeTruck(vid, to);
+    if (myRows.some((r) => r.vehicle_id === vid))
+      unassign.mutate(
+        { documentId, vehicleId: vid },
+        {
+          onError: (e) => {
+            leaving.current.delete(vid);
+            toastFail(e, 'לא הצלחנו לפנות את הרמפה.');
+          },
+        },
+      );
+    const next = to ?? truckIds.find((t) => t !== vid);
+    if (vid === vehicleId && next) onOpen(documentId, next);
+  };
+  const removeTruck = (vid: string) => {
+    const to = truckIds.find((t) => t !== vid);
+    if (to) dropTruck(vid, to);
+  };
+  // Every line of a truck moved to another (a pallet's "move", the editor's truck select, auto-split): the truck is no longer on this shipment.
+  const prevLines = useRef<Line[] | null>(null);
+  useEffect(() => {
+    const before = prevLines.current;
+    prevLines.current = draft.lines;
+    if (!before || !editable || draft.lines.length === 0) return;
+    const live = (l: Line) => Boolean(l.item_id) && num(l.qty) > 0;
+    const replaced = before.every((l) => !draft.lines.some((n) => n.key === l.key));
+    const gone = truckIds.filter((id) => {
+      const had = before.filter((l) => l.vehicle_id === id && live(l));
+      if (!had.length || draft.lines.some((l) => l.vehicle_id === id && live(l))) return false;
+      return replaced || had.every((l) => draft.lines.some((n) => n.key === l.key && n.vehicle_id !== id && live(n)));
+    });
+    if (gone.length && gone.length < truckIds.length) for (const id of gone) dropTruck(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draft.lines]);
+
   /* ── dispatch: posted already; curtains close and the trucks drive out ── */
   const dispatch = () => {
     departing.current = true;
     forklift.finishAll();
-    const mine = truckIds.filter((id) => loading.truckAt(id));
+    const mine = truckIds.map((id) => truckKey(documentId, id)).filter((id) => loading.truckAt(id));
     let left = mine.length;
     const done = () => {
       void Promise.all([qc.invalidateQueries({ queryKey: ['docks'] }), qc.invalidateQueries({ queryKey: qk.docs })]).then(onLeave, onLeave);
@@ -680,6 +748,8 @@ function ActiveLoading(p: ActiveProps) {
           selectedPallet={picked ? { vehicleId: picked.vehicleId, itemId: picked.itemId } : null}
           shortOnShelves={wait}
           onSelectTruck={(v) => onOpen(documentId, v)}
+          onAddTruck={(v) => void addTruck(v)}
+          onRemoveTruck={removeTruck}
           onHoverItem={hover}
           onFinishTrips={() => forklift.finishAll()}
           onBack={leave}

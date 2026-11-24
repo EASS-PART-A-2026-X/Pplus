@@ -37,6 +37,7 @@ const replay = (base: Line[], ops: Op[]) => ops.reduce(applyOp, base);
 type Saved = { item_id: string; qty: string; uom_code: string; vehicle_id: string | null; note: string | null };
 type Payload = { lines: Saved[] };
 const EMPTY: Payload = { lines: [] };
+const NO_TRUCKS: string[] = [];
 
 function payloadOf(lines: Line[]): Payload {
   return {
@@ -74,6 +75,12 @@ export type ShipmentDraft = {
   remove: (lineKey: string) => void;
   move: (lineKey: string, vehicleId: string) => void;
   replace: (lines: PlannerLineInput[]) => void;
+  /** Trucks of this shipment that no line names yet (the editor's plan; the map has none: a ramp row holds them). */
+  trucks: string[];
+  /** A truck joins the shipment (before it has a line). */
+  addTruck: (vehicleId: string) => void;
+  /** A truck leaves the shipment; its lines go to `to`. Without `to` it must have none left. */
+  removeTruck: (vehicleId: string, to?: string) => void;
   /** Saves what is pending, then posts. Rejects with `HandledError` when the failure was already reported. */
   post: () => Promise<void>;
   /** The tenant asks for approval before posting, and this draft is not approved yet: approve, do not post. */
@@ -235,6 +242,15 @@ export function useShipmentDraft(documentId: string): ShipmentDraft {
   const move = useCallback((key: string, vehicleId: string) => push({ t: 'move', key, vehicleId }), [push]);
   const replace = useCallback((next: PlannerLineInput[]) => push({ t: 'replace', lines: replacePlannerLines(next, false) }), [push]);
 
+  const addTruck = useCallback(() => {}, []);
+  const removeTruck = useCallback(
+    (vehicleId: string, to?: string) => {
+      if (!to) return;
+      for (const l of linesRef.current) if (l.vehicle_id === vehicleId) push({ t: 'move', key: l.key, vehicleId: to });
+    },
+    [push],
+  );
+
   const post = useCallback(async () => {
     if (!(await auto.flush())) throw new Error('save failed');
     const d = (await unwrap(
@@ -256,5 +272,5 @@ export function useShipmentDraft(documentId: string): ShipmentDraft {
     toast.success('המסמך אושר וממתין לרישום');
   }, [auto, documentId, qc]);
 
-  return { doc, lines, add, setQty, remove, move, replace, post, needsApproval, approve, status: recovering && auto.status === 'error' ? 'saving' : auto.status, conflict };
+  return { doc, lines, add, setQty, remove, move, replace, trucks: NO_TRUCKS, addTruck, removeTruck, post, needsApproval, approve, status: recovering && auto.status === 'error' ? 'saving' : auto.status, conflict };
 }

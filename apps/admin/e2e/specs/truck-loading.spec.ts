@@ -91,6 +91,27 @@ test.describe('loading a truck from the warehouse map', () => {
     await expect(pallets(page)).toHaveAttribute('data-landed', '1', { timeout: 15_000 });
   });
 
+  test('a second truck joins the shipment at the first free ramp, and leaves again with its ramp freed', async ({ app, api, page }) => {
+    fleet(api);
+    await app.goto('/warehouse');
+    await openFirstShipment(page);
+    await page.getByRole('button', { name: /^העמס .* על משאית 1$/ }).first().click();
+    await expect(pallets(page)).toHaveAttribute('data-total', '1');
+
+    await page.getByRole('button', { name: 'הוסף משאית' }).click();
+    await page.getByRole('menuitem', { name: /משאית 2/ }).click();
+    await expect(page).toHaveURL(/truck=veh-2/);
+    expect(api.db.docks.map((d) => [d.vehicle_id, d.dock_id])).toEqual([
+      ['veh-1', 'd1'],
+      ['veh-2', 'd2'],
+    ]);
+
+    await page.getByRole('button', { name: 'הסר את משאית 2 מהמשלוח' }).click();
+    await expect(page).toHaveURL(/truck=veh-1/);
+    await expect.poll(() => api.db.docks.map((d) => d.vehicle_id)).toEqual(['veh-1']);
+    await expect(page.getByRole('button', { name: /הסר את/ })).toHaveCount(0); // the last truck stays
+  });
+
   test('an empty ramp opens a new shipment for a customer', async ({ app, api, page }) => {
     fleet(api);
     await app.goto('/warehouse');

@@ -67,6 +67,9 @@ const draftApi = (status = 'draft'): ShipmentDraftApi => ({
   remove: vi.fn(),
   move: vi.fn(),
   replace: vi.fn(),
+  trucks: [],
+  addTruck: vi.fn(),
+  removeTruck: vi.fn(),
   post: vi.fn(async () => undefined),
   status: 'idle' as never,
   conflict: false,
@@ -142,6 +145,19 @@ describe('ShipmentWorld', () => {
     // Full screen on a phone is the whole experience: the sheet, not the preview.
     expect(within(overlay).getByTestId('loading-view')).toHaveAttribute('data-preview', 'false');
     expect(within(overlay).getByTestId('loading-view')).toHaveAttribute('data-compact', 'true');
+  });
+
+  it('collapsing the full screen on a phone puts the preview back inside the truck', async () => {
+    mount({ phone: true });
+    await screen.findByTestId('loading-view');
+    await userEvent.click(screen.getByRole('button', { name: 'מסך מלא' }));
+    const overlay = await screen.findByRole('dialog', { name: 'המחסן במסך מלא' });
+    await userEvent.click(within(overlay).getByRole('button', { name: 'מחסן' })); // fly out to the overview
+    await waitFor(() => expect(within(overlay).getByTestId('loading-view')).toHaveAttribute('data-doc', 'null'));
+    await userEvent.click(within(overlay).getByRole('button', { name: 'צא ממסך מלא' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'המחסן במסך מלא' })).toBeNull());
+    expect(screen.getByTestId('loading-view')).toHaveAttribute('data-preview', 'true');
+    expect(screen.getByTestId('loading-view')).toHaveAttribute('data-doc', 'd1');
   });
 
   it('the truck of another shipment offers to open that shipment', async () => {

@@ -1,4 +1,5 @@
 import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fake, fakeApiClient, setFixtures } from '@/test/fakeApi';
 import { renderAt } from '@/test/render';
@@ -140,5 +141,41 @@ describe('the shipment editor and the warehouse frame', () => {
     });
     expect(caught).toBeInstanceOf(HandledError);
     expect(toast.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('a truck added to the shipment is in the plan before it has a line, and one removed hands its lines on', async () => {
+    const second = { id: 'v2', name: 'משאית 2', plate: '22-222-22', kind: 'medium', payload_kg: '3000', cargo_length_m: '4.8', cargo_width_m: '2.36', cargo_height_m: '2.24', driver_name: null, is_active: true, pallet_spots: 6, created_at: '2026-01-01T00:00:00Z' };
+    (fake.fixtures as Record<string, any>).vehicles.push(second);
+    renderAt('/documents/sh', <DocumentPage />, [], undefined, '/documents/:id');
+    await screen.findByTestId('world');
+    await waitFor(() => expect(h.props.draft.lines).toHaveLength(1));
+    expect(h.props.draft.trucks).toEqual(['v1']);
+
+    act(() => h.props.draft.addTruck('v2'));
+    await waitFor(() => expect(h.props.draft.trucks).toEqual(['v1', 'v2']));
+    expect(h.props.draft.lines[0]).toMatchObject({ vehicle_id: 'v1' }); // no line moved
+
+    act(() => h.props.draft.removeTruck('v1', 'v2'));
+    await waitFor(() => expect(h.props.draft.trucks).toEqual(['v2']));
+    expect(h.props.draft.lines[0]).toMatchObject({ vehicle_id: 'v2' });
+    await waitFor(() => expect(h.props.truckId).toBe('v2'));
+  });
+
+  it('the draft handed to the frame is the same object until something it shows changes', async () => {
+    renderAt('/documents/sh', <DocumentPage />, [], undefined, '/documents/:id');
+    await screen.findByTestId('world');
+    await waitFor(() => expect(h.props.draft.lines).toHaveLength(1));
+    const before = h.props.draft;
+    await userEvent.type(await screen.findByLabelText(/הערות/), 'x');
+    await waitFor(() => expect(screen.getByLabelText(/הערות/)).toHaveValue('x'));
+    expect(h.props.draft).toBe(before);
+  });
+
+  it('posting refreshes the ramps', async () => {
+    const { client } = renderAt('/documents/sh', <DocumentPage />, [], undefined, '/documents/:id');
+    await screen.findByTestId('world');
+    const spy = vi.spyOn(client, 'invalidateQueries');
+    await act(() => h.props.draft.post());
+    await waitFor(() => expect(spy).toHaveBeenCalledWith({ queryKey: ['docks'] }));
   });
 });

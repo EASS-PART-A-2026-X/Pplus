@@ -1,4 +1,4 @@
-import { ArrowRight, Plus, Send, Settings2, Split, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Minus, Plus, Send, Settings2, Split, TriangleAlert } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import { ApiError } from '@/api/client';
@@ -11,7 +11,7 @@ import { ProductThumb } from '@/features/product-icon';
 import { cx } from '@/lib/cx';
 import { fmtNum, num, unitName } from '@/lib/format';
 import { FleetDrawer } from './fleet-drawer';
-import { kgText, Meter, Plate, toSpec, TruckGlyph } from './fleet-parts';
+import { kgText, Meter, Plate, spotsOf, toSpec, TruckGlyph } from './fleet-parts';
 import { PalletDetails } from './pallet-details';
 import { ShelfSearch, useProductShelf } from './product-shelf';
 import { splitLines, summarize, useLineUnits } from './truck-summary';
@@ -33,6 +33,10 @@ export interface LoadingPanelProps {
   /** Items the shelves cannot supply another pallet of. */
   shortOnShelves: Set<string>;
   onSelectTruck: (id: string) => void;
+  /** A free active truck joins the shipment (it takes the first free ramp). */
+  onAddTruck: (id: string) => void;
+  /** The truck leaves the shipment; its pallets go to another one. Offered only while there is another. */
+  onRemoveTruck: (id: string) => void;
   /** The product under the pointer or focus (null: none), so its rack slots can pulse. */
   onHoverItem: (itemId: string | null) => void;
   onFinishTrips: () => void;
@@ -50,7 +54,7 @@ const STAGE_SELECTOR = '[data-loading-stage]';
  * A product dropped on an element marked `data-loading-stage` lands on the truck being loaded.
  */
 export function LoadingPanel(props: LoadingPanelProps) {
-  const { draft, truckId, trucks, mode, queued, overflow, selectedPallet, shortOnShelves, onSelectTruck, onHoverItem, onFinishTrips, onBack, onDispatch, onClearPallet } = props;
+  const { draft, truckId, trucks, mode, queued, overflow, selectedPallet, shortOnShelves, onSelectTruck, onAddTruck, onRemoveTruck, onHoverItem, onFinishTrips, onBack, onDispatch, onClearPallet } = props;
   const vehiclesQ = useVehicles();
   const vehicles = useMemo(() => (vehiclesQ.data ?? []).map(toSpec), [vehiclesQ.data]);
   const allItems = useAllItems().data;
@@ -74,7 +78,11 @@ export function LoadingPanel(props: LoadingPanelProps) {
 
   const overTrucks = sums.filter((t) => t.overKg || t.overSpots);
   const moves = draft.lines.filter((l) => l.item_id && num(l.qty) > 0).length;
-  const canDispatch = editable && moves > 0 && overTrucks.length === 0;
+  // An approved shipment takes no more edits, but it is still posted from here.
+  const postable = draft.doc?.status === 'draft' || draft.doc?.status === 'approved';
+  const canDispatch = postable && moves > 0 && overTrucks.length === 0;
+  const free = vehicles.filter((v) => v.active && !trucks.includes(v.id));
+  const [menu, setMenu] = useState(false);
 
   const approve = async () => {
     setPosting(true);
@@ -151,17 +159,68 @@ export function LoadingPanel(props: LoadingPanelProps) {
                 </button>
               ))}
             </div>
+            {editable && (
+              <button
+                type="button"
+                aria-expanded={menu}
+                onClick={() => setMenu((m) => !m)}
+                className="inline-flex h-9 shrink-0 items-center gap-1 rounded-s px-2 text-[12.5px] font-medium text-bag hover:bg-bag-tint pointer-coarse:h-11"
+              >
+                <Plus className="size-4" aria-hidden />
+                הוסף משאית
+              </button>
+            )}
             <button type="button" onClick={() => setFleetOpen(true)} className="inline-flex h-9 shrink-0 items-center gap-1 rounded-s px-2 text-[12.5px] font-medium text-bag hover:bg-bag-tint pointer-coarse:h-11">
               <Settings2 className="size-4" aria-hidden />
               צי המשאיות
             </button>
           </div>
 
+          {menu && editable && (
+            <div className="mx-2 mb-2 rounded-m border border-line bg-paper p-1" role="menu" aria-label="משאיות פנויות בצי">
+              {free.length ? (
+                free.map((v) => (
+                  <button
+                    key={v.id}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenu(false);
+                      onAddTruck(v.id);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-s p-2 text-start hover:bg-mist pointer-coarse:min-h-11"
+                  >
+                    <TruckGlyph kind={v.kind} width={28} className="text-ink-2" />
+                    <span className="min-w-0 flex-1">
+                      <b className="block truncate text-[13px] font-semibold">{v.name}</b>
+                      <span className="tnum block text-[12px] text-ink-3">
+                        עד {kgText(v.payloadKg)}, {fmtNum(spotsOf(v))} משטחים
+                      </span>
+                    </span>
+                    <Plate plate={v.plate} />
+                  </button>
+                ))
+              ) : (
+                <p className="px-2 py-1.5 text-[13px] text-ink-3">כל המשאיות הפעילות כבר במשלוח.</p>
+              )}
+            </div>
+          )}
+
           {cur && (
             <div className="px-3 pb-2">
               <div className="mb-2 flex items-center gap-2">
                 <Plate plate={cur.vehicle.plate} />
                 <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{cur.vehicle.name}</span>
+                {editable && sums.length > 1 && (
+                  <button
+                    type="button"
+                    aria-label={`הסר את ${cur.vehicle.name} מהמשלוח`}
+                    onClick={() => onRemoveTruck(cur.vehicle.id)}
+                    className="grid size-8 shrink-0 place-items-center rounded-s text-ink-3 hover:bg-mist hover:text-ink pointer-coarse:size-11"
+                  >
+                    <Minus className="size-4" aria-hidden />
+                  </button>
+                )}
                 {queued > 0 && (
                   <button type="button" onClick={onFinishTrips} className="tnum inline-flex h-7 items-center rounded-full bg-bag-tint px-2.5 text-[12px] font-semibold text-bag hover:bg-bag hover:text-on-accent pointer-coarse:h-9" title="סיים את כל ההובלות עכשיו">
                     {fmtNum(queued)} בדרך

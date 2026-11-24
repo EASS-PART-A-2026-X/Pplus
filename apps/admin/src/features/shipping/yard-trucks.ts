@@ -31,6 +31,16 @@ export interface PalletSlot {
   weightKg: number;
 }
 
+/**
+ * A truck in the scene is a vehicle on one shipment: the same vehicle can stand at two ramps on two
+ * open drafts, so the scene keys trucks by both.
+ */
+export const truckKey = (documentId: string, vehicleId: string) => `${documentId}|${vehicleId}`;
+export function parseTruckKey(key: string): { documentId: string; vehicleId: string } {
+  const i = key.indexOf('|');
+  return { documentId: key.slice(0, i), vehicleId: key.slice(i + 1) };
+}
+
 /** The pallets of a truck's lines, in line order: full pallets first, then a part-pallet stack per item without a pallet unit. */
 export function truckSlots(vehicle: VehicleSpec, lines: Line[], units: Units): PalletSlot[] {
   const mine = lines.filter((l) => l.item_id && l.vehicle_id === vehicle.id && num(l.qty) > 0);

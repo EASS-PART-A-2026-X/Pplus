@@ -1,6 +1,6 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { Copy, FileText, ListPlus, Plus, Printer, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { api, ApiError, unwrap, type Doc, type DocKind, type Item, type ItemFull } from '@/api/client';
@@ -20,7 +20,8 @@ import { useMedia } from '@/lib/use-media';
 import { LastDocCard, PostImpact, PrintSheet, ScanButton, ScanDialog, scanFeedback } from './extras';
 import { summarize } from '@/features/shipping/truck-summary';
 import { kgText, toSpec } from '@/features/shipping/fleet-parts';
-import { ShipmentWorld } from './shipment-world';
+// The warehouse world pulls in three.js: it is a chunk of its own, fetched when a shipment shows it.
+const ShipmentWorld = lazy(() => import('./shipment-world').then((m) => ({ default: m.ShipmentWorld })));
 import { HandledError, type ShipmentDraftApi } from './use-shipment-draft';
 import { addPlannerLine, LineRow, newLine, removePlannerLine, replacePlannerLines, type PlannerLineInput, pickerId, PostedRow, qtyId, type Line, type LineEffect, type TruckOption } from './lines';
 import { divQty, incQty, isPositiveQty, ScanDetector } from './logic';
@@ -518,6 +519,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
       versionRef.current = d.version;
       qc.setQueryData(qk.doc(d.id), d);
       await invalidateStock();
+      void qc.invalidateQueries({ queryKey: ['docks'] }); // the server released the ramps
       const moves = d.lines.reduce((s, l) => s + l.moves.length, 0);
       toast.success(`${meta.one} ${d.display_number} ${meta.posted}: ${movesText(moves)} במלאי`);
     },
@@ -546,6 +548,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
     onSuccess: async (d) => {
       setConfirm(null);
       await invalidateStock();
+      void qc.invalidateQueries({ queryKey: ['docks'] });
       toast.success(`נרשמה תנועה הפוכה: ${meta.one} ${d.display_number}`);
       navigate(`/documents/${d.id}`);
     },
@@ -556,6 +559,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
     mutationFn: () => unwrap(api.DELETE('/api/v1/documents/{document_id}', { params: { path: { document_id: docIdRef.current! } } })),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: qk.docs, predicate: (q) => q.queryKey[1] === 'list' });
+      void qc.invalidateQueries({ queryKey: ['docks'] });
       toast.success('הטיוטה נמחקה');
       setLeaveTo(meta.path);
     },
@@ -657,33 +661,53 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
   const plannerReplace = useCallback((next: PlannerLineInput[]) => setLines(replacePlannerLines(next)), []);
   // The warehouse frame's view of this editor: its lines and its posting (one source of truth, not a second draft).
   const sceneLines = useMemo(() => lines.filter((l) => l.item_id && num(l.qty) > 0), [lines]);
-  const shipmentDraft: ShipmentDraftApi = {
-    doc: cur,
-    lines: sceneLines,
-    add: (itemId, vehicleId) => {
-      const key = linesRef.current.find((l) => l.item_id === itemId && l.vehicle_id === vehicleId)?.key ?? newLine().key;
+  // What the adapter calls goes through a ref, so the adapter itself only changes with what it shows.
+  const act = useRef<{ validate: typeof validate; post: () => Promise<unknown>; approve: () => Promise<unknown>; uomOf: (itemId: string) => string }>({ validate, post: post.mutateAsync, approve: approve.mutateAsync, uomOf: () => 'pallet' });
+  act.current = {
+    validate,
+    post: post.mutateAsync,
+    approve: approve.mutateAsync,
+    uomOf: (itemId) => {
       const units = qc.getQueryData<ItemFull>(qk.item(itemId))?.units;
-      const uom = !units || units.some((u) => u.uom_code === 'pallet') ? 'pallet' : (itemMap.get(itemId)?.display_uom_code ?? 'pallet');
-      setLines((ls) => addPlannerLine(ls, itemId, vehicleId, uom, key));
-      return key;
+      return !units || units.some((u) => u.uom_code === 'pallet') ? 'pallet' : (itemMap.get(itemId)?.display_uom_code ?? 'pallet');
     },
-    setQty: (key, qty) => changeLine(key, { qty }),
-    remove: plannerRemove,
-    move: (key, vehicleId) => changeLine(key, { vehicle_id: vehicleId }),
-    replace: plannerReplace,
-    // The editor already said what went wrong (field errors, or the post's own toast): the panel stays quiet.
-    post: async () => {
-      if (!validate(true)) throw new HandledError();
-      await post.mutateAsync().catch(() => Promise.reject(new HandledError()));
-    },
-    needsApproval: canApproveOnly,
-    approve: async () => {
-      if (!validate(true)) throw new HandledError();
-      await approve.mutateAsync().catch(() => Promise.reject(new HandledError()));
-    },
-    status: auto.status,
-    conflict: false,
   };
+  const shipmentDraft: ShipmentDraftApi = useMemo(
+    () => ({
+      doc: cur,
+      lines: sceneLines,
+      add: (itemId, vehicleId) => {
+        const key = linesRef.current.find((l) => l.item_id === itemId && l.vehicle_id === vehicleId)?.key ?? newLine().key;
+        const uom = act.current.uomOf(itemId);
+        setLines((ls) => addPlannerLine(ls, itemId, vehicleId, uom, key));
+        return key;
+      },
+      setQty: (key, qty) => changeLine(key, { qty }),
+      remove: plannerRemove,
+      move: (key, vehicleId) => changeLine(key, { vehicle_id: vehicleId }),
+      replace: plannerReplace,
+      trucks: planTrucks,
+      addTruck: (vehicleId) => setPlanTrucks((t) => (t.includes(vehicleId) ? t : [...t, vehicleId])),
+      removeTruck: (vehicleId, to) => {
+        if (to) setLines((ls) => ls.map((l) => (l.vehicle_id === vehicleId ? { ...l, vehicle_id: to } : l)));
+        setPlanTrucks((t) => t.filter((x) => x !== vehicleId));
+      },
+      // The editor already said what went wrong (field errors, or the post's own toast): the panel stays quiet.
+      post: async () => {
+        if (!act.current.validate(true)) throw new HandledError();
+        await act.current.post().catch(() => Promise.reject(new HandledError()));
+      },
+      needsApproval: canApproveOnly,
+      approve: async () => {
+        if (!act.current.validate(true)) throw new HandledError();
+        await act.current.approve().catch(() => Promise.reject(new HandledError()));
+      },
+      status: auto.status,
+      // The editor handles a 409 itself (its own banner); the panel never sees one.
+      conflict: false,
+    }),
+    [cur, sceneLines, planTrucks, canApproveOnly, auto.status, changeLine, plannerRemove, plannerReplace],
+  );
 
   const restoreField = useCallback((el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
     const id = el.id;
@@ -969,7 +993,11 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
             <LastDocCard kind={kind} partnerId={head.partner} partnerName={partnerName} onCopy={copyFrom} />
           )}
 
-          {isShipment && <ShipmentWorld documentId={cur?.id} draft={shipmentDraft} truckId={activeTruck} onTruck={setActiveTruck} phone={phone} />}
+          {isShipment && (
+            <Suspense fallback={<Skeleton className="h-[200px] w-full" />}>
+              <ShipmentWorld documentId={cur?.id} draft={shipmentDraft} truckId={activeTruck} onTruck={setActiveTruck} phone={phone} />
+            </Suspense>
+          )}
 
           <section aria-labelledby="lines-h">
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">

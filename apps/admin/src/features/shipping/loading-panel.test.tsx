@@ -71,6 +71,9 @@ function fakeDraft(lines: Line[], over: Partial<ShipmentDraftApi> = {}): Shipmen
     remove: vi.fn(),
     move: vi.fn(),
     replace: vi.fn(),
+    trucks: [],
+    addTruck: vi.fn(),
+    removeTruck: vi.fn(),
     post: vi.fn(async () => undefined),
     status: 'idle' as never,
     conflict: false,
@@ -91,6 +94,8 @@ function panel(draft: ShipmentDraftApi, over: Partial<Parameters<typeof LoadingP
     selectedPallet: null,
     shortOnShelves: new Set<string>(),
     onSelectTruck: vi.fn(),
+    onAddTruck: vi.fn(),
+    onRemoveTruck: vi.fn(),
     onHoverItem: vi.fn(),
     onFinishTrips: vi.fn(),
     onBack: vi.fn(),
@@ -204,6 +209,60 @@ describe('LoadingPanel', () => {
     await waitFor(() => expect(draft.approve).toHaveBeenCalledTimes(1));
     expect(draft.post).not.toHaveBeenCalled();
     expect(props.onDispatch).not.toHaveBeenCalled();
+  });
+
+  it('an approved shipment takes no edits but is still dispatched from here', async () => {
+    const user = userEvent.setup();
+    const { props, draft } = panel(fakeDraft([line('l1', 'i1', '2', 't1')], { doc: { id: 'd1', status: 'approved', version: 1, lines: [] } as never }));
+    expect(screen.queryByRole('button', { name: /העמס/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'הוסף משאית' })).toBeNull();
+    const go = await screen.findByRole('button', { name: 'שגר משאית' });
+    expect(go).toBeEnabled();
+    await user.click(go);
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'שגר משאית' }));
+    await waitFor(() => expect(draft.post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(props.onDispatch).toHaveBeenCalledTimes(1));
+  });
+
+  it('a posted shipment cannot be dispatched again', async () => {
+    panel(fakeDraft([line('l1', 'i1', '2', 't1')], { doc: { id: 'd1', status: 'posted', version: 1, lines: [] } as never }));
+    expect(await screen.findByRole('button', { name: 'שגר משאית' })).toBeDisabled();
+  });
+
+  it('a draft that needs approval still offers "אשר לרישום"', async () => {
+    panel(fakeDraft([line('l1', 'i1', '2', 't1')], { needsApproval: true }));
+    expect(await screen.findByRole('button', { name: 'אשר לרישום' })).toBeEnabled();
+  });
+
+  it('"הוסף משאית" lists the free active trucks only', async () => {
+    const user = userEvent.setup();
+    setFixtures({ vehicles: [truck('t1', 'משאית 1'), truck('t2', 'משאית 2'), truck('t3', 'משאית 3'), truck('t4', 'ישנה', { is_active: false })] } as never);
+    const { props } = panel(fakeDraft([]), { trucks: ['t1', 't2'] });
+    await user.click(await screen.findByRole('button', { name: 'הוסף משאית' }));
+    const items = await screen.findAllByRole('menuitem');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toHaveTextContent('משאית 3');
+    await user.click(items[0]!);
+    expect(props.onAddTruck).toHaveBeenCalledWith('t3');
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('says so when every active truck is on the shipment already', async () => {
+    const user = userEvent.setup();
+    panel(fakeDraft([]));
+    await user.click(await screen.findByRole('button', { name: 'הוסף משאית' }));
+    expect(await screen.findByText('כל המשאיות הפעילות כבר במשלוח.')).toBeInTheDocument();
+  });
+
+  it('removes the truck being loaded, but not the last one', async () => {
+    const user = userEvent.setup();
+    const { props, unmount } = panel(fakeDraft([]));
+    await user.click(await screen.findByRole('button', { name: 'הסר את משאית 1 מהמשלוח' }));
+    expect(props.onRemoveTruck).toHaveBeenCalledWith('t1');
+    unmount();
+    panel(fakeDraft([]), { trucks: ['t1'] });
+    await screen.findByRole('tab', { name: /משאית 1/ });
+    expect(screen.queryByRole('button', { name: /הסר את/ })).toBeNull();
   });
 
   it('a failure the screen already reported is not reported again', async () => {

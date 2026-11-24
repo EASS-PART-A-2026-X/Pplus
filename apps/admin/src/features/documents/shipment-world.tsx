@@ -66,7 +66,11 @@ export function ShipmentWorld(p: ShipmentWorldProps) {
       preview={p.phone && !full}
       inTruck={inTruck}
       onFly={setInTruck}
-      onFull={setFull}
+      onFull={(f) => {
+        setFull(f);
+        // The phone's 200 px preview always shows the truck: it has no controls to fly back in with.
+        if (!f && p.phone) setInTruck(true);
+      }}
       onOpen={open}
     />
   );

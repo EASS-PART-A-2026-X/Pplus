@@ -26,6 +26,10 @@ const h = vi.hoisted(() => ({
   cb: undefined as never as { onEmptyDockTap: (id: string, at: { x: number; y: number }) => void; onTruckTap: (id: string) => void },
   rows: [] as Record<string, unknown>[],
   assign: undefined as never as ReturnType<typeof vi.fn>,
+  unassign: undefined as never as ReturnType<typeof vi.fn>,
+  trucks: [] as string[],
+  addTruck: undefined as never as ReturnType<typeof vi.fn>,
+  removeTruck: undefined as never as ReturnType<typeof vi.fn>,
   refetch: undefined as never as ReturnType<typeof vi.fn>,
   lines: [] as Line[],
   docLines: 0,
@@ -58,6 +62,7 @@ vi.mock('./use-docks', async (orig) => ({
   ...(await orig<typeof import('./use-docks')>()),
   useDocks: () => ({ data: h.rows, isSuccess: true, isPending: false, refetch: h.refetch }),
   useAssignDock: () => ({ mutateAsync: h.assign, isPending: false }),
+  useUnassignDock: () => ({ mutate: h.unassign, isPending: false }),
 }));
 vi.mock('@/features/documents/use-shipment-draft', () => ({
   useShipmentDraft: (): ShipmentDraftApi => ({
@@ -68,6 +73,9 @@ vi.mock('@/features/documents/use-shipment-draft', () => ({
     remove: vi.fn(),
     move: vi.fn(),
     replace: vi.fn(),
+    trucks: h.trucks,
+    addTruck: h.addTruck as never,
+    removeTruck: h.removeTruck as never,
     post: vi.fn(async () => undefined),
     status: 'idle' as never,
     conflict: false,
@@ -135,6 +143,9 @@ beforeEach(() => {
   h.status = 'draft';
   h.assign = vi.fn(async (a: { documentId: string; vehicleId: string; locationId: string; dockId: string | null }) => ({ document_id: a.documentId, vehicle_id: a.vehicleId, location_id: a.locationId, dock_id: a.dockId }));
   h.refetch = vi.fn();
+  h.unassign = vi.fn();
+  h.addTruck = vi.fn();
+  h.removeTruck = vi.fn();
   setFixtures({
     vehicles: [truck('v1'), truck('v2')],
     items: [item('i1'), item('i2')],
@@ -173,7 +184,7 @@ describe('LoadingView', () => {
     }
     renderAt('/warehouse?load=d1&truck=v1', <Harness />);
     expect(await screen.findByRole('complementary', { name: 'העמסה' })).toBeInTheDocument();
-    await waitFor(() => expect(h.loading.enter).toHaveBeenCalledWith('v1', { instant: true }));
+    await waitFor(() => expect(h.loading.enter).toHaveBeenCalledWith('d1|v1', { instant: true }));
     expect(screen.getByRole('navigation', { name: 'מיקום' })).toHaveTextContent('רמפה D1');
     expect(screen.getByRole('navigation', { name: 'מיקום' })).toHaveTextContent('משלוח #SHP-7');
   });
@@ -196,7 +207,7 @@ describe('LoadingView', () => {
     mount({ documentId: null, vehicleId: null });
     await waitFor(() => expect(h.loading.setTrucks).toHaveBeenCalled());
     const trucks = h.loading.setTrucks.mock.calls.at(-1)![0] as { id: string; dockId: string | null; mine: boolean; badge: string }[];
-    expect(trucks.map((t) => [t.id, t.dockId, t.mine])).toEqual([['v1', 'dk1', true]]);
+    expect(trucks.map((t) => [t.id, t.dockId, t.mine])).toEqual([['d1|v1', 'dk1', true]]);
     expect(trucks[0]!.badge).toBe('D1 · 0/15 משטחים');
   });
 
@@ -209,8 +220,8 @@ describe('LoadingView', () => {
       await waitFor(() => expect(h.loading.setTrucks).toHaveBeenCalled());
       const trucks = h.loading.setTrucks.mock.calls.at(-1)![0] as { id: string; documentId: string; mine: boolean }[];
       expect(trucks.map((t) => [t.documentId, t.id, t.mine])).toEqual([
-        ['d1', 'v1', true],
-        ['d2', 'v2', false],
+        ['d1', 'd1|v1', true],
+        ['d2', 'd2|v2', false],
       ]);
     });
 
@@ -219,7 +230,7 @@ describe('LoadingView', () => {
       const onOpen = vi.fn();
       editor({ documentId: null, vehicleId: null, onOpen });
       await waitFor(() => expect(h.cb).toBeDefined());
-      act(() => h.cb.onTruckTap('v2'));
+      act(() => h.cb.onTruckTap('d2|v2'));
       expect(onOpen).toHaveBeenCalledWith('d2', 'v2');
     });
 
@@ -239,6 +250,9 @@ describe('LoadingView', () => {
         remove: vi.fn(),
         move: vi.fn(),
         replace: vi.fn(),
+        trucks: [],
+        addTruck: vi.fn(),
+        removeTruck: vi.fn(),
         post: vi.fn(async () => undefined),
         status: 'idle' as never,
         conflict: false,
@@ -333,6 +347,117 @@ describe('LoadingView', () => {
     expect(await screen.findByText('המשלוח הזה כבר לא ניתן לעריכה.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /העמס/ })).toBeNull();
     expect(screen.queryByRole('button', { name: /העבר לרמפה אחרת/ })).toBeNull();
+  });
+
+  describe('trucks of the shipment', () => {
+    function Harness() {
+      const [, bump] = useState(0);
+      (globalThis as { bump?: () => void }).bump = () => bump((n) => n + 1);
+      return <LoadingView {...props({ onOpen })} />;
+    }
+    const onOpen = vi.fn();
+    const change = (lines: Line[]) => {
+      h.lines = lines;
+      act(() => (globalThis as unknown as { bump: () => void }).bump());
+    };
+    const two = async () => {
+      onOpen.mockClear();
+      h.rows = [row(), row({ vehicle_id: 'v2', dock_id: 'dk2' })];
+      h.lines = [line('k1', '1', 'v1'), line('k2', '1', 'v2')];
+      h.docLines = 2;
+      renderAt('/warehouse', <Harness />);
+      await screen.findByRole('complementary', { name: 'העמסה' });
+    };
+
+    it('"הוסף משאית" lists the free active trucks and gives the new one the first free ramp', async () => {
+      await (async () => {
+        onOpen.mockClear();
+        h.lines = [line('k1', '1', 'v1')];
+        h.docLines = 1;
+        renderAt('/warehouse', <Harness />);
+        await screen.findByRole('complementary', { name: 'העמסה' });
+      })();
+      await userEvent.click(screen.getByRole('button', { name: 'הוסף משאית' }));
+      const items = await screen.findAllByRole('menuitem');
+      expect(items).toHaveLength(1); // v1 is on the shipment already
+      expect(items[0]).toHaveTextContent('משאית v2');
+      await userEvent.click(items[0]!);
+      await waitFor(() => expect(h.assign).toHaveBeenCalledWith({ documentId: 'd1', vehicleId: 'v2', locationId: 'loc', dockId: null, candidates: ['dk1', 'dk2', 'dk3'] }));
+      expect(h.addTruck).toHaveBeenCalledWith('v2');
+      await waitFor(() => expect(onOpen).toHaveBeenCalledWith('d1', 'v2'));
+    });
+
+    it('a truck that cannot be added is taken out of the draft again', async () => {
+      h.lines = [line('k1', '1', 'v1')];
+      h.docLines = 1;
+      h.assign.mockRejectedValueOnce(new ApiError(500, { code: 'x', message_he: 'שגיאה' }));
+      renderAt('/warehouse', <Harness />);
+      await screen.findByRole('complementary', { name: 'העמסה' });
+      await userEvent.click(screen.getByRole('button', { name: 'הוסף משאית' }));
+      await userEvent.click((await screen.findAllByRole('menuitem'))[0]!);
+      await waitFor(() => expect(h.removeTruck).toHaveBeenCalledWith('v2'));
+    });
+
+    it('removing a truck moves its lines to the other one, frees its ramp and shows the other', async () => {
+      await two();
+      await userEvent.click(await screen.findByRole('button', { name: 'הסר את משאית v1 מהמשלוח' }));
+      expect(h.removeTruck).toHaveBeenCalledWith('v1', 'v2');
+      expect(h.unassign).toHaveBeenCalledWith({ documentId: 'd1', vehicleId: 'v1' }, expect.anything());
+      expect(onOpen).toHaveBeenCalledWith('d1', 'v2');
+    });
+
+    it('the last truck cannot be removed', async () => {
+      h.lines = [line('k1', '1', 'v1')];
+      h.docLines = 1;
+      renderAt('/warehouse', <Harness />);
+      await screen.findByRole('complementary', { name: 'העמסה' });
+      expect(screen.queryByRole('button', { name: /הסר את/ })).toBeNull();
+    });
+
+    it('a truck whose lines all moved to another one leaves the shipment and frees its ramp', async () => {
+      await two();
+      change([line('k1', '1', 'v2'), line('k2', '1', 'v2')]);
+      await waitFor(() => expect(h.unassign).toHaveBeenCalledWith({ documentId: 'd1', vehicleId: 'v1' }, expect.anything()));
+      expect(h.removeTruck).toHaveBeenCalledWith('v1', undefined);
+      expect(h.unassign).toHaveBeenCalledTimes(1);
+    });
+
+    it('a truck whose pallet was deleted stays: it is only empty', async () => {
+      await two();
+      change([line('k2', '1', 'v2')]);
+      await waitFor(() => expect(h.forklift.cancel).toBeDefined());
+      expect(h.unassign).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('the same vehicle on two open shipments', () => {
+    it('is drawn once for each, at its own ramp', async () => {
+      h.rows = [row(), row({ document_id: 'd2', vehicle_id: 'v1', dock_id: 'dk2' })];
+      mount({ documentId: null, vehicleId: null });
+      await waitFor(() => expect(h.loading.setTrucks).toHaveBeenCalled());
+      const trucks = h.loading.setTrucks.mock.calls.at(-1)![0] as { id: string; dockId: string | null }[];
+      expect(trucks.map((t) => [t.id, t.dockId])).toEqual([
+        ['d1|v1', 'dk1'],
+        ['d2|v1', 'dk2'],
+      ]);
+    });
+
+    it('tapping the second one opens the second shipment', async () => {
+      h.rows = [row(), row({ document_id: 'd2', vehicle_id: 'v1', dock_id: 'dk2' })];
+      const onOpen = vi.fn();
+      mount({ documentId: null, vehicleId: null, onOpen });
+      await waitFor(() => expect(h.cb).toBeDefined());
+      act(() => h.cb.onTruckTap('d2|v1'));
+      expect(onOpen).toHaveBeenCalledWith('d2', 'v1');
+    });
+
+    it('an occupied ramp offers no new shipment, and the list of ramps is refreshed', async () => {
+      mount({ documentId: null, vehicleId: null });
+      await waitFor(() => expect(h.cb).toBeDefined());
+      act(() => h.cb.onEmptyDockTap('dk1', { x: 200, y: 120 }));
+      expect(screen.queryByRole('dialog', { name: /משלוח חדש/ })).toBeNull();
+      expect(h.refetch).toHaveBeenCalled();
+    });
   });
 
   describe('pallets', () => {
