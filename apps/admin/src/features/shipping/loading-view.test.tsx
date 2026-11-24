@@ -198,6 +198,61 @@ describe('LoadingView', () => {
     expect(trucks[0]!.badge).toBe('D1 · 0/15 משטחים');
   });
 
+  describe('in the shipment editor', () => {
+    const editor = (over: Over = {}) => mount({ mode: 'editor', ownDocumentId: 'd1', ...over });
+
+    it('at the overview only the truck of this shipment is mine; the others are muted', async () => {
+      h.rows = [row(), row({ document_id: 'd2', vehicle_id: 'v2', dock_id: 'dk2' })];
+      editor({ documentId: null, vehicleId: null });
+      await waitFor(() => expect(h.loading.setTrucks).toHaveBeenCalled());
+      const trucks = h.loading.setTrucks.mock.calls.at(-1)![0] as { id: string; documentId: string; mine: boolean }[];
+      expect(trucks.map((t) => [t.documentId, t.id, t.mine])).toEqual([
+        ['d1', 'v1', true],
+        ['d2', 'v2', false],
+      ]);
+    });
+
+    it('tapping the truck of another shipment reports that shipment, not this one', async () => {
+      h.rows = [row(), row({ document_id: 'd2', vehicle_id: 'v2', dock_id: 'dk2' })];
+      const onOpen = vi.fn();
+      editor({ documentId: null, vehicleId: null, onOpen });
+      await waitFor(() => expect(h.cb).toBeDefined());
+      act(() => h.cb.onTruckTap('v2'));
+      expect(onOpen).toHaveBeenCalledWith('d2', 'v2');
+    });
+
+    it('an empty ramp offers no new shipment', async () => {
+      editor({ documentId: null, vehicleId: null });
+      await waitFor(() => expect(h.cb).toBeDefined());
+      act(() => h.cb.onEmptyDockTap('dk2', { x: 200, y: 120 }));
+      expect(screen.queryByRole('dialog', { name: /משלוח חדש/ })).toBeNull();
+    });
+
+    it('takes the lines from the draft it is given, not from the shipment hook', async () => {
+      const mine: ShipmentDraftApi = {
+        doc: { id: 'd1', status: 'draft', version: 1, number: 7, display_number: 'SHP-7', lines: [{}, {}] } as never,
+        lines: [line('k1', '2')],
+        add: vi.fn(() => 'k'),
+        setQty: vi.fn(),
+        remove: vi.fn(),
+        move: vi.fn(),
+        replace: vi.fn(),
+        post: vi.fn(async () => undefined),
+        status: 'idle' as never,
+        conflict: false,
+      };
+      editor({ draft: mine });
+      await waitFor(() => expect(screen.getByTestId('truck-pallets')).toHaveAttribute('data-total', '2'));
+    });
+
+    it('a preview shows only the scene: no panel, no way back', async () => {
+      editor({ preview: true });
+      await waitFor(() => expect(screen.getByTestId('truck-pallets')).toBeInTheDocument());
+      expect(screen.queryByRole('complementary', { name: 'העמסה' })).toBeNull();
+      expect(screen.queryByRole('navigation', { name: 'מיקום' })).toBeNull();
+    });
+  });
+
   describe('an empty ramp', () => {
     const tap = async () => {
       mount({ documentId: null, vehicleId: null });

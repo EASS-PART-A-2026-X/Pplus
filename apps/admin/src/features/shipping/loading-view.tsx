@@ -43,6 +43,15 @@ export interface LoadingViewProps {
   mode: 'warehouse' | 'editor';
   /** Phones: the panel is a bottom sheet. */
   compact?: boolean;
+  /**
+   * Editor mode: the shipment being edited, also while the camera is at the overview (`documentId`
+   * is null there) so its truck stays editable, in the primary colour, and the others do not.
+   */
+  ownDocumentId?: string;
+  /** Editor mode: the editor's own lines and posting, in place of the shipment hook the map uses. */
+  draft?: ShipmentDraftApi;
+  /** Editor mode on a phone: only the scene is shown (a preview card); the panel and the way back are not. */
+  preview?: boolean;
   onLeave: () => void;
   /** Goes to a shipment's truck (the page sets the URL). */
   onOpen: (documentId: string, vehicleId: string) => void;
@@ -204,6 +213,8 @@ export function LoadingView(props: LoadingViewProps) {
   const select = useRef<(vehicleId: string, itemId: string, at: Point) => void>(() => {});
   const layoutRef = useRef(layout);
   layoutRef.current = layout;
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   const animRef = useRef(animate);
   animRef.current = animate;
   const rowsRef = useRef(yard.rows);
@@ -215,6 +226,7 @@ export function LoadingView(props: LoadingViewProps) {
       if (row) onOpen(row.document_id, vid);
     },
     onEmptyDockTap: (dockId, at) => {
+      if (modeRef.current === 'editor') return; // a new shipment is made on the map, not from inside one
       setNewError(null);
       setNewAt({ dockId, at });
     },
@@ -239,7 +251,9 @@ export function LoadingView(props: LoadingViewProps) {
   }, [scene]);
 
   const vehicles = useMemo(() => new Map(yard.vehicles.map((v) => [v.id, v] as const)), [yard.vehicles]);
-  const mineOf = useCallback((id: string) => mode === 'warehouse' || id === documentId, [mode, documentId]);
+  const own = props.ownDocumentId ?? documentId;
+  const mineOf = useCallback((id: string) => mode === 'warehouse' || id === own, [mode, own]);
+  const ownDraft = props.draft;
 
   // The overview: every truck of every open shipment. With a shipment open, `ActiveLoading` draws them.
   useEffect(() => {
@@ -247,8 +261,8 @@ export function LoadingView(props: LoadingViewProps) {
     const { trucks } = buildTrucks({
       rows: yard.rows,
       layout,
-      status: (id) => yard.docs.get(id)?.status ?? 'draft',
-      linesOf: (id) => yard.lines.get(id) ?? [],
+      status: (id) => (ownDraft && id === own ? (ownDraft.doc?.status ?? 'draft') : (yard.docs.get(id)?.status ?? 'draft')),
+      linesOf: (id) => (ownDraft && id === own ? ownDraft.lines : (yard.lines.get(id) ?? [])),
       units: yard.units,
       vehicles,
       item: (id) => yard.itemsById.get(id),
@@ -258,7 +272,7 @@ export function LoadingView(props: LoadingViewProps) {
       mine: mineOf,
     });
     exts.loading.setTrucks(trucks);
-  }, [exts, documentId, yard.ready, yard.rows, yard.docs, yard.lines, yard.units, yard.itemsById, layout, vehicles, mineOf]);
+  }, [exts, documentId, yard.ready, yard.rows, yard.docs, yard.lines, yard.units, yard.itemsById, layout, vehicles, mineOf, ownDraft, own]);
 
   const dock = newAt ? layout.docks.find((d) => d.id === newAt.dockId) : undefined;
   const busyVehicles = useMemo(() => new Set(yard.rows.map((r) => r.vehicle_id)), [yard.rows]);
@@ -296,7 +310,7 @@ export function LoadingView(props: LoadingViewProps) {
   return (
     <>
       {exts && documentId && vehicleId && (
-        <ActiveLoading
+        <DraftedLoading
           key={documentId}
           {...props}
           documentId={documentId}
@@ -315,7 +329,7 @@ export function LoadingView(props: LoadingViewProps) {
           onLeave={onLeave}
         />
       )}
-      {newAt && dock && !documentId && (
+      {newAt && dock && !documentId && mode === 'warehouse' && (
         <NewShipmentPopover
           dockLabel={dock.label}
           at={newAt.at}
@@ -337,7 +351,8 @@ export function LoadingView(props: LoadingViewProps) {
 
 /* ── inside a truck ────────────────────────────────────────────────────── */
 
-interface ActiveProps extends Omit<LoadingViewProps, 'documentId' | 'vehicleId' | 'compact'> {
+interface ActiveProps extends Omit<LoadingViewProps, 'documentId' | 'vehicleId' | 'compact' | 'draft'> {
+  draft: ShipmentDraftApi;
   documentId: string;
   vehicleId: string;
   exts: { loading: LoadingExt; forklift: ForkliftExt };
@@ -356,12 +371,20 @@ interface ActiveProps extends Omit<LoadingViewProps, 'documentId' | 'vehicleId' 
 
 const PANEL_W = 372;
 
+/** The map keeps the shipment's draft here; the shipment editor passes its own state in. */
+function DraftedLoading(p: Omit<ActiveProps, 'draft'> & { draft?: ShipmentDraftApi }) {
+  return p.draft ? <ActiveLoading {...p} draft={p.draft} /> : <HookedLoading {...p} />;
+}
+function HookedLoading(p: Omit<ActiveProps, 'draft'>) {
+  const draft = useShipmentDraft(p.documentId);
+  return <ActiveLoading {...p} draft={draft} />;
+}
+
 function ActiveLoading(p: ActiveProps) {
-  const { scene, documentId, vehicleId, layout, locationId, stock, exts, yard, vehicles, mineOf, queued, compact, stageSize, onLeave, onOpen } = p;
+  const { draft, preview, scene, documentId, vehicleId, layout, locationId, stock, exts, yard, vehicles, mineOf, queued, compact, stageSize, onLeave, onOpen } = p;
   const { loading, forklift } = exts;
   const qc = useQueryClient();
   const assign = useAssignDock();
-  const draft: ShipmentDraftApi = useShipmentDraft(documentId);
   const locations = useLocations().data;
   const own = useLineUnits(draft.lines);
   const units = useMemo(() => new Map([...yard.units, ...own]), [yard.units, own]);
@@ -515,9 +538,10 @@ function ActiveLoading(p: ActiveProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // Room for the panel before the camera flies, so the truck lands in what it leaves free.
-    if (compact) scene.setInsets({ left: 0, right: 0, top: 0, bottom: Math.round(Math.min(stageSize.height * 0.5, 340)) });
+    if (preview) scene.setInsets({ left: 0, right: 0, top: 0, bottom: 0 });
+    else if (compact) scene.setInsets({ left: 0, right: 0, top: 0, bottom: Math.round(Math.min(stageSize.height * 0.5, 340)) });
     else scene.setInsets({ left: rtl ? 0 : PANEL_W, right: rtl ? PANEL_W : 0, top: 0, bottom: 0 });
-  }, [compact, rtl, scene, Math.round(stageSize.height / 40)]);
+  }, [compact, preview, rtl, scene, Math.round(stageSize.height / 40)]);
 
   const key = `${vehicleId}@${row?.dock_id ?? ''}`;
   useEffect(() => {
@@ -552,13 +576,13 @@ function ActiveLoading(p: ActiveProps) {
   }, [forklift, onLeave]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (e.key !== 'Escape' || e.defaultPrevented || preview) return;
       if ((e.target as HTMLElement | null)?.closest?.('input,textarea,select,[role=menu],[role=dialog],[role=listbox]')) return;
       leave();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [leave]);
+  }, [leave, preview]);
 
   /* ── products: slots to pulse, arrows to the ones off-screen, glance ── */
   const [arrows, setArrows] = useState<{ ref: SlotRef; angle: number }[]>([]);
@@ -635,6 +659,7 @@ function ActiveLoading(p: ActiveProps) {
   const doc = draft.doc;
   const number = doc?.display_number ?? (doc?.number != null ? String(doc.number) : null);
 
+  if (preview) return <span className="sr-only" data-testid="truck-pallets" data-total={here.length} data-landed={here.filter((s) => !pending.current.has(s.id)).length} />;
   return (
     <div className="pointer-events-none absolute inset-0 z-20">
       <div className={compact ? 'absolute start-3 top-[116px] flex max-w-[calc(100%-24px)]' : 'absolute start-3 top-3 flex max-w-[calc(100%-24px)]'}>
