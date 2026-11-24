@@ -18,7 +18,7 @@ import { fmtDate, fmtDateTime, fmtWhen, linesText, movesText, num, toDateInput, 
 import { DOC_KIND } from '@/lib/labels';
 import { useMedia } from '@/lib/use-media';
 import { LastDocCard, PostImpact, PrintSheet, ScanButton, ScanDialog, scanFeedback } from './extras';
-import { summarize } from '@/features/shipping/load-planner';
+import { summarize } from '@/features/shipping/truck-summary';
 import { kgText, toSpec } from '@/features/shipping/fleet-parts';
 import { ShipmentWorld } from './shipment-world';
 import { HandledError, type ShipmentDraftApi } from './use-shipment-draft';

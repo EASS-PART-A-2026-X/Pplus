@@ -171,6 +171,7 @@ test.describe('shell: sidebar, top bar, shortcuts', () => {
 
     test('"/" focuses the page filter', async ({ app, page }) => {
       await app.goto('/items');
+      await expect(page.getByLabel('סינון מוצרים')).toBeVisible();
       await page.locator('body').click({ position: { x: 5, y: 900 } });
       await page.keyboard.press('/');
       await expect(page.getByLabel('סינון מוצרים')).toBeFocused();

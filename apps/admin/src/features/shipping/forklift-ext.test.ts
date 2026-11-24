@@ -73,9 +73,9 @@ describe('forklift loading', () => {
     ext.load(trip(1));
     expect(landed).toEqual([]);
     expect(queue.at(-1)).toBe(1);
-    ext.frame(clock + 100);
+    ext.frame!(clock + 100);
     expect(visible()).toBe(1);
-    ext.frame(clock + 10_000);
+    ext.frame!(clock + 10_000);
     expect(landed.map((t) => t.id)).toEqual(['t1']);
     expect(visible()).toBe(0);
     expect(queue.at(-1)).toBe(0);
@@ -83,7 +83,7 @@ describe('forklift loading', () => {
 
   it('finishAll snaps pallets', () => {
     for (let i = 1; i <= 5; i++) ext.load(trip(i));
-    ext.frame(clock + 50);
+    ext.frame!(clock + 50);
     expect(landed).toEqual([]);
     ext.finishAll();
     expect(landed.map((t) => t.id).sort()).toEqual(['t1', 't2', 't3', 't4', 't5']);
@@ -96,16 +96,16 @@ describe('forklift loading', () => {
     for (let i = 1; i <= 5; i++) ext.load(trip(i));
     // Three forklifts moving and two waiting: five on the way.
     expect(queue.at(-1)).toBe(5);
-    ext.frame(clock + 50);
+    ext.frame!(clock + 50);
     expect(visible()).toBe(3);
-    ext.frame(clock + 100_000);
+    ext.frame!(clock + 100_000);
     expect(queue.at(-1)).toBe(0);
     expect(landed).toHaveLength(5);
   });
 
   it('scene is not dirtied when idle', () => {
     const before = forklifts().children.length;
-    ext.frame(clock + 16);
+    ext.frame!(clock + 16);
     expect(ext.busy).toBe(false);
     expect(forklifts().children).toHaveLength(before);
     expect(visible()).toBe(0);
@@ -114,27 +114,27 @@ describe('forklift loading', () => {
 
   it('turning the setting off mid-trip lands everything', () => {
     ext.load(trip(1));
-    ext.frame(clock + 50);
+    ext.frame!(clock + 50);
     enabled = false;
-    ext.frame(clock + 100);
+    ext.frame!(clock + 100);
     expect(landed).toHaveLength(1);
     expect(visible()).toBe(0);
   });
 
   it('cancelling before pick-up lands nothing', () => {
     ext.load(trip(1));
-    ext.frame(clock + 50);
+    ext.frame!(clock + 50);
     ext.cancel('line1', 1);
-    ext.frame(clock + 100_000);
+    ext.frame!(clock + 100_000);
     expect(landed).toEqual([]);
     expect(ext.busy).toBe(false);
   });
 
   it('cancelling after pick-up carries the pallet back and lands nothing', () => {
     ext.load(trip(1));
-    ext.frame(clock + 1500);
+    ext.frame!(clock + 1500);
     ext.cancel('line1', 1);
-    ext.frame(clock + 100_000);
+    ext.frame!(clock + 100_000);
     expect(landed).toEqual([]);
     expect(ext.busy).toBe(false);
   });
@@ -142,13 +142,13 @@ describe('forklift loading', () => {
   it('cancelling a pallet already in the truck sends a forklift to fetch it out', () => {
     ext.load(trip(1));
     clock += 20_000;
-    ext.frame(clock);
+    ext.frame!(clock);
     expect(landed).toHaveLength(1);
     ext.cancel('line1', 1);
     expect(ext.busy).toBe(true);
     expect(queue.at(-1)).toBe(1);
     clock += 20_000;
-    ext.frame(clock);
+    ext.frame!(clock);
     expect(landed).toHaveLength(1); // a return trip lands nothing
     expect(ext.busy).toBe(false);
   });
@@ -160,7 +160,7 @@ describe('forklift loading', () => {
 
   it('dispose removes the forklifts from the scene', () => {
     ext.load(trip(1));
-    ext.frame(clock + 50);
+    ext.frame!(clock + 50);
     detach();
     expect(scene.three.scene.getObjectByName('forklifts')).toBeUndefined();
     detach = () => {};
