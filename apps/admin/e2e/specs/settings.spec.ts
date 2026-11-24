@@ -34,7 +34,8 @@ test.describe('settings', () => {
     test('marks the active profile and lists every capability', async ({ app, page }) => {
       await app.goto('/settings/profile');
       await expect(page.locator('[aria-current="true"]')).toContainText('עסקי');
-      await expect(page.getByRole('switch')).toHaveCount(12);
+      // 12 capabilities + the per-device forklift animation switch.
+      await expect(page.getByRole('switch')).toHaveCount(13);
       await expect(page.getByRole('switch', { name: 'ספקים' })).toHaveAttribute('aria-checked', 'true');
       await expect(page.getByRole('switch', { name: 'מיקומים במחסן' })).toHaveAttribute('aria-checked', 'false');
     });
