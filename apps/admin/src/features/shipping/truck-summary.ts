@@ -12,6 +12,16 @@ import { autoSplit, loadOf, loadState, palletsFor, type VehicleSpec } from './lo
 export type Units = Map<string, ItemFull>;
 const factorOf = (it: ItemFull | undefined, code: string) => num(it?.units.find((u) => u.uom_code === code)?.factor_to_base ?? 0);
 export const palletFactor = (it: ItemFull | undefined) => factorOf(it, 'pallet') || null;
+/**
+ * Display units in one pallet: what the shelves' stock (counted in the item's display unit) is
+ * divided by to get pallets. Null when the item has no pallet unit. `palletFactor` alone is in base units.
+ */
+export function palletFactorInDisplay(it: ItemFull | undefined): number | null {
+  const pf = palletFactor(it);
+  if (!pf) return null;
+  const display = it?.display_uom_code ? factorOf(it, it.display_uom_code) : 0;
+  return display > 0 ? pf / display : pf;
+}
 export const netWeight = (it: Item | ItemFull | undefined) => {
   const w = (it?.spec as { net_weight_g?: string | number | null } | undefined)?.net_weight_g;
   return w == null || w === '' ? null : num(w);
