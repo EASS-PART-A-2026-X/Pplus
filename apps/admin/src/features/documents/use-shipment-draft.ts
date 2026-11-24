@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError, unwrap, type Doc, type ItemFull } from '@/api/client';
-import { qk, useAllItems, useInvalidateStock } from '@/api/hooks';
+import { toast } from 'sonner';
+import { qk, useAllItems, useInvalidateStock, useShape } from '@/api/hooks';
 import { useAutosave, type AutosaveStatus } from '@/lib/forms';
 import { addPlannerLine, newLine, removePlannerLine, replacePlannerLines, type Line, type PlannerLineInput } from './lines';
 import { incQty, isPositiveQty } from './logic';
@@ -57,6 +58,13 @@ const fromDoc = (doc: Doc, keep: Line[] = []): Line[] => {
 
 const isConflict = (e: unknown) => e instanceof ApiError && e.status === 409 && e.code === 'version.conflict';
 
+/** A failure the screen has already told the person about: whoever catches it must not say it again. */
+export class HandledError extends Error {
+  constructor() {
+    super('handled');
+  }
+}
+
 export type ShipmentDraft = {
   doc: Doc | undefined;
   lines: Line[];
@@ -66,8 +74,12 @@ export type ShipmentDraft = {
   remove: (lineKey: string) => void;
   move: (lineKey: string, vehicleId: string) => void;
   replace: (lines: PlannerLineInput[]) => void;
-  /** Saves what is pending, then posts. */
+  /** Saves what is pending, then posts. Rejects with `HandledError` when the failure was already reported. */
   post: () => Promise<void>;
+  /** The tenant asks for approval before posting, and this draft is not approved yet: approve, do not post. */
+  needsApproval: boolean;
+  /** Saves what is pending, then approves (the same action as the editor's "אשר לרישום"). */
+  approve: () => Promise<void>;
   status: AutosaveStatus;
   /** Someone else changed the draft twice over; the server's copy was adopted and the pending changes dropped. */
   conflict: boolean;
@@ -91,6 +103,7 @@ export function useShipmentDraft(documentId: string): ShipmentDraft {
   const invalidateStock = useInvalidateStock();
   const allItems = useAllItems().data;
   const doc = useDocDetail(documentId).data;
+  const needsApproval = (useShape().data?.rules.require_approval_before_post ?? false) && doc?.status !== 'approved';
 
   const baseRef = useRef<Line[]>([]);
   const opsRef = useRef<Op[]>([]);
@@ -232,5 +245,16 @@ export function useShipmentDraft(documentId: string): ShipmentDraft {
     await invalidateStock();
   }, [auto, documentId, qc, invalidateStock]);
 
-  return { doc, lines, add, setQty, remove, move, replace, post, status: recovering && auto.status === 'error' ? 'saving' : auto.status, conflict };
+  const approve = useCallback(async () => {
+    if (!(await auto.flush())) throw new Error('save failed');
+    const d = (await unwrap(
+      api.POST('/api/v1/documents/{document_id}/approve', { params: { path: { document_id: documentId } }, body: { version: versionRef.current } }),
+    )) as Doc;
+    versionRef.current = d.version;
+    qc.setQueryData(qk.doc(documentId), d);
+    void qc.invalidateQueries({ queryKey: qk.docs, predicate: (q) => q.queryKey[1] === 'list' });
+    toast.success('המסמך אושר וממתין לרישום');
+  }, [auto, documentId, qc]);
+
+  return { doc, lines, add, setQty, remove, move, replace, post, needsApproval, approve, status: recovering && auto.status === 'error' ? 'saving' : auto.status, conflict };
 }

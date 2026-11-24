@@ -88,7 +88,8 @@ import { ShipmentsList } from '@/features/warehouse/shipments-overlay';
 import type { WarehouseScene, ColorMode, HoverInfo, Selection, ViewMode } from '@/features/warehouse/scene';
 import { defaultLayout } from '@/features/warehouse/template';
 import { LookEditor } from '@/features/warehouse/look-editor';
-import { defaultPack, useLooks, type Looks } from '@/features/warehouse/looks';
+import { useLooks } from '@/features/warehouse/looks';
+import { toModel } from '@/features/warehouse/use-world';
 import '@/features/warehouse/warehouse.css';
 import { ReservePanel } from '@/features/warehouse/reserve-panel';
 import { SiteBar } from '@/features/warehouse/site-bar';
@@ -145,20 +146,8 @@ import { useBuildBar } from '@/features/warehouse/build/build-bar';
 import { useFurniture } from '@/features/warehouse/build/furniture';
 import { resetTool } from '@/features/warehouse/build/tool';
 import { cx } from '@/lib/cx';
-import { fmtNum, fmtQty, num } from '@/lib/format';
-import { stockState } from '@/lib/stock';
+import { fmtNum, fmtQty } from '@/lib/format';
 
-/** The map's view of an item, with its on-device look (colour, packaging) merged in. */
-const toModel = (it: ApiItem, looks: Looks): Item => ({
-  id: it.id,
-  sku: it.sku,
-  name: it.name_he,
-  unit: it.display_uom_code,
-  onHand: num(it.stat.on_hand_display),
-  low: stockState(it) !== 'ok',
-  color: looks[it.id]?.color,
-  pack: looks[it.id]?.pack ?? defaultPack(it.display_uom_code),
-});
 
 
 /**

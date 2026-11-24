@@ -71,6 +71,8 @@ vi.mock('@/features/documents/use-shipment-draft', () => ({
     post: vi.fn(async () => undefined),
     status: 'idle' as never,
     conflict: false,
+    needsApproval: false,
+    approve: vi.fn(async () => undefined),
   }),
 }));
 
@@ -240,6 +242,8 @@ describe('LoadingView', () => {
         post: vi.fn(async () => undefined),
         status: 'idle' as never,
         conflict: false,
+        needsApproval: false,
+        approve: vi.fn(async () => undefined),
       };
       editor({ draft: mine });
       await waitFor(() => expect(screen.getByTestId('truck-pallets')).toHaveAttribute('data-total', '2'));

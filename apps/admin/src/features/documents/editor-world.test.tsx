@@ -1,14 +1,16 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeApiClient, setFixtures } from '@/test/fakeApi';
+import { fake, fakeApiClient, setFixtures } from '@/test/fakeApi';
 import { renderAt } from '@/test/render';
 import { DocumentPage } from './editor';
 import type { ShipmentWorldProps } from './shipment-world';
+import { HandledError } from './use-shipment-draft';
 
 /* The shipment editor hands the warehouse frame its own lines: one state, shared by the table and the scene. */
 
 vi.mock('@/api/client', async (orig) => ({ ...(await orig<typeof import('@/api/client')>()), api: fakeApiClient }));
-vi.mock('sonner', () => ({ toast: Object.assign((...a: unknown[]) => a, { success: vi.fn(), error: vi.fn() }) }));
+const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
+vi.mock('sonner', () => ({ toast: Object.assign((...a: unknown[]) => a, toast) }));
 
 const h = vi.hoisted(() => ({ props: undefined as never as ShipmentWorldProps }));
 vi.mock('./shipment-world', () => ({
@@ -61,6 +63,8 @@ const shipment = (status: string) => ({
 });
 
 beforeEach(() => {
+  toast.success.mockClear();
+  toast.error.mockClear();
   localStorage.clear();
   window.matchMedia = vi.fn((q: string) => ({ matches: false, media: q, addEventListener: () => {}, removeEventListener: () => {}, addListener: () => {}, removeListener: () => {}, dispatchEvent: () => false, onchange: null })) as unknown as typeof window.matchMedia;
   const vehicle = { id: 'v1', name: 'משאית 1', plate: '12-345-67', kind: 'medium', payload_kg: '3000', cargo_length_m: '4.8', cargo_width_m: '2.36', cargo_height_m: '2.24', driver_name: null, is_active: true, pallet_spots: 6, created_at: '2026-01-01T00:00:00Z' };
@@ -114,5 +118,27 @@ describe('the shipment editor and the warehouse frame', () => {
     renderAt('/documents/po', <DocumentPage />, [], undefined, '/documents/:id');
     expect(await screen.findByTestId('world')).toBeInTheDocument();
     expect(h.props.draft.doc?.status).toBe('posted');
+  });
+
+  it('the frame is told when approval comes before posting, and approves instead of posting', async () => {
+    (fake.fixtures as Record<string, any>).shape.rules.require_approval_before_post = true;
+    renderAt('/documents/sh', <DocumentPage />, [], undefined, '/documents/:id');
+    await screen.findByTestId('world');
+    await waitFor(() => expect(h.props.draft.needsApproval).toBe(true));
+    await act(() => h.props.draft.approve());
+    expect(fake.calls.some((c) => c.method === 'POST' && c.path === '/api/v1/documents/{document_id}/approve')).toBe(true);
+    expect(fake.calls.some((c) => c.path === '/api/v1/documents/{document_id}/post')).toBe(false);
+  });
+
+  it('a failed post is reported once, by the editor; the frame gets a handled error', async () => {
+    fake.failures.set('POST /api/v1/documents/{document_id}/post', { status: 500, body: { title: 'נפל' } });
+    renderAt('/documents/sh', <DocumentPage />, [], undefined, '/documents/:id');
+    await screen.findByTestId('world');
+    let caught: unknown;
+    await act(async () => {
+      await h.props.draft.post().catch((e) => (caught = e));
+    });
+    expect(caught).toBeInstanceOf(HandledError);
+    expect(toast.error).toHaveBeenCalledTimes(1);
   });
 });

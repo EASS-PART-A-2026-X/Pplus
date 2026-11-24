@@ -1,13 +1,26 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import type { Item as ApiItem } from '@/api/client';
 import { useAllItems, useLocations } from '@/api/hooks';
 import { num } from '@/lib/format';
 import { stockState } from '@/lib/stock';
 import { autoPlace, prune, type Item, type Layout, type StockMap } from './model';
-import { defaultPack, useLooks } from './looks';
+import { defaultPack, useLooks, type Looks } from './looks';
 import { fetchServerSites, loadActive, useStorageMode } from './server';
 import { activeSite, loadSites, stockAcross } from './sites';
 import { defaultLayout } from './template';
+
+/** The map's view of an item, with its on-device look (colour, packaging) merged in. */
+export const toModel = (it: ApiItem, looks: Looks): Item => ({
+  id: it.id,
+  sku: it.sku,
+  name: it.name_he,
+  unit: it.display_uom_code,
+  onHand: num(it.stat.on_hand_display),
+  low: stockState(it) !== 'ok',
+  color: looks[it.id]?.color,
+  pack: looks[it.id]?.pack ?? defaultPack(it.display_uom_code),
+});
 
 /** What a screen that shows the warehouse scene (without the map's own page) needs to fill it. */
 export interface World {
@@ -36,16 +49,7 @@ export function useWorld(enabled = true): World | null {
     () =>
       (itemsQ.data ?? [])
         .filter((i) => i.is_active)
-        .map((it) => ({
-          id: it.id,
-          sku: it.sku,
-          name: it.name_he,
-          unit: it.display_uom_code,
-          onHand: num(it.stat.on_hand_display),
-          low: stockState(it) !== 'ok',
-          color: looks[it.id]?.color,
-          pack: looks[it.id]?.pack ?? defaultPack(it.display_uom_code),
-        })),
+        .map((it) => toModel(it, looks)),
     [itemsQ.data, looks],
   );
 

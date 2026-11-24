@@ -5,7 +5,7 @@ import { ApiError } from '@/api/client';
 import { useAllItems, useVehicles } from '@/api/hooks';
 import { ConfirmDialog } from '@/components/overlay';
 import { Button } from '@/components/ui';
-import type { ShipmentDraftApi } from '@/features/documents/use-shipment-draft';
+import { HandledError, type ShipmentDraftApi } from '@/features/documents/use-shipment-draft';
 import { shortName } from '@/features/explain';
 import { ProductThumb } from '@/features/product-icon';
 import { cx } from '@/lib/cx';
@@ -76,6 +76,17 @@ export function LoadingPanel(props: LoadingPanelProps) {
   const moves = draft.lines.filter((l) => l.item_id && num(l.qty) > 0).length;
   const canDispatch = editable && moves > 0 && overTrucks.length === 0;
 
+  const approve = async () => {
+    setPosting(true);
+    try {
+      await draft.approve();
+    } catch (e) {
+      if (!(e instanceof HandledError)) toast.error(e instanceof ApiError ? e.message : 'האישור נכשל. נסה שוב.');
+    } finally {
+      setPosting(false);
+    }
+  };
+
   const dispatch = async () => {
     setPosting(true);
     try {
@@ -84,7 +95,7 @@ export function LoadingPanel(props: LoadingPanelProps) {
       onDispatch();
     } catch (e) {
       setConfirm(false);
-      toast.error(e instanceof ApiError ? e.message : 'הרישום נכשל. נסה שוב.');
+      if (!(e instanceof HandledError)) toast.error(e instanceof ApiError ? e.message : 'הרישום נכשל. נסה שוב.');
     } finally {
       setPosting(false);
     }
@@ -256,9 +267,15 @@ export function LoadingPanel(props: LoadingPanelProps) {
         <Button variant="quiet" onClick={onBack} icon={<ArrowRight className="size-4" aria-hidden />}>
           חזרה למחסן
         </Button>
-        <Button variant="primary" className="ms-auto" disabled={!canDispatch} loading={posting} onClick={() => setConfirm(true)} icon={<Send className="size-4" aria-hidden />}>
-          שגר משאית
-        </Button>
+        {draft.needsApproval ? (
+          <Button variant="primary" className="ms-auto" disabled={!canDispatch} loading={posting} onClick={() => void approve()} icon={<Send className="size-4" aria-hidden />}>
+            אשר לרישום
+          </Button>
+        ) : (
+          <Button variant="primary" className="ms-auto" disabled={!canDispatch} loading={posting} onClick={() => setConfirm(true)} icon={<Send className="size-4" aria-hidden />}>
+            שגר משאית
+          </Button>
+        )}
       </div>
 
       {drag && <DragGhost ghostRef={ghostRef} item={itemsById.get(drag.itemId)} target={drag.over ? `← ${cur?.vehicle.name ?? ''}` : ''} />}

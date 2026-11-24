@@ -50,6 +50,16 @@ beforeEach(() => {
 });
 
 describe('useShipmentDraft', () => {
+  it('needsApproval follows the tenant rule, and approve saves then approves', async () => {
+    serve(draft(1, [dline('i1', '1')]));
+    Object.defineProperty(fake.fixtures, 'shape', { value: { profile: 'basic', capabilities: [], terminology: {}, rules: { require_approval_before_post: true } }, configurable: true });
+    const { result } = await mount();
+    await waitFor(() => expect(result.current.needsApproval).toBe(true));
+    await act(() => result.current.approve());
+    expect(fake.calls.some((c) => c.method === 'POST' && c.path === '/api/v1/documents/{document_id}/approve')).toBe(true);
+    expect(fake.calls.some((c) => c.path === '/api/v1/documents/{document_id}/post')).toBe(false);
+  });
+
   it('ten quick adds produce one PATCH per in-flight window with increasing versions', async () => {
     const store = serve(draft(1, [dline('i1', '1')]));
     const { result } = await mount();

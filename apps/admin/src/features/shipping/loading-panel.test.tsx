@@ -3,13 +3,15 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeApiClient, setFixtures } from '@/test/fakeApi';
 import { renderAt } from '@/test/render';
-import type { ShipmentDraftApi } from '@/features/documents/use-shipment-draft';
+import { HandledError, type ShipmentDraftApi } from '@/features/documents/use-shipment-draft';
+import { toast } from 'sonner';
 import type { Line } from '@/features/documents/lines';
 import { LoadingPanel } from './loading-panel';
 
 configure({ asyncUtilTimeout: 10_000, defaultHidden: true });
 vi.setConfig({ testTimeout: 30_000 });
 
+vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), message: vi.fn() } }));
 vi.mock('@/api/client', async (orig) => ({ ...(await orig<typeof import('@/api/client')>()), api: fakeApiClient }));
 
 const truck = (id: string, name: string, over: Record<string, unknown> = {}) => ({
@@ -51,6 +53,7 @@ const item = (id: string, name: string, over: Record<string, unknown> = {}) => (
 const line = (key: string, itemId: string, qty: string, vehicleId: string): Line => ({ key, item_id: itemId, qty, uom_code: 'unit', sign: 1, expected: '', note: '', vehicle_id: vehicleId });
 
 beforeEach(() => {
+  vi.mocked(toast.error).mockClear();
   setFixtures({
     vehicles: [truck('t1', 'משאית 1'), truck('t2', 'משאית 2')],
     items: [item('i1', 'שקית אשפה'), item('i2', 'שקית קטנה')],
@@ -71,6 +74,8 @@ function fakeDraft(lines: Line[], over: Partial<ShipmentDraftApi> = {}): Shipmen
     post: vi.fn(async () => undefined),
     status: 'idle' as never,
     conflict: false,
+    needsApproval: false,
+    approve: vi.fn(async () => undefined),
     ...over,
   };
 }
@@ -189,6 +194,34 @@ describe('LoadingPanel', () => {
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'שגר משאית' }));
     await waitFor(() => expect(draft.post).toHaveBeenCalled());
     expect(props.onDispatch).not.toHaveBeenCalled();
+  });
+
+  it('with approval required it offers to approve, not to dispatch', async () => {
+    const user = userEvent.setup();
+    const { props, draft } = panel(fakeDraft([line('l1', 'i1', '2', 't1')], { needsApproval: true }));
+    expect(screen.queryByRole('button', { name: 'שגר משאית' })).toBeNull();
+    await user.click(await screen.findByRole('button', { name: 'אשר לרישום' }));
+    await waitFor(() => expect(draft.approve).toHaveBeenCalledTimes(1));
+    expect(draft.post).not.toHaveBeenCalled();
+    expect(props.onDispatch).not.toHaveBeenCalled();
+  });
+
+  it('a failure the screen already reported is not reported again', async () => {
+    const user = userEvent.setup();
+    const { draft } = panel(fakeDraft([line('l1', 'i1', '2', 't1')], { post: vi.fn(async () => Promise.reject(new HandledError())) }));
+    await user.click(await screen.findByRole('button', { name: 'שגר משאית' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'שגר משאית' }));
+    await waitFor(() => expect(draft.post).toHaveBeenCalled());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('a failure nobody reported is reported once', async () => {
+    const user = userEvent.setup();
+    panel(fakeDraft([line('l1', 'i1', '2', 't1')], { post: vi.fn(async () => Promise.reject(new Error('boom'))) }));
+    await user.click(await screen.findByRole('button', { name: 'שגר משאית' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'שגר משאית' }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
   });
 
   it('back to the warehouse', async () => {

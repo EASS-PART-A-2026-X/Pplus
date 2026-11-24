@@ -21,7 +21,7 @@ import { LastDocCard, PostImpact, PrintSheet, ScanButton, ScanDialog, scanFeedba
 import { summarize } from '@/features/shipping/load-planner';
 import { kgText, toSpec } from '@/features/shipping/fleet-parts';
 import { ShipmentWorld } from './shipment-world';
-import type { ShipmentDraftApi } from './use-shipment-draft';
+import { HandledError, type ShipmentDraftApi } from './use-shipment-draft';
 import { addPlannerLine, LineRow, newLine, removePlannerLine, replacePlannerLines, type PlannerLineInput, pickerId, PostedRow, qtyId, type Line, type LineEffect, type TruckOption } from './lines';
 import { divQty, incQty, isPositiveQty, ScanDetector } from './logic';
 import { itemByBarcode, StatusChip, useDocDetail } from './shared';
@@ -671,9 +671,15 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
     remove: plannerRemove,
     move: (key, vehicleId) => changeLine(key, { vehicle_id: vehicleId }),
     replace: plannerReplace,
+    // The editor already said what went wrong (field errors, or the post's own toast): the panel stays quiet.
     post: async () => {
-      if (!validate(true)) throw new Error('invalid');
-      await post.mutateAsync();
+      if (!validate(true)) throw new HandledError();
+      await post.mutateAsync().catch(() => Promise.reject(new HandledError()));
+    },
+    needsApproval: canApproveOnly,
+    approve: async () => {
+      if (!validate(true)) throw new HandledError();
+      await approve.mutateAsync().catch(() => Promise.reject(new HandledError()));
     },
     status: auto.status,
     conflict: false,

@@ -70,6 +70,8 @@ const draftApi = (status = 'draft'): ShipmentDraftApi => ({
   post: vi.fn(async () => undefined),
   status: 'idle' as never,
   conflict: false,
+  needsApproval: false,
+  approve: vi.fn(async () => undefined),
 });
 
 const mount = (over: Partial<ShipmentWorldProps> = {}) =>
