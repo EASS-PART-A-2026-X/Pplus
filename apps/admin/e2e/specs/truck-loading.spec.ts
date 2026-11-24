@@ -118,3 +118,51 @@ test.describe('loading a truck from the warehouse map', () => {
     expect(api.db.docks.at(-1)).toEqual(expect.objectContaining({ dock_id: 'd3' }));
   });
 });
+
+test.describe('the shipment editor opens in the same warehouse world', () => {
+  const draftId = (api: MockApi) => api.db.docs.find((d) => d.kind === 'shipment' && d.status === 'draft')!.id;
+
+  test('the frame starts inside the truck, flies out with the warehouse button, and the scene is reused by the map', async ({ app, api, page }) => {
+    fleet(api);
+    await app.goto(`/documents/${draftId(api)}`);
+    const world = page.getByTestId('shipment-world');
+    await expect(world).toBeVisible();
+    await expect(world.getByRole('complementary', { name: 'העמסה' })).toBeVisible();
+    const canvas = world.getByTestId('warehouse-canvas');
+    await expect(canvas).toBeVisible();
+    const before = await canvas.elementHandle();
+
+    await world.getByRole('button', { name: 'מחסן', exact: true }).click();
+    await expect(world.getByRole('complementary', { name: 'העמסה' })).toHaveCount(0);
+
+    // Through the app's own navigation (no reload): the map takes the same canvas, with no skeleton.
+    await page.getByRole('link', { name: 'מפת המחסן' }).click();
+    await expect(page).toHaveURL(/\/warehouse/);
+    const after = await page.getByTestId('warehouse-canvas').elementHandle();
+    expect(await page.evaluate(([a, b]) => a === b, [before, after])).toBe(true);
+  });
+
+  test('a pallet added from the scene is a line of the table of the editor', async ({ app, api, page }) => {
+    fleet(api);
+    await app.goto(`/documents/${draftId(api)}`);
+    const world = page.getByTestId('shipment-world');
+    await expect(world.getByRole('complementary', { name: 'העמסה' })).toBeVisible();
+    await world.getByRole('button', { name: /^העמס .* על משאית 1$/ }).first().click();
+    await expect(pallets(page)).toHaveAttribute('data-total', /[1-9]/);
+    // The editor's own autosave carries it to the server: one source of truth, no second draft.
+    await expect.poll(() => api.db.docs.find((d) => d.id === draftId(api))!.lines.filter((l) => l.vehicle_id === 'veh-1').length).toBe(1);
+  });
+
+  test('on a narrow screen the frame is a 200px preview with a full-screen button', async ({ app, api, page }) => {
+    fleet(api);
+    await page.setViewportSize({ width: 390, height: 800 });
+    await app.goto(`/documents/${draftId(api)}`);
+    const world = page.getByTestId('shipment-world');
+    await expect(world).toBeVisible();
+    expect((await world.boundingBox())!.height).toBeGreaterThanOrEqual(200);
+    await expect(world.getByRole('complementary', { name: 'העמסה' })).toHaveCount(0);
+    await world.getByRole('button', { name: 'מסך מלא' }).click();
+    const full = page.getByRole('dialog', { name: 'המחסן במסך מלא' });
+    await expect(full.getByRole('complementary', { name: 'העמסה' })).toBeVisible();
+  });
+});

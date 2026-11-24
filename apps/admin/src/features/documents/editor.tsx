@@ -14,12 +14,14 @@ import { EntityNotFound } from '@/pages/not-found';
 import { cx } from '@/lib/cx';
 import { useFocusMode } from '@/lib/focus-mode';
 import { useAutosave, useHotkeys, useUnsavedGuard } from '@/lib/forms';
-import { fmtDate, fmtDateTime, fmtWhen, linesText, movesText, toDateInput, unitName } from '@/lib/format';
+import { fmtDate, fmtDateTime, fmtWhen, linesText, movesText, num, toDateInput, unitName } from '@/lib/format';
 import { DOC_KIND } from '@/lib/labels';
 import { useMedia } from '@/lib/use-media';
 import { LastDocCard, PostImpact, PrintSheet, ScanButton, ScanDialog, scanFeedback } from './extras';
-import { LoadPlanner, summarize, type PlannerHandle } from '@/features/shipping/load-planner';
+import { summarize } from '@/features/shipping/load-planner';
 import { kgText, toSpec } from '@/features/shipping/fleet-parts';
+import { ShipmentWorld } from './shipment-world';
+import type { ShipmentDraftApi } from './use-shipment-draft';
 import { addPlannerLine, LineRow, newLine, removePlannerLine, replacePlannerLines, type PlannerLineInput, pickerId, PostedRow, qtyId, type Line, type LineEffect, type TruckOption } from './lines';
 import { divQty, incQty, isPositiveQty, ScanDetector } from './logic';
 import { itemByBarcode, StatusChip, useDocDetail } from './shared';
@@ -228,7 +230,6 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
   /* ── trucks (shipments, backlog F2): which fleet trucks carry this shipment ── */
   const isShipment = kind === 'shipment';
   const vehicles = useVehicles().data;
-  const plannerRef = useRef<PlannerHandle>(null);
   const [planTrucks, setPlanTrucks] = useState<string[]>(() => [...new Set(seed.lines.map((l) => l.vehicle_id).filter((v): v is string => Boolean(v)))]);
   const [activeTruck, setActiveTruck] = useState<string | null>(() => seed.lines.find((l) => l.vehicle_id)?.vehicle_id ?? null);
   const activeTruckRef = useRef(activeTruck);
@@ -514,7 +515,6 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
     },
     onSuccess: async (d) => {
       setConfirm(null);
-      if (isShipment) await plannerRef.current?.driveOff();
       versionRef.current = d.version;
       qc.setQueryData(qk.doc(d.id), d);
       await invalidateStock();
@@ -653,9 +653,31 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
   );
 
   /* ── the load planner's actions (shipments) ── */
-  const plannerAdd = useCallback((itemId: string, vehicleId: string) => setLines((ls) => addPlannerLine(ls, itemId, vehicleId)), []);
   const plannerRemove = useCallback((key: string) => setLines((ls) => removePlannerLine(ls, key)), []);
   const plannerReplace = useCallback((next: PlannerLineInput[]) => setLines(replacePlannerLines(next)), []);
+  // The warehouse frame's view of this editor: its lines and its posting (one source of truth, not a second draft).
+  const sceneLines = useMemo(() => lines.filter((l) => l.item_id && num(l.qty) > 0), [lines]);
+  const shipmentDraft: ShipmentDraftApi = {
+    doc: cur,
+    lines: sceneLines,
+    add: (itemId, vehicleId) => {
+      const key = linesRef.current.find((l) => l.item_id === itemId && l.vehicle_id === vehicleId)?.key ?? newLine().key;
+      const units = qc.getQueryData<ItemFull>(qk.item(itemId))?.units;
+      const uom = !units || units.some((u) => u.uom_code === 'pallet') ? 'pallet' : (itemMap.get(itemId)?.display_uom_code ?? 'pallet');
+      setLines((ls) => addPlannerLine(ls, itemId, vehicleId, uom, key));
+      return key;
+    },
+    setQty: (key, qty) => changeLine(key, { qty }),
+    remove: plannerRemove,
+    move: (key, vehicleId) => changeLine(key, { vehicle_id: vehicleId }),
+    replace: plannerReplace,
+    post: async () => {
+      if (!validate(true)) throw new Error('invalid');
+      await post.mutateAsync();
+    },
+    status: auto.status,
+    conflict: false,
+  };
 
   const restoreField = useCallback((el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
     const id = el.id;
@@ -941,22 +963,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
             <LastDocCard kind={kind} partnerId={head.partner} partnerName={partnerName} onCopy={copyFrom} />
           )}
 
-          {isShipment && (
-            <LoadPlanner
-              ref={plannerRef}
-              lines={lines}
-              editable={editable}
-              trucks={planTrucks}
-              active={activeTruck}
-              onTrucks={setPlanTrucks}
-              onActive={setActiveTruck}
-              onAdd={plannerAdd}
-              onQty={(key, qty) => changeLine(key, { qty })}
-              onRemove={plannerRemove}
-              onMove={(key, vehicleId) => changeLine(key, { vehicle_id: vehicleId })}
-              onReplaceLines={plannerReplace}
-            />
-          )}
+          {isShipment && <ShipmentWorld documentId={cur?.id} draft={shipmentDraft} truckId={activeTruck} onTruck={setActiveTruck} phone={phone} />}
 
           <section aria-labelledby="lines-h">
             <div className="mb-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
