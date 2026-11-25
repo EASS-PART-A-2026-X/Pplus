@@ -21,15 +21,17 @@ export function AutosaveStatusText({ auto, className }: { auto: Autosave; classN
   const text = autosaveText(auto.status, auto.savedAt, auto.dirty && auto.status !== 'saving');
   if (auto.status === 'error')
     return (
-      <button
-        type="button"
-        onClick={() => void auto.retry()}
-        className={cx('inline-flex items-center gap-1.5 text-[13px] font-medium text-danger hover:underline', className)}
-        role="status"
-      >
-        <AlertCircle className="size-4" aria-hidden />
-        {text}
-      </button>
+      // The live region wraps the button: a role on the button itself would replace "button" for assistive tech.
+      <span role="status" aria-live="polite" className={cx('inline-flex', className)}>
+        <button
+          type="button"
+          onClick={() => void auto.retry()}
+          className="inline-flex items-center gap-1.5 text-[13px] font-medium text-danger hover:underline"
+        >
+          <AlertCircle className="size-4" aria-hidden />
+          {text}
+        </button>
+      </span>
     );
   return (
     <span role="status" aria-live="polite" className={cx('inline-flex items-center gap-1.5 text-[13px] text-ink-2', className)}>
