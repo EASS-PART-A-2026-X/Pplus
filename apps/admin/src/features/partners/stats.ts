@@ -154,6 +154,86 @@ export function cadence(dates: readonly string[], now: Date | number = Date.now(
   };
 }
 
+/**
+ * Real delivery dates per partner, newest first (the rhythm strip and the due lane). Same rules
+ * as `activityByPartner`: posted only, `skip` (reversals and what they reversed) left out.
+ */
+export function deliveryDatesByPartner(docs: readonly DocSummary[], skip: ReadonlySet<string>): Map<string, string[]> {
+  const m = new Map<string, string[]>();
+  for (const d of docs) {
+    if (!d.partner_id || d.status !== 'posted' || skip.has(d.id)) continue;
+    m.set(d.partner_id, [...(m.get(d.partner_id) ?? []), d.occurred_at]);
+  }
+  for (const v of m.values()) v.sort((a, b) => b.localeCompare(a));
+  return m;
+}
+
+/**
+ * Where a customer stands against their own rhythm:
+ *   'soon'   — the next order is due within `soonDays` (today included);
+ *   'late'   — past the expected day;
+ *   'lapsed' — late by more than twice the usual gap, so "late by 58 days" would mean nothing.
+ */
+export type Due = 'soon' | 'late' | 'lapsed';
+
+export function dueOf(c: Cadence | null, soonDays = 7): Due | null {
+  if (!c) return null;
+  if (c.nextInDays < 0) return -c.nextInDays > 2 * c.everyDays ? 'lapsed' : 'late';
+  return c.nextInDays <= soonDays ? 'soon' : null;
+}
+
+/** "באיחור של 5 ימים" / "צפוי בעוד 3 ימים" / "לא הזמינו 71 ימים" (lapsed counts from the last order). */
+export function dueText(c: Cadence, lastAt: string, now: Date | number = Date.now()): string {
+  const n = c.nextInDays;
+  if (dueOf(c) === 'lapsed') return `לא הזמינו ${daysText(daysSince(lastAt, now))}`;
+  if (n < 0) return `באיחור של ${daysText(n)}`;
+  if (n === 0) return 'צפוי להזמין היום';
+  if (n === 1) return 'צפוי להזמין מחר';
+  return `צפוי בעוד ${daysText(n)}`;
+}
+
+/** Most urgent first: late (most overdue first), then due soon (soonest first), then lapsed. */
+export function dueRank(c: Cadence): number {
+  const d = dueOf(c);
+  return d === 'late' ? c.nextInDays - 10_000 : d === 'soon' ? c.nextInDays : 10_000 - c.nextInDays;
+}
+
+/* ── the rhythm strip's geometry ──────────────────────────────────────── */
+
+export type StripMarks = {
+  /** Shipment days, as fractions of the width from the left edge (one per calendar day). */
+  dots: { x: number; today: boolean }[];
+  today: number;
+  /** The expected next order, clamped inside the strip; null without a rhythm. */
+  next: number | null;
+  /** ±20% of the usual gap around the expected day (at least 2 days each side). */
+  band: [number, number] | null;
+};
+
+/**
+ * Positions on a strip that reads right to left like the page: `back` days ago at the right edge,
+ * today, then `ahead` days of future at the left.
+ */
+export function stripMarks(
+  dates: readonly string[],
+  c: Cadence | null,
+  now: Date | number = Date.now(),
+  back = 90,
+  ahead = 21,
+): StripMarks {
+  const span = back + ahead;
+  const x = (daysAgo: number) => Math.min(1, Math.max(0, (daysAgo + ahead) / span));
+  const days = [...new Set(dates.map((d) => daysSince(d, now)))].filter((n) => n >= 0 && n <= back);
+  const out: StripMarks = { dots: days.map((n) => ({ x: x(n), today: n === 0 })), today: x(0), next: null, band: null };
+  if (c) {
+    const n = Math.max(-back, Math.min(c.nextInDays, ahead - 1));
+    out.next = x(-n);
+    const w = Math.max(2, Math.round(c.everyDays * 0.2));
+    out.band = [x(-(n + w)), x(-(n - w))];
+  }
+  return out;
+}
+
 /** "בעוד ~5 ימים" / "מחר" / "היום" / "באיחור של ~3 ימים". */
 export function nextOrderText(c: Cadence): string {
   const n = c.nextInDays;

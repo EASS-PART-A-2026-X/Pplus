@@ -21,7 +21,7 @@ test.describe('customers', () => {
     await expect(app.rows().nth(1)).toContainText('מחלקת רכש');
     await expect(app.rows().nth(1)).toContainText('03-5027777');
     await expect(app.rows().nth(1)).toContainText('לפני 10 ימים');
-    await expect(app.rows().nth(1).locator('td').last()).toHaveText('1');
+    await expect(app.rows().nth(1).locator('td.num')).toHaveText('1');
     // Default sort is the last shipment, newest first (PRT-6).
     await expect(page.getByRole('columnheader', { name: 'משלוח אחרון' })).toHaveAttribute('aria-sort', 'descending');
   });
@@ -346,9 +346,11 @@ test.describe('customers', () => {
 
     test('"משלוח ללקוח" and the back link', async ({ app, page }) => {
       await app.goto(`/customers/${ID.holon}`);
+      // Opens the quick-shipment panel for this customer (quick-shipment.spec.ts covers the panel).
       await page.getByRole('button', { name: 'משלוח ללקוח' }).click();
-      await expect(page).toHaveURL(/\/shipments\/new$/);
-      await app.goto(`/customers/${ID.holon}`);
+      await expect(app.dialog('עיריית חולון')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(app.dialog()).toHaveCount(0);
       await page.locator('main').getByRole('link', { name: 'לקוחות' }).first().click();
       await expect(page).toHaveURL(/\/customers$/);
     });

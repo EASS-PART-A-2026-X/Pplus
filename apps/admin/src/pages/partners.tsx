@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Download, FileText, History, Pencil, Plus, StickyNote, Trash2 } from 'lucide-react';
+import { Download, FileText, History, Pencil, Plus, StickyNote, Trash2, Truck, UserPlus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { toast } from 'sonner';
@@ -12,6 +12,8 @@ import { Button, Chip, EmptyState, ErrorState, Field, FilterChip, IconButton, In
 import { ContactActions, ContactRow } from '@/features/partners/contact';
 import { usePartnerActivity, usePartnerDocs, WINDOW_DAYS, type PartnerKind } from '@/features/partners/data';
 import { usePartnerNotes, type PartnerNote } from '@/features/partners/notes';
+import { DueLane, KindGlyph, RhythmStrip, rhythmOf, type Rhythm } from '@/features/partners/rhythm';
+import { ShipDock } from '@/features/partners/ship-dock';
 import {
   cadence,
   cancelledDocs,
@@ -66,6 +68,11 @@ function PartnerList({ kind }: { kind: Kind }) {
   const activity = usePartnerActivity(kind);
   const t = useTableState({ filters: isC ? ['kind', 'dormant'] : [], defaultSort: { key: 'last', dir: 'desc' } });
   const [creating, setCreating] = useState<string | null>(null);
+  const phone = useMedia('(max-width: 767px)');
+  // Quick shipment panel: open for one customer (or on "למי שולחים?" with null).
+  const [ship, setShip] = useState<{ open: boolean; customerId: string | null }>({ open: false, customerId: null });
+  const [fresh, setFresh] = useState<string | null>(null);
+  const openShip = (customerId: string | null) => setShip({ open: true, customerId });
 
   const title = isC ? 'לקוחות' : 'ספקים';
   const newLabel = isC ? 'לקוח חדש' : 'ספק חדש';
@@ -75,6 +82,7 @@ function PartnerList({ kind }: { kind: Kind }) {
   const dormantF = t.filters.dormant === '1';
 
   const all = useMemo(() => ((q.data ?? []) as Partner[]).slice().sort(byName), [q.data]);
+  const rhythms = useMemo(() => new Map<string, Rhythm>(all.map((p) => [p.id, rhythmOf(activity.dates.get(p.id))])), [all, activity.dates]);
   const dormantCount = useMemo(() => (isC ? all.filter((p) => isDormant(activity.map.get(p.id), DORMANT_DAYS)).length : 0), [all, activity.map, isC]);
   const filtered = useMemo(
     () =>
@@ -92,28 +100,37 @@ function PartnerList({ kind }: { kind: Kind }) {
       header: 'שם',
       sortValue: (p) => p.name,
       cellClassName: 'font-medium',
-      cell: (p) => (
-        <>
-          {p.name}
-          {!p.is_active && (
-            <span className="ms-2">
-              <Chip>לא פעיל</Chip>
+      cell: (p) => {
+        const inactive = !p.is_active && (
+          <span className="ms-2">
+            <Chip>לא פעיל</Chip>
+          </span>
+        );
+        if (!isC)
+          return (
+            <>
+              {p.name}
+              {inactive}
+            </>
+          );
+        const cu = p as Customer;
+        return (
+          <span className="flex items-center gap-3">
+            <KindGlyph kind={cu.kind} />
+            <span className="min-w-0">
+              <span>{p.name}</span>
+              {inactive}
+              <span className="block text-[13px] font-normal text-ink-2">
+                {CUSTOMER_KIND[cu.kind]}
+                {cu.payment_terms ? `, ${PAYMENT_TERMS[cu.payment_terms]}` : ''}
+              </span>
             </span>
-          )}
-        </>
-      ),
+          </span>
+        );
+      },
     },
     ...(isC
-      ? ([
-          { id: 'kind', header: 'סוג', sortValue: (p) => CUSTOMER_KIND[(p as Customer).kind], cellClassName: 'text-ink-2', cell: (p) => CUSTOMER_KIND[(p as Customer).kind] },
-          {
-            id: 'terms',
-            header: 'תנאי תשלום',
-            className: 'hidden @min-[640px]:table-cell',
-            cellClassName: 'text-ink-2',
-            cell: (p) => ((p as Customer).payment_terms ? PAYMENT_TERMS[(p as Customer).payment_terms!] : '—'),
-          },
-        ] satisfies Column<Partner>[])
+      ? []
       : ([
           {
             id: 'lead',
@@ -141,6 +158,17 @@ function PartnerList({ kind }: { kind: Kind }) {
         );
       },
     },
+    ...(isC
+      ? ([
+          {
+            id: 'rhythm',
+            header: 'קצב משלוחים',
+            title: '90 הימים האחרונים: נקודה לכל יום משלוח, טבעת מקווקווה במועד ההזמנה הצפוי',
+            className: 'hidden @min-[640px]:table-cell w-[30%] min-w-[200px]',
+            cell: (p) => <RhythmStrip rhythm={rhythms.get(p.id) ?? rhythmOf(undefined)} fresh={fresh === p.id} />,
+          },
+        ] satisfies Column<Partner>[])
+      : []),
     {
       id: 'last',
       header: lastLabel,
@@ -165,6 +193,23 @@ function PartnerList({ kind }: { kind: Kind }) {
       sortValue: (p) => activity.map.get(p.id)?.recent ?? 0,
       cell: (p) => activity.map.get(p.id)?.recent ?? 0,
     },
+    ...(isC
+      ? ([
+          {
+            id: 'ship',
+            header: <span className="sr-only">משלוח</span>,
+            className: 'w-px whitespace-nowrap',
+            cell: (p) =>
+              p.is_active ? (
+                <span onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
+                  <Button size="s" icon={<Truck className="size-4" />} aria-label={`משלוח ל${p.name}`} onClick={() => openShip(p.id)}>
+                    משלוח
+                  </Button>
+                </span>
+              ) : null,
+          },
+        ] satisfies Column<Partner>[])
+      : []),
   ];
 
   const rows = useTableRows(filtered, {
@@ -215,9 +260,26 @@ function PartnerList({ kind }: { kind: Kind }) {
             </>
           ) : undefined
         }
-        primary={{ label: newLabel, icon: <Plus className="size-4" />, onClick: () => setCreating('') }}
-        overflow={[{ label: 'ייצוא CSV', icon: <Download className="size-4" />, onSelect: exportCsv, disabled: !rows?.length }]}
+        primary={
+          isC
+            ? { label: 'משלוח חדש', icon: <Truck className="size-4" />, onClick: () => openShip(null) }
+            : { label: newLabel, icon: <Plus className="size-4" />, onClick: () => setCreating('') }
+        }
+        secondary={
+          isC ? (
+            <Button icon={<Plus className="size-4" />} onClick={() => setCreating('')}>
+              {newLabel}
+            </Button>
+          ) : undefined
+        }
+        overflow={[
+          ...(isC && phone ? [{ label: newLabel, icon: <UserPlus className="size-4" />, onSelect: () => setCreating('') }] : []),
+          { label: 'ייצוא CSV', icon: <Download className="size-4" />, onSelect: exportCsv, disabled: !rows?.length },
+        ]}
       />
+      {isC && !t.query && !kindF && !dormantF && (
+        <DueLane customers={(q.data ?? []) as Customer[]} rhythms={rhythms} onShip={(c) => openShip(c.id)} />
+      )}
       <DataTable
         label={title}
         rows={rows}
@@ -254,6 +316,14 @@ function PartnerList({ kind }: { kind: Kind }) {
         minWidth={isC ? 720 : undefined}
       />
       <PartnerForm kind={kind} open={creating !== null} onOpenChange={(o) => !o && setCreating(null)} initialName={creating ?? ''} />
+      {isC && (
+        <ShipDock
+          open={ship.open}
+          customerId={ship.customerId}
+          onOpenChange={(o) => setShip((s) => ({ ...s, open: o }))}
+          onPosted={(id) => setFresh(id)}
+        />
+      )}
     </div>
   );
 }
@@ -592,6 +662,7 @@ function PartnerPage({ kind }: { kind: Kind }) {
   const [filter, setFilter] = useState<TimelineFilter>('all');
   const [limit, setLimit] = useState(30);
   const [draft, setDraft] = useState('');
+  const [shipOpen, setShipOpen] = useState(false);
 
   const docs = docsQ.data ?? [];
   const deliveryKind = isC ? 'shipment' : 'receipt';
@@ -671,7 +742,11 @@ function PartnerPage({ kind }: { kind: Kind }) {
             {dormant && <Chip tone="signal">{DORMANT_LABEL}</Chip>}
           </span>
         }
-        primary={{ label: isC ? 'משלוח ללקוח' : 'קבלה מהספק', to: isC ? '/shipments/new' : '/receipts/new' }}
+        primary={
+          isC
+            ? { label: 'משלוח ללקוח', icon: <Truck className="size-4" />, onClick: () => setShipOpen(true) }
+            : { label: 'קבלה מהספק', to: '/receipts/new' }
+        }
         secondary={
           <Button icon={<Pencil className="size-4" />} onClick={() => setEditing(true)}>
             ערוך פרטים
@@ -853,6 +928,7 @@ function PartnerPage({ kind }: { kind: Kind }) {
         </aside>
       </div>
       <PartnerForm kind={kind} open={editing} onOpenChange={setEditing} partner={p} />
+      {isC && <ShipDock open={shipOpen} customerId={p.id} onOpenChange={setShipOpen} />}
     </div>
   );
 }

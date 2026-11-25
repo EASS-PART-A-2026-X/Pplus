@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { api, unwrap, type DocSummary } from '@/api/client';
 import { qk, useRecentMoves } from '@/api/hooks';
-import { activityByPartner, cancelledDocs } from './stats';
+import { activityByPartner, cancelledDocs, deliveryDatesByPartner } from './stats';
 
 export type PartnerKind = 'customer' | 'supplier';
 
@@ -44,11 +44,11 @@ export function usePartnerActivity(kind: PartnerKind) {
     staleTime: 60_000,
   });
   const moves = useRecentMoves(WINDOW_DAYS);
-  const map = useMemo(
-    () => activityByPartner(docs.data ?? [], cancelledDocs(moves.data ?? []), WINDOW_DAYS),
-    [docs.data, moves.data],
-  );
-  return { map, loading: docs.isLoading };
+  const { map, dates } = useMemo(() => {
+    const skip = cancelledDocs(moves.data ?? []);
+    return { map: activityByPartner(docs.data ?? [], skip, WINDOW_DAYS), dates: deliveryDatesByPartner(docs.data ?? [], skip) };
+  }, [docs.data, moves.data]);
+  return { map, dates, loading: docs.isLoading };
 }
 
 /** Every document of one partner (newest 2,000), newest first. */

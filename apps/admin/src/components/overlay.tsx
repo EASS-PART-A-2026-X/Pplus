@@ -16,6 +16,8 @@ export function Drawer({
   children,
   footer,
   width = 480,
+  onOpenAutoFocus,
+  onEscapeKeyDown,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -24,12 +26,18 @@ export function Drawer({
   children: ReactNode;
   footer?: ReactNode;
   width?: number;
+  /** Where focus goes on open (default: the first focusable element, the close button). */
+  onOpenAutoFocus?: (e: Event) => void;
+  /** Lets an open popup inside the drawer take Escape first (`e.preventDefault()` keeps the drawer open). */
+  onEscapeKeyDown?: (e: KeyboardEvent) => void;
 }) {
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <D.Overlay className="anim-fade fixed inset-0 z-40 bg-ink/20" />
         <D.Content
+          onOpenAutoFocus={onOpenAutoFocus}
+          onEscapeKeyDown={onEscapeKeyDown}
           style={{ ['--w' as string]: `${width}px` }}
           className={cx(
             'anim-drawer fixed z-50 flex flex-col bg-paper shadow-float outline-none',
