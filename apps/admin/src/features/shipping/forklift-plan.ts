@@ -18,6 +18,8 @@ export interface Trip {
   lineKey: string;
   vehicleId: string;
   spot: number | null;
+  /** Where in the truck the pallet goes (or comes from), when it has a place there. */
+  truckSpot?: number | null;
   from: Spot;
   to: Spot;
 }
@@ -88,6 +90,8 @@ const MAX_MS = 4000;
 const FULL_METRES = 80;
 /** A lift or lower counts as this many metres of driving when time is shared out. */
 const LIFT_WEIGHT_M = 2;
+/** Driving into or out of a truck counts this many times its length: forklifts creep through a door. */
+const DOOR_SLOW = 3;
 /** Fork height with a pallet on, travelling. */
 const CARRY_Y = 0.15;
 /** Fork height at the dock and at staging (pallet on the floor or truck bed). */
@@ -103,12 +107,51 @@ const length = (path: [number, number][]) => {
   return m;
 };
 
-export function planTrip(layout: Layout, trip: Trip, park: P): TripPlan {
+/** How far a turn's corner is cut, in metres (at most half of either side of it). */
+const CORNER_R = 1.4;
+
+/** The polyline with every corner replaced by a short curve, so a forklift sweeps round it instead of pivoting. */
+export function rounded(path: [number, number][], r = CORNER_R): [number, number][] {
+  if (path.length < 3) return path;
+  const out: [number, number][] = [path[0]!];
+  for (let i = 1; i < path.length - 1; i++) {
+    const a = path[i - 1]!;
+    const b = path[i]!;
+    const c = path[i + 1]!;
+    const la = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const lc = Math.hypot(c[0] - b[0], c[1] - b[1]);
+    const cut = Math.min(r, la / 2, lc / 2);
+    if (cut < 1e-3) continue;
+    const p0: [number, number] = [b[0] + ((a[0] - b[0]) * cut) / la, b[1] + ((a[1] - b[1]) * cut) / la];
+    const p2: [number, number] = [b[0] + ((c[0] - b[0]) * cut) / lc, b[1] + ((c[1] - b[1]) * cut) / lc];
+    // A quadratic curve with the corner as its control point, sampled.
+    for (let k = 0; k <= 6; k++) {
+      const t = k / 6;
+      const u = 1 - t;
+      out.push([u * u * p0[0] + 2 * u * t * b[0] + t * t * p2[0], u * u * p0[1] + 2 * u * t * b[1] + t * t * p2[1]]);
+    }
+  }
+  out.push(path[path.length - 1]!);
+  return out;
+}
+
+/**
+ * One trip as timed legs. `inside` is where the forklift stops in the truck to set the pallet down
+ * (or pick it up): it lines up with that spot outside the door and drives straight in, so it never
+ * runs through the truck's front wall or the pallets already loaded. Without it, a point 4 m in.
+ */
+export function planTrip(layout: Layout, trip: Trip, park: P, inside?: P): TripPlan {
   const walk = aisleWalker(layout);
   const racks = new Map(layout.racks.map((r) => [r.id, r]));
   const dockOf = (id?: string) => {
     const door = dockPoint(layout, id);
-    return { id: layout.docks.find((d) => d.id === id)?.id ?? layout.docks[0]?.id, door, wait: { x: door.x, z: layout.depth - 3 }, bed: { x: door.x, z: layout.depth + 4 } };
+    const x = inside?.x ?? door.x;
+    return {
+      id: layout.docks.find((d) => d.id === id)?.id ?? layout.docks[0]?.id,
+      door: { x, z: door.z },
+      wait: { x, z: layout.depth - 3 },
+      bed: inside ?? { x, z: layout.depth + 4 },
+    };
   };
   const firstDock = isDock(trip.from) ? trip.from.dockId : isDock(trip.to) ? trip.to.dockId : undefined;
   const stagingPoint = (): P => {
@@ -124,18 +167,20 @@ export function planTrip(layout: Layout, trip: Trip, park: P): TripPlan {
 
   const drive = (to: P, y: number) => {
     const { path, metres } = walk(pos, to);
-    raws.push({ phase: 'drive', path, forkY0: y, forkY1: y, weight: metres });
+    raws.push({ phase: 'drive', path: rounded(path), forkY0: y, forkY1: y, weight: metres });
     pos = to;
   };
   const fork = (phase: 'lift' | 'lower', y0: number, y1: number) => {
     raws.push({ phase, path: [[pos.x, pos.z]], forkY0: y0, forkY1: y1, weight: LIFT_WEIGHT_M });
   };
   const through = (phase: 'enter' | 'exit', dock: ReturnType<typeof dockOf>, y: number) => {
-    const path: [number, number][] =
-      phase === 'enter'
+    // Straight through the door; a spot at the very back is reached with the forks from the dock.
+    const inward: [number, number][] =
+      dock.bed.z > dock.door.z + 0.05
         ? [[dock.wait.x, dock.wait.z], [dock.door.x, dock.door.z], [dock.bed.x, dock.bed.z]]
-        : [[dock.bed.x, dock.bed.z], [dock.door.x, dock.door.z], [dock.wait.x, dock.wait.z]];
-    raws.push({ phase, path, forkY0: y, forkY1: y, dockId: dock.id, weight: length(path) });
+        : [[dock.wait.x, dock.wait.z], [dock.bed.x, dock.bed.z]];
+    const path = phase === 'enter' ? inward : [...inward].reverse();
+    raws.push({ phase, path, forkY0: y, forkY1: y, dockId: dock.id, weight: length(path) * DOOR_SLOW });
     pos = phase === 'enter' ? dock.bed : dock.wait;
   };
   const slotPoint = (ref: SlotRef): P => {
@@ -184,7 +229,7 @@ export function planTrip(layout: Layout, trip: Trip, park: P): TripPlan {
   }
   if (Math.hypot(pos.x - park.x, pos.z - park.z) > 1e-6) drive(park, 0);
 
-  const metres = raws.reduce((m, r) => m + (r.phase === 'drive' || r.phase === 'enter' || r.phase === 'exit' ? r.weight : 0), 0);
+  const metres = raws.reduce((m, r) => m + (r.phase === 'drive' ? r.weight : r.phase === 'enter' || r.phase === 'exit' ? r.weight / DOOR_SLOW : 0), 0);
   const duration = MIN_MS + (MAX_MS - MIN_MS) * Math.min(1, metres / FULL_METRES);
   const total = raws.reduce((m, r) => m + r.weight, 0);
   let t = 0;

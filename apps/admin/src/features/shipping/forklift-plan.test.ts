@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { defaultLayout } from '@/features/warehouse/template';
 import { LEVEL_H, slotKey, type SlotRef, type StockMap } from '@/features/warehouse/model';
-import { ForkliftDispatcher, allocate, planTrip, type Trip } from './forklift-plan';
+import { ForkliftDispatcher, allocate, planTrip, rounded, type Trip } from './forklift-plan';
 
 const layout = defaultLayout();
 const park = { x: 5, z: 26 };
@@ -73,6 +73,38 @@ describe('planTrip', () => {
     expect(p.dropAt).toBeGreaterThan(p.pickupAt);
     expect(p.dropAt).toBeLessThan(p.duration);
     expect(p.legs.at(-1)!.path.at(-1)).toEqual([park.x, park.z]);
+  });
+
+  it('drives straight into the truck to the spot it was given, lined up outside the door', () => {
+    const inside = { x: 7.3, z: layout.depth + 2.2 };
+    const p = planTrip(layout, trip(), park, inside);
+    const enter = p.legs.find((l) => l.phase === 'enter')!;
+    expect(enter.path.every(([x]) => x === inside.x)).toBe(true);
+    expect(enter.path.at(-1)).toEqual([inside.x, inside.z]);
+    const drop = p.legs.find((l) => l.t1 === p.dropAt)!;
+    expect(drop.path[0]).toEqual([inside.x, inside.z]);
+  });
+
+  it('reaches a spot at the very back from the dock without passing the door', () => {
+    const inside = { x: 7.3, z: layout.depth - 1 };
+    const enter = planTrip(layout, trip(), park, inside).legs.find((l) => l.phase === 'enter')!;
+    expect(enter.path).toEqual([
+      [inside.x, layout.depth - 3],
+      [inside.x, inside.z],
+    ]);
+  });
+
+  it('rounds the corners of a route and keeps its ends', () => {
+    const path = rounded([
+      [0, 0],
+      [10, 0],
+      [10, 10],
+    ]);
+    expect(path[0]).toEqual([0, 0]);
+    expect(path.at(-1)).toEqual([10, 10]);
+    expect(path).not.toContainEqual([10, 0]);
+    // Every point of the curve stays inside the corner it replaces.
+    expect(path.every(([x, z]) => x <= 10 && z >= 0)).toBe(true);
   });
 
   it('moves a return trip from the dock to the shelf', () => {

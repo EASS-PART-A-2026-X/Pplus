@@ -47,8 +47,14 @@ const LANE = 0.35;
 const BED_Y = 1.06;
 const RAMP_FROM = 0.4;
 const RAMP_LEN = 1.2;
-/** Radians per second a forklift turns at. */
-const TURN = 7;
+/** How quickly the nose follows the route (1/s): the routes have rounded corners, so it keeps on the curve. */
+const TURN = 14;
+/** How far ahead of the forklift's origin the pallet on its forks sits (the cargo's local x). */
+const REACH = 1.4;
+/** How quickly the lane offset follows a change of direction (1/s). */
+const LANE_EASE = 5;
+/** The truck bed starts at this distance past the wall (the rear of a parked truck). */
+const BED_FROM = 0.55;
 
 type Pt = [number, number];
 
@@ -98,6 +104,9 @@ interface Pose {
   forkY: number;
 }
 
+/** Eases each moving leg in and out, so the forklift pulls away and comes to a stop instead of jerking. */
+const ease = (l: Leg, f: number) => (l.phase === 'drive' || l.phase === 'enter' || l.phase === 'exit' ? f * f * (3 - 2 * f) : f);
+
 /** Where a trip's forklift is at `now`; null when the legs say nothing usable. */
 export function poseAt(legs: Leg[], now: number): Pose | null {
   const real = legs.filter((l) => !placeholder(l));
@@ -105,7 +114,8 @@ export function poseAt(legs: Leg[], now: number): Pose | null {
   let i = real.findIndex((l) => now < l.t1);
   if (i < 0) i = real.length - 1;
   const l = real[i]!;
-  const f = l.t1 > l.t0 ? Math.min(1, Math.max(0, (now - l.t0) / (l.t1 - l.t0))) : 1;
+  const lin = l.t1 > l.t0 ? Math.min(1, Math.max(0, (now - l.t0) / (l.t1 - l.t0))) : 1;
+  const f = ease(l, lin);
   const p = l.path.length > 1 ? along(l.path, f) : { x: l.path[0]![0], z: l.path[0]![1], dx: 0, dz: 0 };
   let nose = heading(l, f);
   let travel = p.dx || p.dz ? { dx: p.dx, dz: p.dz } : null;
@@ -134,7 +144,7 @@ export function poseAt(legs: Leg[], now: number): Pose | null {
     tz: travel.dz,
     nx: nose.dx,
     nz: nose.dz,
-    forkY: l.forkY0 + (l.forkY1 - l.forkY0) * f,
+    forkY: l.forkY0 + (l.forkY1 - l.forkY0) * lin,
   };
 }
 
@@ -210,6 +220,8 @@ class Forklift {
   private readonly cargo: THREE.Mesh;
   private yaw: number | null = null;
   private last = 0;
+  /** The lane offset as drawn: it follows the wanted one smoothly, so reversing never makes it jump sides. */
+  private lane: { x: number; z: number } | null = null;
 
   constructor(kit: Kit) {
     const mesh = (g: THREE.BufferGeometry, m: THREE.Material | THREE.Material[]) => {
@@ -224,23 +236,37 @@ class Forklift {
     this.root.visible = false;
   }
 
-  /** Places the forklift; `time` drives a smooth turn. */
-  set(pose: Pose, carrying: boolean, time: number, ground: (z: number) => number) {
+  /**
+   * Places the forklift; `time` drives a smooth turn. `laneK` (0..1) is how much of the lane offset
+   * applies here (none at the dock door, where it lines up with the truck), `ground` and `bed` the
+   * floor height under the body and under the forks.
+   */
+  set(pose: Pose, carrying: boolean, time: number, ground: (z: number) => number, bed: (z: number) => number, laneK: (z: number) => number) {
+    const dt = this.yaw === null ? 0 : Math.min(0.1, Math.max(0, (time - this.last) / 1000));
     // Keep to the right of the way it travels (looking down, x right and z towards you).
-    const x = pose.x - pose.tz * LANE;
-    const z = pose.z + pose.tx * LANE;
+    const k = laneK(pose.z) * LANE;
+    const wantLane = { x: -pose.tz * k, z: pose.tx * k };
+    if (!this.lane) this.lane = wantLane;
+    else {
+      const a = 1 - Math.exp(-LANE_EASE * dt);
+      this.lane = { x: this.lane.x + (wantLane.x - this.lane.x) * a, z: this.lane.z + (wantLane.z - this.lane.z) * a };
+    }
+    const x = pose.x + this.lane.x;
+    const z = pose.z + this.lane.z;
     const want = Math.atan2(-pose.nz, pose.nx);
     if (this.yaw === null) this.yaw = want;
     else {
-      const dt = Math.min(0.1, Math.max(0, (time - this.last) / 1000));
       let d = want - this.yaw;
       d = Math.atan2(Math.sin(d), Math.cos(d));
-      this.yaw += Math.sign(d) * Math.min(Math.abs(d), TURN * dt);
+      this.yaw += d * (1 - Math.exp(-TURN * dt));
     }
     this.last = time;
-    this.root.position.set(x, ground(z), z);
+    const y = ground(z);
+    this.root.position.set(x, y, z);
     this.root.rotation.y = this.yaw;
-    this.lift.position.y = Math.max(0, pose.forkY - 0.4);
+    // The forks keep level with the floor under them: over the truck bed while the body still climbs.
+    const forkZ = z - Math.sin(this.yaw) * REACH;
+    this.lift.position.y = Math.max(0, pose.forkY - 0.4) + Math.max(0, bed(forkZ) - y);
     this.cargo.visible = carrying;
     this.root.visible = true;
   }
@@ -248,6 +274,7 @@ class Forklift {
   hide() {
     this.root.visible = false;
     this.yaw = null;
+    this.lane = null;
   }
 }
 
@@ -285,6 +312,26 @@ export function createForkliftExt(scene: WarehouseScene, loading: LoadingExt, op
   const ground = (l: Layout) => (z: number) => {
     const k = Math.min(1, Math.max(0, (z - l.depth - RAMP_FROM) / RAMP_LEN));
     return BED_Y * k * k * (3 - 2 * k);
+  };
+
+  /** The real floor under the forks: the aisle, then the truck bed past its rear edge. */
+  const bed = (l: Layout) => (z: number) => {
+    const k = Math.min(1, Math.max(0, (z - l.depth - BED_FROM + 0.5) / 0.5));
+    return BED_Y * k * k * (3 - 2 * k);
+  };
+  /** The lane offset fades out over the last metres before the front wall. */
+  const laneK = (l: Layout) => (z: number) => Math.min(1, Math.max(0, (l.depth - 1 - z) / 2));
+
+  /** Where the forklift stops in the truck to handle this trip's pallet: its forks over the spot. */
+  const insideFor = (l: Layout, trip: Trip) => {
+    const dockId = isDock(trip.to) ? (trip.to as { dockId: string }).dockId : isDock(trip.from) ? (trip.from as { dockId: string }).dockId : undefined;
+    const truck = loading.truckAt(trip.vehicleId);
+    if (!dockId || !truck || trip.truckSpot == null) return undefined;
+    const at = truck.spotWorld(trip.truckSpot);
+    const door = loading.dockWorld(dockId);
+    // Only a truck standing at that dock: one in the yard is not where the forklift is going.
+    if (Math.abs(at.x - door.x) > 2 || at.z < l.depth) return undefined;
+    return { x: at.x, z: at.z - REACH };
   };
 
   const land = (trip: Trip) => {
@@ -341,7 +388,7 @@ export function createForkliftExt(scene: WarehouseScene, loading: LoadingExt, op
   const plan = (trip: Trip) => {
     const l = layout();
     if (!l) return false;
-    dispatcher.enqueue(trip, planTrip(l, trip, park(l, trip)));
+    dispatcher.enqueue(trip, planTrip(l, trip, park(l, trip), insideFor(l, trip)));
     pump(clock());
     report();
     return true;
@@ -396,12 +443,14 @@ export function createForkliftExt(scene: WarehouseScene, loading: LoadingExt, op
       const r = pump(now);
       if (l) {
         const lift = ground(l);
+        const under = bed(l);
+        const lanes = laneK(l);
         for (const a of r.active) {
           const pose = poseAt(a.legs, now);
           const f = inUse.get(a.trip.id) ?? (pose ? forklift(a.trip.id) : null);
           if (!f || !pose) continue;
           const carrying = a.cancelled === 'returning' ? now < a.dropAt : now > a.pickupAt && now < a.dropAt;
-          f.set(pose, carrying, now, lift);
+          f.set(pose, carrying, now, lift, under, lanes);
         }
       }
       report();
