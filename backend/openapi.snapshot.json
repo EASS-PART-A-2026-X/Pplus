@@ -5348,6 +5348,119 @@
         "title": "RulesPatch",
         "type": "object"
       },
+      "ScannedLine": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Row description.",
+            "title": "Name"
+          },
+          "qty": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Positive decimal quantity as a string (never a number).",
+            "title": "Qty"
+          },
+          "sku": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Item code as printed.",
+            "title": "Sku"
+          },
+          "uom": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Unit as written.",
+            "title": "Uom"
+          }
+        },
+        "title": "ScannedLine",
+        "type": "object"
+      },
+      "ScannedReceipt": {
+        "properties": {
+          "document_date": {
+            "anyOf": [
+              {
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Document Date"
+          },
+          "external_ref": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "External Ref"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ScannedLine"
+            },
+            "maxItems": 200,
+            "title": "Lines",
+            "type": "array"
+          },
+          "model": {
+            "default": "",
+            "description": "The model that read the image.",
+            "title": "Model",
+            "type": "string"
+          },
+          "supplier_name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Supplier Name"
+          }
+        },
+        "title": "ScannedReceipt",
+        "type": "object"
+      },
       "ShipmentIn": {
         "additionalProperties": false,
         "examples": [
@@ -11734,6 +11847,81 @@
           }
         },
         "summary": "Create a receipt draft",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/api/v1/receipts/scan": {
+      "post": {
+        "description": "Reads a photo of a supplier delivery note (JPEG, PNG or WebP, sent as the raw request body) with a local vision model and returns the supplier name, `external_ref`, date and lines as read. Nothing is saved and stock is untouched, so no `Idempotency-Key` is needed; the client matches the result to its suppliers and items and shows it as a draft for review. 503 `not_ready` (`check=receipt_scan`) when the model server is down or the model is not pulled.",
+        "operationId": "scan_receipt_api_v1_receipts_scan_post",
+        "requestBody": {
+          "content": {
+            "image/jpeg": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScannedReceipt"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Malformed request (`request.malformed`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not ready (`not_ready`)."
+          }
+        },
+        "summary": "Scan a delivery note",
         "tags": [
           "documents"
         ]

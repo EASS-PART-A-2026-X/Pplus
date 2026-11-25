@@ -240,6 +240,10 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `POSTGRES_DB` | `pplus` | Database name; compose pins it to `pplus`, keep in sync with the URLs |
 | `RUN_MIGRATIONS` | `true` | Container entrypoint runs `alembic upgrade head` on start |
 | `DB_WAIT_TIMEOUT` | `60` | Seconds the entrypoint waits for the database |
+| `SCAN_OLLAMA_URL` | `http://localhost:11434` | Local Ollama server used by `POST /api/v1/receipts/scan` (from Docker use `http://host.docker.internal:11434`) |
+| `SCAN_MODEL` | `qwen2.5vl:7b` | Vision model that reads the delivery note; pull it once with `ollama pull qwen2.5vl:7b` |
+| `SCAN_TIMEOUT_SECONDS` | `120` | How long a scan may take before it fails with 503 |
+| `SCAN_MAX_IMAGE_BYTES` | `8000000` | Largest accepted image; bigger bodies get 400 `request.malformed` |
 | `GIT_SHA` | (empty) | Build revision reported by `/health`; leave unset to keep the image's build-time value |
 | `BASE_REGISTRY` | (empty) | Registry prefix for base images, must end with `/`; read by compose interpolation |
 | `TEST_DATABASE_URL` | (unset) | Opt-in external test database (migrator role); see [Tests](#tests) |
@@ -247,6 +251,10 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `TEST_DATABASE_ALLOW_TRUNCATE` | (unset) | `1` allows truncating a test database whose name lacks `test` |
 
 Missing required values fail at startup with a message naming the variable. Secrets are never logged.
+
+## Receipt scan
+
+`POST /api/v1/receipts/scan` takes a JPEG, PNG or WebP photo of a supplier delivery note as the raw request body and returns `supplier_name`, `external_ref`, `document_date` and `lines` (`sku`, `name`, `qty`, `uom`) as a local vision model read them. It saves nothing and needs no `Idempotency-Key`; the admin matches the result to its suppliers and items on `/receipts/new` and leaves the draft for review. It needs a running Ollama (`ollama serve`) with the model pulled; without one it answers 503 `not_ready` (`check=receipt_scan`) and the form keeps working by hand. No cloud service is called.
 
 ## Building the image
 

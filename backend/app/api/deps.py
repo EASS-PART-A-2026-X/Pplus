@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.ai_client.receipt_scan import ReceiptScanner
 from app.modules.idempotency.service import IdempotencyService, request_hash
 from app.modules.identity.schemas import Actor, Principal
 from app.modules.identity.service import IdentityService
@@ -40,6 +41,9 @@ IDEMPOTENCY_REPLAYED_HEADER: Final = "Idempotency-Replayed"
 def get_settings_dep(request: Request) -> Settings:
     settings: Settings = request.app.state.settings
     return settings
+
+
+SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
 
 
 def _sessions(request: Request) -> async_sessionmaker[AsyncSession]:
@@ -101,6 +105,14 @@ async def get_tenant_ctx(request: Request, uow: UowDep) -> TenantContext:
 
 TenantCtxDep = Annotated[TenantContext, Depends(get_tenant_ctx)]
 PrincipalDep = Annotated[Principal, Depends(get_principal)]
+
+
+def get_receipt_scanner(request: Request) -> ReceiptScanner:
+    scanner: ReceiptScanner = request.app.state.receipt_scanner
+    return scanner
+
+
+ReceiptScannerDep = Annotated[ReceiptScanner, Depends(get_receipt_scanner)]
 
 
 def require_capability(cap: Capability) -> Callable[..., Awaitable[None]]:

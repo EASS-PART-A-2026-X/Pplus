@@ -118,3 +118,10 @@ The admin app's UX pass (`docs/design/05-ux-roadmap.md`, status table at its top
 - L3 **Forklift is cosmetic:** the forklift that carries a pallet from the shelf to the truck is animation only. Nothing in the document, the ledger or the dock assignment records which forklift moved what; the loaded pallets come from the shipment's lines. A real forklift model (capacity, queue per dock, driver) would need its own table.
 - L4 **Scene host lifetime:** the warehouse scene host (`scene-host.ts`) is kept alive while the admin switches between `/warehouse` and the shipment editor so the world is not rebuilt; it is disposed only when the page that owns it unmounts for good. Memory of the WebGL context is therefore held for the session; a visibility- or idle-based dispose is open.
 - L5 **Spring-loaded glance:** hovering a truck or ramp while dragging a pallet could briefly "spring-load" the camera to a glance at the truck bed and return on release; not built. The camera moves only on an explicit action (open the truck, choose a view).
+
+## Receipt scan (OCR prefill on `/receipts/new`)
+
+- S1 **Deviation from "EX1 has no AI calls":** `POST /api/v1/receipts/scan` calls a local vision model through Ollama (`app/ai_client/receipt_scan.py`, settings `SCAN_*`). Only local models are available, so there is no cloud provider. The endpoint writes nothing, so it takes no `Idempotency-Key` and holds no DB transaction during the model call. Tests use a fake scanner; no test reaches a model.
+- S2 Failures reuse existing codes: 503 `not_ready` (`check=receipt_scan`) when Ollama is down or the model is not pulled, 400 `request.malformed` for a non-image or oversized body, 422 `validation.failed` when the model's output is unreadable. No new Appendix C code.
+- S3 Matching the supplier and items happens in the admin against the lists it already loads (SKU first, then name), not in the backend. Unmatched lines stay on the draft as empty rows for the user to pick an item.
+- S4 Open: PDFs and multi-page notes (images only for now); accuracy on real Hebrew and handwritten notes is untested (synthetic samples only); a worker-side queue if scans get slow.
