@@ -76,7 +76,7 @@ export function Breadcrumb({
 const HOLD_HINT_MS = 250;
 
 /** Where the line from the centre of a w×h stage at `angle` leaves it, `margin` px inside the edge. */
-export function edgePoint(angle: number, w: number, h: number, margin = 30) {
+function edgePoint(angle: number, w: number, h: number, margin = 30) {
   const c = Math.cos(angle);
   const s = Math.sin(angle);
   const tx = c === 0 ? Infinity : (w / 2 - margin) / Math.abs(c);

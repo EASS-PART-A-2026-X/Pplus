@@ -5,7 +5,7 @@ import { qk } from '@/api/hooks';
 import { num } from '@/lib/format';
 import type { Line, PlannerLineInput } from '@/features/documents/lines';
 import { spotsOf } from './fleet-parts';
-import { autoSplit, loadOf, loadState, palletsFor, type VehicleSpec } from './load';
+import { autoSplit, loadOf, loadState, type VehicleSpec } from './load';
 
 /* ── derived numbers per truck (shared by the load planner and the loading panel) ── */
 
@@ -54,12 +54,6 @@ export function summarize(vehicles: VehicleSpec[], ids: string[], lines: Line[],
       const spots = spotsOf(v);
       return { vehicle: v, lines: mine, ...load, spots, overKg: loadState(load.weightKg, v.payloadKg) === 'over', overSpots: load.pallets > spots };
     });
-}
-
-/** Pallets an item needs on its truck (for the lines table's hint). */
-export function palletHint(qtyBase: number, it: ItemFull | undefined) {
-  const pf = palletFactor(it);
-  return pf ? palletsFor(qtyBase, pf) : null;
 }
 
 /** The unit trees of every item on a line: pallet factors and base quantities. */

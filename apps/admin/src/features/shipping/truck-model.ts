@@ -36,15 +36,15 @@ export interface TruckSpec {
   pallets: TruckPallet[];
 }
 
-export const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 const easeIn = (t: number) => t * t * t;
 
-export function rnd(seed: number) {
+function rnd(seed: number) {
   let s = seed >>> 0 || 1;
   return () => ((s = Math.imul(s ^ (s >>> 15), 2246822507) ^ Math.imul(s ^ (s >>> 13), 3266489909)) >>> 0) / 4294967296;
 }
-export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) {
+function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D, w: number, h: number) => void) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
@@ -55,7 +55,7 @@ export function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext
   t.anisotropy = 8;
   return t;
 }
-export const FONT = '"IBM Plex Sans Hebrew", system-ui, sans-serif';
+const FONT = '"IBM Plex Sans Hebrew", system-ui, sans-serif';
 
 /* ── shared materials ──────────────────────────────────────────────────── */
 
@@ -200,10 +200,10 @@ function curtainTex(inside: boolean) {
   });
 }
 
-export const FLOOR = 1.06;
+const FLOOR = 1.06;
 export const BX0 = -1.62;
-export const PALLET_H = 0.144;
-export const LOAD_H = 1.25;
+const PALLET_H = 0.144;
+const LOAD_H = 1.25;
 
 /* ── what trucks share ─────────────────────────────────────────────────── */
 
