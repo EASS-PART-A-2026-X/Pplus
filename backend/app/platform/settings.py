@@ -21,6 +21,9 @@ class Settings(BaseSettings):
     database_url: SecretStr
     migration_database_url: SecretStr
     db_pool_size: int = 5
+    db_max_overflow: int = 10
+    db_pool_recycle_seconds: int = 1800
+    principal_cache_ttl_seconds: int = 30
     log_level: str = "INFO"
     log_format: Literal["console", "json"] = "console"
     cors_origins: list[str] = ["http://localhost:3000"]

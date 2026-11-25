@@ -7,6 +7,7 @@ from sqlalchemy import (
     Boolean,
     CheckConstraint,
     ForeignKey,
+    Index,
     Integer,
     Text,
     UniqueConstraint,
@@ -38,6 +39,12 @@ class Customer(Base, IdMixin, TimestampMixin):
             "payment_terms IN ('immediate', 'net30', 'net45', 'net60', 'net90')",
             name="payment_terms",
         ),
+        Index(
+            "customer_name_trgm",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenant.id", ondelete="RESTRICT"))
@@ -63,6 +70,12 @@ class Supplier(Base, IdMixin, TimestampMixin):
     __table_args__ = (
         UniqueConstraint("tenant_id", "id", name="uq_supplier_tenant_id_id"),
         CheckConstraint("lead_time_days >= 0", name="lead_time_days"),
+        Index(
+            "supplier_name_trgm",
+            "name",
+            postgresql_using="gin",
+            postgresql_ops={"name": "gin_trgm_ops"},
+        ),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenant.id", ondelete="RESTRICT"))

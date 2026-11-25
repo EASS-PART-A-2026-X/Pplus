@@ -207,6 +207,10 @@ Set in `backend/.env` (copy from `backend/.env.example`; `.env` is git-ignored).
 | `CORS_ORIGINS` | `["http://localhost:3000"]` | JSON list of allowed browser origins. |
 | `IDEMPOTENCY_TTL_HOURS` | `48` | How long idempotency keys are kept. |
 | `DB_POOL_SIZE` | `5` | Connection pool size. |
+| `DB_MAX_OVERFLOW` | `10` | Extra connections the pool may open under a burst. |
+| `DB_POOL_RECYCLE_SECONDS` | `1800` | Connections older than this are replaced on checkout. |
+| `WEB_CONCURRENCY` | (unset: 1 worker) | Read by uvicorn, not by the app: the number of worker processes. Each worker has its own DB pool, so keep workers × (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) below the database's `max_connections`. |
+| `PRINCIPAL_CACHE_TTL_SECONDS` | `30` | `AUTH_MODE=dev`: how long the resolved dev principal is reused instead of two lookups per request (`0` turns it off). |
 | `DATABASE_URL` | `postgresql+asyncpg://pplus_app:change-me-app@db:5432/pplus` | Runtime database role `pplus_app` (row-level security applies). Required. Migration 0001 creates the role with the password in this URL. |
 | `MIGRATION_DATABASE_URL` | `postgresql+asyncpg://pplus_migrator:change-me-migrator@db:5432/pplus` | Owner role `pplus_migrator`, used by Alembic. Required. Its password must equal `POSTGRES_PASSWORD`. |
 | `POSTGRES_PASSWORD` | `change-me-migrator` | Password of the `db` container's `pplus_migrator` user. |

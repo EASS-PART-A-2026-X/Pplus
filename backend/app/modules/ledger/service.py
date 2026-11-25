@@ -249,7 +249,7 @@ class LocationService:
     @staticmethod
     async def index(uow: UnitOfWork) -> LocationIndex:
         """The default internal location and the three system locations, by id."""
-        rows = await LocationRepo.list(uow.session)
+        rows = await LocationRepo.kinds(uow.session)
         default = next((r.id for r in rows if r.is_default), None)
         system = {r.kind: r.id for r in rows if r.is_system}
         try:
@@ -372,20 +372,16 @@ class LedgerService:
                 item_id=key.item_id,
                 location_id=key.location_id,
             )
-            await balances.apply(session, key, delta, now)
+        await balances.apply_many(session, deltas, now)
         number = await port.allocate_number(uow, doc.kind)  # 9. counter FOR UPDATE
-        move_ids = [  # 10. moves + line stamps
-            await LedgerRepo.insert_move(
-                session,
-                m,
-                tenant_id=ctx.tenant_id,
-                document_id=doc.id,
-                user_id=actor.principal.user_id,
-                occurred_at=doc.occurred_at,
-                idempotency_key=f"{doc.id}:{m.line_id}",
-            )
-            for m in moves
-        ]
+        move_ids = await LedgerRepo.insert_moves(  # 10. moves + line stamps (one INSERT)
+            session,
+            moves,
+            tenant_id=ctx.tenant_id,
+            document_id=doc.id,
+            user_id=actor.principal.user_id,
+            occurred_at=doc.occurred_at,
+        )
         await port.stamp_lines(uow, moves)
         item_ids = sorted({m.item_id for m in moves})
         low = await LedgerService.refresh_stats(  # 11. item_stat (internal only)

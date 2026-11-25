@@ -195,6 +195,19 @@ class StockMove(Base, IdMixin):
             postgresql_where=text("reverses_move_id IS NOT NULL"),
         ),
         Index("ix_stock_move_tenant_id_document_id", "tenant_id", "document_id"),
+        Index(
+            "ix_stock_move_tenant_id_location_from_id_id",
+            "tenant_id",
+            "location_from_id",
+            text("id DESC"),
+        ),
+        Index(
+            "ix_stock_move_tenant_id_location_to_id_id",
+            "tenant_id",
+            "location_to_id",
+            text("id DESC"),
+        ),
+        Index("ix_stock_move_tenant_id_user_id_id", "tenant_id", "user_id", text("id DESC")),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(ForeignKey("tenant.id", ondelete="RESTRICT"))
@@ -241,6 +254,7 @@ class StockBalance(Base):
             name="fk_stock_balance_location",
             ondelete="RESTRICT",
         ),
+        Index("ix_stock_balance_tenant_id_location_id", "tenant_id", "location_id"),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(

@@ -188,7 +188,7 @@ async def test_location_index_names_a_missing_system_location(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rows = [_loc("internal", default=True, system=False), _loc("customer"), _loc("adjustment")]
-    monkeypatch.setattr(LocationRepo, "list", AsyncMock(return_value=rows))
+    monkeypatch.setattr(LocationRepo, "kinds", AsyncMock(return_value=rows))
     async with UnitOfWork(_factory(), uuid7()) as uow:
         with pytest.raises(RuntimeError, match="system location of kind 'supplier'"):
             await LocationService.index(uow)
@@ -198,7 +198,7 @@ async def test_location_index_names_a_tenant_without_a_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     rows = [_loc("supplier"), _loc("customer"), _loc("adjustment")]
-    monkeypatch.setattr(LocationRepo, "list", AsyncMock(return_value=rows))
+    monkeypatch.setattr(LocationRepo, "kinds", AsyncMock(return_value=rows))
     async with UnitOfWork(_factory(), uuid7()) as uow:
         with pytest.raises(RuntimeError, match="no default internal location"):
             await LocationService.index(uow)

@@ -230,6 +230,10 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `CORS_ORIGINS` | `["http://localhost:3000"]` | JSON list of allowed origins |
 | `IDEMPOTENCY_TTL_HOURS` | `48` | Lifetime of stored idempotency keys |
 | `DB_POOL_SIZE` | `5` | Connection pool size |
+| `DB_MAX_OVERFLOW` | `10` | Extra connections the pool may open under a burst |
+| `DB_POOL_RECYCLE_SECONDS` | `1800` | Connections older than this are replaced on checkout |
+| `WEB_CONCURRENCY` | (unset: 1 worker) | Read by uvicorn, not by the app: the number of worker processes. Each worker has its own DB pool (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`), so keep the product below the database's `max_connections` |
+| `PRINCIPAL_CACHE_TTL_SECONDS` | `30` | `AUTH_MODE=dev`: how long the resolved dev principal is reused instead of two lookups per request (`0` turns it off) |
 | `DATABASE_URL` | (required) | Runtime role `pplus_app`; migration 0001 takes the role password from here |
 | `MIGRATION_DATABASE_URL` | (required) | Owner role `pplus_migrator`; its password must equal `POSTGRES_PASSWORD` |
 | `POSTGRES_PASSWORD` | (required for compose) | Password of the db container's `pplus_migrator` user |
