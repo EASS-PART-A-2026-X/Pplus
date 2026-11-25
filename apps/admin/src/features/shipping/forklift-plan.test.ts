@@ -94,6 +94,49 @@ describe('planTrip', () => {
     ]);
   });
 
+  describe('from the side', () => {
+    // Truck at d1; the forklift leaves through d2 and squares up to the truck's curtain side.
+    const d2 = layout.docks[1]!;
+    const side = {
+      dockId: d2.id,
+      path: [
+        { x: d2.x, z: layout.depth + 1.6 },
+        { x: d2.x, z: layout.depth + 5 },
+        { x: d2.x - 2, z: layout.depth + 5 },
+      ],
+      root: { x: d2.x - 3.3, z: layout.depth + 5 },
+    };
+
+    it('leaves through the free door, stays on level ground and sets the pallet down from beside the truck', () => {
+      const p = planTrip(layout, trip(), park, undefined, side);
+      const enter = p.legs.find((l) => l.phase === 'enter')!;
+      expect(enter.dockId).toBe(d2.id);
+      const out = p.legs.slice(p.legs.indexOf(enter));
+      expect(out.every((l) => l.flat || l.phase === 'drive')).toBe(true);
+      const drop = p.legs.find((l) => l.t1 === p.dropAt)!;
+      expect(drop.phase).toBe('lower');
+      expect(drop.path[0]).toEqual([side.root.x, side.root.z]);
+      // The pallet rides above the bed (1.06 m) on the way in and the forks drop under it.
+      expect(drop.forkY0).toBeGreaterThan(drop.forkY1);
+      expect(drop.forkY1 - 0.4).toBeGreaterThan(0.9);
+      // In forwards, out backwards, then home through the same door.
+      const reach = p.legs.filter((l) => l.phase === 'drive' && l.path.length === 2 && l.flat);
+      expect(reach.map((l) => !!l.reverse)).toEqual([false, true]);
+      const exit = p.legs.find((l) => l.phase === 'exit')!;
+      expect(exit.dockId).toBe(d2.id);
+      expect(exit.reverse).toBe(false);
+      expect(p.legs.at(-1)!.path.at(-1)).toEqual([park.x, park.z]);
+    });
+
+    it('fetches a pallet back out of the truck the same way', () => {
+      const p = planTrip(layout, trip({ kind: 'return', from: { dockId: 'd1' }, to: s('a-01', 2, 1) }), park, undefined, side);
+      const pick = p.legs.find((l) => l.t1 === p.pickupAt)!;
+      expect(pick.phase).toBe('lift');
+      expect(pick.path[0]).toEqual([side.root.x, side.root.z]);
+      expect(p.dropAt).toBeGreaterThan(p.pickupAt);
+    });
+  });
+
   it('rounds the corners of a route and keeps its ends', () => {
     const path = rounded([
       [0, 0],

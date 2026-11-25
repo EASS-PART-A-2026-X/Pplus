@@ -20,6 +20,8 @@ export interface Trip {
   spot: number | null;
   /** Where in the truck the pallet goes (or comes from), when it has a place there. */
   truckSpot?: number | null;
+  /** The truck's id in the 3D yard (`shipment|vehicle`), when it differs from `vehicleId`. */
+  truckId?: string;
   from: Spot;
   to: Spot;
 }
@@ -33,6 +35,21 @@ export interface Leg {
   forkY1: number;
   /** For `enter`, `exit` and `wait` at a dock: which dock's door. */
   dockId?: string;
+  /** The forklift backs along this leg (its forks stay towards where it came from). Default: only `exit` does. */
+  reverse?: boolean;
+  /** The whole leg is on level ground (the yard): the forklift never climbs onto a truck bed. */
+  flat?: boolean;
+}
+
+/**
+ * Loading a truck from its curtain side: out through a free dock door (`dockId`), along `path`
+ * (from just outside that door to `pre`, a little off the truck's side, facing it), then straight in
+ * to `root`, where the forks reach over the pallet's spot.
+ */
+export interface SideApproach {
+  dockId: string;
+  path: { x: number; z: number }[];
+  root: { x: number; z: number };
 }
 
 export interface TripPlan {
@@ -96,6 +113,10 @@ const DOOR_SLOW = 3;
 const CARRY_Y = 0.15;
 /** Fork height at the dock and at staging (pallet on the floor or truck bed). */
 const FLOOR_Y = 0.4;
+/** From the side, on level ground: the pallet just clears the truck bed (1.06 m) going in or out... */
+const SIDE_UP = 1.52;
+/** ...and the forks sit under it once it rests on the bed. */
+const SIDE_DOWN = 1.34;
 
 type P = { x: number; z: number };
 const slotY = (ref: SlotRef) => (ref.level - 1) * LEVEL_H + 0.4;
@@ -140,7 +161,7 @@ export function rounded(path: [number, number][], r = CORNER_R): [number, number
  * (or pick it up): it lines up with that spot outside the door and drives straight in, so it never
  * runs through the truck's front wall or the pallets already loaded. Without it, a point 4 m in.
  */
-export function planTrip(layout: Layout, trip: Trip, park: P, inside?: P): TripPlan {
+export function planTrip(layout: Layout, trip: Trip, park: P, inside?: P, side?: SideApproach): TripPlan {
   const walk = aisleWalker(layout);
   const racks = new Map(layout.racks.map((r) => [r.id, r]));
   const dockOf = (id?: string) => {
@@ -159,7 +180,8 @@ export function planTrip(layout: Layout, trip: Trip, park: P, inside?: P): TripP
     return { x: d.door.x + 2.5, z: layout.depth - 4.5 };
   };
 
-  type Raw = Omit<Leg, 't0' | 't1'> & { weight: number };
+  /** `weight` shares out the time, `metres` sets the trip's length (slow legs weigh more than they measure). */
+  type Raw = Omit<Leg, 't0' | 't1'> & { weight: number; metres?: number };
   const raws: Raw[] = [];
   let pos: P = park;
   let pickIdx = -1;
@@ -167,7 +189,7 @@ export function planTrip(layout: Layout, trip: Trip, park: P, inside?: P): TripP
 
   const drive = (to: P, y: number) => {
     const { path, metres } = walk(pos, to);
-    raws.push({ phase: 'drive', path: rounded(path), forkY0: y, forkY1: y, weight: metres });
+    raws.push({ phase: 'drive', path: rounded(path), forkY0: y, forkY1: y, weight: metres, metres });
     pos = to;
   };
   const fork = (phase: 'lift' | 'lower', y0: number, y1: number) => {
@@ -180,16 +202,59 @@ export function planTrip(layout: Layout, trip: Trip, park: P, inside?: P): TripP
         ? [[dock.wait.x, dock.wait.z], [dock.door.x, dock.door.z], [dock.bed.x, dock.bed.z]]
         : [[dock.wait.x, dock.wait.z], [dock.bed.x, dock.bed.z]];
     const path = phase === 'enter' ? inward : [...inward].reverse();
-    raws.push({ phase, path, forkY0: y, forkY1: y, dockId: dock.id, weight: length(path) * DOOR_SLOW });
+    raws.push({ phase, path, forkY0: y, forkY1: y, dockId: dock.id, weight: length(path) * DOOR_SLOW, metres: length(path) });
     pos = phase === 'enter' ? dock.bed : dock.wait;
   };
+
+  /* From the side: out through a free door, round to the truck's curtain side, in, and back the same way. */
+  const sideDoor = () => {
+    const door = dockPoint(layout, side!.dockId);
+    return { wait: [door.x, layout.depth - 3] as [number, number], door: [door.x, door.z] as [number, number] };
+  };
+  const yard = side ? side.path.map((p): [number, number] => [p.x, p.z]) : [];
+  const pre = yard[yard.length - 1] ?? [0, 0];
+  const goOut = (y: number) => {
+    const d = sideDoor();
+    drive({ x: d.wait[0], z: d.wait[1] }, y);
+    const path: [number, number][] = [d.wait, d.door, yard[0]!];
+    raws.push({ phase: 'enter', path, forkY0: y, forkY1: y, dockId: side!.dockId, flat: true, weight: length(path) * DOOR_SLOW, metres: length(path) });
+    const round = rounded(yard);
+    raws.push({ phase: 'drive', path: round, forkY0: y, forkY1: y, flat: true, weight: length(round), metres: length(round) });
+  };
+  const comeBack = (y: number) => {
+    const d = sideDoor();
+    const round = rounded([...yard].reverse());
+    raws.push({ phase: 'drive', path: round, forkY0: y, forkY1: y, flat: true, weight: length(round), metres: length(round) });
+    const path: [number, number][] = [yard[0]!, d.door, d.wait];
+    raws.push({ phase: 'exit', path, forkY0: y, forkY1: y, dockId: side!.dockId, reverse: false, flat: true, weight: length(path) * DOOR_SLOW, metres: length(path) });
+    pos = { x: d.wait[0], z: d.wait[1] };
+  };
+  /** Straight in to the spot (`back`: straight out again), slowly. */
+  const reach = (back: boolean, y: number) => {
+    const root: [number, number] = [side!.root.x, side!.root.z];
+    const path: [number, number][] = back ? [root, pre] : [pre, root];
+    raws.push({ phase: 'drive', path, forkY0: y, forkY1: y, reverse: back, flat: true, weight: length(path) * DOOR_SLOW, metres: length(path) });
+  };
+  const forkAt = (at: [number, number], phase: 'lift' | 'lower', y0: number, y1: number) => {
+    raws.push({ phase, path: [at], forkY0: y0, forkY1: y1, flat: true, weight: LIFT_WEIGHT_M });
+  };
+  const root = (): [number, number] => [side!.root.x, side!.root.z];
   const slotPoint = (ref: SlotRef): P => {
     const rack = racks.get(ref.rackId);
     return rack ? accessPoint(rack, ref.bay, pos.x, pos.z) : stagingPoint();
   };
 
   // Fetch the pallet.
-  if (isDock(trip.from)) {
+  if (isDock(trip.from) && side) {
+    goOut(0);
+    forkAt(pre, 'lift', 0, SIDE_DOWN);
+    reach(false, SIDE_DOWN);
+    forkAt(root(), 'lift', SIDE_DOWN, SIDE_UP);
+    pickIdx = raws.length - 1;
+    reach(true, SIDE_UP);
+    forkAt(pre, 'lower', SIDE_UP, CARRY_Y);
+    comeBack(CARRY_Y);
+  } else if (isDock(trip.from)) {
     const d = dockOf(trip.from.dockId);
     drive(d.wait, 0);
     through('enter', d, 0);
@@ -210,7 +275,16 @@ export function planTrip(layout: Layout, trip: Trip, park: P, inside?: P): TripP
   }
 
   // Set it down.
-  if (isDock(trip.to)) {
+  if (isDock(trip.to) && side) {
+    goOut(CARRY_Y);
+    forkAt(pre, 'lift', CARRY_Y, SIDE_UP);
+    reach(false, SIDE_UP);
+    forkAt(root(), 'lower', SIDE_UP, SIDE_DOWN);
+    dropIdx = raws.length - 1;
+    reach(true, SIDE_DOWN);
+    forkAt(pre, 'lower', SIDE_DOWN, 0);
+    comeBack(0);
+  } else if (isDock(trip.to)) {
     const d = dockOf(trip.to.dockId);
     drive(d.wait, CARRY_Y);
     through('enter', d, CARRY_Y);
@@ -229,11 +303,11 @@ export function planTrip(layout: Layout, trip: Trip, park: P, inside?: P): TripP
   }
   if (Math.hypot(pos.x - park.x, pos.z - park.z) > 1e-6) drive(park, 0);
 
-  const metres = raws.reduce((m, r) => m + (r.phase === 'drive' ? r.weight : r.phase === 'enter' || r.phase === 'exit' ? r.weight / DOOR_SLOW : 0), 0);
+  const metres = raws.reduce((m, r) => m + (r.metres ?? 0), 0);
   const duration = MIN_MS + (MAX_MS - MIN_MS) * Math.min(1, metres / FULL_METRES);
   const total = raws.reduce((m, r) => m + r.weight, 0);
   let t = 0;
-  const legs = raws.map(({ weight, ...r }, i): Leg => {
+  const legs = raws.map(({ weight, metres: _m, ...r }, i): Leg => {
     const t0 = t;
     t = i === raws.length - 1 ? duration : t + (duration * weight) / total;
     return { ...r, t0, t1: t };
@@ -335,7 +409,9 @@ function retrace(tl: Timeline, now: number, withDrop: boolean): Timeline {
   let dropAt = 0;
   for (const l of [...done].reverse()) {
     const dur = l.t1 - l.t0;
-    legs.push({ phase: FLIP[l.phase], path: [...l.path].reverse(), t0: t, t1: t + dur, forkY0: l.forkY1, forkY1: l.forkY0, dockId: l.dockId });
+    // Through a door the nose keeps pointing the same way, so a leg it drove forwards it now backs (and the other way round).
+    const reverse = l.phase === 'enter' || l.phase === 'exit' ? !(l.reverse ?? l.phase === 'exit') : undefined;
+    legs.push({ phase: FLIP[l.phase], path: [...l.path].reverse(), t0: t, t1: t + dur, forkY0: l.forkY1, forkY1: l.forkY0, dockId: l.dockId, reverse, flat: l.flat });
     t += dur;
     // The pallet is back where it came from when the post-pickup leg has been undone.
     if (withDrop && l.src.t0 === tl.pickupAt) dropAt = t;
@@ -389,6 +465,11 @@ export class ForkliftDispatcher {
       trip: back === 'returning' ? { ...a.trip, kind: 'return', from: a.trip.to, to: a.trip.from } : a.trip,
     };
     return back;
+  }
+
+  /** The ids of the trips still waiting for a forklift. */
+  queuedIds(): Set<string> {
+    return new Set(this.queue.map((q) => q.trip.id));
   }
 
   /** Completes everything now: the trips that were queued or in flight, in order. */

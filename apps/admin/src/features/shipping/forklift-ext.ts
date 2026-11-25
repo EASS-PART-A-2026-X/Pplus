@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Layout } from '../warehouse/model';
+import { dockPoint } from '../warehouse/tools';
 import type { SceneExt, WarehouseScene } from '../warehouse/scene';
-import { ForkliftDispatcher, planTrip, type Leg, type Trip } from './forklift-plan';
+import { ForkliftDispatcher, planTrip, type Leg, type SideApproach, type Trip } from './forklift-plan';
 import type { LoadingExt } from './loading-ext';
 
 /*
@@ -55,6 +56,12 @@ const REACH = 1.4;
 const LANE_EASE = 5;
 /** The truck bed starts at this distance past the wall (the rear of a parked truck). */
 const BED_FROM = 0.55;
+/** Clearance between the truck's side and the front of the mast when the forks are in. */
+const SIDE_GAP = 0.85;
+/** How far off that point the forklift squares up to the truck before driving in. */
+const SIDE_RUN = 1.3;
+/** Out of a door, the forklift first drives this far into the yard. */
+const OUT = 1.6;
 
 type Pt = [number, number];
 
@@ -84,13 +91,16 @@ function along(path: Pt[], f: number): { x: number; z: number; dx: number; dz: n
   return { x: end[0], z: end[1], dx, dz };
 }
 
-/** Which way the forklift travels at the end of a leg, or null for a leg that goes nowhere. */
+/** Does the forklift back along this leg? */
+const backs = (l: Leg) => l.reverse ?? l.phase === 'exit';
+
+/** Which way the forklift's nose points at `f` along a leg, or null for a leg that goes nowhere. */
 function heading(l: Leg, f: number): { dx: number; dz: number } | null {
   if (l.path.length < 2) return null;
   const p = along(l.path, f);
   if (p.dx === 0 && p.dz === 0) return null;
   // Backing out of a truck: the forks stay towards it.
-  return l.phase === 'exit' ? { dx: -p.dx, dz: -p.dz } : { dx: p.dx, dz: p.dz };
+  return backs(l) ? { dx: -p.dx, dz: -p.dz } : { dx: p.dx, dz: p.dz };
 }
 
 interface Pose {
@@ -102,6 +112,8 @@ interface Pose {
   nx: number;
   nz: number;
   forkY: number;
+  /** On level ground (the yard): no climbing onto a truck bed. */
+  flat: boolean;
 }
 
 /** Eases each moving leg in and out, so the forklift pulls away and comes to a stop instead of jerking. */
@@ -125,14 +137,14 @@ export function poseAt(legs: Leg[], now: number): Pose | null {
     const n = heading(prev, 1);
     if (n) {
       nose ??= n;
-      travel ??= prev.phase === 'exit' ? { dx: -n.dx, dz: -n.dz } : n;
+      travel ??= backs(prev) ? { dx: -n.dx, dz: -n.dz } : n;
     }
   }
   if (!nose) {
     // Nothing behind it: face where it is about to go.
     for (let j = i + 1; j < real.length && !nose; j++) {
       nose = heading(real[j]!, 0);
-      if (nose) travel ??= real[j]!.phase === 'exit' ? { dx: -nose.dx, dz: -nose.dz } : nose;
+      if (nose) travel ??= backs(real[j]!) ? { dx: -nose.dx, dz: -nose.dz } : nose;
     }
   }
   nose ??= { dx: 0, dz: -1 };
@@ -145,6 +157,7 @@ export function poseAt(legs: Leg[], now: number): Pose | null {
     nx: nose.dx,
     nz: nose.dz,
     forkY: l.forkY0 + (l.forkY1 - l.forkY0) * lin,
+    flat: !!l.flat,
   };
 }
 
@@ -261,12 +274,12 @@ class Forklift {
       this.yaw += d * (1 - Math.exp(-TURN * dt));
     }
     this.last = time;
-    const y = ground(z);
+    const y = pose.flat ? 0 : ground(z);
     this.root.position.set(x, y, z);
     this.root.rotation.y = this.yaw;
     // The forks keep level with the floor under them: over the truck bed while the body still climbs.
     const forkZ = z - Math.sin(this.yaw) * REACH;
-    this.lift.position.y = Math.max(0, pose.forkY - 0.4) + Math.max(0, bed(forkZ) - y);
+    this.lift.position.y = Math.max(0, pose.forkY - 0.4) + (pose.flat ? 0 : Math.max(0, bed(forkZ) - y));
     this.cargo.visible = carrying;
     this.root.visible = true;
   }
@@ -325,13 +338,62 @@ export function createForkliftExt(scene: WarehouseScene, loading: LoadingExt, op
   /** Where the forklift stops in the truck to handle this trip's pallet: its forks over the spot. */
   const insideFor = (l: Layout, trip: Trip) => {
     const dockId = isDock(trip.to) ? (trip.to as { dockId: string }).dockId : isDock(trip.from) ? (trip.from as { dockId: string }).dockId : undefined;
-    const truck = loading.truckAt(trip.vehicleId);
+    const truck = loading.truckAt(trip.truckId ?? trip.vehicleId);
     if (!dockId || !truck || trip.truckSpot == null) return undefined;
     const at = truck.spotWorld(trip.truckSpot);
     const door = loading.dockWorld(dockId);
     // Only a truck standing at that dock: one in the yard is not where the forklift is going.
     if (Math.abs(at.x - door.x) > 2 || at.z < l.depth) return undefined;
     return { x: at.x, z: at.z - REACH };
+  };
+
+  /**
+   * The way round to the truck's curtain side (world +x: trucks stand cab out, curtain on their
+   * right), or undefined when no dock door is free to drive out through (then it loads from the back).
+   * The forklift prefers a free door on the curtain side with no other truck in between; otherwise it
+   * goes round the front of the trucks.
+   */
+  const sideFor = (l: Layout, trip: Trip): SideApproach | undefined => {
+    const dockId = isDock(trip.to) ? (trip.to as { dockId: string }).dockId : isDock(trip.from) ? (trip.from as { dockId: string }).dockId : undefined;
+    const truck = loading.truckAt(trip.truckId ?? trip.vehicleId);
+    if (!dockId || !truck || trip.truckSpot == null) return undefined;
+    const parked = loading.parked();
+    if (parked.get(dockId) !== truck) return undefined;
+    const free = l.docks.filter((d) => !parked.has(d.id));
+    if (!free.length) return undefined;
+    const at = truck.spotWorld(trip.truckSpot);
+    const cx = truck.home.x;
+    const half = truck.spec.width / 2 + 0.12;
+    const side = cx + half;
+    const xOf = (id: string) => l.docks.find((d) => d.id === id)?.x ?? 0;
+    const others = [...parked.keys()].filter((id) => id !== dockId).map(xOf);
+    // The next truck on the curtain side bounds the lane the forklift uses.
+    const wall = Math.min(Infinity, ...others.filter((x) => x > cx).map((x) => x - half));
+    const root = { x: side + SIDE_GAP, z: at.z };
+    const preX = Number.isFinite(wall) ? Math.min(root.x + SIDE_RUN, Math.max(root.x + 0.3, (side + wall) / 2)) : root.x + SIDE_RUN;
+    const outZ = l.depth + OUT;
+    const direct = free.filter((d) => d.x > preX + 0.8 && !others.some((x) => x > cx && x < d.x)).sort((a, b) => a.x - b.x)[0];
+    if (direct) {
+      const door = dockPoint(l, direct.id);
+      return { dockId: direct.id, root, path: [{ x: door.x, z: outZ }, { x: door.x, z: at.z }, { x: preX, z: at.z }] };
+    }
+    // Round the front of the trucks (past the cabs), then down the lane beside this one.
+    const exit = [...free].sort((a, b) => Math.abs(a.x - cx) - Math.abs(b.x - cx))[0]!;
+    const door = dockPoint(l, exit.id);
+    let front = at.z + 4;
+    for (const m of parked.values()) front = Math.max(front, new THREE.Box3().setFromObject(m.root).max.z + 2);
+    const lane = Number.isFinite(wall) ? (side + wall) / 2 : preX + 1;
+    const path = [{ x: door.x, z: outZ }, { x: door.x, z: front }, { x: lane, z: front }, { x: lane, z: at.z }, { x: preX, z: at.z }];
+    return { dockId: exit.id, root, path: path.filter((p, i) => i === 0 || Math.hypot(p.x - path[i - 1]!.x, p.z - path[i - 1]!.z) > 0.05) };
+  };
+
+  /** Trips that hold a truck's curtain open: trip id to vehicle id. */
+  const curtains = new Map<string, string>();
+  const letGo = (id: string) => {
+    const v = curtains.get(id);
+    if (v === undefined) return;
+    curtains.delete(id);
+    loading.holdCurtain(v, false);
   };
 
   const land = (trip: Trip) => {
@@ -371,6 +433,9 @@ export function createForkliftExt(scene: WarehouseScene, loading: LoadingExt, op
     // Forklifts of finished trips go back to the pool (an aborted trip is not in `done`).
     const running = new Set(r.active.map((a) => a.trip.id));
     for (const id of [...inUse.keys()]) if (!running.has(id)) release(id);
+    // A trip that is neither moving nor waiting its turn no longer holds its truck's curtain open.
+    const waiting = dispatcher.queuedIds();
+    for (const id of [...curtains.keys()]) if (!running.has(id) && !waiting.has(id)) letGo(id);
     outstanding = r.active.filter((a) => a.cancelled !== 'aborted').length + r.queued;
     return r;
   };
@@ -388,7 +453,12 @@ export function createForkliftExt(scene: WarehouseScene, loading: LoadingExt, op
   const plan = (trip: Trip) => {
     const l = layout();
     if (!l) return false;
-    dispatcher.enqueue(trip, planTrip(l, trip, park(l, trip), insideFor(l, trip)));
+    const side = sideFor(l, trip);
+    dispatcher.enqueue(trip, planTrip(l, trip, park(l, trip), side ? undefined : insideFor(l, trip), side));
+    if (side) {
+      curtains.set(trip.id, trip.truckId ?? trip.vehicleId);
+      loading.holdCurtain(trip.truckId ?? trip.vehicleId, true);
+    }
     pump(clock());
     report();
     return true;
@@ -429,6 +499,7 @@ export function createForkliftExt(scene: WarehouseScene, loading: LoadingExt, op
       for (const t of trips) if (!set.has(t.id)) land(t);
       set.clear();
       for (const id of [...inUse.keys()]) release(id);
+      for (const id of [...curtains.keys()]) letGo(id);
       outstanding = 0;
       report();
     },
@@ -466,6 +537,7 @@ export function createForkliftExt(scene: WarehouseScene, loading: LoadingExt, op
         kit.carriage.dispose();
         kit.cargo.dispose();
       }
+      for (const id of [...curtains.keys()]) letGo(id);
       pool.length = 0;
       inUse.clear();
       landed.clear();

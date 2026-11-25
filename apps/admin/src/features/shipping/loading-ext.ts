@@ -66,8 +66,17 @@ export interface LoadingExt extends SceneExt {
   dropTargetAt(clientX: number, clientY: number): string | null;
   /** The door of a dock on the front wall. A dock the layout does not have answers the middle of the front wall. */
   dockWorld(dockId: string): THREE.Vector3;
+  /** The trucks backed onto a dock right now: dock id to truck. */
+  parked(): Map<string, TruckModel>;
+  /**
+   * Opens a truck's curtain side while forklifts load it from there (`false` lets go). Counted, so it
+   * stays open until every holder lets go; then it draws shut again (unless the camera is inside).
+   */
+  holdCurtain(vehicleId: string, open: boolean): void;
 }
 
+/** How long the curtain takes to open or close for the forklifts. */
+const CURTAIN_MS = 450;
 /** How far the rear of a parked truck stands in front of the wall. */
 const REAR_GAP = 0.55;
 const STAGING_Z = 18;
@@ -134,6 +143,12 @@ export function createLoadingExt(scene: WarehouseScene, cb: LoadingCallbacks): L
   let hovered: { vehicleId: string; itemId: string } | null = null;
   let downAt: { x: number; y: number; id: number } | null = null;
   let theme = getTheme();
+  /** Dock id to the truck backed onto it. */
+  let parkedAt = new Map<string, TruckModel>();
+  /** How many forklift trips hold each truck's curtain open, and how open it is drawn (0..1) outside the inside view. */
+  const holds = new Map<string, number>();
+  const drawn = new Map<string, number>();
+  let lastFrame = 0;
 
   /* ── pulses ── */
   const pulseEdges = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
@@ -155,6 +170,7 @@ export function createLoadingExt(scene: WarehouseScene, cb: LoadingCallbacks): L
     const docks = new Map(l.docks.map((d) => [d.id, d]));
     const taken = new Set<string>();
     const slots = new Map<string, number | null>();
+    parkedAt = new Map();
     let staged = 0;
     for (const t of list) {
       const dock = t.dockId ? docks.get(t.dockId) : undefined;
@@ -172,6 +188,7 @@ export function createLoadingExt(scene: WarehouseScene, cb: LoadingCallbacks): L
       const x = dock ? dock.x : l.width / 2 + ((stage ?? 0) - (staged - 1) / 2) * STAGING_STEP;
       // The rear of the box (local x = bx1) touches the dock: root.z - bx1 = rearZ.
       e.model.home.set(x, 0, rearZ + e.model.bx1);
+      if (dock) parkedAt.set(dock.id, e.model);
       if (!e.model.driving) e.model.root.position.copy(e.model.home);
     }
     for (const m of markers.values()) {
@@ -186,7 +203,11 @@ export function createLoadingExt(scene: WarehouseScene, cb: LoadingCallbacks): L
       const isIn = insideId === e.spec.id;
       e.model.setRoofVisible(!isIn);
       e.model.setMuted(!e.spec.mine);
-      if (!e.model.driving) e.model.setCurtains(isIn ? 1 : 0);
+      if (e.model.driving) continue;
+      // Held open for the forklifts, the curtain is animated in `frame`; otherwise it snaps.
+      const v = isIn ? 1 : holds.get(e.spec.id) ? (drawn.get(e.spec.id) ?? 0) : 0;
+      drawn.set(e.spec.id, v);
+      e.model.setCurtains(v);
     }
   }
 
@@ -492,8 +513,27 @@ export function createLoadingExt(scene: WarehouseScene, cb: LoadingCallbacks): L
       syncLayout();
     },
 
+    parked: () => parkedAt,
+
+    holdCurtain(vehicleId, open) {
+      const n = Math.max(0, (holds.get(vehicleId) ?? 0) + (open ? 1 : -1));
+      if (n) holds.set(vehicleId, n);
+      else holds.delete(vehicleId);
+    },
+
     frame(now) {
       syncLayout();
+      const step = Math.min(0.1, Math.max(0, (now - lastFrame) / CURTAIN_MS));
+      lastFrame = now;
+      for (const e of entries.values()) {
+        if (e.model.driving || insideId === e.spec.id) continue;
+        const want = holds.get(e.spec.id) ? 1 : 0;
+        const cur = drawn.get(e.spec.id) ?? 0;
+        if (cur === want) continue;
+        const next = want > cur ? Math.min(want, cur + step) : Math.max(want, cur - step);
+        drawn.set(e.spec.id, next);
+        e.model.setCurtains(next);
+      }
       for (const e of entries.values()) e.model.tick(now);
       followTrucks();
       pulseMat.opacity = 0.6 + 0.4 * Math.sin(now / 150);

@@ -486,6 +486,10 @@ describe('LoadingView', () => {
       change([line('k1', '2')]);
       await waitFor(() => expect(h.forklift.load).toHaveBeenCalledTimes(1));
       expect(h.forklift.load.mock.calls[0]![0]).toMatchObject({ kind: 'load', lineKey: 'k1', spot: 1, vehicleId: 'v1', itemId: 'i1', from: { rackId: 'r1', level: 1, bay: 1 }, to: { dockId: 'dk1' } });
+      // The trip names the truck as the 3D yard keys it (shipment|vehicle) and the floor spot it goes to.
+      const t = h.forklift.load.mock.calls[0]![0] as { truckId?: string; truckSpot?: number | null };
+      expect(t.truckId).toMatch(/\|v1$/);
+      expect(t.truckSpot).toEqual(expect.any(Number));
     });
 
     it('removing a pallet mid-trip cancels its forklift', async () => {

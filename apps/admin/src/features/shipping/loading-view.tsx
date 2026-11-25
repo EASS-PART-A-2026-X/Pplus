@@ -481,7 +481,7 @@ function ActiveLoading(p: ActiveProps) {
     let changed = false;
     const loaded = countByItem(others.values());
     for (const [id, s] of before) if (cur.get(id)?.vehicleId === s.vehicleId) loaded.set(s.itemId, (loaded.get(s.itemId) ?? 0) + 1);
-    const mk = (s: PalletSlot, kind: Trip['kind'], from: Trip['from'], to: Trip['to']): Trip => ({ id: `${s.id}#${++trip.current}`, kind, itemId: s.itemId, lineKey: s.lineKey, vehicleId: s.vehicleId, spot: s.ordinal, truckSpot: s.spot, from, to });
+    const mk = (s: PalletSlot, kind: Trip['kind'], from: Trip['from'], to: Trip['to']): Trip => ({ id: `${s.id}#${++trip.current}`, kind, itemId: s.itemId, lineKey: s.lineKey, vehicleId: s.vehicleId, spot: s.ordinal, truckSpot: s.spot, truckId: documentId ? truckKey(documentId, s.vehicleId) : undefined, from, to });
 
     // Gone, or moved before it ever arrived: the forklift gives up, or carries the pallet back.
     const fromShelf = new Set<string>();
@@ -510,7 +510,7 @@ function ActiveLoading(p: ActiveProps) {
       }
     }
     if (changed) bump((n) => n + 1);
-  }, [slotsByTruck, unitsReady, others, forklift, dockOf, layout, stock, factorOf, draft.lines.length, draft.doc]);
+  }, [slotsByTruck, unitsReady, others, forklift, dockOf, layout, stock, factorOf, draft.lines.length, draft.doc, documentId]);
 
   /* ── the trucks on the map ── */
   const departing = useRef(false);
