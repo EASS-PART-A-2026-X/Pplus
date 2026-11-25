@@ -8,8 +8,8 @@ export const DOC_KIND: Record<
   receipt: { one: 'קבלה', many: 'קבלות', path: '/receipts', partner: 'supplier', post: 'רשום קבלה', posted: 'נרשמה' },
   shipment: { one: 'משלוח', many: 'משלוחים', path: '/shipments', partner: 'customer', post: 'רשום משלוח', posted: 'נרשם' },
   adjustment: { one: 'התאמה', many: 'התאמות', path: '/adjustments', partner: null, post: 'רשום התאמה', posted: 'נרשמה' },
-  // Transfers come from the warehouse map (slot to slot); the admin app has no list page for them yet.
-  transfer: { one: 'העברה', many: 'העברות', path: '/moves', partner: null, post: 'רשום העברה', posted: 'נרשמה' },
+  // Transfers move stock between internal locations (shelves or warehouses); behind the `locations` capability.
+  transfer: { one: 'העברה', many: 'העברות', path: '/transfers', partner: null, post: 'רשום העברה', posted: 'נרשמה' },
 };
 
 export const DOC_STATUS: Record<DocStatus, string> = {

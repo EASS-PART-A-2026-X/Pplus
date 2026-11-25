@@ -817,7 +817,7 @@ test.describe('editor: prefill and duplicate (ITM-4, EDT-7)', () => {
     const sheet = page.locator('body > .doc-sheet');
     await expect(sheet).toBeVisible();
     await expect(sheet.locator('h1')).toHaveText('קבלה RCT-000001');
-    await expect(sheet).toContainText('Pplus');
+    await expect(sheet.locator('.doc-sheet-business')).toHaveText('פלסטיק פלוס'); // the tenant's name from /tenant/profile
     await expect(sheet).toContainText('פלסטופק');
     await expect(sheet.locator('tbody tr')).toHaveCount(12);
     await expect(page.locator('main#main')).toBeHidden();
@@ -826,9 +826,10 @@ test.describe('editor: prefill and duplicate (ITM-4, EDT-7)', () => {
     await expect(page.locator('.doc-sheet')).toHaveCount(0);
   });
 
-  test('the printed header uses the business details from Settings when they are set', async ({ app, api, page }) => {
+  test('the printed header uses the business profile from the server', async ({ app, api, page }) => {
+    api.db.tenantProfile = { name_he: 'שקיות הצפון בע״מ', name_en: null, tax_id: '514123456', address: 'האורגים 5, חולון' };
     await page.addInitScript(() =>
-      localStorage.setItem('pplus.business.v1', JSON.stringify({ name: 'שקיות הצפון בע״מ', tax_id: '514123456', address: 'האורגים 5, חולון', logo: '' })),
+      localStorage.setItem('pplus.business.v1', JSON.stringify({ logo: '' })),
     );
     await app.goto(`/documents/${api.db.docs.find((d) => d.display_number === 'RCT-000001')!.id}`);
     await page.emulateMedia({ media: 'print' });

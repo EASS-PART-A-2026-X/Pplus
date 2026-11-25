@@ -2,6 +2,9 @@ import { act, fireEvent, render, renderHook, screen } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router';
+// Every screen is available (no capability turned off); the gate itself is tested with the routes.
+vi.mock('@/lib/capability-gate', () => ({ usePathEnabled: () => () => true }));
+
 import { GO, KeyCombo, keysFor, NEW, ShortcutsDialog, useGlobalShortcuts } from './shortcuts';
 
 function key(k: string, code: string, init: KeyboardEventInit = {}) {

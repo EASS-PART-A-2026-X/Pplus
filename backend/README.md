@@ -215,6 +215,17 @@ Shared floor plans, rack slots as real locations, per-slot balances and transfer
 | `GET /api/v1/stock/balances?location_id=` | On-hand per item × location under a warehouse/slot, one call |
 | `POST /api/v1/transfers` | Slot-to-slot move draft; post with `POST /api/v1/documents/{id}/post` |
 
+## Profile, notes and the current user (phase B1)
+
+The business details printed on documents, notes on customers and suppliers, and who is calling (migration `0008`; owner decisions D2, D3 in `docs/specs/backlog.md`).
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/me` | The calling user and their tenant (the seed admin under `AUTH_MODE=dev`) |
+| `GET` · `PATCH /api/v1/tenant/profile` | Business name, company number (check digit), address; audited. The logo waits for a file store |
+| `GET` · `POST /api/v1/{customers,suppliers}/{id}/notes` | Notes, newest first, with author name; add one (`Idempotency-Key`) |
+| `DELETE /api/v1/{customers,suppliers}/{id}/notes/{note_id}` | Soft-delete a note |
+
 ## Configuration
 
 Set in `backend/.env` (compose reads the same file). Process environment variables override `.env`.

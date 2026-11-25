@@ -13,10 +13,13 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/api/hooks', () => ({
   useShape: () => mocks.shape,
+  useMe: () => ({ data: undefined }),
   useDocuments: () => mocks.drafts,
   useItems: () => mocks.low,
   useUoms: () => ({ data: [] }),
 }));
+// The one-time import of pre-B1 business details talks to the API; the shell's layout does not depend on it.
+vi.mock('@/lib/business', () => ({ useImportLocalBusiness: () => {} }));
 vi.mock('@/features/guide/guide', () => ({
   GuideButton: () => <button type="button">מדריך</button>,
   GuideLayer: () => null,

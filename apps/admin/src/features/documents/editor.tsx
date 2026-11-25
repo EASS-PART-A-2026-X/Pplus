@@ -1,10 +1,10 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
-import { Copy, FileText, ListPlus, Plus, Printer, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
+import { Ban, Copy, FileText, ListPlus, Plus, Printer, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { api, ApiError, unwrap, type Doc, type DocKind, type Item, type ItemFull } from '@/api/client';
-import { qk, useAllItems, useCustomers, useInvalidateStock, useLookups, useReasons, useShape, useSuppliers, useVehicles } from '@/api/hooks';
+import { qk, useAllItems, useCustomers, useInvalidateStock, useLocations, useLookups, useReasons, useShape, useSuppliers, useVehicles } from '@/api/hooks';
 import { AutosaveStatusText, UnsavedChangesDialog } from '@/components/form-status';
 import { ConfirmDialog } from '@/components/overlay';
 import { Button, ErrorState, Field, Input, PageHeader, Select, Skeleton, type OverflowItem } from '@/components/ui';
@@ -77,14 +77,16 @@ export function NewDocumentPage({ kind }: { kind: DocKind }) {
         .filter((l) => !allItems.data || active.has(l.item_id))
         .map((l) => newLine({ item_id: l.item_id, qty: l.qty.replace(/^-/, ''), uom_code: l.uom_code, sign: l.qty.startsWith('-') ? -1 : 1, vehicle_id: l.vehicle_id ?? null }));
       return {
-        head: { ...emptyHead(), partner: d.supplier_id ?? d.customer_id ?? '', reason: d.reason_code ?? '' },
+        head: { ...emptyHead(), ...routeOf(d), partner: d.supplier_id ?? d.customer_id ?? '', reason: d.reason_code ?? '' },
         lines: lines.length ? lines : [newLine({ sign })],
         focusFirst: false,
       };
     }
     const picked = ids.map((id) => allItems.data?.find((i) => i.id === id)).filter((i): i is Item => Boolean(i));
+    // ?partner=<id>: the supplier or customer page's "קבלה מהספק" / "משלוח ללקוח".
+    const partner = kind === 'receipt' || kind === 'shipment' ? (params.get('partner') ?? '') : '';
     return {
-      head: emptyHead(),
+      head: { ...emptyHead(), partner },
       lines: picked.length ? picked.map((it) => newLine({ item_id: it.id, uom_code: it.display_uom_code, sign })) : [newLine({ sign })],
       focusFirst: !picked.length,
     };
@@ -106,28 +108,41 @@ function EditorSkeleton() {
 
 /* ═══ State ═══════════════════════════════════════════════════════════ */
 
-type Head = { partner: string; external_ref: string; date: string; notes: string; reason: string };
+/** `from` / `to`: a transfer's source and destination locations (applied to every line). */
+type Head = { partner: string; external_ref: string; date: string; notes: string; reason: string; from: string; to: string };
 type Seed = { head: Head; lines: Line[]; focusFirst: boolean };
 
-const emptyHead = (): Head => ({ partner: '', external_ref: '', date: toDateInput(new Date()), notes: '', reason: '' });
+const emptyHead = (): Head => ({ partner: '', external_ref: '', date: toDateInput(new Date()), notes: '', reason: '', from: '', to: '' });
+
+/** A transfer's route, read off its first line (the editor keeps one route per document). */
+function routeOf(doc: Doc): { from: string; to: string } {
+  const l = doc.lines[0];
+  return { from: l?.location_from_id ?? '', to: l?.location_to_id ?? '' };
+}
+
+const hasPartnerKind = (kind: DocKind) => kind === 'receipt' || kind === 'shipment';
 
 /** What autosave compares and sends: only complete lines, and the date only when it was changed. */
 type Payload = {
   partner: string;
   reason: string;
+  from: string;
+  to: string;
   external_ref: string;
   notes: string;
   date: string | null;
-  lines: { item_id: string; qty: string; uom_code: string; note: string | null; expected: string | null; vehicle_id: string | null }[];
+  lines: { item_id: string; qty: string; uom_code: string; note: string | null; expected: string | null; vehicle_id: string | null; from: string | null; to: string | null }[];
 };
 
-const EMPTY_PAYLOAD: Payload = { partner: '\u0000', reason: '', external_ref: '', notes: '', date: null, lines: [] };
+const EMPTY_PAYLOAD: Payload = { partner: '\u0000', reason: '', from: '', to: '', external_ref: '', notes: '', date: null, lines: [] };
 
 function payloadOf(kind: DocKind, head: Head, lines: Line[], baseDate: string): Payload {
   return {
-    partner: kind === 'adjustment' ? '' : head.partner,
+    partner: hasPartnerKind(kind) ? head.partner : '',
     reason: kind === 'adjustment' ? head.reason : '',
-    external_ref: head.external_ref.trim(),
+    from: kind === 'transfer' ? head.from : '',
+    to: kind === 'transfer' ? head.to : '',
+    external_ref: hasPartnerKind(kind) ? head.external_ref.trim() : '',
     notes: head.notes.trim(),
     date: head.date !== baseDate ? head.date : null,
     lines: lines
@@ -141,6 +156,8 @@ function payloadOf(kind: DocKind, head: Head, lines: Line[], baseDate: string): 
           note: l.note.trim() || null,
           expected: kind === 'receipt' && isPositiveQty(l.expected) ? incQty(l.expected, '0') : null,
           vehicle_id: kind === 'shipment' ? l.vehicle_id : null,
+          from: kind === 'transfer' ? l.from || head.from : null,
+          to: kind === 'transfer' ? l.to || head.to : null,
         };
       }),
   };
@@ -153,6 +170,7 @@ function headFromDoc(doc: Doc): Head {
     date: toDateInput(doc.occurred_at),
     notes: doc.notes ?? '',
     reason: doc.reason_code ?? '',
+    ...routeOf(doc),
   };
 }
 
@@ -167,6 +185,8 @@ function linesFromDoc(doc: Doc, units: (itemId: string) => ItemFull['units'] | u
       expected: l.expected_qty_base && factor ? divQty(l.expected_qty_base, String(factor)) : '',
       note: l.note ?? '',
       vehicle_id: l.vehicle_id ?? null,
+      from: l.location_from_id ?? '',
+      to: l.location_to_id ?? '',
     });
   });
 }
@@ -240,7 +260,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
   const [baseDate, setBaseDate] = useState(seed.head.date);
   const [showExpected, setShowExpected] = useState(kind === 'receipt' && seed.lines.some((l) => l.expected));
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [confirm, setConfirm] = useState<null | 'post' | 'reverse' | 'delete'>(null);
+  const [confirm, setConfirm] = useState<null | 'post' | 'reverse' | 'delete' | 'cancel'>(null);
   const [ackDelta, setAckDelta] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [scanOpen, setScanOpen] = useState(false);
@@ -327,7 +347,9 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
 
   /* ── autosave (EDT-2) ── */
   const payload = useMemo(() => payloadOf(kind, head, lines, baseDate), [kind, head, lines, baseDate]);
-  const creatable = (kind === 'adjustment' ? Boolean(head.reason) : Boolean(head.partner)) && payload.lines.length > 0;
+  const headReady =
+    kind === 'adjustment' ? Boolean(head.reason) : kind === 'transfer' ? Boolean(head.from && head.to && head.from !== head.to) : Boolean(head.partner);
+  const creatable = headReady && payload.lines.length > 0;
   // A new document's first value counts as unsaved (a copied or prefilled draft still has to be created).
   const [armed, setArmed] = useState(Boolean(initialDoc));
   useEffect(() => setArmed(true), []);
@@ -384,6 +406,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
       note: l.note,
       ...(kind === 'receipt' && l.expected ? { expected_qty: l.expected } : {}),
       ...(kind === 'shipment' && l.vehicle_id ? { vehicle_id: l.vehicle_id } : {}),
+      ...(kind === 'transfer' ? { location_from_id: l.from, location_to_id: l.to } : {}),
     }));
     const occurred_at = p.date
       ? p.date === toDateInput(new Date())
@@ -397,6 +420,10 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
         return unwrap(api.POST('/api/v1/receipts', { body: { ...common, supplier_id: p.partner, lines: ls } as never })) as Promise<Doc>;
       if (kind === 'shipment')
         return unwrap(api.POST('/api/v1/shipments', { body: { ...common, customer_id: p.partner, lines: ls } as never })) as Promise<Doc>;
+      if (kind === 'transfer')
+        return unwrap(
+          api.POST('/api/v1/transfers', { body: { notes: common.notes, ...(occurred_at ? { occurred_at } : {}), lines: ls } as never }),
+        ) as Promise<Doc>;
       return unwrap(
         api.POST('/api/v1/adjustments', {
           body: { notes: common.notes, ...(occurred_at ? { occurred_at } : {}), reason_code: p.reason, lines: ls } as never,
@@ -408,8 +435,8 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
         params: { path: { document_id: id } },
         body: {
           version: versionRef.current,
-          ...common,
-          ...(kind === 'adjustment' ? { reason_code: p.reason } : { partner_id: p.partner }),
+          ...(kind === 'transfer' ? { notes: common.notes, ...(occurred_at ? { occurred_at } : {}) } : common),
+          ...(kind === 'adjustment' ? { reason_code: p.reason } : kind === 'transfer' ? {} : { partner_id: p.partner }),
           lines: ls,
         } as never,
       }),
@@ -457,7 +484,12 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
 
   function validate(forPost: boolean) {
     const e: Record<string, string> = {};
-    if (kind !== 'adjustment' && !head.partner) e.partner = kind === 'receipt' ? 'בחר ספק' : 'בחר לקוח';
+    if (hasPartnerKind(kind) && !head.partner) e.partner = kind === 'receipt' ? 'בחר ספק' : 'בחר לקוח';
+    if (kind === 'transfer') {
+      if (!head.from) e.from = 'בחר מאיפה הסחורה יוצאת';
+      if (!head.to) e.to = 'בחר לאן הסחורה עוברת';
+      else if (head.from && head.from === head.to) e.to = 'המקור והיעד זהים. בחר מיקום אחר.';
+    }
     if (kind === 'adjustment' && !head.reason) e.reason = 'בחר סיבה. כל התאמה נרשמת עם סיבה.';
     if (reason?.requires_note && !head.notes.trim()) e.notes = `הסיבה „${reason.name_he}” דורשת הערה`;
     if (!effective.length) e.lines = 'הוסף לפחות שורה אחת עם מוצר';
@@ -567,6 +599,26 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
     },
     onError: afterAction,
   });
+
+  const cancelDoc = useMutation({
+    mutationFn: () =>
+      unwrap(
+        api.POST('/api/v1/documents/{document_id}/cancel', { params: { path: { document_id: cur!.id } }, body: { version: versionRef.current } }),
+      ) as Promise<Doc>,
+    onSuccess: (d) => {
+      setConfirm(null);
+      versionRef.current = d.version;
+      qc.setQueryData(qk.doc(d.id), d);
+      void qc.invalidateQueries({ queryKey: qk.docs, predicate: (q) => q.queryKey[1] === 'list' });
+      toast.success(`${meta.one} בוטלה. המלאי לא השתנה.`);
+    },
+    onError: afterAction,
+  });
+
+  const locations = (useLocations().data ?? []).filter((l) => l.kind === 'internal');
+  const locName = (id: string) => locations.find((l) => l.id === id)?.name ?? look.location.get(id)?.name ?? '';
+  const mixedRoutes = kind === 'transfer' && new Set(lines.filter((l) => l.from || l.to).map((l) => `${l.from}>${l.to}`)).size > 1;
+  const routeText = mixedRoutes ? 'כמה מסלולים' : kind === 'transfer' && head.from && head.to ? `${locName(head.from)} ← ${locName(head.to)}` : null;
 
   const busy = post.isPending || approve.isPending;
   const canApproveOnly = needsApproval && cur?.status !== 'approved';
@@ -791,6 +843,8 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
     'קבלת סחורה חדשה'
   ) : kind === 'shipment' ? (
     'משלוח חדש'
+  ) : kind === 'transfer' ? (
+    'העברה חדשה'
   ) : (
     'התאמת מלאי חדשה'
   );
@@ -801,7 +855,9 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
       ? `ירשום ${lineCount === 1 ? 'תנועת כניסה אחת' : `${lineCount} תנועות כניסה`} מ${partnerName ?? 'הספק'} למחסן ויעדכן יתרות.`
       : kind === 'shipment'
         ? `ירשום ${lineCount === 1 ? 'תנועת יציאה אחת' : `${lineCount} תנועות יציאה`} מהמחסן ל${partnerName ?? 'לקוח'} ויוריד מהמלאי.`
-        : `ירשום ${lineCount === 1 ? 'תנועת התאמה אחת' : `${lineCount} תנועות התאמה`} (${reason?.name_he ?? 'סיבה'}) ויעדכן יתרות.`;
+        : kind === 'transfer'
+          ? `יעביר ${linesText(lineCount)} מ${locName(head.from) || 'המקור'} אל ${locName(head.to) || 'היעד'}. הכמות הכוללת במלאי לא משתנה.`
+          : `ירשום ${lineCount === 1 ? 'תנועת התאמה אחת' : `${lineCount} תנועות התאמה`} (${reason?.name_he ?? 'סיבה'}) ויעדכן יתרות.`;
 
   const canDuplicate = Boolean(cur) && cur!.source !== 'reversal' && cur!.lines.length > 0;
   const overflow: OverflowItem[] = editable
@@ -822,8 +878,44 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
         : undefined;
 
   /* ── header fields; on a phone only the partner (or reason) shows, the rest folds (EDT-6) ── */
+  const locationSelect = (which: 'from' | 'to', label: string) => (
+    <Field label={label} htmlFor={`d-${which}`} required={editable} error={errors[which]}>
+      {editable ? (
+        <Select
+          id={`d-${which}`}
+          value={head[which]}
+          invalid={!!errors[which]}
+          onChange={(e) => {
+            const v = e.target.value;
+            setHead((h) => ({ ...h, [which]: v }));
+            // One route for all lines from now on (see Line.from).
+            setLines((ls) => ls.map((l) => ({ ...l, from: '', to: '' })));
+          }}
+        >
+          <option value="">בחר מיקום</option>
+          {locations.map((l) => (
+            <option key={l.id} value={l.id} disabled={which === 'to' ? l.id === head.from : l.id === head.to}>
+              {l.name}
+            </option>
+          ))}
+        </Select>
+      ) : (
+        <ReadValueSlot>{locName(head[which]) || '—'}</ReadValueSlot>
+      )}
+    </Field>
+  );
   const partnerField =
-    kind !== 'adjustment' ? (
+    kind === 'transfer' ? (
+      <>
+        {locationSelect('from', 'מאיפה')}
+        {locationSelect('to', 'לאן')}
+        {mixedRoutes && (
+          <p className="text-[13px] text-signal sm:col-span-2" data-mixed-routes="">
+            לשורות במסמך הזה יש מסלולים שונים, והם נשמרים כמו שהם. בחירת מקור או יעד כאן תחיל מסלול אחד על כל השורות.
+          </p>
+        )}
+      </>
+    ) : kind !== 'adjustment' ? (
       <Field label={kind === 'receipt' ? 'ספק' : 'לקוח'} htmlFor="d-partner" required={editable} error={errors.partner}>
         {editable ? (
           <Select
@@ -870,7 +962,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
 
   const otherFields = (
     <>
-      {kind !== 'adjustment' && (
+      {hasPartnerKind(kind) && (
         <Field
           label={kind === 'receipt' ? 'מס׳ תעודת משלוח של הספק' : 'מס׳ הזמנת הלקוח'}
           htmlFor="d-ref"
@@ -932,7 +1024,11 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
     if (!creatable && (auto.dirty || !docIdRef.current) && localSig !== mountSig.current)
       return (
         <span className="text-[13px] text-ink-2">
-          {kind === 'adjustment' ? 'יישמר אוטומטית כשתיבחר סיבה ותהיה שורה עם כמות' : `יישמר אוטומטית כשייבחר ${kind === 'receipt' ? 'ספק' : 'לקוח'} ותהיה שורה עם כמות`}
+          {kind === 'adjustment'
+            ? 'יישמר אוטומטית כשתיבחר סיבה ותהיה שורה עם כמות'
+            : kind === 'transfer'
+              ? 'יישמר אוטומטית כשייבחרו מקור ויעד ותהיה שורה עם כמות'
+              : `יישמר אוטומטית כשייבחר ${kind === 'receipt' ? 'ספק' : 'לקוח'} ותהיה שורה עם כמות`}
         </span>
       );
     if (auto.status === 'idle' && !auto.dirty && cur) return <span className="text-[13px] text-ink-2">נשמר · {fmtWhen(cur.updated_at)}</span>;
@@ -982,6 +1078,8 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
             'סחורה שהגיעה מספק. נשמר אוטומטית כטיוטה; רושמים אחרי הספירה.'
           ) : kind === 'shipment' ? (
             'סחורה שיוצאת ללקוח. הרישום מוריד מהמלאי.'
+          ) : kind === 'transfer' ? (
+            'סחורה שעוברת בין מדפים או מחסנים. נשמר אוטומטית כטיוטה; הכמות הכוללת במלאי לא משתנה.'
           ) : (
             'תיקון יתרה עם סיבה. אחרי הרישום אפשר לתקן רק בתנועה הפוכה.'
           )
@@ -1011,7 +1109,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
             )}
           </section>
 
-          {editable && kind !== 'adjustment' && head.partner && partnerName && !effective.length && (
+          {editable && hasPartnerKind(kind) && head.partner && partnerName && !effective.length && (
             <LastDocCard kind={kind} partnerId={head.partner} partnerName={partnerName} onCopy={copyFrom} />
           )}
 
@@ -1148,12 +1246,15 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
           doc={cur}
           editable={editable}
           partnerId={head.partner}
-          reason={reason?.name_he ?? null}
+          reason={kind === 'transfer' ? routeText : (reason?.name_he ?? null)}
           lines={lines}
           effects={effects}
           allItems={allItems}
           checks={[
-            [kind === 'adjustment' ? 'נבחרה סיבה' : kind === 'receipt' ? 'נבחר ספק' : 'נבחר לקוח', kind === 'adjustment' ? !!head.reason : !!head.partner],
+            [
+              kind === 'adjustment' ? 'נבחרה סיבה' : kind === 'transfer' ? 'נבחרו מקור ויעד שונים' : kind === 'receipt' ? 'נבחר ספק' : 'נבחר לקוח',
+              kind === 'transfer' ? headReady : kind === 'adjustment' ? !!head.reason : !!head.partner,
+            ],
             ['לכל שורה מוצר וכמות', effective.length > 0 && effective.every((l) => isPositiveQty(l.qty))],
             ['אין יתרה שלילית', allowNegative || negatives.length === 0],
             ...(isShipment && truckLoads.length ? ([['המשאיות בתוך המשקל והמקום', overloaded.length === 0]] as [string, boolean][]) : []),
@@ -1174,19 +1275,25 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-6 md:px-8 lg:px-10">
           {editable ? (
             <>
-              {cur && (
+              {cur?.status === 'draft' && (
                 <Button variant="quiet" icon={<Trash2 className="size-4" />} onClick={() => setConfirm('delete')}>
                   <span className="max-sm:sr-only">מחק טיוטה</span>
                 </Button>
               )}
+              {cur?.status === 'approved' && (
+                <Button variant="quiet" icon={<Ban className="size-4" />} onClick={() => setConfirm('cancel')}>
+                  <span className="max-sm:sr-only">בטל מסמך</span>
+                </Button>
+              )}
               <span className="ms-auto min-w-0 truncate">{status}</span>
               {canApproveOnly ? (
-                <Button variant="primary" onClick={requestPost} loading={approve.isPending} disabled={busy}>
+                <Button variant="primary" onClick={requestPost} loading={approve.isPending} disabled={busy} data-doc-action="post">
                   אשר לרישום
                 </Button>
               ) : (
                 <Button
                   variant="primary"
+                  data-doc-action="post"
                   onClick={requestPost}
                   disabled={busy || (!allowNegative && negatives.length > 0) || overloaded.length > 0}
                   title={overloaded.length ? 'יש משאית מעל המשקל או המקום המותר' : !allowNegative && negatives.length ? 'יש שורות שיגרמו ליתרה שלילית' : 'Ctrl+Enter'}
@@ -1221,8 +1328,8 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
         <PrintSheet
           doc={cur}
           partner={partnerObj ? { name: partnerObj.name, phone: 'contacts' in partnerObj ? partnerObj.contacts[0]?.phone : null } : null}
-          partnerLabel={kind === 'receipt' ? 'ספק' : kind === 'shipment' ? 'לקוח' : 'סיבה'}
-          reason={reason?.name_he ?? null}
+          partnerLabel={kind === 'receipt' ? 'ספק' : kind === 'shipment' ? 'לקוח' : kind === 'transfer' ? 'מסלול' : 'סיבה'}
+          reason={kind === 'transfer' ? routeText : (reason?.name_he ?? null)}
           items={itemMap}
         />
       )}
@@ -1274,6 +1381,16 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
         tone="danger"
         onConfirm={() => remove.mutate()}
         loading={remove.isPending}
+      />
+      <ConfirmDialog
+        open={confirm === 'cancel'}
+        onOpenChange={(o) => !o && setConfirm(null)}
+        title="לבטל את המסמך?"
+        body={<p>המסמך אושר אבל עוד לא נרשם, כך שהמלאי לא משתנה. הוא יישאר ברשימה במצב „בוטל” ולא יהיה אפשר לרשום אותו.</p>}
+        confirm="בטל מסמך"
+        tone="danger"
+        onConfirm={() => cancelDoc.mutate()}
+        loading={cancelDoc.isPending}
       />
     </div>
   );

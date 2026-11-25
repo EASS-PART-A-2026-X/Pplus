@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { isValidIsraeliId } from '@/lib/business';
+import { isValidIsraeliId } from '@/lib/israeli-id';
 import { searchSettings, SETTINGS_INDEX, SETTINGS_TABS } from '@/lib/settings-index';
 
 test.describe('SETTINGS_INDEX (SET-3)', () => {

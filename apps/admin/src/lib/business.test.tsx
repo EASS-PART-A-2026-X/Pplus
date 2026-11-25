@@ -1,94 +1,63 @@
-import { act, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  BUSINESS_KEY,
-  EMPTY_BUSINESS,
-  isValidIsraeliId,
-  LOGO_MAX_BYTES,
-  readBusinessDetails,
-  useBusinessDetails,
-  writeBusinessDetails,
-} from './business';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fake, fakeApiClient, setFixtures } from '@/test/fakeApi';
+import { Providers } from '@/test/render';
+import { BUSINESS_KEY, isValidIsraeliId, LOGO_MAX_BYTES, saveProfile, useBusinessDetails, useImportLocalBusiness, writeBusinessLogo } from './business';
 
-beforeEach(() => localStorage.clear());
-afterEach(() => vi.restoreAllMocks());
+vi.mock('@/api/client', async (orig) => ({ ...(await orig<typeof import('@/api/client')>()), api: fakeApiClient }));
 
-describe('readBusinessDetails', () => {
-  it('returns the empty record when nothing is stored', () => {
-    expect(readBusinessDetails()).toEqual(EMPTY_BUSINESS);
-  });
+/*
+ * Name, tax id and address come from the server (`/tenant/profile`, phase B1); the logo stays in
+ * this browser. Values a browser kept before B1 are sent to the server once.
+ */
 
-  it('returns the stored record and reuses the same object while storage is unchanged', () => {
-    writeBusinessDetails({ name: 'חנות', tax_id: '123', address: 'רחוב', logo: '' });
-    const first = readBusinessDetails();
-    expect(first).toEqual({ name: 'חנות', tax_id: '123', address: 'רחוב', logo: '' });
-    expect(readBusinessDetails()).toBe(first);
-  });
-
-  it('fills missing or wrongly typed fields with empty strings', () => {
-    localStorage.setItem(BUSINESS_KEY, JSON.stringify({ name: 'A', tax_id: 5, logo: null }));
-    expect(readBusinessDetails()).toEqual({ name: 'A', tax_id: '', address: '', logo: '' });
-  });
-
-  it('falls back to the empty record for malformed JSON', () => {
-    localStorage.setItem(BUSINESS_KEY, '{oops');
-    expect(readBusinessDetails()).toEqual(EMPTY_BUSINESS);
-  });
-
-  it('falls back to the empty record when storage cannot be read', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    expect(readBusinessDetails()).toBe(EMPTY_BUSINESS);
-  });
-
-  it('a stored record that is not an object yields empty fields', () => {
-    localStorage.setItem(BUSINESS_KEY, 'null');
-    expect(readBusinessDetails()).toEqual(EMPTY_BUSINESS);
-  });
-});
-
-describe('writeBusinessDetails', () => {
-  it('stores the record and notifies subscribers', () => {
-    const { result } = renderHook(() => useBusinessDetails());
-    act(() => writeBusinessDetails({ name: 'חדש', tax_id: '', address: '', logo: '' }));
-    expect(result.current.name).toBe('חדש');
-    expect(JSON.parse(localStorage.getItem(BUSINESS_KEY)!).name).toBe('חדש');
-  });
-
-  it('throws when the browser refuses the write, so the screen can say so', () => {
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('full');
-    });
-    expect(() => writeBusinessDetails(EMPTY_BUSINESS)).toThrow('full');
-  });
+beforeEach(() => {
+  localStorage.clear();
+  setFixtures({ profile: { name_he: 'פלסטיק פלוס', name_en: null, tax_id: '500250006', address: 'חולון' } });
 });
 
 describe('useBusinessDetails', () => {
-  it('follows a storage event from another tab', () => {
-    const { result } = renderHook(() => useBusinessDetails());
-    localStorage.setItem(BUSINESS_KEY, JSON.stringify({ name: 'מטאב אחר' }));
-    act(() => {
-      window.dispatchEvent(new StorageEvent('storage', { key: BUSINESS_KEY }));
-    });
-    expect(result.current.name).toBe('מטאב אחר');
+  it('reads name, tax id and address from the server and the logo from this browser', async () => {
+    writeBusinessLogo('data:image/png;base64,AAA');
+    const { result } = renderHook(() => useBusinessDetails(), { wrapper: Providers });
+    await waitFor(() => expect(result.current.name).toBe('פלסטיק פלוס'));
+    expect(result.current).toEqual({ name: 'פלסטיק פלוס', tax_id: '500250006', address: 'חולון', logo: 'data:image/png;base64,AAA' });
   });
 
-  it('ignores storage events for other keys', () => {
-    const { result } = renderHook(() => useBusinessDetails());
-    const before = result.current;
-    localStorage.setItem(BUSINESS_KEY, JSON.stringify({ name: 'x' }));
-    act(() => {
-      window.dispatchEvent(new StorageEvent('storage', { key: 'other' }));
-    });
-    expect(result.current).toBe(before);
+  it('follows a logo set later in this tab', async () => {
+    const { result } = renderHook(() => useBusinessDetails(), { wrapper: Providers });
+    await waitFor(() => expect(result.current.name).toBe('פלסטיק פלוס'));
+    act(() => writeBusinessLogo('data:image/png;base64,BBB'));
+    expect(result.current.logo).toBe('data:image/png;base64,BBB');
   });
 
-  it('unsubscribes on unmount', () => {
-    const remove = vi.spyOn(window, 'removeEventListener');
-    const { unmount } = renderHook(() => useBusinessDetails());
-    unmount();
-    expect(remove.mock.calls.some(([t]) => t === 'storage')).toBe(true);
+  it('a logo the browser refuses to store throws, so the screen can say so', () => {
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+      throw new Error('full');
+    });
+    expect(() => writeBusinessLogo('data:x')).toThrow('full');
+    vi.restoreAllMocks();
+  });
+});
+
+describe('saveProfile', () => {
+  it('sends a trimmed name, a zero-padded tax id and clears empty fields', async () => {
+    await saveProfile({ name: '  חדש  ', tax_id: '12345678-2', address: '  ' });
+    expect(fake.calls.find((c) => c.method === 'PATCH')?.body).toEqual({ name_he: 'חדש', tax_id: '123456782', address: null });
+    await saveProfile({ name: ' ', tax_id: '18', address: 'רחוב' });
+    // An empty name is never sent: the business always has one.
+    expect(fake.calls.filter((c) => c.method === 'PATCH').at(-1)?.body).toEqual({ tax_id: '000000018', address: 'רחוב' });
+  });
+});
+
+describe('useImportLocalBusiness', () => {
+  it('sends the details kept here before B1 to the server once, then keeps only the logo here', async () => {
+    setFixtures({ profile: { name_he: 'העסק', name_en: null, tax_id: null, address: null } });
+    localStorage.setItem(BUSINESS_KEY, JSON.stringify({ name: 'מקומי', tax_id: '123456782', address: 'רחוב 1', logo: 'data:logo' }));
+    renderHook(() => useImportLocalBusiness(), { wrapper: Providers });
+    await waitFor(() => expect(fake.calls.some((c) => c.method === 'PATCH')).toBe(true));
+    expect(fake.calls.find((c) => c.method === 'PATCH')?.body).toEqual({ name_he: 'מקומי', tax_id: '123456782', address: 'רחוב 1' });
+    await waitFor(() => expect(JSON.parse(localStorage.getItem(BUSINESS_KEY)!)).toEqual({ logo: 'data:logo' }));
   });
 });
 

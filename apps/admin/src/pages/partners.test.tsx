@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { fakeApiClient, setFixtures } from '@/test/fakeApi';
+import { fake, fakeApiClient, setFixtures } from '@/test/fakeApi';
 import { makeClient } from '@/test/render';
 import { CustomersPage, CustomerPage, SuppliersPage, SupplierPage } from './partners';
 
@@ -166,7 +166,7 @@ describe('customer page', () => {
     expect(screen.getByText('תדירות הזמנה')).toBeInTheDocument();
   });
 
-  it('a note added on the page is kept on the device and listed in the timeline', async () => {
+  it('a note added on the page is saved through the API and listed in the timeline', async () => {
     const user = userEvent.setup();
     mount('/customers/c1', [{ path: '/customers/:id', el: <CustomerPage /> }]);
     await screen.findByRole('heading', { name: 'עיריית רמת גן' });
@@ -174,9 +174,7 @@ describe('customer page', () => {
     await user.type(box, 'לשאול על הזמנה לחורף');
     await user.click(screen.getByRole('button', { name: /הוסף הערה|הוסיפו הערה|שמור הערה|הוסף/ }));
     expect(await screen.findByText('לשאול על הזמנה לחורף')).toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem('pplus.partner-notes.v1')!)).toEqual({
-      'customer:c1': [expect.objectContaining({ text: 'לשאול על הזמנה לחורף' })],
-    });
+    expect(fake.calls.find((c) => c.method === 'POST' && c.path === '/api/v1/customers/{customer_id}/notes')?.body).toEqual({ body: 'לשאול על הזמנה לחורף' });
   });
 
   it('an unknown customer shows the not-found page for customers', async () => {

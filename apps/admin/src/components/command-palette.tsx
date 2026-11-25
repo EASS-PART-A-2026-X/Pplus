@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Command } from 'cmdk';
 import {
   ArrowDownToLine,
+  ArrowLeftRight,
   Building2,
   CalendarCheck2,
   CircleHelp,
@@ -35,6 +36,7 @@ import { useRecent } from '@/lib/recent';
 import { useTheme } from '@/lib/theme';
 import { BidiText } from './bidi';
 import { KeyCombo, keysFor } from './shortcuts';
+import { usePathEnabled } from '@/lib/capability-gate';
 
 /* ── search engine (shared with the 404 page) ────────────────────────── */
 
@@ -45,6 +47,7 @@ export const NAV_ACTIONS: NavAction[] = [
   { label: 'קבלת סחורה חדשה', to: '/receipts/new', icon: <ArrowDownToLine />, kw: 'new receipt kabala' },
   { label: 'משלוח חדש', to: '/shipments/new', icon: <Truck />, kw: 'new shipment mishloah' },
   { label: 'התאמת מלאי', to: '/adjustments/new', icon: <SlidersHorizontal />, kw: 'adjust correction tikun' },
+  { label: 'העברה חדשה', to: '/transfers/new', icon: <ArrowLeftRight />, kw: 'new transfer move haavara' },
   { label: 'מוצר חדש', to: '/items/new', icon: <Package />, kw: 'new item product' },
   { label: 'היום', to: '/today', icon: <CalendarCheck2 />, kw: 'today home' },
   { label: 'מפת המחסן', to: '/warehouse', icon: <Warehouse />, kw: 'warehouse map mapa' },
@@ -52,6 +55,7 @@ export const NAV_ACTIONS: NavAction[] = [
   { label: 'קבלות', to: '/receipts', icon: <ArrowDownToLine />, kw: 'receipts list' },
   { label: 'משלוחים', to: '/shipments', icon: <Truck />, kw: 'shipments list' },
   { label: 'התאמות', to: '/adjustments', icon: <SlidersHorizontal />, kw: 'adjustments list' },
+  { label: 'העברות', to: '/transfers', icon: <ArrowLeftRight />, kw: 'transfers list haavarot' },
   { label: 'תנועות מלאי', to: '/moves', icon: <ScrollText />, kw: 'ledger moves' },
   { label: 'לקוחות', to: '/customers', icon: <Building2 />, kw: 'customers' },
   { label: 'ספקים', to: '/suppliers', icon: <Factory />, kw: 'suppliers' },
@@ -76,6 +80,9 @@ export function useSearch(q: string, docsEnabled: boolean) {
   const customers = useCustomers().data;
   const suppliers = useSuppliers().data;
   const look = useLookups();
+  const enabled = usePathEnabled();
+  const suppliersOn = enabled('/suppliers');
+  const transfersOn = enabled('/transfers');
   return useMemo(() => {
     const tokens = tokensOf(q);
     const hit = (hay: string) => tokens.every((t) => norm(hay).includes(t));
@@ -94,10 +101,10 @@ export function useSearch(q: string, docsEnabled: boolean) {
     const partnerHits = tokens.length
       ? [
           ...(customers ?? []).filter((c) => hit(c.name)).map((c) => ({ id: c.id, name: c.name, kind: 'customer' as const })),
-          ...(suppliers ?? []).filter((s) => hit(s.name)).map((s) => ({ id: s.id, name: s.name, kind: 'supplier' as const })),
+          ...(suppliersOn ? (suppliers ?? []) : []).filter((s) => hit(s.name)).map((s) => ({ id: s.id, name: s.name, kind: 'supplier' as const })),
         ]
       : [];
-    const actionHits = NAV_ACTIONS.filter((a) => !tokens.length || hit(`${a.label} ${a.kw}`));
+    const actionHits = NAV_ACTIONS.filter((a) => enabled(a.to) && (!tokens.length || hit(`${a.label} ${a.kw}`)));
     // SET-3: single settings ("מע״מ", "ברקוד", "סיבת התאמה"), deep-linked to their row.
     const settingHits = tokens.length
       ? searchSettings(q).filter((e) => !NAV_ACTIONS.some((a) => a.label === e.label)).slice(0, 6)
@@ -115,7 +122,9 @@ export function useSearch(q: string, docsEnabled: boolean) {
       allItems,
       allDocs: docs,
     };
-  }, [q, items, docsQ, customers, suppliers, look]);
+  // `enabled` is rebuilt every render; the two flags it reads are the real dependencies.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, items, docsQ, customers, suppliers, look, suppliersOn, transfersOn]);
 }
 
 /* ── recent pages ─────────────────────────────────────────────────────── */
@@ -131,6 +140,8 @@ const STATIC_PAGES: Record<string, [string, ReactNode]> = {
   '/shipments/new': ['משלוח חדש', <Truck key="sn" />],
   '/adjustments': ['התאמות', <SlidersHorizontal key="a" />],
   '/adjustments/new': ['התאמת מלאי חדשה', <SlidersHorizontal key="an" />],
+  '/transfers': ['העברות', <ArrowLeftRight key="x" />],
+  '/transfers/new': ['העברה חדשה', <ArrowLeftRight key="xn" />],
   '/moves': ['תנועות מלאי', <ScrollText key="m" />],
   '/customers': ['לקוחות', <Building2 key="c" />],
   '/suppliers': ['ספקים', <Factory key="p" />],
@@ -184,10 +195,9 @@ async function copy(text: string, done: string) {
 }
 
 /** Clicks the page's own button with this label, so its confirm dialog and checks still apply. */
-function clickPageButton(labels: string[]): boolean {
-  const btn = [...document.querySelectorAll<HTMLButtonElement>('main button')].find(
-    (b) => labels.includes(b.textContent?.trim() ?? '') && !b.disabled,
-  );
+/** Clicks the page's enabled button marked `data-doc-action="<action>"` (stable, unlike its label). */
+function clickPageAction(action: string): boolean {
+  const btn = document.querySelector<HTMLButtonElement>(`main button[data-doc-action="${action}"]:not(:disabled)`);
   btn?.click();
   return !!btn;
 }
@@ -206,7 +216,7 @@ function useContextCommands(go: (to: string) => void, close: () => void, items: 
       cmds: [
         { id: 'receipt', label: 'קבלה למוצר הזה', icon: <ArrowDownToLine />, run: () => go(`/receipts/new?items=${it.id}`) },
         { id: 'shipment', label: 'משלוח למוצר הזה', icon: <Truck />, run: () => go(`/shipments/new?items=${it.id}`) },
-        { id: 'adjust', label: 'תקן יתרה למוצר הזה', icon: <SlidersHorizontal />, run: () => go(`/adjustments/new?item=${it.id}`) },
+        { id: 'adjust', label: 'תקן יתרה למוצר הזה', icon: <SlidersHorizontal />, run: () => go(`/adjustments/new?items=${it.id}`) },
         { id: 'moves', label: 'התנועות של המוצר', icon: <ScrollText />, run: () => go(`/moves?item=${it.id}`) },
         {
           id: 'sku',
@@ -252,7 +262,7 @@ function useContextCommands(go: (to: string) => void, close: () => void, items: 
           close();
           // After the palette has closed and given focus back, so the page's confirm dialog takes it.
           setTimeout(() => {
-            if (!clickPageButton([meta.post, 'אשר לרישום']))
+            if (!clickPageAction('post'))
               toast.error('אי אפשר לרשום עכשיו. בדוק את השורות בעמוד.');
           }, 50);
         },

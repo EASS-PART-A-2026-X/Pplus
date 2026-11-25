@@ -38,7 +38,7 @@ test.describe('item page', () => {
     });
 
     const actions: [string, RegExp][] = [
-      ['תקן יתרה', new RegExp(`/adjustments/new\\?item=${ID.bag7590}$`)],
+      ['תקן יתרה', new RegExp(`/adjustments/new\\?items=${ID.bag7590}$`)],
       ['קבלה', new RegExp(`/receipts/new\\?items=${ID.bag7590}$`)],
       ['משלוח', new RegExp(`/shipments/new\\?items=${ID.bag7590}$`)],
     ];
@@ -589,14 +589,11 @@ test.describe('item page', () => {
       await expect(panel(app)).toContainText('מחיר לפי הצעה');
     });
 
-    test('the site preview link is disabled', async ({ app, page }) => {
+    test('the site preview is a note, not a dead link, until the landing site exists', async ({ app, page }) => {
       await app.goto(`/items/${ID.bag7590}`);
       await tab(app, 'אתר').click();
-      const link = page.getByRole('link', { name: /תצוגה מקדימה באתר/ });
-      await expect(link).toHaveAttribute('aria-disabled', 'true');
-      await link.dispatchEvent('click'); // Playwright refuses to click aria-disabled; the app must ignore it too
-      await expect(page).not.toHaveURL(/#$/);
-      await expect(page).toHaveURL(new RegExp(`/items/${ID.bag7590}$`));
+      await expect(page.getByRole('link', { name: /תצוגה מקדימה באתר/ })).toHaveCount(0);
+      await expect(page.locator('[data-site-preview-note]')).toHaveText('תצוגה מקדימה באתר תתאפשר כשאתר הנחיתה יעלה.');
     });
   });
 

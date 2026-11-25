@@ -87,6 +87,28 @@ function newDraft(kind: string, id: string, body: unknown) {
   };
 }
 
+type FakeNote = { id: string; body: string; author_name: string | null; created_at: string };
+const notesOf = (key: string): FakeNote[] => {
+  const all = (fake.fixtures.notes ??= {}) as Record<string, FakeNote[]>;
+  return (all[key] ??= []);
+};
+let noteSeq = 0;
+/** Newest first, like the API. */
+const notesPage = (key: string) => page([...notesOf(key)].sort((a, b) => b.created_at.localeCompare(a.created_at)));
+function addNote(key: string, body: unknown) {
+  noteSeq += 1;
+  const note: FakeNote = { id: `note-${noteSeq}`, body: (body as { body: string }).body, author_name: 'מנהל', created_at: new Date(Date.UTC(2026, 0, 1, 0, 0, noteSeq)).toISOString() };
+  notesOf(key).push(note);
+  return { data: note, status: 201 };
+}
+function dropNote(key: string, id: string | undefined) {
+  const list = notesOf(key);
+  const i = list.findIndex((n) => n.id === id);
+  if (i < 0) return undefined;
+  list.splice(i, 1);
+  return { data: undefined, status: 204 };
+}
+
 /** Route table: method + path template → handler reading the fixture store. */
 const routes: Record<string, (o: { params?: { path?: Record<string, string>; query?: Record<string, unknown> }; body?: unknown }) => unknown> = {
   'GET /api/v1/tenant/shape': () => ({ data: f('shape') }),
@@ -157,6 +179,18 @@ const routes: Record<string, (o: { params?: { path?: Record<string, string>; que
   'POST /api/v1/documents/{document_id}/approve': (o) => ({ data: transition(o.params?.path?.document_id ?? '', { status: 'approved' }) }),
   'POST /api/v1/documents/{document_id}/reverse': (o) => ({ data: { ...transition(o.params?.path?.document_id ?? '', {}), id: 'rev-1', source: 'reversal', status: 'posted', display_number: 'RCT-000009', ref_document_id: o.params?.path?.document_id } }),
   'DELETE /api/v1/documents/{document_id}': () => ({ data: undefined, status: 204 }),
+  'GET /api/v1/tenant/profile': () => ({ data: f('profile') ?? { name_he: 'העסק', name_en: null, tax_id: null, address: null } }),
+  'PATCH /api/v1/tenant/profile': (o) => {
+    fake.fixtures.profile = { ...(f('profile') ?? { name_he: 'העסק', name_en: null, tax_id: null, address: null }), ...(o.body as object) };
+    return { data: fake.fixtures.profile };
+  },
+  // Partner notes (phase B1): an in-memory list per partner in `fixtures.notes`, keyed `customer:<id>` / `supplier:<id>`.
+  'GET /api/v1/customers/{customer_id}/notes': (o) => notesPage(`customer:${o.params?.path?.customer_id}`),
+  'GET /api/v1/suppliers/{supplier_id}/notes': (o) => notesPage(`supplier:${o.params?.path?.supplier_id}`),
+  'POST /api/v1/customers/{customer_id}/notes': (o) => addNote(`customer:${o.params?.path?.customer_id}`, o.body),
+  'POST /api/v1/suppliers/{supplier_id}/notes': (o) => addNote(`supplier:${o.params?.path?.supplier_id}`, o.body),
+  'DELETE /api/v1/customers/{customer_id}/notes/{note_id}': (o) => dropNote(`customer:${o.params?.path?.customer_id}`, o.params?.path?.note_id),
+  'DELETE /api/v1/suppliers/{supplier_id}/notes/{note_id}': (o) => dropNote(`supplier:${o.params?.path?.supplier_id}`, o.params?.path?.note_id),
   'GET /api/v1/audit': () => page((f('audit') as unknown[]) ?? []),
   'GET /api/v1/admin/ledger/checks': () => ({ data: { items: f('checks') ?? [] } }),
 };

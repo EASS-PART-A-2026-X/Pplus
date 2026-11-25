@@ -9,6 +9,7 @@ import { ExplainProvider } from './features/explain';
 import { GuideProvider } from './features/guide/guide';
 import './index.css';
 import { useTheme } from './lib/theme';
+import { RequireCapability } from './lib/capability-gate';
 import { NotFound } from './pages/not-found';
 import { RouteError } from './pages/route-error';
 // Every screen is its own chunk, so the shell paints before a screen's code (and, for the map,
@@ -25,6 +26,7 @@ const DocumentPage = lazy(() => import('./pages/documents').then((m) => ({ defau
 const NewDocumentPage = lazy(() => import('./pages/documents').then((m) => ({ default: m.NewDocumentPage })));
 const ReceiptsPage = lazy(() => import('./pages/documents').then((m) => ({ default: m.ReceiptsPage })));
 const ShipmentsPage = lazy(() => import('./pages/documents').then((m) => ({ default: m.ShipmentsPage })));
+const TransfersPage = lazy(() => import('./pages/documents').then((m) => ({ default: m.TransfersPage })));
 const CustomerPage = lazy(() => import('./pages/partners').then((m) => ({ default: m.CustomerPage })));
 const CustomersPage = lazy(() => import('./pages/partners').then((m) => ({ default: m.CustomersPage })));
 const SupplierPage = lazy(() => import('./pages/partners').then((m) => ({ default: m.SupplierPage })));
@@ -76,13 +78,15 @@ const router = createBrowserRouter([
           { path: 'shipments/new', element: <NewDocumentPage kind="shipment" /> },
           { path: 'adjustments', element: <AdjustmentsPage /> },
           { path: 'adjustments/new', element: <NewDocumentPage kind="adjustment" /> },
+          { path: 'transfers', element: <RequireCapability cap="locations"><TransfersPage /></RequireCapability> },
+          { path: 'transfers/new', element: <RequireCapability cap="locations"><NewDocumentPage kind="transfer" /></RequireCapability> },
           { path: 'documents/:id', element: <DocumentPage /> },
           { path: 'warehouse', element: <WarehousePage /> },
           { path: 'moves', element: <MovesPage /> },
           { path: 'customers', element: <CustomersPage /> },
           { path: 'customers/:id', element: <CustomerPage /> },
-          { path: 'suppliers', element: <SuppliersPage /> },
-          { path: 'suppliers/:id', element: <SupplierPage /> },
+          { path: 'suppliers', element: <RequireCapability cap="suppliers"><SuppliersPage /></RequireCapability> },
+          { path: 'suppliers/:id', element: <RequireCapability cap="suppliers"><SupplierPage /></RequireCapability> },
           { path: 'settings', element: <SettingsPage /> },
           { path: 'settings/:tab', element: <SettingsPage /> },
           { path: '*', element: <NotFound /> },

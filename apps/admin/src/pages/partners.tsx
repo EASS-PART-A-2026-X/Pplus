@@ -715,15 +715,15 @@ function PartnerPage({ kind }: { kind: Kind }) {
   const shown = entries.filter((e) => filter === 'all' || e.type === filter);
   const counts = { doc: docs.length, note: notes.notes.length, audit: audit.data?.length ?? 0 };
 
-  const addNote = () => {
-    if (notes.add(draft)) {
+  const addNote = async () => {
+    if (notes.adding) return;
+    if (await notes.add(draft)) {
       setDraft('');
       toast.success('ההערה נשמרה');
     }
   };
-  const removeNote = (n: PartnerNote) => {
-    notes.remove(n.id);
-    toastUndo({ message: 'ההערה נמחקה', undo: () => notes.restore(n) });
+  const removeNote = async (n: PartnerNote) => {
+    if (await notes.remove(n.id)) toastUndo({ message: 'ההערה נמחקה', undo: () => notes.restore(n) });
   };
 
   return (
@@ -745,7 +745,7 @@ function PartnerPage({ kind }: { kind: Kind }) {
         primary={
           isC
             ? { label: 'משלוח ללקוח', icon: <Truck className="size-4" />, onClick: () => setShipOpen(true) }
-            : { label: 'קבלה מהספק', to: '/receipts/new' }
+            : { label: 'קבלה מהספק', to: `/receipts/new?partner=${p.id}` }
         }
         secondary={
           <Button icon={<Pencil className="size-4" />} onClick={() => setEditing(true)}>
@@ -807,7 +807,7 @@ function PartnerPage({ kind }: { kind: Kind }) {
               className="mb-4 flex flex-col gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
-                addNote();
+                void addNote();
               }}
             >
               <label htmlFor="p-note" className="text-[13px] font-medium text-ink-2">
@@ -820,17 +820,17 @@ function PartnerPage({ kind }: { kind: Kind }) {
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                     e.preventDefault();
-                    addNote();
+                    void addNote();
                   }
                 }}
                 placeholder={isC ? 'למשל: מעדיפים משלוח בימי ראשון; לשאול על הזמנה לחורף' : 'למשל: מינימום הזמנה 20 קרטונים'}
                 className="min-h-16"
               />
               <div className="flex flex-wrap items-center gap-3">
-                <Button type="submit" size="s" disabled={!draft.trim()}>
+                <Button type="submit" size="s" disabled={!draft.trim()} loading={notes.adding}>
                   הוסף הערה
                 </Button>
-                <span className="text-[12.5px] text-ink-3">ההערות נשמרות בדפדפן הזה בלבד (עדיין לא בשרת).</span>
+                <span className="text-[12.5px] text-ink-3">ההערות משותפות לכל המשתמשים בעסק.</span>
               </div>
             </form>
             {entries.length > 0 && (
@@ -933,7 +933,7 @@ function PartnerPage({ kind }: { kind: Kind }) {
   );
 }
 
-function TimelineItem({ entry, onOpen, onRemoveNote }: { entry: Entry; onOpen: (d: DocSummary) => void; onRemoveNote: (n: PartnerNote) => void }) {
+function TimelineItem({ entry, onOpen, onRemoveNote }: { entry: Entry; onOpen: (d: DocSummary) => void; onRemoveNote: (n: PartnerNote) => unknown }) {
   const when = <span className="tnum shrink-0 text-[13px] text-ink-3">{fmtDate(entry.at)}</span>;
   if (entry.type === 'doc') {
     const d = entry.doc;
@@ -968,9 +968,12 @@ function TimelineItem({ entry, onOpen, onRemoveNote }: { entry: Entry; onOpen: (
     return (
       <li data-kind="note" className="flex items-start gap-3 py-2.5 text-[14px]">
         <StickyNote className="mt-0.5 size-4 shrink-0 text-signal" aria-hidden />
-        <p className="min-w-0 flex-1 whitespace-pre-wrap">{n.text}</p>
+        <p className="min-w-0 flex-1 whitespace-pre-wrap">
+          {n.text}
+          {n.author && <span className="mt-0.5 block text-[12.5px] text-ink-3">{n.author}</span>}
+        </p>
         {when}
-        <IconButton size="s" label="מחק הערה" onClick={() => onRemoveNote(n)}>
+        <IconButton size="s" label="מחק הערה" onClick={() => void onRemoveNote(n)}>
           <Trash2 className="size-3.5" />
         </IconButton>
       </li>

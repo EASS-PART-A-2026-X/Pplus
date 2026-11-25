@@ -1,163 +1,122 @@
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { NOTES_KEY, readNotes, usePartnerNotes } from './notes';
+import { fake, fakeApiClient, setFixtures } from '@/test/fakeApi';
+import { Providers } from '@/test/render';
+import { NOTES_KEY, usePartnerNotes } from './notes';
 
-beforeEach(() => localStorage.clear());
+vi.mock('@/api/client', async (orig) => ({ ...(await orig<typeof import('@/api/client')>()), api: fakeApiClient }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-describe('readNotes', () => {
-  it('is empty for an unknown partner, and per partner otherwise', () => {
-    expect(readNotes('customer', 'c1')).toEqual([]);
-  });
-  it('a corrupt store reads as empty', () => {
-    localStorage.setItem(NOTES_KEY, '{broken');
-    expect(readNotes('customer', 'c1')).toEqual([]);
-  });
-  it('a store that is not an object reads as empty', () => {
-    localStorage.setItem(NOTES_KEY, '"text"');
-    expect(readNotes('customer', 'c1')).toEqual([]);
-    localStorage.setItem(NOTES_KEY, 'null');
-    expect(readNotes('customer', 'c1')).toEqual([]);
-  });
-  it('a blocked store reads as empty', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    expect(readNotes('customer', 'c1')).toEqual([]);
-    vi.restoreAllMocks();
-  });
+/*
+ * Notes live on the server since phase B1 (`/customers|suppliers/{id}/notes`). Notes a browser kept
+ * locally before that are sent to the API once and then removed from the browser.
+ */
+
+const wrapper = Providers;
+const hook = (kind: 'customer' | 'supplier', id: string | undefined) => renderHook(() => usePartnerNotes(kind, id), { wrapper });
+
+beforeEach(() => {
+  localStorage.clear();
+  setFixtures({});
 });
 
 describe('usePartnerNotes', () => {
-  it('adds notes newest first, trimmed, with an id and a time', () => {
-    const { result } = renderHook(() => usePartnerNotes('customer', 'c1'));
+  it('lists a partner\'s notes newest first, with author and time', async () => {
+    const { result } = hook('customer', 'c1');
+    await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.notes).toEqual([]);
-    act(() => {
-      result.current.add('  ראשונה  ');
+    await act(async () => {
+      await result.current.add('  ראשונה  ');
     });
-    act(() => {
-      result.current.add('שנייה');
+    await act(async () => {
+      await result.current.add('שנייה');
     });
-    expect(result.current.notes.map((n) => n.text)).toEqual(['שנייה', 'ראשונה']);
-    expect(result.current.notes[0]!.id).toBeTruthy();
-    expect(new Date(result.current.notes[0]!.at).toString()).not.toBe('Invalid Date');
+    await waitFor(() => expect(result.current.notes.map((n) => n.text)).toEqual(['שנייה', 'ראשונה']));
+    expect(result.current.notes[0]).toMatchObject({ author: 'מנהל' });
+    // The text is sent trimmed.
+    expect(fake.calls.find((c) => c.method === 'POST')?.body).toEqual({ body: 'ראשונה' });
   });
 
-  it('a blank note is not saved and nothing is returned', () => {
-    const { result } = renderHook(() => usePartnerNotes('customer', 'c1'));
+  it('a blank note, or one without a partner, is not sent', async () => {
+    const { result } = hook('customer', 'c1');
     let returned: unknown = 'unset';
-    act(() => {
-      returned = result.current.add('   ');
+    await act(async () => {
+      returned = await result.current.add('   ');
     });
     expect(returned).toBeNull();
+    const none = hook('customer', undefined);
+    await act(async () => {
+      returned = await none.result.current.add('x');
+    });
+    expect(returned).toBeNull();
+    expect(fake.calls.some((c) => c.method === 'POST')).toBe(false);
+  });
+
+  it('removes a note, and restoring it writes it again', async () => {
+    const { result } = hook('supplier', 's1');
+    await act(async () => {
+      await result.current.add('a');
+    });
+    await waitFor(() => expect(result.current.notes).toHaveLength(1));
+    const note = result.current.notes[0]!;
+    let ok = false;
+    await act(async () => {
+      ok = await result.current.remove(note.id);
+    });
+    expect(ok).toBe(true);
+    await waitFor(() => expect(result.current.notes).toEqual([]));
+    await act(async () => {
+      await result.current.restore(note);
+    });
+    await waitFor(() => expect(result.current.notes.map((n) => n.text)).toEqual(['a']));
+  });
+
+  it('a failed save says so and returns null', async () => {
+    const { toast } = await import('sonner');
+    const { result } = hook('customer', 'c1');
+    fake.failures.set('POST /api/v1/customers/{customer_id}/notes', { status: 500, body: { code: 'internal', message_he: 'שגיאה', title: 'Error' } });
+    let returned: unknown = 'unset';
+    await act(async () => {
+      returned = await result.current.add('x');
+    });
+    expect(returned).toBeNull();
+    expect(toast.error).toHaveBeenCalled();
+  });
+
+  it('notes of different partners and kinds are kept apart', async () => {
+    const a = hook('customer', 'same');
+    const b = hook('supplier', 'same');
+    await act(async () => {
+      await a.result.current.add('לקוח');
+      await b.result.current.add('ספק');
+    });
+    await waitFor(() => expect(a.result.current.notes.map((n) => n.text)).toEqual(['לקוח']));
+    await waitFor(() => expect(b.result.current.notes.map((n) => n.text)).toEqual(['ספק']));
+  });
+
+  it('sends the notes this browser kept before B1 to the API once, oldest first, and clears them here', async () => {
+    localStorage.setItem(
+      NOTES_KEY,
+      JSON.stringify({
+        'customer:c1': [
+          { id: 'l2', text: 'newer', at: '2025-02-01T00:00:00Z' },
+          { id: 'l1', text: 'older', at: '2025-01-01T00:00:00Z' },
+        ],
+        'customer:c2': [{ id: 'x', text: 'other partner', at: '2025-01-01T00:00:00Z' }],
+      }),
+    );
+    const { result } = hook('customer', 'c1');
+    await waitFor(() => expect(result.current.notes).toHaveLength(2));
+    expect(fake.calls.filter((c) => c.method === 'POST').map((c) => (c.body as { body: string }).body)).toEqual(['older', 'newer']);
+    // Only this partner's notes left the browser.
+    expect(Object.keys(JSON.parse(localStorage.getItem(NOTES_KEY)!))).toEqual(['customer:c2']);
+  });
+
+  it('a corrupt local store is ignored', async () => {
+    localStorage.setItem(NOTES_KEY, '{broken');
+    const { result } = hook('customer', 'c1');
+    await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.notes).toEqual([]);
-  });
-
-  it('without a partner id nothing is saved', () => {
-    const { result } = renderHook(() => usePartnerNotes('customer', undefined));
-    act(() => {
-      expect(result.current.add('x')).toBeNull();
-    });
-    expect(localStorage.getItem(NOTES_KEY)).toBeNull();
-  });
-
-  it('removes a note by id, and removing the last note clears the partner', () => {
-    const { result } = renderHook(() => usePartnerNotes('supplier', 's1'));
-    act(() => {
-      result.current.add('a');
-    });
-    const id = result.current.notes[0]!.id;
-    act(() => result.current.remove(id));
-    expect(result.current.notes).toEqual([]);
-    expect(JSON.parse(localStorage.getItem(NOTES_KEY)!)).toEqual({});
-  });
-
-  it('restores a removed note in time order', () => {
-    const { result } = renderHook(() => usePartnerNotes('customer', 'c1'));
-    act(() => {
-      result.current.add('older');
-    });
-    act(() => {
-      result.current.add('newer');
-    });
-    const older = result.current.notes[1]!;
-    act(() => result.current.remove(older.id));
-    expect(result.current.notes.map((n) => n.text)).toEqual(['newer']);
-    act(() => result.current.restore(older));
-    expect(result.current.notes.map((n) => n.text)).toEqual(['newer', 'older']);
-  });
-
-  it('restoring a note never duplicates it', () => {
-    const { result } = renderHook(() => usePartnerNotes('customer', 'c1'));
-    act(() => {
-      result.current.add('only');
-    });
-    const only = result.current.notes[0]!;
-    act(() => result.current.restore(only));
-    expect(result.current.notes).toHaveLength(1);
-  });
-
-  it('a restore or remove without a partner id does nothing', () => {
-    const { result } = renderHook(() => usePartnerNotes('customer', undefined));
-    act(() => {
-      result.current.remove('x');
-      result.current.restore({ id: 'x', text: 't', at: new Date().toISOString() });
-    });
-    expect(localStorage.getItem(NOTES_KEY)).toBeNull();
-  });
-
-  it('notes of different partners and kinds are kept apart', () => {
-    const { result: a } = renderHook(() => usePartnerNotes('customer', 'same'));
-    const { result: b } = renderHook(() => usePartnerNotes('supplier', 'same'));
-    act(() => {
-      a.current.add('לקוח');
-    });
-    act(() => {
-      b.current.add('ספק');
-    });
-    expect(a.current.notes.map((n) => n.text)).toEqual(['לקוח']);
-    expect(b.current.notes.map((n) => n.text)).toEqual(['ספק']);
-  });
-
-  it('a note added in another hook (same tab) appears here through the change event', () => {
-    const { result: a } = renderHook(() => usePartnerNotes('customer', 'c1'));
-    const { result: b } = renderHook(() => usePartnerNotes('customer', 'c1'));
-    act(() => {
-      a.current.add('shared');
-    });
-    expect(b.current.notes.map((n) => n.text)).toEqual(['shared']);
-  });
-
-  it('a change from another tab (storage event) is picked up', () => {
-    const { result } = renderHook(() => usePartnerNotes('customer', 'c1'));
-    localStorage.setItem(NOTES_KEY, JSON.stringify({ 'customer:c1': [{ id: 'x', text: 'remote', at: '2026-01-01T00:00:00Z' }] }));
-    act(() => {
-      window.dispatchEvent(new StorageEvent('storage', { key: NOTES_KEY }));
-    });
-    expect(result.current.notes.map((n) => n.text)).toEqual(['remote']);
-  });
-
-  it('falls back to a generated id when randomUUID is unavailable', () => {
-    vi.stubGlobal('crypto', {});
-    try {
-      const { result } = renderHook(() => usePartnerNotes('customer', 'c9'));
-      act(() => {
-        result.current.add('fallback');
-      });
-      expect(result.current.notes[0]!.id).toMatch(/^n-/);
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-
-  it('a full or blocked store still shows the note until reload', () => {
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('quota');
-    });
-    const { result } = renderHook(() => usePartnerNotes('customer', 'c1'));
-    act(() => {
-      result.current.add('on screen only');
-    });
-    expect(readNotes('customer', 'c1')).toEqual([]);
-    vi.restoreAllMocks();
+    expect(fake.calls.some((c) => c.method === 'POST')).toBe(false);
   });
 });

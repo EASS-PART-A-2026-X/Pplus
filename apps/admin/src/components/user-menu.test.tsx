@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
 const mocks = vi.hoisted(() => ({ shape: { data: undefined as unknown } }));
-vi.mock('@/api/hooks', () => ({ useShape: () => mocks.shape }));
+// Who is signed in comes from GET /me since phase B1.
+const me = { display_name: 'Admin', role: 'admin', tenant: { name_he: 'העסק' } };
+vi.mock('@/api/hooks', () => ({ useShape: () => mocks.shape, useMe: () => ({ data: me }) }));
 
 import { DevStrip, DEV_MODE, UserMenu } from './user-menu';
 

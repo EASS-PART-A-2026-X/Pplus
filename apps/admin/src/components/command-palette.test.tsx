@@ -25,6 +25,8 @@ vi.mock('@/api/hooks', () => ({
   useDocuments: () => ({ data: { pages: [{ items: mocks.docs }] } }),
   useCustomers: () => ({ data: mocks.customers }),
   useSuppliers: () => ({ data: mocks.suppliers }),
+  // Every capability on: no screen is gated away from the palette.
+  useShape: () => ({ data: undefined }),
   useLookups: () => ({ partner: mocks.partner, location: new Map(), internal: new Set(), category: new Map(), reason: new Map(), ready: true }),
 }));
 
@@ -391,7 +393,7 @@ describe('CommandPalette: contextual commands', () => {
     expect(screen.queryByRole('option', { name: /שכפל כטיוטה חדשה/ })).toBeNull();
   });
 
-  it('the posting command clicks the page button with that label', async () => {
+  it('the posting command clicks the page button marked as the post action', async () => {
     const user = userEvent.setup();
     const client = new QueryClient();
     client.setQueryData(['documents', 'd-1'], {
@@ -403,6 +405,7 @@ describe('CommandPalette: contextual commands', () => {
     } as unknown as Doc);
     const pageBtn = document.createElement('button');
     pageBtn.textContent = 'רשום קבלה';
+    pageBtn.dataset.docAction = 'post';
     const clicked = vi.fn();
     pageBtn.addEventListener('click', clicked);
     const main = document.createElement('main');

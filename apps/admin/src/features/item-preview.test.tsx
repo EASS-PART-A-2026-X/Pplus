@@ -174,7 +174,7 @@ describe('ItemPreview', () => {
     expect(path).toBe('/shipments/new?items=i1');
     renderPreview();
     await userEvent.click(screen.getAllByRole('button', { name: 'תקן יתרה' })[0]!);
-    expect(path).toBe('/adjustments/new?item=i1');
+    expect(path).toBe('/adjustments/new?items=i1');
   });
 
   it('the close button calls onClose', async () => {

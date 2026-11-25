@@ -22,6 +22,13 @@ export type Line = {
   note: string;
   /** The truck a shipment line travels on (backlog F2); null elsewhere or not yet planned. */
   vehicle_id: string | null;
+  /**
+   * Transfers: this line's own route, when it came from a saved document. Empty means "the header's
+   * route". Kept so a transfer with different routes per line is not rewritten by an autosave; choosing
+   * a new route on the header clears them (the person asked for one route for all lines).
+   */
+  from?: string;
+  to?: string;
 };
 
 /** A truck as the lines table lists it. */
@@ -112,7 +119,8 @@ export function LineRow({
   const units = item?.units ?? [];
   const factor = num(units.find((u) => u.uom_code === line.uom_code)?.factor_to_base ?? 0);
   const dispFactor = num(units.find((u) => u.uom_code === item?.display_uom_code)?.factor_to_base ?? 1) || 1;
-  const sign = kind === 'shipment' ? -1 : kind === 'adjustment' ? line.sign : 1;
+  // A transfer moves stock between locations: the item's total stays the same.
+  const sign = kind === 'shipment' ? -1 : kind === 'adjustment' ? line.sign : kind === 'transfer' ? 0 : 1;
   const deltaBase = num(line.qty) * factor * sign;
   const afterBase = item ? num(item.stat.on_hand) + deltaBase : 0;
   const afterDisp = afterBase / dispFactor;

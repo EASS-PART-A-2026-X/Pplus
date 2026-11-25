@@ -16,7 +16,7 @@ test.describe('settings', () => {
     ]);
     await expect(page.getByRole('heading', { name: 'פרופיל' })).toBeVisible();
     for (const [label, path, marker] of [
-      ['פרטי העסק', 'business', 'נשמר במכשיר הזה בלבד'],
+      ['פרטי העסק', 'business', 'הלוגו נשמר במכשיר הזה בלבד'],
       ['כללים', 'rules', 'מלאי שלילי'],
       ['קטגוריות ויחידות', 'catalog', 'יחידות מידה'],
       ['סיבות התאמה', 'reasons', 'סיבה חדשה'],
@@ -119,12 +119,12 @@ test.describe('settings', () => {
       await expect(page.getByRole('button', { name: 'אשר לרישום' })).toBeVisible();
     });
 
-    test('non-numeric whole-number inputs fall back to 0', async ({ app, api, page }) => {
+    test('a non-numeric whole-number input is refused, not saved as 0', async ({ app, api, page }) => {
       await app.goto('/settings/rules');
       await page.locator('li').filter({ hasText: 'אופק שריון' }).getByRole('textbox').fill('abc');
-      await page.getByRole('button', { name: 'שמור כללים' }).click();
-      await expect(app.toast('הכללים נשמרו')).toBeVisible();
-      expect(api.callsTo('PATCH', '/tenant/rules')[0]!.body).toMatchObject({ reservation_window_days: 0 });
+      await expect(page.locator('[data-rule-error="reservation_window_days"]')).toHaveText('מספר ימים שלם בין 0 ל-365');
+      await expect(page.getByRole('button', { name: 'שמור כללים' })).toBeDisabled();
+      expect(api.callsTo('PATCH', '/tenant/rules')).toHaveLength(0);
     });
   });
 
@@ -262,9 +262,9 @@ test.describe('settings', () => {
   });
 
   test.describe('business details (SET-2)', () => {
-    test('saved on this device, validated, previewed and kept across reloads', async ({ app, page }) => {
+    test('saved to the server (logo on this device), validated, previewed and kept across reloads', async ({ app, api, page }) => {
       await app.goto('/settings/business');
-      await expect(page.getByRole('note').filter({ hasText: 'לפרטי העסק' })).toContainText('נשמר במכשיר הזה בלבד');
+      await expect(page.getByRole('note').filter({ hasText: 'משותפים לכל המשתמשים' })).toContainText('הלוגו נשמר במכשיר הזה בלבד');
       await page.getByLabel('שם העסק').fill('פלסטיק פלוס בע״מ');
       await page.getByLabel('כתובת').fill('האורגים 5, חולון');
       const tax = page.getByLabel('ח.פ. / עוסק מורשה');
@@ -286,12 +286,27 @@ test.describe('settings', () => {
       await expect(page.getByRole('button', { name: 'החלף לוגו' })).toBeVisible();
       await expect(page.getByText('נשמר · לפני רגע')).toBeVisible();
 
+      expect(api.db.tenantProfile).toMatchObject({ name_he: 'פלסטיק פלוס בע״מ', tax_id: '513456780', address: 'האורגים 5, חולון' });
       await page.reload();
       await expect(page.getByLabel('שם העסק')).toHaveValue('פלסטיק פלוס בע״מ');
       await expect(page.getByLabel('ח.פ. / עוסק מורשה')).toHaveValue('513456780');
       await expect(page.getByRole('img', { name: 'הלוגו של העסק' })).toBeVisible();
       await page.getByRole('button', { name: 'הסר לוגו' }).click();
       await expect(page.getByRole('img', { name: 'הלוגו של העסק' })).toHaveCount(0);
+    });
+
+    test('details this browser kept before B1 go to the server once; the logo stays here', async ({ app, api, page }) => {
+      await page.addInitScript(() => {
+        if (sessionStorage.getItem('seeded')) return;
+        sessionStorage.setItem('seeded', '1');
+        localStorage.setItem('pplus.business.v1', JSON.stringify({ name: 'שקיות הצפון', tax_id: '513456780', address: 'האורגים 5', logo: 'data:image/png;base64,AA==' }));
+      });
+      await app.goto('/today');
+      await expect.poll(() => api.db.tenantProfile).toMatchObject({ name_he: 'שקיות הצפון', tax_id: '513456780', address: 'האורגים 5' });
+      await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('pplus.business.v1') ?? '{}'))).toEqual({ logo: 'data:image/png;base64,AA==' });
+      await page.reload();
+      await expect(page.locator('main#main')).toBeVisible();
+      expect(api.callsTo('PATCH', '/tenant/profile')).toHaveLength(1);
     });
 
     test('a file that is not an image is refused', async ({ app, page }) => {

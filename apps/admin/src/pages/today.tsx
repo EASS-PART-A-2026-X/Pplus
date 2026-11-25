@@ -118,8 +118,8 @@ export function TodayPage() {
               <Skeleton className="h-16" />
               <Skeleton className="h-16" />
             </div>
-          ) : items.error ? (
-            <ErrorState error={items.error} onRetry={() => items.refetch()} />
+          ) : items.error || drafts.error ? (
+            <ErrorState error={items.error ?? drafts.error} onRetry={() => void (items.error ? items.refetch() : drafts.refetch())} />
           ) : (
             <Queue out={out} low={low} drafts={draftList} partner={look.partner} hidden={hidden} yesterday={yesterday} />
           )}
@@ -139,7 +139,12 @@ export function TodayPage() {
             </span>
           </SectionTitle>
           <Legend />
-          {!items.data || !coverage ? (
+          {items.error || history.error ? (
+            <ErrorState
+              error={items.error ?? history.error}
+              onRetry={() => void (items.error ? items.refetch() : history.refetch())}
+            />
+          ) : !items.data || !coverage ? (
             <Skeleton className="h-96" />
           ) : (
             <StockTable items={items.data} coverage={coverage} factors={factors} series={series} />
@@ -151,7 +156,13 @@ export function TodayPage() {
             <SectionTitle>
               <span id="pulse">{WINDOW} הימים האחרונים</span>
             </SectionTitle>
-            {history.data ? <Pulse moves={history.data} /> : <Skeleton className="h-48" />}
+            {history.error ? (
+              <ErrorState error={history.error} onRetry={() => void history.refetch()} />
+            ) : history.data ? (
+              <Pulse moves={history.data} />
+            ) : (
+              <Skeleton className="h-48" />
+            )}
           </section>
           <section aria-labelledby="feed">
             <SectionTitle
@@ -163,7 +174,11 @@ export function TodayPage() {
             >
               <span id="feed">נרשם לאחרונה</span>
             </SectionTitle>
-            <Feed docs={recentDocs.data?.pages[0]?.items ?? []} partner={look.partner} loading={recentDocs.isLoading} />
+            {recentDocs.error ? (
+              <ErrorState error={recentDocs.error} onRetry={() => void recentDocs.refetch()} />
+            ) : (
+              <Feed docs={recentDocs.data?.pages[0]?.items ?? []} partner={look.partner} loading={recentDocs.isLoading} />
+            )}
           </section>
         </aside>
       </div>
@@ -262,7 +277,7 @@ type QueueRow = {
 
 function receiptUrl(items: Item[]) {
   const q = new URLSearchParams();
-  items.forEach((i) => q.append('item', i.id));
+  q.set('items', items.map((i) => i.id).join(','));
   return `/receipts/new?${q.toString()}`;
 }
 

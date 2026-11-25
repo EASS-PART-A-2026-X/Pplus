@@ -42,7 +42,7 @@ test.describe('explain drawer', () => {
     await app.goto('/items');
     await page.getByRole('button', { name: /^זמין: 50 גלילים/ }).click();
     await app.dialog().getByRole('button', { name: 'תקן יתרה' }).click();
-    await expect(page).toHaveURL(new RegExp(`/adjustments/new\\?item=${ID.bag5060}$`));
+    await expect(page).toHaveURL(new RegExp(`/adjustments/new\\?items=${ID.bag5060}$`));
   });
 
   test('"תקן יתרה" closes the drawer so the adjustment form is usable', async ({ app, page }) => {

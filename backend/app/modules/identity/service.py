@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Collection
 from typing import cast
 from uuid import UUID
 
@@ -7,6 +8,7 @@ from app.modules.identity.models import User
 from app.modules.identity.repo import UserRepo
 from app.modules.identity.schemas import Principal, Role
 from app.platform.db import UnitOfWork
+from app.platform.errors import NotFound
 
 
 class IdentityService:
@@ -32,3 +34,16 @@ class IdentityService:
         if user is None or not user.is_active:
             return None
         return Principal(user_id=user.id, tenant_id=user.tenant_id, role=cast(Role, user.role))
+
+    @staticmethod
+    async def user(uow: UnitOfWork, user_id: UUID) -> User:
+        """The user `user_id` of the bound tenant; 404 when it is not there."""
+        user = await UserRepo.get(uow.session, user_id)
+        if user is None:
+            raise NotFound("user")
+        return user
+
+    @staticmethod
+    async def display_names(uow: UnitOfWork, ids: Collection[UUID]) -> dict[UUID, str]:
+        """`{user id: display name}` for the given ids that exist in the bound tenant."""
+        return await UserRepo.names(uow.session, set(ids))

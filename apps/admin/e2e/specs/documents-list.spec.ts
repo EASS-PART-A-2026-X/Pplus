@@ -171,9 +171,10 @@ test.describe('documents lists: search, filters and summary (DOC-2, DOC-4)', () 
     const active = page.getByLabel('סינונים פעילים');
     await expect(active).toContainText('ספק: אלפא פלסט');
     await expect(active).toContainText('תאריך: 7 ימים');
-    const call = api.callsTo('GET', '/documents').filter((c) => c.query.partner_id === ID.alfa).at(-1)!;
-    expect(call.query.occurred_from).toBeTruthy();
-    expect(call.query.occurred_to).toBeTruthy();
+    // The chip follows the URL at once; the filtered request follows a render later, so wait for it.
+    const ranged = () => api.callsTo('GET', '/documents').find((c) => c.query.partner_id === ID.alfa && c.query.occurred_from);
+    await expect.poll(() => Boolean(ranged())).toBe(true);
+    expect(ranged()!.query.occurred_to).toBeTruthy();
     await expect(page).toHaveURL(new RegExp(`partner=${ID.alfa}`));
     await page.reload();
     await expect(app.rows()).toHaveCount(2);

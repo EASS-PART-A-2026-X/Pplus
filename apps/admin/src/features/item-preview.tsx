@@ -195,7 +195,7 @@ export function ItemPreview({ id, onClose }: { id: string; onClose: () => void }
         <Button size="s" icon={<Truck className="size-3.5" />} onClick={() => navigate(`/shipments/new?items=${item.id}`)}>
           משלוח
         </Button>
-        <IconButton label="תקן יתרה" size="s" className="ms-auto" onClick={() => navigate(`/adjustments/new?item=${item.id}`)}>
+        <IconButton label="תקן יתרה" size="s" className="ms-auto" onClick={() => navigate(`/adjustments/new?items=${item.id}`)}>
           <Wrench className="size-4" />
         </IconButton>
       </footer>

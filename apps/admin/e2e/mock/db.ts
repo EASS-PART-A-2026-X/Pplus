@@ -75,10 +75,13 @@ export type MLine = {
   weight_kg: string | null;
   /** The truck a shipment line travels on (fleet, F2). */
   vehicle_id?: string | null;
+  /** Transfers only: where the line's stock goes from and to. */
+  location_from_id?: string | null;
+  location_to_id?: string | null;
   moves: MMove[];
 };
 
-export type Kind = 'receipt' | 'shipment' | 'adjustment';
+export type Kind = 'receipt' | 'shipment' | 'adjustment' | 'transfer';
 export type Status = 'draft' | 'approved' | 'posted' | 'cancelled';
 
 export type MDoc = {
@@ -160,6 +163,19 @@ export const LOC = {
 } as const;
 
 export const CAT = { trash: 'cat-trash', vest: 'cat-vest' } as const;
+
+const PREFIX: Record<Kind, string> = { receipt: 'RCT', shipment: 'SHP', adjustment: 'ADJ', transfer: 'TRF' };
+
+type LineInput = {
+  item_id: string;
+  qty: string | number;
+  uom_code: string;
+  note?: string | null;
+  expected_qty?: string | null;
+  location_from_id?: string | null;
+  location_to_id?: string | null;
+  vehicle_id?: string | null;
+};
 
 /** Named ids the specs refer to. */
 export const ID = {
@@ -264,11 +280,21 @@ export class Db {
   /** Which truck of which open shipment stands at which ramp (`dock_id` null: the staging lane). */
   docks: { document_id: string; vehicle_id: string; location_id: string; dock_id: string | null }[] = [];
   profile: 'basic' | 'business' | 'advanced' = 'business';
+  /** `GET /tenant/profile` and `GET /me` (phase B1). */
+  tenantProfile: { name_he: string; name_en: string | null; tax_id: string | null; address: string | null } = {
+    name_he: 'פלסטיק פלוס',
+    name_en: 'Plastic Plus',
+    tax_id: null,
+    address: null,
+  };
+  me = { id: 'user-seed', email: 'admin@pplus.local', display_name: 'Admin', role: 'admin' as const };
+  /** Partner notes by `customer:<id>` / `supplier:<id>`, newest first. */
+  notes: Record<string, { id: string; body: string; author_user_id: string; author_name: string; created_at: string }[]> = {};
   capabilities: string[] = ['multi_uom', 'reservations', 'photo_receiving', 'suppliers', 'computed_reorder', 'barcode'];
   version = '0.1.0-test';
 
   private seq = 0;
-  private counters: Record<Kind, number> = { receipt: 0, shipment: 0, adjustment: 0 };
+  private counters: Record<Kind, number> = { receipt: 0, shipment: 0, adjustment: 0, transfer: 0 };
   nextId(prefix: string) {
     this.seq += 1;
     return `${prefix}-${String(this.seq).padStart(4, '0')}`;
@@ -350,7 +376,7 @@ export class Db {
     return it;
   }
 
-  draft(kind: Kind, p: { partner?: string; reason?: string; external_ref?: string | null; notes?: string | null; occurred_at?: string; lines: { item_id: string; qty: string | number; uom_code: string; note?: string | null; expected_qty?: string | null }[] }): MDoc {
+  draft(kind: Kind, p: { partner?: string; reason?: string; external_ref?: string | null; notes?: string | null; occurred_at?: string; lines: LineInput[] }): MDoc {
     const at = p.occurred_at ?? nowIso();
     const d: MDoc = {
       id: this.nextId(`doc-${kind}`),
@@ -370,7 +396,13 @@ export class Db {
       version: 1,
       created_at: at,
       updated_at: at,
-      ...(kind === 'receipt' ? { supplier_id: p.partner } : kind === 'shipment' ? { customer_id: p.partner } : { reason_code: p.reason }),
+      ...(kind === 'receipt'
+        ? { supplier_id: p.partner }
+        : kind === 'shipment'
+          ? { customer_id: p.partner }
+          : kind === 'adjustment'
+            ? { reason_code: p.reason }
+            : {}),
       lines: [],
     };
     this.setLines(d, p.lines);
@@ -378,7 +410,7 @@ export class Db {
     return d;
   }
 
-  setLines(d: MDoc, lines: { item_id: string; qty: string | number; uom_code: string; note?: string | null; expected_qty?: string | null; vehicle_id?: string | null }[]) {
+  setLines(d: MDoc, lines: LineInput[]) {
     d.lines = lines.map((l, i) => {
       const it = this.items.find((x) => x.id === l.item_id);
       const f = it ? this.factor(it, l.uom_code) : NaN;
@@ -394,9 +426,19 @@ export class Db {
         uom_factor_snapshot: null,
         weight_kg: null,
         ...(l.vehicle_id ? { vehicle_id: l.vehicle_id } : {}),
+        location_from_id: l.location_from_id ?? null,
+        location_to_id: l.location_to_id ?? null,
         moves: [],
       };
     });
+  }
+
+  /** draft|approved → cancelled; nothing moves. */
+  cancel(d: MDoc) {
+    d.status = 'cancelled';
+    d.cancelled_at = nowIso();
+    d.version += 1;
+    d.updated_at = d.cancelled_at;
   }
 
   /** Signed base delta a line applies to its item's on-hand. */
@@ -405,6 +447,7 @@ export class Db {
     const base = Math.abs(Number(l.qty)) * this.factor(it, l.uom_code);
     if (d.kind === 'receipt') return base;
     if (d.kind === 'shipment') return -base;
+    if (d.kind === 'transfer') return 0;
     return Number(l.qty) < 0 ? -base : base;
   }
 
@@ -426,7 +469,7 @@ export class Db {
     const kind = d.kind;
     this.counters[kind] += 1;
     d.number = this.counters[kind];
-    d.display_number = `${{ receipt: 'RCT', shipment: 'SHP', adjustment: 'ADJ' }[kind]}-${String(d.number).padStart(6, '0')}`;
+    d.display_number = `${PREFIX[kind]}-${String(d.number).padStart(6, '0')}`;
     d.status = 'posted';
     d.posted_at = at ?? nowIso();
     d.posted_by = 'user-seed';
@@ -438,6 +481,10 @@ export class Db {
       const delta = this.lineDelta(d, l);
       const into = delta > 0;
       const external = kind === 'receipt' ? LOC.supplier : kind === 'shipment' ? LOC.customer : LOC.adjust;
+      const route =
+        kind === 'transfer'
+          ? { from: l.location_from_id ?? LOC.main, to: l.location_to_id ?? LOC.main }
+          : { from: into ? external : LOC.main, to: into ? LOC.main : external };
       const m: MMove = {
         id: this.nextId('move'),
         document_id: d.id,
@@ -445,11 +492,11 @@ export class Db {
         document_number: d.display_number,
         item_id: it.id,
         line_id: l.id,
-        location_from_id: into ? external : LOC.main,
-        location_to_id: into ? LOC.main : external,
+        location_from_id: route.from,
+        location_to_id: route.to,
         lot_id: null,
         occurred_at: d.occurred_at,
-        qty_base: String(Math.abs(delta)),
+        qty_base: String(kind === 'transfer' ? Math.abs(Number(l.qty)) * f : Math.abs(delta)),
         qty_display: String(Math.abs(Number(l.qty))),
         reason_code: d.reason_code ?? null,
         reverses_move_id: null,
@@ -484,7 +531,7 @@ export class Db {
     };
     this.counters[orig.kind] += 1;
     r.number = this.counters[orig.kind];
-    r.display_number = `${{ receipt: 'RCT', shipment: 'SHP', adjustment: 'ADJ' }[orig.kind]}-${String(r.number).padStart(6, '0')}`;
+    r.display_number = `${PREFIX[orig.kind]}-${String(r.number).padStart(6, '0')}`;
     r.status = 'posted';
     r.posted_at = when;
     r.posted_by = 'user-seed';
