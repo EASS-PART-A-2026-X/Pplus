@@ -1,0 +1,152 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeApiClient, setFixtures } from '@/test/fakeApi';
+import { renderAt } from '@/test/render';
+import { TodayPage } from './today';
+
+vi.mock('@/api/client', async (orig) => ({ ...(await orig<typeof import('@/api/client')>()), api: fakeApiClient }));
+
+const now = Date.now();
+const ago = (days: number) => new Date(now - days * 86_400_000).toISOString();
+
+const mk = (id: string, name: string, available: string, reorder = '10') => ({
+  id,
+  name_he: name,
+  name_en: null,
+  sku: `SKU-${id}`,
+  barcode: null,
+  is_active: true,
+  display_uom_code: 'unit',
+  base_uom_code: 'unit',
+  category_id: 'c1',
+  reorder_point: reorder,
+  is_published: false,
+  units: [{ uom_code: 'unit', factor_to_base: '1' }],
+  spec: {},
+  stat: { on_hand: available, on_hand_display: available, reserved: '0', reserved_display: '0', available, available_display: available },
+});
+
+const items = [mk('out', 'כוס אזלה', '0'), mk('low', 'צלחת נמוכה', '3'), mk('ok', 'מזלג מלא', '200')];
+
+const move = (id: string, itemId: string, kind: string, daysAgo: number, from: string, to: string, qty: string) => ({
+  id,
+  item_id: itemId,
+  document_id: `doc-${id}`,
+  document_kind: kind,
+  document_number: `X-${id}`,
+  line_id: `line-${id}`,
+  occurred_at: ago(daysAgo),
+  location_from_id: from,
+  location_to_id: to,
+  qty_base: qty,
+  qty_display: qty,
+  uom_code: 'unit',
+  reason_code: null,
+  reverses_move_id: null,
+});
+
+const moves = [
+  move('a', 'ok', 'receipt', 1, 'EXT', 'WH', '40'),
+  move('b', 'low', 'shipment', 2, 'WH', 'CUST', '5'),
+  move('c', 'out', 'shipment', 3, 'WH', 'CUST', '4'),
+];
+
+beforeEach(() => {
+  localStorage.clear();
+  setFixtures({
+    items,
+    locations: [
+      { id: 'WH', name: 'מחסן', kind: 'internal', is_default: true },
+      { id: 'EXT', name: 'ספק', kind: 'external', is_default: false },
+      { id: 'CUST', name: 'לקוח', kind: 'external', is_default: false },
+    ],
+    categories: [],
+    customers: [],
+    suppliers: [],
+    reasons: [],
+    moves,
+    documents: [
+      { id: 'dr', kind: 'receipt', status: 'draft', display_number: null, partner_id: null, occurred_at: ago(5), lines: [] },
+      { id: 'dp', kind: 'receipt', status: 'posted', display_number: 'RCT-000009', partner_id: null, occurred_at: ago(1), lines: [] },
+    ],
+    shape: { profile: 'basic', capabilities: [], terminology: {} },
+  });
+});
+
+describe('TodayPage', () => {
+  it('shows the day, the queue of items needing action, the stock and the pulse', async () => {
+    renderAt('/today', <TodayPage />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'היום' })).toBeInTheDocument();
+    expect(screen.getByText('דורש טיפול')).toBeInTheDocument();
+    expect(screen.getByText('מלאי: המוצרים שזזים הכי הרבה')).toBeInTheDocument();
+    expect(screen.getByText('30 הימים האחרונים')).toBeInTheDocument();
+    expect(screen.getByText('נרשם לאחרונה')).toBeInTheDocument();
+  });
+
+  it('the queue names the product that ran out and the low one', async () => {
+    renderAt('/today', <TodayPage />);
+    expect((await screen.findAllByText(/כוס אזלה/)).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText(/צלחת נמוכה/)).length).toBeGreaterThan(0);
+  });
+
+  it('the recent postings feed links to the ledger', async () => {
+    renderAt('/today', <TodayPage />);
+    expect((await screen.findAllByText(/RCT-000009/)).length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'כל התנועות' })).toHaveAttribute('href', '/moves');
+    expect(screen.getByRole('link', { name: 'לכל המוצרים' })).toHaveAttribute('href', '/items');
+  });
+
+  it('the legend explains the stock colours', async () => {
+    renderAt('/today', <TodayPage />);
+    expect(await screen.findByTestId('stock-legend')).toHaveAccessibleName('מקרא');
+  });
+
+  it('the day names are Hebrew and the date is shown', async () => {
+    renderAt('/today', <TodayPage />);
+    await screen.findByRole('heading', { level: 1 });
+    expect(document.body.textContent).toMatch(/יום /);
+  });
+
+  it('on a return visit it says what happened since the last visit', async () => {
+    localStorage.setItem('pplus.today.visit.v1', JSON.stringify({ since: now - 2 * 86_400_000, seen: now - 2 * 86_400_000 }));
+    renderAt('/today', <TodayPage />);
+    expect(await screen.findByTestId('since-last-visit')).toHaveTextContent('מאז הביקור האחרון');
+  });
+
+  it('the first visit has no "since" line', async () => {
+    renderAt('/today', <TodayPage />);
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByTestId('since-last-visit')).toBeNull();
+  });
+
+  it('a failed item load shows the error with a retry', async () => {
+    fakeApiClient.GET.mockImplementationOnce(() => ({ data: undefined, error: { code: 'x', title: 'נפל' }, response: new Response(null, { status: 500 }) }) as never);
+    renderAt('/today', <TodayPage />);
+    expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0);
+  });
+});
+
+describe('today: the queue of things to do', () => {
+  it('the out-of-stock card leads to a receipt, and the low-stock card to the filtered list', async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt('/today', <TodayPage />, [{ path: '/items', element: <p>מוצרים</p> }, { path: '/documents/*', element: <p>מסמך</p> }]);
+    await user.click(await screen.findByRole('button', { name: 'רשום קבלה' }));
+    await waitFor(() => expect(router.state.location.pathname).not.toBe('/today'));
+    await router.navigate('/today');
+    await user.click(await screen.findByRole('button', { name: 'פתח רשימה' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/items'));
+    expect(router.state.location.search).toBe('?filter=low');
+  });
+
+  it('a card can be snoozed to tomorrow, and the restore button brings it back', async () => {
+    const user = userEvent.setup();
+    renderAt('/today', <TodayPage />);
+    const menu = await screen.findAllByRole('button', { name: 'אפשרויות לכרטיס' });
+    await user.click(menu[0]!);
+    await user.click(await screen.findByRole('menuitem', { name: /דחה למחר/ }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /הצג כרטיס מוסתר אחד/ })).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: /הצג כרטיס מוסתר אחד/ }));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'אפשרויות לכרטיס' }).length).toBe(menu.length));
+  });
+});
