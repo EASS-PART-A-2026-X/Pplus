@@ -772,6 +772,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/receipts/scan": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Scan a delivery note
+         * @description Reads a photo of a supplier delivery note (JPEG, PNG or WebP, sent as the raw request body) with a local vision model and returns the supplier name, `external_ref`, date and lines as read. Nothing is saved and stock is untouched, so no `Idempotency-Key` is needed; the client matches the result to its suppliers and items and shows it as a draft for review. 503 `not_ready` (`check=receipt_scan`) when the model server is down or the model is not pulled.
+         */
+        post: operations["scan_receipt_api_v1_receipts_scan_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shipments": {
         parameters: {
             query?: never;
@@ -3027,6 +3047,46 @@ export interface components {
             vat_rate?: number | string | null;
             /** Weight Tolerance Pct */
             weight_tolerance_pct?: number | string | null;
+        };
+        /** ScannedLine */
+        ScannedLine: {
+            /**
+             * Name
+             * @description Row description.
+             */
+            name?: string | null;
+            /**
+             * Qty
+             * @description Positive decimal quantity as a string (never a number).
+             */
+            qty?: string | null;
+            /**
+             * Sku
+             * @description Item code as printed.
+             */
+            sku?: string | null;
+            /**
+             * Uom
+             * @description Unit as written.
+             */
+            uom?: string | null;
+        };
+        /** ScannedReceipt */
+        ScannedReceipt: {
+            /** Document Date */
+            document_date?: string | null;
+            /** External Ref */
+            external_ref?: string | null;
+            /** Lines */
+            lines?: components["schemas"]["ScannedLine"][];
+            /**
+             * Model
+             * @description The model that read the image.
+             * @default
+             */
+            model: string;
+            /** Supplier Name */
+            supplier_name?: string | null;
         };
         /**
          * ShipmentIn
@@ -6314,6 +6374,59 @@ export interface operations {
             };
             /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    scan_receipt_api_v1_receipts_scan_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/png": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ScannedReceipt"];
+                };
+            };
+            /** @description Malformed request (`request.malformed`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Not ready (`not_ready`). */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

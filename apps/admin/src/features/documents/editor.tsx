@@ -26,6 +26,8 @@ import { HandledError, type ShipmentDraftApi } from './use-shipment-draft';
 import { addPlannerLine, LineRow, newLine, removePlannerLine, replacePlannerLines, type PlannerLineInput, pickerId, PostedRow, qtyId, type Line, type LineEffect, type TruckOption } from './lines';
 import { divQty, incQty, isPositiveQty, ScanDetector } from './logic';
 import { itemByBarcode, StatusChip, useDocDetail } from './shared';
+import { unmatchedText, type ScanOutcome } from './receipt-scan';
+import { ReceiptScanCard } from './receipt-scan-card';
 import './documents.css';
 
 /* ═══ Routes ══════════════════════════════════════════════════════════ */
@@ -602,6 +604,26 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
   };
 
   /** A scanned barcode: +1 on the item's line, else the first empty line, else a new one (EDT-1). */
+  /** A scanned delivery note: header fields and matched lines fill in; unmatched rows go to the notes. */
+  const onReceiptScan = useCallback((o: ScanOutcome) => {
+    setHead((h) => ({
+      ...h,
+      partner: o.partner?.id ?? h.partner,
+      external_ref: o.externalRef ?? h.external_ref,
+      date: o.date ?? h.date,
+      notes: o.unmatched.length ? [h.notes, unmatchedText(o.unmatched)].filter(Boolean).join('\n') : h.notes,
+    }));
+    setLines((ls) => {
+      const kept = ls.filter((l) => l.item_id);
+      const next = kept.map((l) => {
+        const hit = o.rows.find((r) => r.item.id === l.item_id);
+        return hit && l.uom_code === hit.item.display_uom_code ? { ...l, qty: incQty(l.qty || '0', hit.qty) } : l;
+      });
+      for (const r of o.rows) if (!kept.some((l) => l.item_id === r.item.id)) next.push(newLine({ item_id: r.item.id, qty: r.qty, uom_code: r.item.display_uom_code, note: r.note }));
+      return next.length ? next : [newLine({ sign: 1 })];
+    });
+  }, []);
+
   const onScan = useCallback(
     async (code: string): Promise<string | null> => {
       let it: Item | null;
@@ -1010,6 +1032,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
                 </span>
               )}
             </div>
+            {editable && kind === 'receipt' && <ReceiptScanCard items={allItems} suppliers={suppliers} onResult={onReceiptScan} />}
             {editable && <ScanButton onClick={() => setScanOpen(true)} />}
             {errors.trucks && (
               <p role="alert" className="mb-3 flex items-center gap-2 rounded-s bg-danger-tint px-3 py-2 text-[14px] text-danger">
