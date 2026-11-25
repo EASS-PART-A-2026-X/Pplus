@@ -134,6 +134,8 @@ export interface NewShipmentPopoverProps {
   at: { x: number; y: number };
   /** The stage's size, to keep the card inside it. */
   stage: { width: number; height: number };
+  /** Pixels of each side of the stage under floating panels; the card keeps clear of them when it fits. */
+  avoid?: { left: number; right: number; top: number; bottom: number };
   vehicles: Vehicle[];
   /** Vehicles already on an open shipment, so the default is a free truck. */
   busyVehicles: ReadonlySet<string>;
@@ -146,7 +148,16 @@ export interface NewShipmentPopoverProps {
 
 const W = 300;
 
-export function NewShipmentPopover({ dockLabel, at, stage, vehicles, busyVehicles, busy, error, onConfirm, onClose }: NewShipmentPopoverProps) {
+/** Clamps `want` into [lo, hi], or into [loAll, hiAll] when the narrower range has no room. */
+function clampInto(want: number, lo: number, hi: number, loAll: number, hiAll: number) {
+  if (hi >= lo) return Math.max(lo, Math.min(want, hi));
+  return Math.max(loAll, Math.min(want, hiAll));
+}
+
+const NO_AVOID = { left: 0, right: 0, top: 0, bottom: 0 };
+const H = 300;
+
+export function NewShipmentPopover({ dockLabel, at, stage, avoid = NO_AVOID, vehicles, busyVehicles, busy, error, onConfirm, onClose }: NewShipmentPopoverProps) {
   const customers = useCustomers().data;
   const active = useMemo(() => vehicles.filter((v) => v.active), [vehicles]);
   const [customerId, setCustomerId] = useState('');
@@ -170,8 +181,10 @@ export function NewShipmentPopover({ dockLabel, at, stage, vehicles, busyVehicle
     return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose]);
 
-  const left = Math.max(8, Math.min(at.x - W / 2, stage.width - W - 8));
-  const top = Math.max(8, Math.min(at.y + 14, stage.height - 300));
+  // The stage sits in its own stacking layer, so the floating panels always draw over this card:
+  // it keeps to the part of the stage they leave uncovered whenever it fits there.
+  const left = clampInto(at.x - W / 2, avoid.left + 8, stage.width - avoid.right - W - 8, 8, stage.width - W - 8);
+  const top = clampInto(at.y + 14, avoid.top + 8, stage.height - avoid.bottom - H, 8, stage.height - H);
 
   const submit = () => {
     if (!customerId) {

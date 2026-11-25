@@ -1349,6 +1349,11 @@ export class WarehouseScene {
     if (wasHome) this.home(true);
   }
 
+  /** The pixels of each side of the stage the floating chrome covers (cards placed on the stage keep clear of them). */
+  get covered(): { left: number; right: number; top: number; bottom: number } {
+    return { ...this.insets };
+  }
+
   /** Width over height of the part of the stage the floating chrome leaves uncovered (what a framing has to fit). */
   get uncoveredAspect(): number {
     return this.frame().aspect;

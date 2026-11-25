@@ -1,4 +1,4 @@
-import { configure, screen, within } from '@testing-library/react';
+import { cleanup, configure, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeApiClient, setFixtures } from '@/test/fakeApi';
@@ -105,6 +105,18 @@ describe('NewShipmentPopover', () => {
     await userEvent.selectOptions(within(form).getByLabelText('משאית'), 'v1');
     await userEvent.click(within(form).getByRole('button', { name: 'פתח משלוח' }));
     expect(onConfirm).toHaveBeenCalledWith({ customerId: 'c2', vehicleId: 'v1' });
+  });
+
+  it('keeps clear of the floating panels when it fits beside them, and stays on the stage when it does not', () => {
+    // A tap under a 380px side panel on the left: the card moves into the uncovered part.
+    mount({ at: { x: 100, y: 500 }, avoid: { left: 392, right: 0, top: 60, bottom: 0 } });
+    const card = screen.getByRole('dialog');
+    expect(card.style.left).toBe('400px');
+    expect(card.style.top).toBe('300px');
+    cleanup();
+    // No room beside the panel: it stays inside the stage, as before.
+    mount({ at: { x: 100, y: 100 }, avoid: { left: 600, right: 0, top: 0, bottom: 0 } });
+    expect(screen.getByRole('dialog').style.left).toBe('8px');
   });
 
   it('Esc closes it', async () => {

@@ -16,6 +16,8 @@ import { PalletDetails } from './pallet-details';
 import { ShelfSearch, useProductShelf } from './product-shelf';
 import { splitLines, summarize, useLineUnits } from './truck-summary';
 import { DragGhost, useDragToTruck } from './use-drag-to-truck';
+// The panel's frosted surface (`.glass`): without it the panel is see-through over the 3D world.
+import './shipping.css';
 
 export interface LoadingPanelProps {
   draft: ShipmentDraftApi;

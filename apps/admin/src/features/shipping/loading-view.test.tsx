@@ -132,6 +132,7 @@ const makeScene = (): WarehouseScene =>
     setInsets: vi.fn(),
     setHomeYard: vi.fn(),
     uncoveredAspect: 1,
+    covered: { left: 0, right: 0, top: 0, bottom: 0 },
     current: { layout },
   }) as never;
 

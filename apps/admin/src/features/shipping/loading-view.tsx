@@ -341,6 +341,7 @@ export function LoadingView(props: LoadingViewProps) {
           dockLabel={dock.label}
           at={newAt.at}
           stage={stageSize}
+          avoid={scene.covered}
           vehicles={yard.vehicles}
           busyVehicles={busyVehicles}
           busy={create.isPending}

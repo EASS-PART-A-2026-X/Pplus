@@ -508,7 +508,7 @@ export function WarehousePage() {
       obs.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [full, phoneFull, sheetGeo, panelOpen, toolsOpen, hasLayout]);
+  }, [full, phoneFull, sheetGeo, panelOpen, toolsOpen, hasLayout, inTruck]);
   // The camera centres the floor in the part of the window the widgets leave uncovered.
   useEffect(() => {
     // From above, the back wall must clear the search and switches; in 3D only the floating toolbar
@@ -1476,7 +1476,8 @@ export function WarehousePage() {
         style={stageVars}
       >
         {full && phoneFull && phoneTop}
-        {full && !phoneFull && (
+        {/* In a truck the loading view owns the stage: the map's own floating chrome steps aside, as the phone sheet does. */}
+        {full && !phoneFull && !inTruck && (
           <div ref={topRef} className={cx('wh-widget-top', toolsOpen && 'is-open')}>
             <div className="wh-float flex max-w-full min-w-0 flex-wrap items-center gap-2 p-1.5">
               <div className="min-w-0 px-2">
@@ -1613,24 +1614,26 @@ export function WarehousePage() {
             {asideContent}
           </MapSheet>
         ) : full ? (
-          <aside
-            ref={panelRef}
-            aria-label="פרטים"
-            className={cx('wh-widget-panel wh-float', !panelOpen && 'is-collapsed')}
-          >
-            <div className="flex shrink-0 items-center justify-between gap-2 py-1.5 ps-3 pe-1.5">
-              <span className="text-[13px] font-semibold text-ink-2">פרטים</span>
-              <IconButton
-                size="s"
-                label={panelOpen ? 'מזער את לוח הפרטים' : 'פתח את לוח הפרטים'}
-                aria-expanded={panelOpen}
-                onClick={() => setPanelOpen((o) => !o)}
-              >
-                {panelOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
-              </IconButton>
-            </div>
-            {panelOpen && <div className="wh-widget-body">{asideContent}</div>}
-          </aside>
+          !inTruck && (
+            <aside
+              ref={panelRef}
+              aria-label="פרטים"
+              className={cx('wh-widget-panel wh-float', !panelOpen && 'is-collapsed')}
+            >
+              <div className="flex shrink-0 items-center justify-between gap-2 py-1.5 ps-3 pe-1.5">
+                <span className="text-[13px] font-semibold text-ink-2">פרטים</span>
+                <IconButton
+                  size="s"
+                  label={panelOpen ? 'מזער את לוח הפרטים' : 'פתח את לוח הפרטים'}
+                  aria-expanded={panelOpen}
+                  onClick={() => setPanelOpen((o) => !o)}
+                >
+                  {panelOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
+                </IconButton>
+              </div>
+              {panelOpen && <div className="wh-widget-body">{asideContent}</div>}
+            </aside>
+          )
         ) : (
           <aside aria-label="פרטים" className="min-w-0 lg:min-h-0 lg:overflow-y-auto">
             {asideContent}
