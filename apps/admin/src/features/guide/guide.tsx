@@ -160,13 +160,15 @@ function Invitation() {
 
 function ResumePill() {
   const { state, act, step } = useGuide();
+  // On a phone a truck being loaded (`?load=`) needs the bottom of the screen for its sheet: the pill waits.
+  const loading = new URLSearchParams(useLocation().search).has('load');
   const at = state.stepId ? ORDER.indexOf(state.stepId) + 1 : 1;
   const started = state.seen.length > 0;
   return (
     <div
       role="region"
       aria-label="מדריך למשתמש בהשהיה"
-      className={cx(dock, 'anim-pop flex items-center gap-1 rounded-full border border-line bg-paper p-1 shadow-float')}
+      className={cx(dock, 'anim-pop flex items-center gap-1 rounded-full border border-line bg-paper p-1 shadow-float', loading && 'max-md:hidden')}
     >
       <button
         type="button"

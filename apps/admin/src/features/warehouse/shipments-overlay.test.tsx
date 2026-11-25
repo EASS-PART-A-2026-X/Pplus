@@ -112,11 +112,16 @@ describe('NewShipmentPopover', () => {
     mount({ at: { x: 100, y: 500 }, avoid: { left: 392, right: 0, top: 60, bottom: 0 } });
     const card = screen.getByRole('dialog');
     expect(card.style.left).toBe('400px');
-    expect(card.style.top).toBe('300px');
+    expect(card.style.top).toBe('186px'); // no room below the tap: above it
     cleanup();
     // No room beside the panel: it stays inside the stage, as before.
     mount({ at: { x: 100, y: 100 }, avoid: { left: 600, right: 0, top: 0, bottom: 0 } });
     expect(screen.getByRole('dialog').style.left).toBe('8px');
+  });
+
+  it('opens above the tap when there is no room below it (a phone: ramps sit over the sheet)', () => {
+    mount({ at: { x: 200, y: 540 }, stage: { width: 375, height: 760 }, avoid: { left: 0, right: 0, top: 120, bottom: 90 } });
+    expect(screen.getByRole('dialog').style.top).toBe('226px');
   });
 
   it('Esc closes it', async () => {

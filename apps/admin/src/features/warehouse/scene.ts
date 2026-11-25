@@ -1359,6 +1359,11 @@ export class WarehouseScene {
     return this.frame().aspect;
   }
 
+  /** The share of the camera's vertical field of view the uncovered part gets (below 1 when a sheet or bar covers the top or bottom). */
+  get uncoveredHeightShare(): number {
+    return this.frame().frac;
+  }
+
   /** The uncovered part of the stage: its aspect, and the share of the camera's height it gets. */
   private frame() {
     const { clientWidth: w, clientHeight: h } = this.host;

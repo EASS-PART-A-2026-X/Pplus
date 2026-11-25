@@ -184,7 +184,11 @@ export function NewShipmentPopover({ dockLabel, at, stage, avoid = NO_AVOID, veh
   // The stage sits in its own stacking layer, so the floating panels always draw over this card:
   // it keeps to the part of the stage they leave uncovered whenever it fits there.
   const left = clampInto(at.x - W / 2, avoid.left + 8, stage.width - avoid.right - W - 8, 8, stage.width - W - 8);
-  const top = clampInto(at.y + 14, avoid.top + 8, stage.height - avoid.bottom - H, 8, stage.height - H);
+  // Below the tap when it fits above the bottom chrome; otherwise above it, so the ramp stays in sight
+  // (on a phone the ramps sit at the bottom, right over the sheet).
+  const below = at.y + 14;
+  const want = below + H <= stage.height - avoid.bottom ? below : at.y - 14 - H;
+  const top = clampInto(want, avoid.top + 8, stage.height - avoid.bottom - H, 8, stage.height - H);
 
   const submit = () => {
     if (!customerId) {

@@ -1355,7 +1355,8 @@ export function WarehousePage() {
           </button>
         </div>
       )}
-      {layout && (
+      {/* In a truck the view and colour switches do nothing: the loading view owns the camera. */}
+      {layout && !inTruck && (
         <div className="wh-m-chips" aria-label="תצוגה וצביעה" role="group">
           <ChipRadios
             label="זווית מבט"

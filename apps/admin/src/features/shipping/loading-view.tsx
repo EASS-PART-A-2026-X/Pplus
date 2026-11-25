@@ -731,7 +731,7 @@ function ActiveLoading(p: ActiveProps) {
   if (preview) return <span className="sr-only" data-testid="truck-pallets" data-total={here.length} data-landed={here.filter((s) => !pending.current.has(s.id)).length} />;
   return (
     <div className="pointer-events-none absolute inset-0 z-20">
-      <div className={compact ? 'absolute start-3 top-[116px] flex max-w-[calc(100%-24px)]' : 'absolute start-3 top-3 flex max-w-[calc(100%-24px)]'}>
+      <div className={compact ? 'absolute start-3 top-16 flex max-w-[calc(100%-24px)]' : 'absolute start-3 top-3 flex max-w-[calc(100%-24px)]'}>
         <Breadcrumb site={site} dock={docked?.label ?? null} shipment={number ? `משלוח #${number}` : 'משלוח חדש'} onBack={leave} freeDocks={freeDocks} onMove={(d) => void move(d)} canMove={editable} />
       </div>
       <div
