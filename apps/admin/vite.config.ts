@@ -16,6 +16,8 @@ export default defineConfig({
     proxy: {
       '/api': { target: process.env.PPLUS_API_ORIGIN ?? 'http://localhost:8005', changeOrigin: true },
     },
+    // Diagnostic for the devtunnel stall: TUNNEL=1 turns HMR off so the browser doesn't hold a websocket on the tunnel.
+    hmr: process.env.TUNNEL ? false : undefined,
   },
   preview: { port: 3000 },
   // Routes and the three.js scene are lazy chunks; React and three get their own long-lived chunks so

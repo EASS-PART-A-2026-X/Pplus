@@ -22,3 +22,6 @@ Claude outputs/
 # agent worktrees
 .claude/worktrees/
 .claude/settings.local.json
+
+# local UX screenshots / demo prototypes (scratch, not part of the product)
+.ux-shots/
