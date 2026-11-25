@@ -164,6 +164,9 @@ export const useItems = (filters: ItemFilters) =>
 export const useAllItems = () =>
   useQuery({
     queryKey: [...qk.items, 'all'],
+    // Walks every page of the catalog; mutations invalidate it, so a window focus need not refetch it.
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
     queryFn: () =>
       all<Item>((cursor) => unwrap(api.GET('/api/v1/items', { params: { query: { cursor, limit: 200 } } }))),
   });

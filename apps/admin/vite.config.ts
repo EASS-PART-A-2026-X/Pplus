@@ -18,6 +18,20 @@ export default defineConfig({
     },
   },
   preview: { port: 3000 },
-  // ~206 KB gzipped in one chunk: inside the 250 KB app budget (00 §9). Split routes when it grows.
-  build: { target: 'es2022', chunkSizeWarningLimit: 800 },
+  // Routes and the three.js scene are lazy chunks; React and three get their own long-lived chunks so
+  // an app release does not invalidate them in the browser cache.
+  build: {
+    target: 'es2022',
+    chunkSizeWarningLimit: 800,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'react', test: /node_modules[\/](react|react-dom|react-router|scheduler)[\/]/, priority: 2 },
+            { name: 'three', test: /node_modules[\/]three[\/]/, priority: 2 },
+          ],
+        },
+      },
+    },
+  },
 });

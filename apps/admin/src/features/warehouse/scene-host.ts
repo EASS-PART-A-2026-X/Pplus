@@ -1,10 +1,16 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
-import { WarehouseScene, type SceneCallbacks, type SceneExt } from './scene';
+import type { SceneCallbacks, SceneExt, WarehouseScene } from './scene';
 
 /** How long the scene stays alive with no screen showing it before its GPU memory is freed. */
 export const IDLE_DISPOSE_MS = 60_000;
 
-type Make = (host: HTMLElement, cb: SceneCallbacks) => WarehouseScene;
+type Make = (host: HTMLElement, cb: SceneCallbacks) => WarehouseScene | Promise<WarehouseScene>;
+
+/** three.js (~700 kB) loads with the first map, not with the app shell that owns the host. */
+const loadScene: Make = async (host, cb) => {
+  const { WarehouseScene: Scene } = await import('./scene');
+  return new Scene(host, cb);
+};
 
 /**
  * Keeps one warehouse scene alive across screens. A screen acquires it into its own container and
@@ -18,7 +24,11 @@ export class SceneHost {
   private idle: ReturnType<typeof setTimeout> | null = null;
   private park: HTMLElement | null = null;
 
-  constructor(private make: Make = (host, cb) => new WarehouseScene(host, cb)) {}
+  private building: Promise<WarehouseScene> | null = null;
+  /** Containers that asked for the scene and have not released it yet. */
+  private wanted = new Set<HTMLElement>();
+
+  constructor(private make: Make = loadScene) {}
 
   /** The hidden element the shell mounts; the canvas waits there between screens. */
   get parking(): HTMLElement {
@@ -37,17 +47,44 @@ export class SceneHost {
 
   acquire(container: HTMLElement, cb: SceneCallbacks): Promise<WarehouseScene> {
     this.clearIdle();
+    this.wanted.add(container);
+    if (this.scene) return Promise.resolve(this.mount(this.scene, container, cb));
+    let made: WarehouseScene | Promise<WarehouseScene>;
     try {
-      this.scene ??= this.make(this.parking, cb);
+      made = this.building ?? this.make(this.parking, cb);
     } catch (e) {
+      this.wanted.delete(container);
       return Promise.reject(e);
     }
-    const scene = this.scene;
+    if (!(made instanceof Promise)) {
+      this.scene = made;
+      return Promise.resolve(this.mount(made, container, cb));
+    }
+    this.building ??= made.then(
+      (s) => {
+        this.building = null;
+        this.scene ??= s;
+        return this.scene;
+      },
+      (e) => {
+        this.building = null;
+        throw e;
+      },
+    );
+    return this.building.then((s) => this.mount(s, container, cb));
+  }
+
+  private mount(scene: WarehouseScene, container: HTMLElement, cb: SceneCallbacks): WarehouseScene {
+    // The screen left while the scene was loading: keep the scene parked, let the idle timer free it.
+    if (!this.wanted.has(container)) {
+      if (!this.current) this.armIdle();
+      return scene;
+    }
     scene.setCallbacks(cb);
     scene.attach(container);
     this.current = container;
     if (!this.exts.has(container)) this.exts.set(container, new Set());
-    return Promise.resolve(scene);
+    return scene;
   }
 
   /** Attaches an extension owned by `container`; `release(container)` removes it. */
@@ -66,6 +103,7 @@ export class SceneHost {
   }
 
   release(container: HTMLElement): void {
+    this.wanted.delete(container);
     const mine = this.exts.get(container);
     if (mine) for (const remove of [...mine]) remove();
     this.exts.delete(container);
@@ -78,6 +116,10 @@ export class SceneHost {
     scene.resetForNextScreen();
     scene.detach();
     this.current = null;
+    this.armIdle();
+  }
+
+  private armIdle() {
     this.clearIdle();
     this.idle = setTimeout(() => this.dispose(), IDLE_DISPOSE_MS);
   }
