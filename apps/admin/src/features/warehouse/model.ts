@@ -323,11 +323,23 @@ export function fillOf(layout: Layout, stock: StockMap, racks: Rack[]): Fill {
   return { slots, assigned, occupied, ratio: slots ? occupied / slots : 0 };
 }
 
-/** Item search by name or SKU fragment. */
+/** Lower-case, one kind of quote (ASCII, gershayim and curly quotes are typed interchangeably in Hebrew), single spaces. */
+const searchText = (s: string) =>
+  s
+    .toLowerCase()
+    .replace(/[״“”]/g, '"')
+    .replace(/[׳‘’]/g, "'")
+    .replace(/\s+/g, ' ')
+    .trim();
+
+/** Item search by name or SKU: every word of the query must appear somewhere in the name or SKU, in any order. */
 export function matchItems(items: Item[], query: string): Item[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return [];
-  return items.filter((i) => i.name.toLowerCase().includes(q) || i.sku.toLowerCase().includes(q));
+  const words = searchText(query).split(' ').filter(Boolean);
+  if (!words.length) return [];
+  return items.filter((i) => {
+    const hay = `${searchText(i.name)} ${searchText(i.sku)}`;
+    return words.every((w) => hay.includes(w));
+  });
 }
 
 /* ── Edits (each returns a new layout or the reason it was refused) ────── */

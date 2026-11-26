@@ -204,6 +204,20 @@ describe('item search', () => {
     expect(matchItems(items, 'bag-1').map((i) => i.id)).toEqual(['b']);
     expect(matchItems(items, '   ')).toEqual([]);
   });
+
+  it('needs every word, in any order and with any spacing', () => {
+    const items = [item({ id: 'a', name: 'שקית אשפה 50×60 ס״מ', sku: 'BAG-50x60-20-LD' }), item({ id: 'b', name: 'שקית אשפה 75×90 ס״מ', sku: 'BAG-75x90-28-LD' })];
+    expect(matchItems(items, 'BAG 50').map((i) => i.id)).toEqual(['a']);
+    expect(matchItems(items, '50  שקית').map((i) => i.id)).toEqual(['a']);
+    expect(matchItems(items, 'שקית אשפה 99')).toEqual([]);
+  });
+
+  it('treats ASCII, gershayim and curly quotes as the same character', () => {
+    const items = [item({ id: 'a', name: 'גליל ניילון 200×100 ס"מ' }), item({ id: 'b', name: 'שקית 50×60 ס״מ' })];
+    expect(matchItems(items, 'ס״מ').map((i) => i.id)).toEqual(['a', 'b']);
+    expect(matchItems(items, 'ס"מ').map((i) => i.id)).toEqual(['a', 'b']);
+    expect(matchItems(items, 'ס”מ').map((i) => i.id)).toEqual(['a', 'b']);
+  });
 });
 
 describe('edits', () => {

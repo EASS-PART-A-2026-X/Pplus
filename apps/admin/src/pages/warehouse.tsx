@@ -146,7 +146,7 @@ import { useBuildBar } from '@/features/warehouse/build/build-bar';
 import { useFurniture } from '@/features/warehouse/build/furniture';
 import { resetTool } from '@/features/warehouse/build/tool';
 import { cx } from '@/lib/cx';
-import { fmtNum, fmtQty } from '@/lib/format';
+import { fmtCells, fmtNum, fmtQty } from '@/lib/format';
 
 
 
@@ -307,7 +307,9 @@ export function WarehousePage() {
   );
   // Which warehouse the trucks load at: the plan on screen (server mode), else the tenant's default.
   const loadLocation = server ? activeId : (locations?.find((l) => l.is_default)?.id ?? '');
-  const canLoad = planReady && !!layout && !!loadLocation && !showAll && !editing;
+  // Without server-side plans every warehouse here shares the tenant's one default location, so its trucks belong to the first one only.
+  const ownsLocation = server || activeId === siteList[0]?.id;
+  const canLoad = planReady && !!layout && !!loadLocation && ownsLocation && !showAll && !editing;
   const inTruck = canLoad && !!loadId && !!loadTruck;
   const plc = useMemo(() => (layout ? placements(layout, items) : []), [layout, items]);
   const lowIds = useMemo(() => new Set(items.filter((i) => i.low).map((i) => i.id)), [items]);
@@ -583,6 +585,8 @@ export function WarehousePage() {
     if (id) next.set('item', id);
     else next.delete('item');
     if (!id) flownTo.current = null;
+    // Searching for another product leaves no panel open about a different one.
+    if (id && selection?.kind === 'slot' && layout?.assign[slotKey(selection.ref)] !== id) setSelection(null);
     // On a phone the found cells are a list in the bottom sheet (WH-6).
     if (id && phone) {
       setPanelOpen(true);
@@ -1171,7 +1175,7 @@ export function WarehousePage() {
   );
   const undoRedo = (
     <>
-      <Button variant="quiet" icon={<Undo2 className="size-4" />} onClick={undoOne} disabled={!undo.length}>
+      <Button variant="quiet" icon={<Undo2 className="size-4" />} onClick={undoOne} disabled={!undo.length} title="בטל פעולה (Ctrl+Z)" aria-keyshortcuts="Control+Z">
         בטל פעולה
       </Button>
       <IconButton label="בצע שוב (Ctrl+Shift+Z)" onClick={redoOne} disabled={!redo.length}>
@@ -1655,6 +1659,8 @@ export function WarehousePage() {
   );
 }
 
+/** A cell with no quantity: the product is sold out only if the whole warehouse is; otherwise its stock sits in its other cells. */
+const emptyCellText = (onHand: number) => (onHand > 0 ? 'ריק · המלאי בתאים אחרים' : 'אזל מהמלאי');
 const VIEW_KEY = 'pplus.warehouse.view.v1';
 const ONBOARD_KEY = 'pplus.warehouse.onboarding.v1';
 function loadView(): ViewMode {
@@ -1758,7 +1764,7 @@ function MapSearch({
           </button>
         ) : (
           <span className="tnum shrink-0 text-[13px] font-medium text-ink-2">
-            {summary ?? (slotCount.get(highlighted.id) ? `${slotCount.get(highlighted.id)} תאים` : 'לא משובץ במפה')}
+            {summary ?? (slotCount.get(highlighted.id) ? fmtCells(slotCount.get(highlighted.id)!) : 'לא משובץ במפה')}
           </span>
         )}
         <IconButton label="נקה סימון" size="s" onClick={() => onPick(null)}>
@@ -1829,7 +1835,7 @@ function MapSearch({
                 <span className="ltr block text-start text-[12.5px] text-ink-2">{it.sku}</span>
               </span>
               <span className="tnum shrink-0 text-[13px] text-ink-2">
-                {slotCount.get(it.id) ? `${slotCount.get(it.id)} תאים` : 'לא משובץ'}
+                {slotCount.get(it.id) ? fmtCells(slotCount.get(it.id)!) : 'לא משובץ'}
               </span>
             </li>
           ))}
@@ -1950,7 +1956,7 @@ function HoverCard({
             <div className="truncate text-[13px] text-ink">
               <BidiText text={item.name} />
             </div>
-            <div className="tnum text-[13px] text-ink-2">{st ? `≈ ${fmtQty(st.qty, item.unit, true)}` : 'אזל מהמלאי'}</div>
+            <div className="tnum text-[13px] text-ink-2">{st ? `≈ ${fmtQty(st.qty, item.unit, true)}` : emptyCellText(item.onHand)}</div>
           </>
         ) : (
           <div className="text-[13px] text-ink-2">תא פנוי</div>
@@ -2205,7 +2211,7 @@ function SlotPanel({
             <dl className="mt-3 grid grid-cols-3 gap-3">
               <div>
                 <dt className="text-[13px] text-ink-2">בתא הזה</dt>
-                <dd className="tnum text-[15px] font-semibold">{st ? `≈ ${fmtQty(st.qty, item.unit, true)}` : 'אזל'}</dd>
+                <dd className="tnum text-[15px] font-semibold">{st ? `≈ ${fmtQty(st.qty, item.unit, true)}` : emptyCellText(item.onHand)}</dd>
               </div>
               <div>
                 <dt className="text-[13px] text-ink-2">במלאי</dt>
@@ -2461,7 +2467,7 @@ function RackPanel({
                     <span className="min-w-0 flex-1 truncate text-[14px]">
                       <BidiText text={item!.name} />
                     </span>
-                    <span className="tnum shrink-0 text-[13px] text-ink-2">{n} תאים</span>
+                    <span className="tnum shrink-0 text-[13px] text-ink-2">{fmtCells(n)}</span>
                   </button>
                 </li>
               ))}

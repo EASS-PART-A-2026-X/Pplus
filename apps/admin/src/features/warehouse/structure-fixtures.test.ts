@@ -58,6 +58,12 @@ describe('floor size', () => {
     expect(resizeFloor(layout(), 10, 10)).toMatchObject({ ok: true });
   });
 
+  it('refuses to shrink past a piece of furniture', () => {
+    const l = layout({ racks: [], fixtures: [{ id: 'f1', kind: 'office', x: 17, z: 5, rot: 0 }] });
+    expect(resizeFloor(l, 10, 10)).toMatchObject({ ok: false });
+    expect(resizeFloor(l, 20, 10)).toMatchObject({ ok: true });
+  });
+
   it('refuses to shrink past a rack, and names it', () => {
     const r = resizeFloor(layout({ racks: [rack({ x: 15 })] }), 10, 10);
     expect(r).toEqual({ ok: false, reason: 'המדף A-01 יישאר מחוץ לקירות. הזיזו אותו קודם' });

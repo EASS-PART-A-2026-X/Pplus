@@ -25,6 +25,8 @@ export type DockTruck = TruckSpec & {
   mine: boolean;
   /** Tag text above the truck, e.g. `D2 · 7/10 משטחים`. */
   badge: string;
+  /** More pallets than floor spots: the tag turns to the warning colour, like the red chip in the shipments list. */
+  over?: boolean;
 };
 
 export interface Point {
@@ -83,6 +85,8 @@ const STAGING_Z = 18;
 const STAGING_STEP = 4.2;
 const BAY_WIDTH = 2.8;
 const BAY_LENGTH = 8;
+/** Metres the truck's tag sits out from the truck's middle, away from the wall, so it clears the ramp names painted there. */
+const TAG_OFFSET_Z = 3;
 /** The stretch of aisle inside the door the loading camera keeps in frame. */
 const AISLE = 8;
 const FLY_MS = 1200;
@@ -96,10 +100,10 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const LOCK =
   '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
 
-function tagHtml(t: Pick<DockTruck, 'badge' | 'mine'>) {
+function tagHtml(t: Pick<DockTruck, 'badge' | 'mine' | 'over'>) {
   const base = 'display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font:500 12px var(--font-sans);white-space:nowrap;user-select:none;pointer-events:none;direction:rtl;';
   const look = t.mine
-    ? 'background:var(--color-bag);color:var(--color-on-accent);'
+    ? `background:var(${t.over ? '--color-signal' : '--color-bag'});color:var(--color-on-accent);`
     : 'background:var(--color-paper);color:var(--color-ink-2);border:1px solid var(--color-line-strong);';
   return `<span style="${base}${look}">${t.mine ? '' : LOCK}${esc(t.badge)}</span>`;
 }
@@ -214,7 +218,7 @@ export function createLoadingExt(scene: WarehouseScene, cb: LoadingCallbacks): L
   function followTrucks() {
     for (const e of entries.values()) {
       const m = e.model;
-      e.holder.position.set(m.root.position.x, m.top + 0.5, m.root.position.z - (BX0 + m.bx1) / 2);
+      e.holder.position.set(m.root.position.x, m.top + 1.4, m.root.position.z - (BX0 + m.bx1) / 2 + TAG_OFFSET_Z);
     }
   }
 
@@ -277,7 +281,7 @@ export function createLoadingExt(scene: WarehouseScene, cb: LoadingCallbacks): L
       const plus = scene.makeLabel(
         'wh-dock-add',
         `<span style="display:grid;place-items:center;width:30px;height:30px;border-radius:999px;border:2px dashed currentColor;color:${theme === 'dark' ? '#e9a94a' : '#94600a'};font:600 20px/1 var(--font-sans);pointer-events:none;user-select:none">+</span>`,
-        new THREE.Vector3(d.x, 0.1, l.depth + 3.5),
+        new THREE.Vector3(d.x, 0.1, z0 + BAY_LENGTH * 0.62), // mid-bay, clear of the ramp's name at the wall
       );
       g.add(line, plane, plus);
       group.add(g);

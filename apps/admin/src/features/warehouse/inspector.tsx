@@ -13,7 +13,7 @@ import { Link } from 'react-router';
 import { BidiText } from '@/components/bidi';
 import { Button } from '@/components/ui';
 import { cx } from '@/lib/cx';
-import { fmtNum, fmtQty } from '@/lib/format';
+import { fmtCells, fmtNum, fmtQty } from '@/lib/format';
 import { fillOf, type Layout, type Placement, type StockMap } from './model';
 
 /*
@@ -340,7 +340,7 @@ function Rows({ rows, onPick }: { rows: Placement[]; onPick?: (id: string) => vo
             </span>
             <span className="tnum shrink-0 text-[12.5px] text-ink-2">
               {fmtQty(item.onHand, item.unit, true)}
-              {slots.length > 0 && ` · ${slots.length} תאים`}
+              {slots.length > 0 && ` · ${fmtCells(slots.length)}`}
             </span>
           </>
         );

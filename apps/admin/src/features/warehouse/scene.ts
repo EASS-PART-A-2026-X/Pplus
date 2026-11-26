@@ -224,6 +224,9 @@ interface SlotMesh extends THREE.Mesh {
   userData: { ref: SlotRef; rackId: string; baseY: number };
 }
 
+/** Extra room, relative to aspect, a portrait screen gets so the whole floor width fits. */
+const PORTRAIT_FIT = 0.68;
+
 export class WarehouseScene {
   private renderer: THREE.WebGLRenderer;
   private labels: CSS2DRenderer;
@@ -628,7 +631,9 @@ export class WarehouseScene {
     // A portrait screen (a phone) is framed by the floor's width, and the near edge of a 3D floor is
     // wider on screen than its middle: a little margin, and less sideways skew, keep both walls in.
     const portrait = aspect < 1;
-    const fit = combined ? 1.08 : this.view === 'top' || portrait ? 1.08 : 0.94;
+    // The vertical field of view is what the camera distance is derived from, so on a portrait screen the
+    // width has to be divided by the (narrow) aspect again to keep both walls inside the frame.
+    const fit = (combined ? 1.08 : this.view === 'top' || portrait ? 1.08 : 0.94) * (portrait ? PORTRAIT_FIT / Math.max(0.35, aspect) : 1);
     const span = (Math.max(w / aspect, d) * fit) / frac;
     const skew = (combined ? Math.min(w, 40) : w) * 0.24 * Math.min(1, aspect);
     // In edit mode the build bar covers the bottom of the stage: frame a little wider and look a
@@ -640,6 +645,8 @@ export class WarehouseScene {
       this.view === 'top'
         ? new THREE.Vector3(w / 2, span * k * 1.3 + 4, d / 2 + lift + 0.01)
         : new THREE.Vector3(w / 2 - skew, span * k * 1.05, d / 2 + lift + span * k * 1.22);
+    // A narrow screen needs more distance than the usual zoom-out limit allows: widen the limit rather than crop the floor.
+    this.controls.maxDistance = Math.max(this.controls.maxDistance, pos.distanceTo(target) * 1.1);
     this.flyTo(pos, target, animate);
     this.atHome = true;
   }

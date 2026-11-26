@@ -591,7 +591,12 @@ function BuildBar({ tool, tab, setTab, layout }: { tool: BuildTool; tab: Tab | n
                   aria-label={t.name}
                   aria-keyshortcuts={t.key}
                   title={`${t.name} (${t.key})`}
-                  onClick={() => setTool(t.tool())}
+                  onClick={() => {
+                    const next = t.tool();
+                    // A catalog tray and a painting tool are never open together.
+                    if (next.kind === 'brush' || next.kind === 'eraser') setTab(null);
+                    setTool(next);
+                  }}
                 >
                   <Icon className="size-[18px]" strokeWidth={1.85} aria-hidden />
                 </button>
@@ -613,7 +618,12 @@ function BuildBar({ tool, tab, setTab, layout }: { tool: BuildTool; tab: Tab | n
                     ? ''
                     : undefined
                 }
-                onClick={() => setTab(tab === t.id ? null : t.id)}
+                onClick={() => {
+                  const next = tab === t.id ? null : t.id;
+                  setTab(next);
+                  // Opening a catalog drops a painting tool, so one tool is armed at a time.
+                  if (next && (tool.kind === 'brush' || tool.kind === 'eraser' || tool.kind === 'zone')) setTool(SELECT);
+                }}
               >
                 <t.icon className="size-[18px]" strokeWidth={1.85} aria-hidden />
                 <span className="bb-tab-label">{t.name}</span>

@@ -86,4 +86,9 @@ it('checks Israeli plates', () => {
   expect(plateOk('12-345-67')).toBe(true);
   expect(plateOk('123-45-678')).toBe(true);
   expect(plateOk('1234567')).toBe(false);
+  // Only the two real formats: 7 digits as 2-3-2, 8 digits as 3-2-3.
+  expect(plateOk('12-34-56')).toBe(false);
+  expect(plateOk('123-456-789')).toBe(false);
+  expect(plateOk('12-345-678')).toBe(false);
+  expect(plateOk(' 12-345-67 ')).toBe(true);
 });

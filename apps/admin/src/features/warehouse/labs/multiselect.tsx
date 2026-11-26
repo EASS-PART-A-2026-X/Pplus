@@ -19,7 +19,7 @@ import * as THREE from 'three';
 import { BidiText } from '@/components/bidi';
 import { Button, IconButton } from '@/components/ui';
 import { cx } from '@/lib/cx';
-import { fmtNum, fmtQty } from '@/lib/format';
+import { fmtCells, fmtNum, fmtQty } from '@/lib/format';
 import {
   BAY_W,
   LEVEL_H,
@@ -669,7 +669,7 @@ function GroupPanel({
                 <BidiText text={item.name} />
               </span>
               <span className="tnum shrink-0 text-[13px] text-ink-2">
-                {qty ? `≈ ${fmtQty(qty, item.unit, true)}` : 'אין במלאי'} · {slots} תאים
+                {qty ? `≈ ${fmtQty(qty, item.unit, true)}` : 'אין במלאי'} · {fmtCells(slots)}
               </span>
             </li>
           ))}

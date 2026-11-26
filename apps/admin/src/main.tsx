@@ -110,7 +110,7 @@ function Toasts() {
   return (
     <Toaster
       dir="rtl"
-      position="bottom-right"
+      position="top-center"
       theme={theme}
       toastOptions={{
         classNames: {

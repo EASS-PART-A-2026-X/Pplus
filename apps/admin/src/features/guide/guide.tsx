@@ -106,8 +106,10 @@ export function GuideProvider({ children }: { children: ReactNode }) {
 
 export function GuideLayer() {
   const { state } = useGuide();
+  const { pathname } = useLocation();
   if (state.hidden) return null;
-  if (state.status === 'new') return <Invitation />;
+  // The warehouse map is a full-bleed workspace with its own panels: the first-run card would sit on the inspector, so it waits as the pill.
+  if (state.status === 'new') return pathname.startsWith('/warehouse') ? <ResumePill /> : <Invitation />;
   if (state.status === 'running') return <GuideCard />;
   if (state.status === 'paused') return <ResumePill />;
   return null;

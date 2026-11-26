@@ -136,5 +136,6 @@ export function autoSplit(
   return out;
 }
 
-const PLATE = /^\d{2,3}-\d{2,3}-\d{2,3}$/;
+/** Israeli plates: 7 digits as 12-345-67, or 8 digits as 123-45-678 (the format the form's error message promises). */
+const PLATE = /^(?:\d{2}-\d{3}-\d{2}|\d{3}-\d{2}-\d{3})$/;
 export const plateOk = (p: string) => PLATE.test(p.trim());

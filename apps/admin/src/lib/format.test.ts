@@ -7,6 +7,7 @@ import {
   fmtDateTime,
   fmtDay,
   fmtDelta,
+  fmtCells,
   fmtMoney,
   fmtNum,
   fmtNum1,
@@ -248,5 +249,14 @@ describe('units and conversion', () => {
     expect(fmtQtyIn(100, units, 'carton')).toBe('0.4 קרטונים');
     expect(fmtQtyIn(100, units, 'unknown')).toBe('100 unknown');
     expect(fmtQtyIn(100, units, 'roll', true)).toBe('4 גל׳');
+  });
+});
+
+describe('fmtCells', () => {
+  it('says "תא אחד" for one and "N תאים" otherwise', () => {
+    expect(fmtCells(1)).toBe('תא אחד');
+    expect(fmtCells(0)).toBe('0 תאים');
+    expect(fmtCells(2)).toBe('2 תאים');
+    expect(fmtCells(1234)).toBe('1,234 תאים');
   });
 });

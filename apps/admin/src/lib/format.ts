@@ -36,6 +36,9 @@ export function unitName(code: string, qty = 2, short = false): string {
   return Math.abs(qty) === 1 ? f.one : f.many;
 }
 
+/** Warehouse cells: "תא אחד", "3 תאים" (Hebrew uses no numeral for one). */
+export const fmtCells = (n: number) => (n === 1 ? 'תא אחד' : `${fmtNum(n)} תאים`);
+
 /** "1,240 קרטונים" — quantities are always shown with their unit (00 §8). */
 export const fmtQty = (v: string | number, code: string, short = false) =>
   `${fmtNum(v)} ${unitName(code, num(v), short)}`;

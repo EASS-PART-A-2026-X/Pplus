@@ -91,7 +91,7 @@ function buildTrucks(a: BuildIn) {
     slots.set(tk, ps);
     const dock = a.layout.docks.find((d) => d.id === dockId);
     const spec = truckSpec(v, ps, documentId === a.activeId ? a.hidden : new Set(), (id) => a.item(id));
-    trucks.push({ ...spec, id: tk, dockId: dock ? dock.id : null, documentId, editable: a.status(documentId) === 'draft', mine: a.mine(documentId), badge: badgeText(dock?.label ?? null, ps.length, spotsOf(v)) });
+    trucks.push({ ...spec, id: tk, dockId: dock ? dock.id : null, documentId, editable: a.status(documentId) === 'draft', mine: a.mine(documentId), badge: badgeText(dock?.label ?? null, ps.length, spotsOf(v)), over: ps.length > spotsOf(v) });
   };
   for (const r of rows) add(r.document_id, r.vehicle_id, r.dock_id);
   if (a.activeId) for (const v of a.extra) add(a.activeId, v, null);
