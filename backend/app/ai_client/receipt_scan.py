@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any, Final, Protocol
 
@@ -23,14 +24,16 @@ from app.platform.errors import ServiceUnavailable, Unprocessable
 log = structlog.get_logger()
 
 _MAX_LINES: Final = 200
-_ISO_DATE: Final = re.compile(r"\d{4}-\d{2}-\d{2}")
+_ISO_DATE: Final = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})")
+_DAY_FIRST: Final = re.compile(r"(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})")
 
 PROMPT: Final = (
     "You read a supplier delivery note (goods receipt) photographed or scanned in a warehouse. "
     "The text may be Hebrew (right-to-left), English, or both, printed or handwritten. "
     "Extract only what is visibly written; never invent values. Use null for anything you "
     "cannot read. Return JSON with: supplier_name (the issuing company), external_ref (the "
-    "delivery note / document number), document_date (YYYY-MM-DD), and lines: one entry per "
+    "delivery note / document number), document_date (YYYY-MM-DD; dates on Israeli notes are "
+    "day first, so 20/11/2026 is 2026-11-20), and lines: one entry per "
     "goods row with sku (item code / catalogue number), name (description), qty (the received "
     "quantity as a plain number, dot as decimal separator) and uom (unit of measure as "
     "written, e.g. carton, pallet, kg, or its Hebrew equivalent). Skip totals, prices, "
@@ -91,8 +94,20 @@ class ScannedReceipt(BaseModel):
     @classmethod
     def _date(cls, v: object) -> str | None:
         text = _text(v)
-        # A malformed date is dropped rather than failing the whole scan.
-        return text if text and _ISO_DATE.fullmatch(text) else None
+        if text is None:
+            return None
+        # The model sometimes echoes the printed Israeli day-first form (20/11/2026, 20.11.26).
+        if m := _ISO_DATE.fullmatch(text):
+            y, mo, d = int(m[1]), int(m[2]), int(m[3])
+        elif m := _DAY_FIRST.fullmatch(text):
+            d, mo, y = int(m[1]), int(m[2]), int(m[3])
+            y += 2000 if y < 100 else 0  # noqa: PLR2004  # two-digit year
+        else:
+            return None
+        try:
+            return date(y, mo, d).isoformat()
+        except ValueError:  # 31/02 and the like: dropped rather than failing the whole scan
+            return None
 
 
 class ReceiptScanner(Protocol):

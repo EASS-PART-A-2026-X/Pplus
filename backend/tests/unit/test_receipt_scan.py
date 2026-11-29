@@ -109,9 +109,28 @@ def test_qty_and_date_normalisation() -> None:
             ],
         }
     )
-    assert out.document_date is None
+    assert out.document_date == "2026-03-12"  # Israeli notes are day first
     assert [ln.qty for ln in out.lines] == ["12", None, None, None, None, "2.5"]
     assert out.lines[5].sku is None
+
+
+@pytest.mark.parametrize(
+    ("raw", "iso"),
+    [
+        ("2026-11-20", "2026-11-20"),
+        ("2026-1-5", "2026-01-05"),
+        ("20/11/2026", "2026-11-20"),
+        ("20.11.26", "2026-11-20"),
+        ("5-1-2026", "2026-01-05"),
+        ("31/02/2026", None),
+        ("2026-13-01", None),
+        ("November 20", None),
+        ("", None),
+        (None, None),
+    ],
+)
+def test_document_date_forms(raw: str | None, iso: str | None) -> None:
+    assert ScannedReceipt.model_validate({"document_date": raw}).document_date == iso
 
 
 def _scanner(handler: httpx.MockTransport) -> OllamaReceiptScanner:
