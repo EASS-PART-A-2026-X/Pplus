@@ -106,7 +106,7 @@ describe('SettingsPage', () => {
 
   it('the ledger tab explains the balance check', async () => {
     mount('/settings/ledger');
-    expect(await screen.findByRole('heading', { name: 'בדיקת יתרות מול הלדג׳ר' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'בדיקת יתרות מול התנועות' })).toBeInTheDocument();
   });
 
   it('the guide tab shows progress and the chapters', async () => {

@@ -288,7 +288,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
   return (
     <div role="alert" className="flex flex-col items-start gap-3 rounded-m border border-danger/40 bg-danger-tint px-5 py-4">
       <p className="text-[14px] text-danger">
-        {offline ? 'אין חיבור לשרת. בדוק שה-API פועל (make dev) ונסה שוב.' : msg}
+        {offline ? 'אין חיבור לשרת. בדקו שהשרת פועל ונסו שוב.' : msg}
       </p>
       {onRetry && (
         <Button size="s" onClick={onRetry}>

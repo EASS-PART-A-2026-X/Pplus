@@ -867,7 +867,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
           ? [{ label: 'שכפל כטיוטה', icon: <Copy />, onSelect: () => navigate(`${meta.path}/new?copy=${cur!.id}`) }]
           : []),
         { label: 'הדפס', icon: <Printer />, shortcut: 'Ctrl P', onSelect: () => window.print() },
-        { label: 'התנועות בלדג׳ר', icon: <FileText />, onSelect: () => navigate(`/moves?document=${cur!.id}`) },
+        { label: 'תנועות המלאי של המסמך', icon: <FileText />, onSelect: () => navigate(`/moves?document=${cur!.id}`) },
       ];
 
   const partnerObj =
@@ -1316,7 +1316,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
                 className="inline-flex h-10 items-center gap-2 rounded-s px-3 text-[14px] text-ink-2 hover:bg-mist hover:text-ink"
               >
                 <FileText className="size-4" />
-                התנועות בלדג׳ר
+                תנועות המלאי של המסמך
               </Link>
               <Button className="ms-auto" icon={<Printer className="size-4" />} onClick={() => window.print()}>
                 הדפס

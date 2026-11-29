@@ -160,7 +160,7 @@ describe('DocumentPage (an existing document)', () => {
     await user.click(screen.getByRole('button', { name: 'פעולות נוספות' }));
     expect(await screen.findByRole('menuitem', { name: /שכפל כטיוטה/ })).toBeInTheDocument();
     expect(screen.getByRole('menuitem', { name: /הדפס/ })).toBeInTheDocument();
-    expect(screen.getByRole('menuitem', { name: /התנועות בלדג׳ר/ })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: /תנועות המלאי של המסמך/ })).toBeInTheDocument();
   });
 
   it('a missing document shows the not-found page for documents', async () => {
@@ -600,7 +600,7 @@ describe('scanning a delivery note on a new receipt', () => {
     const user = userEvent.setup();
     newReceipt();
     await user.upload(await screen.findByTestId('receipt-scan-input'), photo());
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('שירות הסריקה אינו זמין')));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('סריקת הקבלה לא זמינה')));
     expect(screen.getByRole('combobox', { name: /ספק/ })).toHaveValue('');
     vi.unstubAllGlobals();
   });

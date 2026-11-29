@@ -8,7 +8,7 @@ import { matchScan, scanReceiptImage, type ScanOutcome } from './receipt-scan';
 /** Why a scan failed, in words that say what to do (00 §8). */
 export function scanErrorText(e: unknown): string {
   if (e instanceof ApiError) {
-    if (e.status === 503) return 'שירות הסריקה אינו זמין. ודא ש-Ollama פועל והמודל הותקן, או מלא את הטופס ידנית.';
+    if (e.status === 503) return 'סריקת הקבלה לא זמינה כרגע. אפשר למלא את הטופס ידנית.';
     if (e.status === 400) return 'הקובץ אינו תמונה תקינה או שהוא גדול מדי. נסה צילום אחר.';
     if (e.status === 422) return 'לא הצלחתי לקרוא את התעודה. צלם שוב, ישר ובאור טוב.';
     return e.userMessage;

@@ -275,7 +275,7 @@ function useContextCommands(go: (to: string) => void, close: () => void, items: 
         icon: <Copy />,
         run: () => go(`${meta.path}/new?items=${ids.join(',')}`),
       });
-    if (d.status === 'posted') cmds.push({ id: 'ledger', label: 'התנועות בלדג׳ר', icon: <ScrollText />, run: () => go(`/moves?document=${d.id}`) });
+    if (d.status === 'posted') cmds.push({ id: 'ledger', label: 'תנועות המלאי של המסמך', icon: <ScrollText />, run: () => go(`/moves?document=${d.id}`) });
     if (d.display_number) {
       const n = d.display_number;
       cmds.push({

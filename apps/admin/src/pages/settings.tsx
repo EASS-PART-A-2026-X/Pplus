@@ -1188,8 +1188,8 @@ function LedgerTab() {
     onSuccess: (r) => {
       qc.invalidateQueries({ queryKey: ['ledger-checks'] });
       const n = (r as { drift_count: number }).drift_count;
-      if (n) toast.error(`נמצאו ${n} פערים בין היתרות ללדג׳ר`);
-      else toast.success('היתרות תואמות את הלדג׳ר במלואן');
+      if (n) toast.error(`נמצאו ${n} פערים בין היתרות לתנועות`);
+      else toast.success('היתרות תואמות את התנועות במלואן');
     },
     onError: (e) => toast.error(errText(e, 'הבדיקה נכשלה.')),
   });
@@ -1198,9 +1198,9 @@ function LedgerTab() {
     <div className="space-y-6">
       <div id="ledger" className="flex flex-wrap items-start justify-between gap-4 rounded-m border border-line p-5">
         <div className="max-w-[56ch]">
-          <h2 className="text-title-s font-semibold">בדיקת יתרות מול הלדג׳ר</h2>
+          <h2 className="text-title-s font-semibold">בדיקת יתרות מול התנועות</h2>
           <p className="mt-1 text-[13.5px] text-ink-2">
-            מחשב מחדש כל יתרה מכל התנועות שנרשמו ומשווה ליתרה השמורה. אם יש פער, הערך מהלדג׳ר הוא הנכון.
+            מחשב מחדש כל יתרה מכל התנועות שנרשמו ומשווה ליתרה השמורה. אם יש פער, הערך שחושב מהתנועות הוא הנכון.
           </p>
         </div>
         <Button variant="primary" icon={<ShieldCheck className="size-4" />} loading={run.isPending} onClick={() => run.mutate()}>
@@ -1232,7 +1232,7 @@ function LedgerTab() {
                     <tr>
                       <th scope="col">מוצר</th>
                       <th scope="col" className="num">
-                        לפי הלדג׳ר (נכון)
+                        לפי התנועות (נכון)
                       </th>
                       <th scope="col" className="num">
                         יתרה שמורה

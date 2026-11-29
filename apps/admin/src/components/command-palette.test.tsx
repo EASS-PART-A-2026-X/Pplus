@@ -374,7 +374,7 @@ describe('CommandPalette: contextual commands', () => {
       lines: [{ item_id: 'i-1' }],
     } as unknown as Doc);
     renderPalette({ path: '/documents/d-9', client });
-    expect(await screen.findByRole('option', { name: /התנועות בלדג׳ר/ })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: /תנועות המלאי של המסמך/ })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /רשום משלוח/ })).toBeNull();
     expect(screen.getByRole('option', { name: /העתק מספר מסמך/ })).toBeInTheDocument();
   });
