@@ -87,4 +87,9 @@ export const FIELD_LABEL: Record<string, string> = {
   lines: 'שורות',
   notes: 'הערות',
   external_ref: 'אסמכתא',
+  price_tiers: 'מדרגות מחיר',
+  sector_tags: 'תגיות מגזר',
+  tracks_lots: 'מעקב אצוות',
+  base_uom_code: 'יחידת בסיס',
+  reorder_policy: 'מדיניות הזמנה',
 };

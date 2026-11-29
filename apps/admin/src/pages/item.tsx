@@ -1243,26 +1243,56 @@ function HistoryTab({ item }: { item: ItemFull }) {
   );
 }
 
+const SPEC_KEY_LABEL: Record<string, string> = {
+  color: 'צבע',
+  material: 'חומר',
+  net_weight_g: 'משקל נטו (גרם)',
+  size_w_cm: 'רוחב (ס״מ)',
+  size_h_cm: 'אורך (ס״מ)',
+  micron: 'עובי (מיקרון)',
+  volume_l: 'נפח (ליטר)',
+  recycled_pct: 'ממוחזר (%)',
+  icon: 'אייקון',
+  color_hex: 'גוון',
+};
+const POLICY_LABEL: Record<string, string> = { manual: 'ידנית', computed: 'מחושבת' };
+
+/** One audit value as Hebrew text (names, units, yes/no, dates); never "[object Object]". */
+function auditText(field: string, v: unknown): string {
+  if (v === null || v === undefined) return '—';
+  if (typeof v === 'boolean') return v ? 'כן' : 'לא';
+  if (field.endsWith('_uom_code')) return unitName(String(v), 1);
+  if (field === 'reorder_policy') return POLICY_LABEL[String(v)] ?? String(v);
+  if (Array.isArray(v)) {
+    if (!v.length) return '—';
+    return v
+      .map((x) => {
+        if (x && typeof x === 'object') {
+          const o = x as Record<string, unknown>;
+          if (typeof o.uom_code === 'string') return `${unitName(o.uom_code, 1)}${o.factor_to_base != null ? ` ×${fmtNum(String(o.factor_to_base))}` : ''}`;
+          return Object.values(o).filter((y) => y != null).map(String).join(' · ');
+        }
+        return String(x);
+      })
+      .join(' · ');
+  }
+  if (typeof v === 'object')
+    return (
+      Object.entries(v as object)
+        .filter(([, x]) => x !== null && !(Array.isArray(x) && !x.length))
+        .map(([k, x]) => `${SPEC_KEY_LABEL[k] ?? k}: ${auditText(k, x)}`)
+        .join(', ') || '—'
+    );
+  return /^\d{4}-\d\d-\d\dT/.test(String(v)) ? fmtDateTime(String(v)) : String(v);
+}
+
 function Diff({ field, from, to }: { field: string; from: unknown; to: unknown }): ReactNode {
-  const show = (v: unknown) =>
-    v === null || v === undefined
-      ? '—'
-      : typeof v === 'boolean'
-        ? v
-          ? 'כן'
-          : 'לא'
-        : typeof v === 'object'
-          ? Object.entries(v as object)
-              .filter(([, x]) => x !== null && !(Array.isArray(x) && !x.length))
-              .map(([k, x]) => `${k}: ${String(x)}`)
-              .join(', ')
-          : /^\d{4}-\d\d-\d\dT/.test(String(v))
-            ? fmtDateTime(String(v))
-            : String(v);
+  // Each value is its own bidi island, so Latin codes and numbers never reshuffle the Hebrew around them.
+  const show = (v: unknown) => <bdi>{auditText(field, v)}</bdi>;
   return (
     <>
       <dt className="text-ink-2">{FIELD_LABEL[field] ?? field}</dt>
-      <dd className="min-w-0 break-words">
+      <dd className="min-w-0 break-words" dir="rtl">
         {from !== null && from !== undefined && (
           <>
             <span className="text-ink-3 line-through">{show(from)}</span>
