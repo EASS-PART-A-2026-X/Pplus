@@ -123,3 +123,23 @@ describe('ItemPage (the product card)', () => {
   });
 });
 
+
+describe('ItemPage: moving around and acting on the product', () => {
+  it('a product code can be copied to the clipboard', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
+    mount('/items/i1');
+    await user.click((await screen.findAllByRole("button", { name: /BAG-25\. העתק/ }))[0]!);
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('BAG-25'));
+  });
+
+  it('the stock can be viewed in different ways from its own switch', async () => {
+    const user = userEvent.setup();
+    mount('/items/i1');
+    const tabs = await screen.findByRole('tablist', { name: 'תצוגה' });
+    const other = within(tabs).getAllByRole('tab')[1]!;
+    await user.click(other);
+    expect(other).toHaveAttribute('aria-selected', 'true');
+  });
+});

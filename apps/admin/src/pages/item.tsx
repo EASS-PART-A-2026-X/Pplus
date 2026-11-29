@@ -101,7 +101,7 @@ export function ItemPage() {
 
   return (
     <div className="page">
-      <ItemHeader item={item} categoryName={cat?.name_he} />
+      <ItemHeader item={item} categoryName={cat?.name_he} onEdit={editIn} />
 
       <Kpis item={item} />
 
@@ -247,7 +247,7 @@ function usePublish(item: ItemFull) {
 
 /* ── Header: breadcrumb + prev/next, name, identifiers, actions (G-2, ITEM-4, ITEM-5) ── */
 
-function ItemHeader({ item, categoryName }: { item: ItemFull; categoryName?: string }) {
+function ItemHeader({ item, categoryName, onEdit }: { item: ItemFull; categoryName?: string; onEdit: (tab: string, field: string) => void }) {
   const navigate = useNavigate();
   const phone = useMedia('(max-width: 767px)');
   const st = stockState(item);
@@ -259,12 +259,14 @@ function ItemHeader({ item, categoryName }: { item: ItemFull; categoryName?: str
 
   const receipt = () => navigate(`/receipts/new?items=${item.id}`);
   const adjust = () => navigate(`/adjustments/new?items=${item.id}`);
+  const editItem = () => onEdit('spec', 'name_he');
 
   const overflow: OverflowItem[] = [
     ...(phone
       ? ([
           { label: 'קבלה', icon: <ArrowDownToLine />, onSelect: receipt },
           { label: 'תקן יתרה', icon: <Wrench />, onSelect: adjust },
+          { label: 'ערוך מוצר', icon: <Pencil />, onSelect: editItem },
           'separator',
         ] as OverflowItem[])
       : []),
@@ -329,6 +331,11 @@ function ItemHeader({ item, categoryName }: { item: ItemFull; categoryName?: str
         }
         secondary={
           <>
+            {!phone && (
+              <Button icon={<Pencil className="size-4" />} onClick={editItem}>
+                ערוך
+              </Button>
+            )}
             <Button icon={<Wrench className="size-4" />} onClick={adjust}>
               תקן יתרה
             </Button>
@@ -1023,7 +1030,7 @@ function UnitsTab({ item, request }: { item: ItemFull; request: EditRequest | nu
               ) : (
                 <div className="flex flex-wrap items-center gap-3 py-2">
                   <span className="w-20 font-medium">1 {unitName(n.uom_code, 1)}</span>
-                  <span className="text-[13px] text-ink-2">יחידת הבסיס: הלדג׳ר שומר כמויות ביחידה הזו</span>
+                  <span className="text-[13px] text-ink-2">יחידת הבסיס: המלאי נשמר ביחידה הזו</span>
                   {n.uom_code === item.display_uom_code && <Chip tone="bag">יחידת תצוגה</Chip>}
                 </div>
               )}
