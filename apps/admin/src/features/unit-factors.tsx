@@ -35,7 +35,7 @@ export async function putUnitFactor(qc: QueryClient, item: ItemFull, code: strin
 const msg = (e: unknown) => (e instanceof ApiError ? e.userMessage : 'השמירה נכשלה. בדקו את החיבור ונסו שוב.');
 
 /**
- * On a goods-in line: the supplier changed how the product is packed, so fix the packing here
+ * On a goods-in or goods-out line: the supplier changed how the product is packed, so fix the packing here
  * (units per carton, cartons per pallet) instead of leaving the document to go to the item page.
  */
 export function UnitFactorsButton({ item, n }: { item: ItemFull; n: number }) {

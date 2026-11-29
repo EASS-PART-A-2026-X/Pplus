@@ -33,6 +33,7 @@ import { NotificationsBell } from './notifications';
 import { ShortcutsDialog, useGlobalShortcuts } from './shortcuts';
 import { Kbd } from './ui';
 import { DevStrip, UserMenu } from './user-menu';
+import { DemoFlagsDrawer } from '@/features/demo-flags/drawer';
 
 type NavItem = {
   to: string;
@@ -200,6 +201,7 @@ export function Shell() {
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
       <GuideLayer />
       <DevStrip />
+      <DemoFlagsDrawer />
       <SceneParking />
     </div>
   );

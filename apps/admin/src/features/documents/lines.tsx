@@ -230,7 +230,7 @@ export function LineRow({
           <div className="min-w-0 flex-1">
             <UnitSelect item={item} value={line.uom_code} onChange={(v) => onChange({ uom_code: v })} disabled={!item} n={n} />
           </div>
-          {kind === 'receipt' && item && <UnitFactorsButton item={item} n={n} />}
+          {(kind === 'receipt' || kind === 'shipment') && item && <UnitFactorsButton item={item} n={n} />}
         </div>
       </td>
       {showExpected && (

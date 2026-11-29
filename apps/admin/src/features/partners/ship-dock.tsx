@@ -1,3 +1,4 @@
+import { UnitFactorsButton } from '@/features/unit-factors';
 import { useMutation, useQueries } from '@tanstack/react-query';
 import { Check, ChevronLeft, Minus, Plus, RotateCcw, Search, X } from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
@@ -686,6 +687,7 @@ function LineCard({
         ) : (
           <span className="text-[13.5px] text-ink-2">{unitName(line.uom_code, num(line.qty))}</span>
         )}
+        {full && <UnitFactorsButton item={full} n={1} />}
       </div>
       <div className="col-span-2 grid gap-1">
         {out ? (
