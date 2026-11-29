@@ -634,7 +634,10 @@ export class WarehouseScene {
     // The vertical field of view is what the camera distance is derived from, so on a portrait screen the
     // width has to be divided by the (narrow) aspect again to keep both walls inside the frame.
     const fit = (combined ? 1.08 : this.view === 'top' || portrait ? 1.08 : 0.94) * (portrait ? PORTRAIT_FIT / Math.max(0.35, aspect) : 1);
-    const span = (Math.max(w / aspect, d) * fit) / frac;
+    // Turned (phone, from above): the long side of the floor runs down the screen, so a wide floor
+    // fills a tall portrait view instead of floating in the middle of it.
+    const turned = this.isTurned(w, d, aspect);
+    const span = (Math.max(turned ? d / aspect : w / aspect, turned ? w : d) * fit) / frac;
     const skew = (combined ? Math.min(w, 40) : w) * 0.24 * Math.min(1, aspect);
     // In edit mode the build bar covers the bottom of the stage: frame a little wider and look a
     // little further forward, so the front wall and its docks stay above the bar.
@@ -643,12 +646,30 @@ export class WarehouseScene {
     target.z += lift;
     const pos =
       this.view === 'top'
-        ? new THREE.Vector3(w / 2, span * k * 1.3 + 4, d / 2 + lift + 0.01)
+        ? new THREE.Vector3(w / 2, span * k * 1.3 + 4, d / 2 + lift).add(this.topEps(turned))
         : new THREE.Vector3(w / 2 - skew, span * k * 1.05, d / 2 + lift + span * k * 1.22);
     // A narrow screen needs more distance than the usual zoom-out limit allows: widen the limit rather than crop the floor.
     this.controls.maxDistance = Math.max(this.controls.maxDistance, pos.distanceTo(target) * 1.1);
     this.flyTo(pos, target, animate);
     this.atHome = true;
+  }
+
+  private turn = false;
+  /** Phone layout: from above, a wide floor is shown turned a quarter so it fills a portrait view. */
+  setTurn(on: boolean) {
+    if (this.turn === on) return;
+    this.turn = on;
+    if (this.atHome) this.home(true);
+  }
+  private isTurned(w: number, d: number, aspect: number) {
+    return this.turn && this.view === 'top' && !this.layout?.sites && aspect < 1 && w > d * 1.1;
+  }
+  /**
+   * The camera hangs a hair to one side of the point it looks at (a straight-down view has no
+   * "up"): the side picks which way the map is turned. Kept while turned, so a flight never spins it.
+   */
+  private topEps(turned = this.isTurned(this.layout?.width ?? 0, this.layout?.depth ?? 0, this.frame().aspect)) {
+    return turned ? new THREE.Vector3(0.01, 0, 0) : new THREE.Vector3(0, 0, 0.01);
   }
 
   /** True while the camera shows the whole floor as `home()` framed it (cleared by orbit/pan/zoom). */
@@ -692,7 +713,7 @@ export class WarehouseScene {
     const dir = rack.rot === 0 ? new THREE.Vector3(0, 0, side) : new THREE.Vector3(side, 0, 0);
     const pos =
       this.view === 'top'
-        ? new THREE.Vector3(c.x, 22, c.z + 0.01)
+        ? new THREE.Vector3(c.x, 22, c.z).add(this.topEps())
         : // Above the rack tops and a little to the side, so the neighbouring row never fills the view.
           new THREE.Vector3(c.x, 0, c.z).add(dir.multiplyScalar(9)).add(new THREE.Vector3(rack.rot === 0 ? -4 : 0, 16, rack.rot === 0 ? 0 : -4));
     this.flyTo(...this.lifted(pos, c, liftPx), true);
@@ -705,7 +726,7 @@ export class WarehouseScene {
     const len = r.bays * BAY_W;
     const pos =
       this.view === 'top'
-        ? new THREE.Vector3(r.x, len * 1.6 + 10, r.z + 0.01)
+        ? new THREE.Vector3(r.x, len * 1.6 + 10, r.z).add(this.topEps())
         : r.rot === 0
           ? new THREE.Vector3(r.x - len * 0.35, 7 + r.levels, r.z + len * 0.95 + 4)
           : new THREE.Vector3(r.x + len * 0.95 + 4, 7 + r.levels, r.z + len * 0.35);
@@ -724,7 +745,7 @@ export class WarehouseScene {
     const span = Math.max((maxX - minX) / aspect, maxZ - minZ, 4) / frac;
     const pos =
       this.view === 'top'
-        ? new THREE.Vector3(target.x, span * 1.6 + 6, target.z + 0.01)
+        ? new THREE.Vector3(target.x, span * 1.6 + 6, target.z).add(this.topEps())
         : new THREE.Vector3(target.x - span * 0.3, span * 1.1 + 4, target.z + span * 1.25);
     this.flyTo(pos, target, true);
   }

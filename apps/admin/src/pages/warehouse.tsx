@@ -453,6 +453,7 @@ export function WarehousePage() {
     framed.current = key;
   }, [ready, layout, stock, items, lowIds, showAll, activeId]);
   useEffect(() => sceneRef.current?.setColorMode(colorMode), [ready, colorMode]);
+  useEffect(() => sceneRef.current?.setTurn(phoneFull), [ready, phoneFull]);
   useEffect(() => sceneRef.current?.setView(view), [ready, view]);
   useEffect(() => sceneRef.current?.setEditing(editing), [ready, editing]);
   useEffect(() => sceneRef.current?.setSelection(selection), [ready, selection, layout]);
@@ -476,7 +477,8 @@ export function WarehousePage() {
         // Layout offsets, not rects: the bar sliding away (a transform) must not move the camera.
         const t = topRef.current;
         const peek = sheetGeo?.peek ?? 0;
-        const camTop = t ? Math.round(t.offsetTop + t.offsetHeight) : 0;
+        // Padding above the floor: the bar and chips, and never less than ~120 px.
+        const camTop = Math.max(PHONE_TOP_PAD, t ? Math.round(t.offsetTop + t.offsetHeight) : 0);
         setInset({ top: 0, end: 0, bottom: peek, left: 0, right: 0, camTop, camBottom: peek });
         return;
       }
@@ -976,17 +978,13 @@ export function WarehousePage() {
   };
 
   /* ── First visit: "build your warehouse in 3 steps" (WH-3) ─────────────── */
-  const [onboardHidden, setOnboardHidden] = useState(() => {
-    try {
-      return localStorage.getItem(ONBOARD_KEY) === 'hidden';
-    } catch {
-      return false;
-    }
-  });
+  // Remembered per warehouse (the old single flag still counts as "hidden everywhere").
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const onboardHidden = dismissed.includes(activeId) || onboardingDismissed(activeId);
   const hideOnboarding = () => {
-    setOnboardHidden(true);
+    setDismissed((d) => [...d, activeId]);
     try {
-      localStorage.setItem(ONBOARD_KEY, 'hidden');
+      localStorage.setItem(`${ONBOARD_KEY}:${activeId}`, 'hidden');
     } catch {
       /* private window */
     }
@@ -1230,8 +1228,11 @@ export function WarehousePage() {
       {editing ? addTools : startButton}
     </>
   );
-  const siteBar = planReady && sites && (
+  const renderSiteBar = (flush: boolean) =>
+    planReady &&
+    sites && (
     <SiteBar
+      flush={flush}
       sites={sites.sites.map((s) => ({ id: s.id, name: s.name }))}
       active={activeId}
       all={showAll}
@@ -1245,7 +1246,8 @@ export function WarehousePage() {
       onRename={renameWarehouse}
       onRemove={removeWarehouse}
     />
-  );
+    );
+  const siteBar = renderSiteBar(false);
   // The tabs stay on top; under them, what was chosen on the map, or the current tab's topic.
   const asideContent = layout ? (
     <>
@@ -1289,7 +1291,7 @@ export function WarehousePage() {
     : found && found.cells.length > 0
       ? `${found.item.name} · ${foundSummary(found.cells.length, foundQty, found.item.unit)}`
       : total
-        ? `${fmtNum(total.occupied)} מתוך ${fmtNum(total.slots)} תאים תפוסים`
+        ? `תפוסה ${Math.round(total.ratio * 100)}% · ${fmtNum(total.occupied)} מתוך ${fmtNum(total.slots)} תאים`
         : null;
   const mapControls = outs.map((o) => o.mapControl).filter((c): c is NonNullable<typeof c> => !!c);
   const legend = layout
@@ -1297,6 +1299,28 @@ export function WarehousePage() {
         <Legend mode={colorMode} layout={layout} editing={editing} drag={dragState && { ...dragState, note: first('dragNote') ?? null }} />
       )
     : null;
+  // First run on a phone: the round buttons say their names for a few seconds, then never again.
+  const [fabHint, setFabHint] = useState(() => {
+    try {
+      return localStorage.getItem(FAB_HINT_KEY) !== 'seen';
+    } catch {
+      return false;
+    }
+  });
+  const hintShown = fabHint && phoneFull && !!layout && !bare;
+  const endFabHint = () => {
+    setFabHint(false);
+    try {
+      localStorage.setItem(FAB_HINT_KEY, 'seen');
+    } catch {
+      /* private window */
+    }
+  };
+  useEffect(() => {
+    if (!hintShown) return;
+    const t = setTimeout(endFabHint, 6000);
+    return () => clearTimeout(t);
+  }, [hintShown]);
   const toggleBare = () => {
     setBare((b) => !b);
     setMenuOpen(false);
@@ -1390,7 +1414,7 @@ export function WarehousePage() {
   // At most four round buttons; more map controls (labs) fold under "⋯".
   const phoneBottom = (
     <div className="wh-m-bottom">
-      <div className="wh-fab" role="toolbar" aria-label="כלי המפה">
+      <div className={cx('wh-fab', hintShown && 'is-hint')} role="toolbar" aria-label="כלי המפה" onPointerDown={hintShown ? endFabHint : undefined}>
         {/* With every overlay hidden, this is the one button left: it brings them back. */}
         {bare && (
           <IconButton label="הצג את הפקדים" className="is-keep" onClick={toggleBare}>
@@ -1432,31 +1456,27 @@ export function WarehousePage() {
   return (
     <div className="page wh-page">
       {!full && (
-        <header className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
-            <h1 className="text-title-l font-semibold text-ink">מפת המחסן</h1>
-            <p className="mt-1 text-[14px] text-ink-2">
-              {subtitle}
-              {' · '}
-              {server ? (
-                <span title="תוכנית המחסן נשמרת בשרת ומשותפת לכל המשתמשים. הכמויות מגיעות מהמלאי בזמן אמת.">הפריסה נשמרת בשרת</span>
-              ) : (
-                <span title="יכולת 'מיקומים' כבויה, ולכן מיקום המדפים והשיבוץ נשמרים בדפדפן הזה. הפעלתה בהגדרות תשמור את הפריסה בשרת, לכל המשתמשים.">
-                  הפריסה נשמרת במכשיר הזה
-                </span>
-              )}
-            </p>
+        <header className="mb-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
+            <div className="min-w-0">
+              <h1 className="text-title-l font-semibold text-ink">מפת המחסן</h1>
+              <p className="mt-0.5 text-[14px] text-ink-2">
+                {subtitle}
+                {' · '}
+                {server ? (
+                  <span title="תוכנית המחסן נשמרת בשרת ומשותפת לכל המשתמשים. הכמויות מגיעות מהמלאי בזמן אמת.">הפריסה נשמרת בשרת</span>
+                ) : (
+                  <span title="יכולת 'מיקומים' כבויה, ולכן מיקום המדפים והשיבוץ נשמרים בדפדפן הזה. הפעלתה בהגדרות תשמור את הפריסה בשרת, לכל המשתמשים.">
+                    הפריסה נשמרת במכשיר הזה
+                  </span>
+                )}
+              </p>
+            </div>
+            {renderSiteBar(true)}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {actions}
-            <Button variant="quiet" icon={<Maximize2 className="size-4" />} onClick={toggleFull}>
-              מסך מלא
-            </Button>
-          </div>
+          <div className="flex flex-wrap items-center gap-2">{actions}</div>
         </header>
       )}
-
-      {!full && siteBar}
 
       {!full && isProposal && !editing && canEdit && !onboardHidden && (
         <Onboarding
@@ -1554,7 +1574,7 @@ export function WarehousePage() {
               {phoneFull ? phoneBottom : (
               <div className="wh-ov-bottom pointer-events-none flex flex-wrap items-end justify-between gap-2">
                 {legend}
-                <div className="wh-float pointer-events-auto flex flex-col p-1">
+                <div role="toolbar" aria-label={full ? 'ניווט במפה' : 'כלי המפה'} className="wh-float pointer-events-auto flex flex-col p-1">
                   {/* Zoom buttons are for mouse and keyboard; on a phone fingers pinch and double tap. */}
                   {/* Looking needs only "show all" (wheel and pinch zoom); the steps are for building. */}
                   {editing && (
@@ -1573,7 +1593,7 @@ export function WarehousePage() {
                   {outs.map((o, i) => o.mapControl && <span key={i} className="contents">{o.mapControl}</span>)}
                   {/* In full-window mode the floating toolbar has the way out. */}
                   {!full && (
-                    <IconButton label="הצג את המפה על כל החלון" onClick={toggleFull} data-guide="wh-full">
+                    <IconButton label="מסך מלא" onClick={toggleFull} data-guide="wh-full">
                       <Maximize2 className="size-[18px]" />
                     </IconButton>
                   )}
@@ -1661,8 +1681,18 @@ export function WarehousePage() {
 
 /** A cell with no quantity: the product is sold out only if the whole warehouse is; otherwise its stock sits in its other cells. */
 const emptyCellText = (onHand: number) => (onHand > 0 ? 'ריק · המלאי בתאים אחרים' : 'אזל מהמלאי');
+/** Space kept clear above the floor on a phone: the search bar and chips. */
+const PHONE_TOP_PAD = 120;
+const FAB_HINT_KEY = 'pplus.warehouse.fabhint.v1';
 const VIEW_KEY = 'pplus.warehouse.view.v1';
 const ONBOARD_KEY = 'pplus.warehouse.onboarding.v1';
+function onboardingDismissed(siteId: string) {
+  try {
+    return localStorage.getItem(`${ONBOARD_KEY}:${siteId}`) === 'hidden' || localStorage.getItem(ONBOARD_KEY) === 'hidden';
+  } catch {
+    return false;
+  }
+}
 function loadView(): ViewMode {
   try {
     return localStorage.getItem(VIEW_KEY) === '3d' ? '3d' : 'top';

@@ -212,6 +212,35 @@ for (const size of SIZES) {
   });
 }
 
+test('412×915: the floor fills the space between the chips and the sheet; round buttons are named; the peek shows the utilisation', async ({ app, page }) => {
+  const { errors } = await open(page, app, { width: 412, height: 915 });
+  await page.waitForTimeout(1200); // the camera's framing flight
+  const peek = await sheetVisible(page);
+  const sheetTop = 915 - peek;
+  // Free space: 120 px of padding for the bar and chips, down to the sheet's peek.
+  const free = sheetTop - 120;
+  const { minY, maxY } = await page.evaluate(() => {
+    const boxes = [...document.querySelectorAll('.wh-rack')].map((e) => e.getBoundingClientRect());
+    return { minY: Math.min(...boxes.map((b) => b.top)), maxY: Math.max(...boxes.map((b) => b.bottom)) };
+  });
+  expect(minY).toBeGreaterThanOrEqual(120 - 20);
+  expect(maxY).toBeLessThanOrEqual(sheetTop);
+  // The racks alone (the floor and its walls reach further) take most of the free height.
+  expect((maxY - minY) / free).toBeGreaterThanOrEqual(0.7);
+  // Every round button has an accessible name, and the first run prints it beside the button.
+  const fab = page.getByRole('toolbar', { name: 'כלי המפה' });
+  for (const b of await fab.getByRole('button').all()) expect(await b.getAttribute('aria-label')).toBeTruthy();
+  expect(await fab.getByRole('button', { name: 'הצג את כל המחסן' }).evaluate((el) => getComputedStyle(el, '::after').content)).toContain('הצג את כל המחסן');
+  await fab.getByRole('button', { name: 'הצג את כל המחסן' }).click();
+  await expect(fab).not.toHaveClass(/is-hint/);
+  // The folded sheet already shows the warehouse's name and its utilisation.
+  const head = page.getByRole('complementary', { name: 'פרטים' }).locator('.wh-sheet-head');
+  await expect(head).toContainText('מחסן ראשי');
+  await expect(head).toContainText(/תפוסה \d+%/);
+  expect(await head.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(917); // within the peek, no dragging needed (sub-pixel rounding)
+  expect(errors).toEqual([]);
+});
+
 test('turning the phone keeps the map filling the screen and the sheet at the bottom', async ({ app, page }) => {
   const { errors } = await open(page, app, SIZES[1]!);
   const canvas = page.locator('canvas.wh-canvas');
