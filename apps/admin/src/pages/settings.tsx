@@ -196,9 +196,9 @@ function Toggle({ checked, onChange, disabled, label }: { checked: boolean; onCh
       onCheckedChange={onChange}
       disabled={disabled}
       aria-label={label}
-      className="relative h-6 w-11 shrink-0 rounded-full border border-control bg-mist transition-colors disabled:cursor-not-allowed disabled:opacity-60 data-[state=checked]:border-bag data-[state=checked]:bg-bag"
+      className="relative h-6 w-11 shrink-0 rounded-full border border-control bg-control transition-colors disabled:cursor-not-allowed disabled:opacity-60 data-[state=checked]:border-bag data-[state=checked]:bg-bag"
     >
-      <Sw.Thumb className="absolute top-[1px] start-[1px] block size-5 rounded-full bg-paper shadow-sm transition-[inset-inline-start] duration-150 data-[state=checked]:start-[21px]" />
+      <Sw.Thumb className="absolute top-[1px] start-[1px] block size-5 rounded-full border border-ink-2 bg-paper shadow-sm transition-[inset-inline-start] duration-150 data-[state=checked]:start-[21px]" />
     </Sw.Root>
   );
 }
@@ -537,7 +537,10 @@ function RulesTab() {
   );
   return (
     <div>
-      <ul className="divide-y divide-line rounded-m border border-line">
+      <div className="space-y-6">
+      <section aria-labelledby="rules-stock-h" className="max-w-[720px]">
+        <h2 id="rules-stock-h" className="mb-2 text-[13px] font-semibold text-ink-2">מלאי</h2>
+        <ul className="divide-y divide-line rounded-m border border-line">
         {row(
           'rule-negative',
           'מלאי שלילי',
@@ -545,21 +548,25 @@ function RulesTab() {
           <Toggle label="מלאי שלילי" checked={r.allow_negative_stock} onChange={(v) => setR({ ...r, allow_negative_stock: v })} />,
         )}
         {row(
-          'rule-approval',
-          'אישור לפני רישום',
-          'זרימה של שני אנשים: טיוטה ← מאושר ← נרשם. כשכבוי, טיוטה נרשמת ישירות.',
-          <Toggle
-            label="אישור לפני רישום"
-            checked={r.require_approval_before_post}
-            onChange={(v) => setR({ ...r, require_approval_before_post: v })}
-          />,
-        )}
-        {row(
           'rule-reservation',
           'אופק שריון',
           'הזמנות שמועד האספקה שלהן בטווח הזה משריינות מלאי מיד; מאוחרות יותר נחשבות ביקוש עתידי.',
           num('reservation_window_days', 'אופק שריון', 'ימים', dayText(r.reservation_window_days), (v) => setR({ ...r, reservation_window_days: days(v) })),
         )}
+        {row(
+          'rule-reorder',
+          'מדיניות נקודת הזמנה',
+          'ידנית, או מחושבת מביקוש יומי × זמן אספקה + מלאי ביטחון.',
+          <Select aria-label="מדיניות נקודת הזמנה" className="w-40" value={r.reorder_policy} onChange={(e) => setR({ ...r, reorder_policy: e.target.value as Rules['reorder_policy'] })}>
+            <option value="manual">ידנית</option>
+            <option value="computed">מחושבת</option>
+          </Select>,
+        )}
+        </ul>
+      </section>
+      <section aria-labelledby="rules-counts-h" className="max-w-[720px]">
+        <h2 id="rules-counts-h" className="mb-2 text-[13px] font-semibold text-ink-2">ספירות וקבלה</h2>
+        <ul className="divide-y divide-line rounded-m border border-line">
         {row(
           'rule-recount',
           'סף לספירה חוזרת',
@@ -572,14 +579,20 @@ function RulesTab() {
           'בקבלה לפי ק״ג: הפרש בין המשקל לספירה בתוך הטווח הזה נחשב תקין.',
           num('weight_tolerance_pct', 'סטיית משקל מותרת', '%', r.weight_tolerance_pct, (v) => setR({ ...r, weight_tolerance_pct: v })),
         )}
+        </ul>
+      </section>
+      <section aria-labelledby="rules-docs-h" className="max-w-[720px]">
+        <h2 id="rules-docs-h" className="mb-2 text-[13px] font-semibold text-ink-2">מסמכים והצעות מחיר</h2>
+        <ul className="divide-y divide-line rounded-m border border-line">
         {row(
-          'rule-reorder',
-          'מדיניות נקודת הזמנה',
-          'ידנית, או מחושבת מביקוש יומי × זמן אספקה + מלאי ביטחון.',
-          <Select aria-label="מדיניות נקודת הזמנה" className="w-40" value={r.reorder_policy} onChange={(e) => setR({ ...r, reorder_policy: e.target.value as Rules['reorder_policy'] })}>
-            <option value="manual">ידנית</option>
-            <option value="computed">מחושבת</option>
-          </Select>,
+          'rule-approval',
+          'אישור לפני רישום',
+          'זרימה של שני אנשים: טיוטה ← מאושר ← נרשם. כשכבוי, טיוטה נרשמת ישירות.',
+          <Toggle
+            label="אישור לפני רישום"
+            checked={r.require_approval_before_post}
+            onChange={(v) => setR({ ...r, require_approval_before_post: v })}
+          />,
         )}
         {row(
           'rule-quote',
@@ -593,12 +606,15 @@ function RulesTab() {
           'שיעור המע״מ בהצעות מחיר.',
           num('vat_rate', 'מע״מ', '%', r.vat_rate, (v) => setR({ ...r, vat_rate: v })),
         )}
-      </ul>
-      <div className="mt-5 flex gap-2">
-        <Button variant="primary" disabled={!dirty || invalid} loading={save.isPending} onClick={() => save.mutate(r)}>
+        </ul>
+      </section>
+      </div>
+      <div className="mt-6 flex gap-2">
+        <Button variant="primary" className="disabled:border-line disabled:bg-mist disabled:text-ink-2" disabled={!dirty || invalid} loading={save.isPending} onClick={() => save.mutate(r)}>
           שמור כללים
         </Button>
         {invalid && <span className="self-center text-[13px] text-danger">תקן את השדות המסומנים כדי לשמור.</span>}
+        {!dirty && !invalid && <span className="self-center text-[13px] text-ink-2">אין שינויים</span>}
         {dirty && (
           <Button variant="quiet" onClick={() => setR(shape.data!.rules)}>
             בטל שינויים

@@ -83,6 +83,25 @@ test.describe('settings', () => {
       await expect(save).toBeDisabled();
     });
 
+    test('rules are grouped under labelled sections and rows stay compact (ADM-P1-7)', async ({ app, page }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await app.goto('/settings/rules');
+      for (const h of ['מלאי', 'ספירות וקבלה', 'מסמכים והצעות מחיר']) {
+        await expect(page.locator('main').getByRole('heading', { name: h, exact: true })).toBeVisible();
+      }
+      const row = page.locator('li#rule-negative');
+      const box = await row.boundingBox();
+      expect(box!.width).toBeLessThanOrEqual(721);
+      const label = await row.getByText('מלאי שלילי', { exact: true }).boundingBox();
+      const sw = await row.getByRole('switch').boundingBox();
+      const gap = Math.max(label!.x - (sw!.x + sw!.width), sw!.x - (label!.x + label!.width));
+      expect(gap).toBeLessThanOrEqual(320);
+      await expect(page.getByRole('button', { name: 'שמור כללים' })).toBeDisabled();
+      await expect(page.getByText('אין שינויים')).toBeVisible();
+      await page.getByRole('switch', { name: 'אישור לפני רישום' }).click();
+      await expect(page.getByText('אין שינויים')).toHaveCount(0);
+    });
+
     test('every rule control is sent on save', async ({ app, api, page }) => {
       await app.goto('/settings/rules');
       const row = (title: string) => page.locator('li').filter({ hasText: title });
