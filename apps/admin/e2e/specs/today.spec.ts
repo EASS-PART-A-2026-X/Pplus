@@ -285,6 +285,18 @@ test.describe('Today: closing the loop (TDY-2…5)', () => {
     await expect(link).toContainText('▲100%');
   });
 
+  test('each pulse states its period and a keyboard reader can walk the bars (ADM-P2-2)', async ({ app, page }) => {
+    await app.goto('/today');
+    const region = page.getByRole('region', { name: '30 הימים האחרונים' });
+    await expect(region.getByText('ב־30 יום').first()).toBeVisible();
+    const summary = region.getByTestId('pulse-summary-receipt');
+    await expect(summary).toContainText('קבלות ב־30 הימים האחרונים: 3');
+    await summary.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(region.getByRole('tooltip').first()).toBeVisible();
+    await expect(summary).toContainText('·');
+  });
+
   test('each bar has a tooltip and opens that day in the ledger (TDY-4)', async ({ app, page }) => {
     await app.goto('/today');
     const region = page.getByRole('region', { name: '30 הימים האחרונים' });

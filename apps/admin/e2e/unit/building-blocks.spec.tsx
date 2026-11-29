@@ -150,7 +150,7 @@ test.describe('DataTable', () => {
   test('loading renders skeleton rows under the real header', () => {
     const out = html(<Harness loading />);
     expect(out).toContain('aria-busy="true"');
-    expect(out.match(/class="skeleton/g)?.length).toBe(8 * cols.length);
+    expect(out.match(/class="skeleton/g)?.length).toBe(6 * cols.length);
   });
   test('empty vs no results', () => {
     expect(html(<Harness rows={[]} />)).toContain('עוד אין מוצרים.');

@@ -502,7 +502,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   } else if (loading || !rows) {
     content = table(
       <tbody>
-        {Array.from({ length: props.skeletonRows ?? 8 }, (_, i) => (
+        {Array.from({ length: props.skeletonRows ?? 6 }, (_, i) => (
           <tr key={i}>
             {bulkActions && <td />}
             {columns.map((c) => (
