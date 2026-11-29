@@ -25,7 +25,7 @@ export default defineConfig({
       reportsDirectory: 'coverage',
       // Regression floor, set just under the measured level. Raise it as pages and warehouse
       // components gain tests; do not lower it to make a change pass.
-      thresholds: { statements: 72, lines: 74, functions: 70, branches: 63 },
+      thresholds: { statements: 77, lines: 79, functions: 75, branches: 68 },
     },
   },
 });
