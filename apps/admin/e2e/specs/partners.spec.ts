@@ -311,8 +311,13 @@ test.describe('customers', () => {
     test('notes: add, kept on reload (server), delete with undo (PRT-5)', async ({ app, api, page }) => {
       await app.goto(`/customers/${ID.holon}`);
       await expect(page.getByText('ההערות משותפות לכל המשתמשים בעסק.')).toBeVisible();
-      await page.getByLabel('הערה חדשה').fill('מעדיפים משלוח בימי ראשון');
-      await page.getByRole('button', { name: 'הוסף הערה' }).click();
+      const composer = page.getByLabel('הערה חדשה');
+      const add = page.getByRole('button', { name: 'הוסף הערה' });
+      expect((await composer.boundingBox())!.height).toBeLessThanOrEqual(44);
+      await expect(add).toBeDisabled();
+      await composer.fill('מעדיפים משלוח בימי ראשון');
+      await expect(add).toHaveClass(/bg-bag/);
+      await add.click();
       await expect(timeline(app).first()).toContainText('מעדיפים משלוח בימי ראשון');
       await expect(timeline(app)).toHaveCount(3);
       await page.reload();

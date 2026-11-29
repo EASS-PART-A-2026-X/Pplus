@@ -727,7 +727,7 @@ function PartnerPage({ kind }: { kind: Kind }) {
   };
 
   return (
-    <div className="page-mid">
+    <div className="page">
       <PageHeader
         back={
           <Link to={`/${kind}s`} className="mb-1 inline-block text-[13px] text-ink-2 hover:text-ink">
@@ -810,7 +810,7 @@ function PartnerPage({ kind }: { kind: Kind }) {
                 void addNote();
               }}
             >
-              <label htmlFor="p-note" className="text-[13px] font-medium text-ink-2">
+              <label htmlFor="p-note" className="sr-only">
                 הערה חדשה
               </label>
               <Textarea
@@ -824,10 +824,11 @@ function PartnerPage({ kind }: { kind: Kind }) {
                   }
                 }}
                 placeholder={isC ? 'למשל: מעדיפים משלוח בימי ראשון; לשאול על הזמנה לחורף' : 'למשל: מינימום הזמנה 20 קרטונים'}
-                className="min-h-16"
+                rows={1}
+                className={draft ? 'min-h-24!' : 'h-10 min-h-10! resize-none py-2 focus:h-24'}
               />
               <div className="flex flex-wrap items-center gap-3">
-                <Button type="submit" size="s" disabled={!draft.trim()} loading={notes.adding}>
+                <Button type="submit" size="s" variant={draft.trim() ? 'primary' : 'secondary'} disabled={!draft.trim()} loading={notes.adding}>
                   הוסף הערה
                 </Button>
                 <span className="text-[12.5px] text-ink-3">ההערות משותפות לכל המשתמשים בעסק.</span>
