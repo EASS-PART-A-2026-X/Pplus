@@ -242,6 +242,18 @@ describe('TruckModel: curtains and driving off', () => {
     expect(removed).toHaveBeenCalledTimes(1);
   });
 
+  it('drives from where it waits to a ramp that has freed up, and ends parallel to it', () => {
+    model.root.position.set(20, 0, 30);
+    model.home.set(5, 0, 12);
+    model.driveHome();
+    expect(model.driving).toBe(true);
+    for (let t = 0; t < 8000 && model.driving; t += 50) model.tick(performance.now() + t + 100);
+    expect(model.driving).toBe(false);
+    expect(model.root.position.x).toBeCloseTo(5);
+    expect(model.root.position.z).toBeCloseTo(12);
+    expect(model.root.rotation.y).toBeCloseTo(Math.PI / 2);
+  });
+
   it('arrives from the road, then opens the curtain', () => {
     model.home.set(5, 0, 12);
     model.arrive();

@@ -363,7 +363,7 @@ interface BuiltTruck {
   top: number;
 }
 
-type Drive = null | { phase: 'curtain' | 'go' | 'arrive' | 'open'; t0: number; from?: number };
+type Drive = null | { phase: 'curtain' | 'go' | 'arrive' | 'open' | 'relocate'; t0: number; from?: number; start?: THREE.Vector3 };
 
 function truckKey(t: TruckSpec) {
   return `${t.id}|${t.kind}|${t.length}|${t.width}|${t.height}|${t.plate}|${t.name}`;
@@ -855,6 +855,15 @@ export class TruckModel {
     this.drive = { phase: 'arrive', t0: performance.now() + delayMs };
   }
 
+  /** Backs from where it stands to `home` (a ramp that has just freed up), steering along the way. */
+  driveHome() {
+    if (reduceMotion() || this.root.position.distanceToSquared(this.home) < 1e-4) {
+      this.root.position.copy(this.home);
+      return;
+    }
+    this.drive = { phase: 'relocate', t0: performance.now(), start: this.root.position.clone() };
+  }
+
   /* ── muting (other shipments' trucks) ── */
 
   setMuted(on: boolean) {
@@ -943,6 +952,24 @@ export class TruckModel {
         if (p >= 1) {
           this.drive = null;
           this.root.visible = false;
+        }
+      } else if (d.phase === 'relocate' && d.start) {
+        const from = d.start;
+        const dist = Math.hypot(this.home.x - from.x, this.home.z - from.z);
+        const p = Math.min(1, s / Math.max(1.6, Math.min(4, dist / 6)));
+        const at = (q: number) => ({ x: from.x + (this.home.x - from.x) * ease(q), z: from.z + (this.home.z - from.z) * q });
+        const a = at(p);
+        const b2 = at(Math.min(1, p + 0.01));
+        const dz = a.z - this.root.position.z;
+        this.root.position.x = a.x;
+        this.root.position.z = a.z;
+        // Rear first: local +x points along the motion, which is the plain quarter turn when the path is straight.
+        if (p < 1 && (b2.x !== a.x || b2.z !== a.z)) this.root.rotation.y = Math.atan2(-(b2.z - a.z), b2.x - a.x);
+        else this.root.rotation.y = Math.PI / 2;
+        for (const w of b.wheels) w.rotation.z -= dz / 0.49;
+        if (p >= 1) {
+          this.root.position.copy(this.home);
+          this.drive = null;
         }
       } else if (d.phase === 'arrive') {
         const p = Math.min(1, s / 1.7);

@@ -116,6 +116,9 @@ interface Entry {
   /** Follows the truck; carries the tag. */
   holder: THREE.Group;
   tag: Label;
+  /** Placed once, and whether it stood at a ramp: tells a truck that just got its ramp from one that was always there. */
+  placed?: boolean;
+  parked?: boolean;
 }
 
 interface Marker {
@@ -191,9 +194,16 @@ export function createLoadingExt(scene: WarehouseScene, cb: LoadingCallbacks): L
       const rearZ = dock ? l.depth + REAR_GAP : l.depth + STAGING_Z;
       const x = dock ? dock.x : l.width / 2 + ((stage ?? 0) - (staged - 1) / 2) * STAGING_STEP;
       // The rear of the box (local x = bx1) touches the dock: root.z - bx1 = rearZ.
+      const before = e.model.home.clone();
       e.model.home.set(x, 0, rearZ + e.model.bx1);
       if (dock) parkedAt.set(dock.id, e.model);
-      if (!e.model.driving) e.model.root.position.copy(e.model.home);
+      if (e.model.driving) continue;
+      // A waiting truck whose ramp has just freed up drives over instead of jumping; anything else snaps.
+      const wasWaiting = e.placed && e.parked === false;
+      if (wasWaiting && dock && e.model.root.position.distanceToSquared(before) < 1e-4) e.model.driveHome();
+      else e.model.root.position.copy(e.model.home);
+      e.parked = !!dock;
+      e.placed = true;
     }
     for (const m of markers.values()) {
       m.empty = !taken.has(m.dockId);
