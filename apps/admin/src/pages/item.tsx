@@ -109,7 +109,7 @@ export function ItemPage() {
         key={item.id}
         className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-8 xl:grid-cols-[minmax(0,1fr)_300px] 2xl:grid-cols-[minmax(0,1fr)_340px]"
       >
-        <T.Root value={tab} onValueChange={setTab} className="min-w-0">
+        <T.Root dir="rtl" value={tab} onValueChange={setTab} className="min-w-0">
           <T.List
             aria-label="פרטי המוצר"
             className="no-print -mx-1 mb-6 flex gap-1 overflow-x-auto border-b border-line px-1"
