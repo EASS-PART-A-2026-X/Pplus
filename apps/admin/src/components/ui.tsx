@@ -397,6 +397,7 @@ export function PageHeader({
   primary,
   secondary,
   overflow,
+  phoneFab = true,
 }: {
   title: ReactNode;
   meta?: ReactNode;
@@ -407,6 +408,8 @@ export function PageHeader({
   /** Desktop-only extras beside the primary (a view toggle); hidden on a phone. */
   secondary?: ReactNode;
   overflow?: OverflowItem[];
+  /** Below 768 px the primary action is a round button above the bottom tabs; a page whose top bar already offers it turns that off. */
+  phoneFab?: boolean;
 }) {
   const phone = useMedia('(max-width: 767px)');
   const navigate = useNavigate();
@@ -440,7 +443,7 @@ export function PageHeader({
           )}
         </div>
       )}
-      {phone && primary && (
+      {phone && phoneFab && primary && (
         <button
           type="button"
           aria-label={primary.label}

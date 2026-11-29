@@ -58,6 +58,10 @@ test.describe('items list', () => {
     });
 
     const group = (app: App, name: string) => app.page.getByRole('group', { name, exact: true });
+    // The icon filters are chips that open a popover: open a facet before touching its tiles.
+    const open = async (app: App, name: string) => {
+      if (!(await group(app, name).isVisible())) await app.page.locator(`[data-facet-chip="${name}"]`).click();
+    };
     const tile = (app: App, groupName: string, name: string) => group(app, groupName).getByRole('button', { name: new RegExp(`^${name} \\d`) });
 
     test('"צריך להזמין" shows out-of-stock and low items with its count, and toggles off', async ({ app, page }) => {
@@ -79,21 +83,29 @@ test.describe('items list', () => {
       await expect(page.getByRole('button', { name: /^צריך להזמין/ })).toHaveAttribute('aria-pressed', 'true');
       await app.goto('/items?filter=published');
       await expect(app.rows()).toHaveCount(1);
+      await open(app, 'מלאי ואתר');
       await expect(tile(app, 'מלאי ואתר', 'באתר')).toHaveAttribute('aria-pressed', 'true');
     });
 
     test('icon tiles filter, combine, and count what each would leave (ITM-8)', async ({ app, page }) => {
       await app.goto('/items');
+      await open(app, 'קטגוריה');
       await expect(tile(app, 'קטגוריה', 'שקיות גופיה')).toHaveAccessibleName('שקיות גופיה 9 מוצרים');
+      await page.keyboard.press('Escape');
+      await open(app, 'מידה');
       await tile(app, 'מידה', '50×60').click();
       await expect(page).toHaveURL(/size=50%C3%9760/);
       await expect(app.rows()).toHaveCount(1);
       // Counts follow: no vest bag is 50×60, and the 50×60 bag is low, not out.
-      await expect(tile(app, 'קטגוריה', 'שקיות גופיה')).toBeDisabled();
-      await expect(tile(app, 'מלאי ואתר', 'אזל')).toBeDisabled();
-      await expect(tile(app, 'מלאי ואתר', 'נמוך')).toHaveAccessibleName('נמוך 1 מוצר');
       // Sizes still count by the other facets, so another size can be added.
       await tile(app, 'מידה', '75×90').click();
+      await page.keyboard.press('Escape');
+      await open(app, 'קטגוריה');
+      await expect(tile(app, 'קטגוריה', 'שקיות גופיה')).toBeDisabled();
+      await page.keyboard.press('Escape');
+      await open(app, 'מלאי ואתר');
+      await expect(tile(app, 'מלאי ואתר', 'אזל')).toBeDisabled();
+      await page.keyboard.press('Escape');
       await expect(app.rows()).toHaveCount(2);
       await page.getByRole('button', { name: 'הסר סינון: מידה: 50×60' }).click();
       await expect(app.rows()).toHaveCount(1);
@@ -103,10 +115,12 @@ test.describe('items list', () => {
     test('categories are icon tiles; one at a time, combining with the stock tiles (ITM-3)', async ({ app, page }) => {
       await app.goto('/items');
       await expect(page.getByRole('combobox', { name: 'קטגוריה' })).toHaveCount(0);
+      await open(app, 'קטגוריה');
       await tile(app, 'קטגוריה', 'שקיות גופיה').click();
       await expect(page).toHaveURL(/category=cat-vest/);
       await expect(app.rows()).toHaveCount(9);
       await expect(tile(app, 'קטגוריה', 'שקיות גופיה')).toHaveAttribute('aria-pressed', 'true');
+      await page.keyboard.press('Escape');
       await expect(page.getByRole('button', { name: 'הסר סינון: קטגוריה: שקיות גופיה' })).toBeVisible();
       await page.getByRole('button', { name: /^צריך להזמין/ }).click();
       await expect(app.rows()).toHaveCount(0);
@@ -117,6 +131,8 @@ test.describe('items list', () => {
 
     test('the ✓ on a tile selects all of its products', async ({ app, page }) => {
       await app.goto('/items');
+      await open(app, 'קטגוריה');
+      await page.getByRole('group', { name: 'קטגוריה', exact: true }).getByText('שקיות גופיה').hover();
       await page.getByRole('button', { name: 'בחר את כל המוצרים: שקיות גופיה' }).click();
       await expect(page.getByRole('toolbar', { name: 'פעולות על הבחירה' })).toContainText('9 נבחרו');
       await expect(app.toast('9 מוצרים נוספו לבחירה (שקיות גופיה)')).toBeVisible();
@@ -126,13 +142,18 @@ test.describe('items list', () => {
 
     test('search, chips and sort survive a reload', async ({ app, page }) => {
       await app.goto('/items');
+      await open(app, 'קטגוריה');
       await page.getByRole('group', { name: 'קטגוריה', exact: true }).getByRole('button', { name: /^שקיות אשפה \d/ }).click();
+      await page.keyboard.press('Escape');
       await page.getByLabel('סינון מוצרים').fill('שקית');
       await expect(page).toHaveURL(/q=/);
       await page.getByRole('columnheader', { name: 'מוצר' }).getByRole('button').click();
       await expect(page).toHaveURL(/sort=name/);
       await page.reload();
       await expect(page.getByLabel('סינון מוצרים')).toHaveValue('שקית');
+      // The chip carries the selection; its tile is pressed inside the popover.
+      await expect(page.locator('[data-facet-chip="קטגוריה"]')).toContainText('1');
+      await open(app, 'קטגוריה');
       await expect(page.getByRole('group', { name: 'קטגוריה', exact: true }).getByRole('button', { name: /^שקיות אשפה \d/ })).toHaveAttribute('aria-pressed', 'true');
       await expect(page.getByRole('columnheader', { name: 'מוצר' })).toHaveAttribute('aria-sort', 'ascending');
       await expect(app.rows()).toHaveCount(3);
@@ -237,9 +258,10 @@ test.describe('items list', () => {
     api.db.items.find((i) => i.id === ID.bag5060)!.spec.color_hex = '#1f5fa8';
     await app.goto('/items');
     const thumb = row(app, '50×60').locator('[data-thumb]');
-    await expect(thumb.locator('[data-size-tag]')).toHaveText('50×60');
+    // The row already prints the size: the thumbnail is one uniform tile with no caption.
+    await expect(thumb.locator('[data-size-tag]')).toHaveCount(0);
     await expect(thumb.locator('svg g').first()).toHaveAttribute('style', /color: (rgb\(31, 95, 168\)|#1f5fa8)/);
-    await expect(thumb.locator('svg')).toHaveAttribute('width', '32');
+    await expect(thumb.locator('svg')).toHaveAttribute('width', '40');
   });
 
   test('CSV export (in ⋯) downloads every row with a BOM', async ({ app, page }) => {

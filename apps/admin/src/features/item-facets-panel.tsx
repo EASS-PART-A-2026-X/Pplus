@@ -1,4 +1,5 @@
-import { AlertCircle, Check, CheckCheck, Globe, X } from 'lucide-react';
+import * as P from '@radix-ui/react-popover';
+import { AlertCircle, Check, CheckCheck, ChevronDown, Globe, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Category, Item } from '@/api/client';
 import { ProductIcon } from '@/features/product-icon';
@@ -32,14 +33,14 @@ type Props = {
   onToggle: (key: FacetKey, value: string) => void;
   /** "בחר את כולם" on an option: these rows join the selection. */
   onPick?: (rows: Item[], label: string) => void;
-  /** `sheet`: one column, for the phone's filter sheet. */
-  layout?: 'panel' | 'sheet';
+  /** `bar` (desktop): one row of filter chips, each opening its tiles in a popover. `sheet`: one column, for the phone's filter sheet. */
+  layout?: 'bar' | 'sheet';
 };
 
 /** Shelf drawings: this tall for the biggest size; the frame never exceeds 140 cm so small bags stay visible. */
 const SHELF_PX = 76;
 
-export function FacetPanel({ rows, facets, categories, onToggle, onPick, layout = 'panel' }: Props) {
+export function FacetPanel({ rows, facets, categories, onToggle, onPick, layout = 'bar' }: Props) {
   const sheet = layout === 'sheet';
   const count = (key: FacetKey, value: string) => optionRows(rows, facets, key, value);
 
@@ -209,15 +210,56 @@ export function FacetPanel({ rows, facets, categories, onToggle, onPick, layout 
       </div>
     );
 
+  /* desktop: a toolbar of chips; every facet's tiles open in a popover, so the list starts right below it */
+  const facetChip = (label: string, tiles: ReactNode[], selected: number, sub?: string) =>
+    tiles.length ? (
+      <P.Root key={label}>
+        <P.Trigger asChild>
+          <button
+            type="button"
+            data-facet-chip={label}
+            className={cx(
+              'inline-flex h-8 items-center gap-1.5 rounded-s border px-3 text-[13px] font-medium whitespace-nowrap transition-colors data-[state=open]:bg-mist',
+              selected ? 'border-bag bg-bag-tint text-ink' : 'border-control bg-paper text-ink hover:bg-mist',
+            )}
+          >
+            {label}
+            {selected > 0 && (
+              <span className="tnum grid min-w-5 place-items-center rounded-full bg-bag px-1 text-[12px] leading-5 text-on-accent">
+                {selected}
+                <span className="sr-only"> נבחרו</span>
+              </span>
+            )}
+            <ChevronDown className="size-3.5 text-ink-2" aria-hidden />
+          </button>
+        </P.Trigger>
+        <P.Portal>
+          <P.Content
+            align="start"
+            sideOffset={6}
+            collisionPadding={12}
+            aria-label={`סינון לפי ${label}`}
+            className="anim-pop z-50 max-h-[70vh] w-[min(92vw,620px)] overflow-y-auto rounded-m border border-line bg-paper p-3 shadow-float"
+          >
+            <div role="group" aria-label={label} className="flex flex-col gap-1">
+              <div className="px-1 text-[13px] font-medium text-ink-2">
+                {label}
+                {sub && <span className="block text-[12px] font-normal text-ink-3">{sub}</span>}
+              </div>
+              <div className="flex flex-wrap items-end gap-1">{tiles}</div>
+            </div>
+          </P.Content>
+        </P.Portal>
+      </P.Root>
+    ) : null;
+
   return (
-    <section aria-label="סינון באייקונים" className="mb-4 overflow-hidden rounded-l border border-line bg-paper" data-facet-panel="">
-      {group('קטגוריה', catTiles)}
-      {sizeTiles.length > 0 && group('מידה', sizeTiles, { sub: 'בקנה מידה', scroll: true, className: 'border-t border-line' })}
-      <div className="grid border-t border-line @container md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)] md:divide-x md:divide-line rtl:md:divide-x-reverse">
-        {small('מלאי ואתר', stockTiles)}
-        {small('עובי', bandTiles)}
-        {small('צבע', colorTiles)}
-      </div>
-    </section>
+    <div role="group" aria-label="סינון באייקונים" className="mb-3 flex flex-wrap items-center gap-2" data-facet-panel="">
+      {facetChip('קטגוריה', catTiles, facets.category ? 1 : 0)}
+      {facetChip('מידה', sizeTiles, facets.size.size, 'בקנה מידה')}
+      {facetChip('עובי', bandTiles, facets.band.size)}
+      {facetChip('צבע', colorTiles, facets.color.size)}
+      {facetChip('מלאי ואתר', stockTiles, facets.stock.size + (facets.web ? 1 : 0))}
+    </div>
   );
 }

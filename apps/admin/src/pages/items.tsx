@@ -402,6 +402,7 @@ export function ItemsPage() {
     header: 'מוצר',
     sortValue: (it) => it.name_he,
     skeleton: 'w-48',
+    className: '@min-[560px]:min-w-[260px]',
     cellClassName: 'py-2',
     cell: (it) => (
       <div className="flex items-center gap-3">
@@ -500,7 +501,7 @@ export function ItemsPage() {
     {
       id: 'spark',
       header: `${WINDOW} יום`,
-      className: 'hidden @min-[900px]:table-cell',
+      className: 'hidden w-24 @min-[900px]:table-cell',
       cell: (it) => {
         const f = factors.get(it.id) ?? 1;
         const st = stockState(it);
@@ -594,7 +595,7 @@ export function ItemsPage() {
               s.checked ? 'border-bag bg-bag-tint' : 'border-transparent hover:border-line-strong',
             )}
           >
-            <ProductThumb spec={it.spec} categorySlug={catSlug.get(it.category_id)} name={it.name_he} />
+            <ProductThumb spec={it.spec} categorySlug={catSlug.get(it.category_id)} name={it.name_he} size={40} tag={false} />
             <span
               aria-hidden
               className={cx(
@@ -693,6 +694,7 @@ export function ItemsPage() {
   return (
     <div className="page">
       <PageHeader
+        phoneFab={false}
         title="מוצרים"
         meta={
           list.data ? (
