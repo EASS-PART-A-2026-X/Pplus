@@ -216,17 +216,6 @@
   .dt.dense tbody td {
     height: 38px;
   }
-  /* Compact density (desktop toggle): 36 px rows, tighter cells (00 §7 DataTable "dense"). */
-  [data-density='compact'] .dt tbody td {
-    height: 36px;
-    padding-inline: 10px;
-  }
-  [data-density='compact'] .dt thead th {
-    padding: 7px 10px;
-  }
-  [data-density='compact'] .dt .cell-sub {
-    display: none !important; /* beats the utility layer's flex/block on the same element */
-  }
   .dt tbody tr {
     transition: background-color 150ms var(--ease-std);
   }

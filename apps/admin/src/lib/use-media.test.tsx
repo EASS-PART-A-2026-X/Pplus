@@ -1,6 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { useDensity, useDesktop, useMedia, useWide } from './use-media';
+import { useDesktop, useMedia, useWide } from './use-media';
 
 type Listener = () => void;
 let matches: Record<string, boolean>;
@@ -68,37 +68,5 @@ describe('breakpoint hooks', () => {
     expect(wide.result.current).toBe(false);
     act(() => setMatch('(min-width: 1536px)', true));
     expect(wide.result.current).toBe(true);
-  });
-});
-
-describe('useDensity', () => {
-  it('defaults to comfortable and writes data-density', () => {
-    const { result } = renderHook(() => useDensity());
-    expect(result.current[0]).toBe('comfortable');
-    expect(document.documentElement.dataset.density).toBe('comfortable');
-  });
-  it('restores a saved compact choice and persists changes', () => {
-    localStorage.setItem('pplus.density', 'compact');
-    const { result } = renderHook(() => useDensity());
-    expect(result.current[0]).toBe('compact');
-    act(() => result.current[1]('comfortable'));
-    expect(localStorage.getItem('pplus.density')).toBe('comfortable');
-    expect(document.documentElement.dataset.density).toBe('comfortable');
-  });
-  it('treats unknown saved values as comfortable', () => {
-    localStorage.setItem('pplus.density', 'huge');
-    const { result } = renderHook(() => useDensity());
-    expect(result.current[0]).toBe('comfortable');
-  });
-  it('still works when storage throws', () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('blocked');
-    });
-    const { result } = renderHook(() => useDensity());
-    expect(result.current[0]).toBe('comfortable');
-    expect(() => act(() => result.current[1]('compact'))).not.toThrow();
   });
 });

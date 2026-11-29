@@ -10,8 +10,6 @@ import {
   Menu,
   Package,
   Plus,
-  Rows3,
-  Rows4,
   ScrollText,
   Search,
   Settings,
@@ -29,12 +27,11 @@ import { useImportLocalBusiness } from '@/lib/business';
 import { cx } from '@/lib/cx';
 import { useIsFocusMode } from '@/lib/focus-mode';
 import { pushRecent } from '@/lib/recent';
-import { useDensity } from '@/lib/use-media';
 import { GuideButton, GuideLayer } from '@/features/guide/guide';
 import { CommandPalette } from './command-palette';
 import { NotificationsBell } from './notifications';
 import { ShortcutsDialog, useGlobalShortcuts } from './shortcuts';
-import { IconButton, Kbd } from './ui';
+import { Kbd } from './ui';
 import { DevStrip, UserMenu } from './user-menu';
 
 type NavItem = {
@@ -279,7 +276,6 @@ function NavGroup({ group, first, collapsed }: { group: NavGroupDef; first: bool
 function TopBar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: () => void }) {
   const navigate = useNavigate();
   const enabled = usePathEnabled();
-  const [density, setDensity] = useDensity();
   const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
   return (
     <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-paper/95 px-4 backdrop-blur sm:px-6 md:px-8 lg:px-10">
@@ -303,15 +299,6 @@ function TopBar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: 
       <div className="ms-auto flex items-center gap-1 sm:gap-2">
         <GuideButton />
         <NotificationsBell />
-        <span className="hidden lg:block">
-          <IconButton
-            label={density === 'compact' ? 'שורות רגילות' : 'שורות צפופות: יותר שורות במסך'}
-            aria-pressed={density === 'compact'}
-            onClick={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')}
-          >
-            {density === 'compact' ? <Rows4 className="size-[18px]" /> : <Rows3 className="size-[18px]" />}
-          </IconButton>
-        </span>
         <DM.Root>
           <DM.Trigger asChild>
             <button

@@ -210,15 +210,6 @@ describe('Shell actions', () => {
     expect(await screen.findByRole('dialog', { name: 'חיפוש ופעולות' })).toBeInTheDocument();
   });
 
-  it('the density toggle switches between comfortable and compact rows', async () => {
-    const user = userEvent.setup();
-    setup('/today');
-    const toggle = screen.getByRole('button', { name: /שורות צפופות/ });
-    await user.click(toggle);
-    expect(document.documentElement.dataset.density).toBe('compact');
-    expect(screen.getByRole('button', { name: 'שורות רגילות' })).toBeInTheDocument();
-  });
-
   it('the mobile "more" sheet lists every screen and closes', async () => {
     const user = userEvent.setup();
     setup('/today');
