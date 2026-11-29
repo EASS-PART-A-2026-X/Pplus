@@ -1298,9 +1298,9 @@ function ItemFacts({
   const head = (title: string, editLabel: string, go: () => void) => (
     <div className="mb-3 flex items-center justify-between">
       <h2 className="text-[13px] font-medium text-ink-2">{title}</h2>
-      <Button variant="quiet" size="s" aria-label={editLabel} onClick={go} className="-my-1 -me-2 px-2">
+      <Button variant="quiet" size="s" onClick={go} className="-my-1 -me-2 px-2">
         <Pencil className="size-3.5" aria-hidden />
-        עריכה
+        עריכה<span className="sr-only"> {editLabel}</span>
       </Button>
     </div>
   );
@@ -1308,7 +1308,7 @@ function ItemFacts({
     <aside aria-label="כרטיס המוצר" className="hidden xl:block">
       <div className="sticky top-20 divide-y divide-line rounded-m border border-line">
         <section className="p-5">
-          {head('כרטיס', 'ערוך כרטיס', () => onEdit('spec', 'category_id'))}
+          {head('כרטיס', 'כרטיס', () => onEdit('spec', 'category_id'))}
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13.5px]">
             {row('קטגוריה', categoryName ?? '—')}
             {row('מק״ט', <CopyValue value={item.sku} what="sku" />)}
@@ -1320,7 +1320,7 @@ function ItemFacts({
         </section>
         {firstFactor && (
           <section className="p-5">
-            {head('יחידות', 'ערוך יחידות', () => onEdit('units', `unit:${firstFactor.uom_code}`))}
+            {head('יחידות', 'יחידות', () => onEdit('units', `unit:${firstFactor.uom_code}`))}
             <ul className="space-y-1.5 text-[13.5px]">
               {chain
                 .filter((u) => u.parent_uom_code)
@@ -1339,7 +1339,7 @@ function ItemFacts({
           </section>
         )}
         <section className="p-5">
-          {head('הזמנה מספק', 'ערוך הזמנת מספק', () => onEdit('reorder', 'reorder_point'))}
+          {head('הזמנה מספק', 'הזמנת מספק', () => onEdit('reorder', 'reorder_point'))}
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13.5px]">
             {row('נקודת הזמנה', <span className="tnum">{fmtNum(Math.round((num(item.reorder_point) / f) * 10) / 10)} {unitName(unit, 2, true)}</span>)}
             {row('מלאי ביטחון', <span className="tnum">{fmtNum(Math.round((num(item.safety_stock) / f) * 10) / 10)} {unitName(unit, 2, true)}</span>)}

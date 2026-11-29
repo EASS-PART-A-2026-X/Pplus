@@ -631,13 +631,15 @@ export class WarehouseScene {
     // A portrait screen (a phone) is framed by the floor's width, and the near edge of a 3D floor is
     // wider on screen than its middle: a little margin, and less sideways skew, keep both walls in.
     const portrait = aspect < 1;
+    const base = combined ? 1.08 : this.view === 'top' || portrait ? 1.08 : 0.94;
     // The vertical field of view is what the camera distance is derived from, so on a portrait screen the
     // width has to be divided by the (narrow) aspect again to keep both walls inside the frame.
-    const fit = (combined ? 1.08 : this.view === 'top' || portrait ? 1.08 : 0.94) * (portrait ? PORTRAIT_FIT / Math.max(0.35, aspect) : 1);
+    const margin = portrait ? PORTRAIT_FIT / Math.max(0.35, aspect) : 1;
     // Turned (phone, from above): the long side of the floor runs down the screen, so a wide floor
-    // fills a tall portrait view instead of floating in the middle of it.
+    // fills a tall portrait view instead of floating in the middle of it. The yard in front of the
+    // building is then the sideways extent and keeps the narrow-screen margin; the floor's length does not.
     const turned = this.isTurned(w, d, aspect);
-    const span = (Math.max(turned ? d / aspect : w / aspect, turned ? w : d) * fit) / frac;
+    const span = turned ? (Math.max((d / aspect) * margin, w) * base) / frac : (Math.max(w / aspect, d) * base * margin) / frac;
     const skew = (combined ? Math.min(w, 40) : w) * 0.24 * Math.min(1, aspect);
     // In edit mode the build bar covers the bottom of the stage: frame a little wider and look a
     // little further forward, so the front wall and its docks stay above the bar.

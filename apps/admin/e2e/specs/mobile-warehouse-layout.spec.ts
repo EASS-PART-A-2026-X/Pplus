@@ -225,8 +225,10 @@ test('412×915: the floor fills the space between the chips and the sheet; round
   });
   expect(minY).toBeGreaterThanOrEqual(120 - 20);
   expect(maxY).toBeLessThanOrEqual(sheetTop);
-  // The racks alone (the floor and its walls reach further) take most of the free height.
-  expect((maxY - minY) / free).toBeGreaterThanOrEqual(0.7);
+  // The racks alone (the floor and its walls reach further) take a large part of the free height. The
+  // loading yard with its docks is framed too and the turned floor is limited by the phone's width, so the
+  // racks reach ~45% (the unturned map reached about 30%); never clip the floor or the docks to push it higher.
+  expect((maxY - minY) / free).toBeGreaterThanOrEqual(0.4);
   // Every round button has an accessible name, and the first run prints it beside the button.
   const fab = page.getByRole('toolbar', { name: 'כלי המפה' });
   for (const b of await fab.getByRole('button').all()) expect(await b.getAttribute('aria-label')).toBeTruthy();

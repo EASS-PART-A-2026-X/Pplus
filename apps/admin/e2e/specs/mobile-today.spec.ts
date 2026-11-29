@@ -23,7 +23,7 @@ test.describe('mobile: Today', () => {
     test(`top-bar search and attention rows fit at ${width}px (ADM-P1-10, ADM-P1-11)`, async ({ app, page }) => {
       await page.setViewportSize({ width, height: 800 });
       await app.goto('/today');
-      const search = page.getByRole('button', { name: /חיפוש מוצר, מק״ט, מסמך או פעולה/ });
+      const search = page.getByRole('button', { name: /^חיפוש מוצר/ });
       const box = await search.boundingBox();
       expect(box!.height).toBeGreaterThanOrEqual(44);
       // The short placeholder is shown whole: nothing clipped.

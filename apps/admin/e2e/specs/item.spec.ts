@@ -660,27 +660,27 @@ test.describe('item page', () => {
     test("ITEM-1: each block's pencil opens its tab with the first field in edit mode", async ({ app, page }) => {
       await app.goto(`/items/${ID.bag7590}`);
       const card = page.getByRole('complementary', { name: 'כרטיס המוצר' });
-      for (const name of ['ערוך כרטיס', 'ערוך יחידות', 'ערוך הזמנת מספק']) {
+      for (const name of ['עריכה כרטיס', 'עריכה יחידות', 'עריכה הזמנת מספק']) {
         const b = card.getByRole('button', { name });
         await expect(b).toContainText('עריכה'); // ADM-P1-6: visible text, not an icon alone
         const box = await b.boundingBox();
         expect(box!.height).toBeGreaterThanOrEqual(32);
         expect(box!.width).toBeGreaterThanOrEqual(32);
       }
-      await card.getByRole('button', { name: 'ערוך יחידות' }).click();
+      await card.getByRole('button', { name: 'עריכה יחידות' }).click();
       await expect(tab(app, 'יחידות מידה')).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByLabel('כמה גלילים בקרטון', { exact: true })).toBeFocused();
-      await card.getByRole('button', { name: 'ערוך הזמנת מספק' }).click();
+      await card.getByRole('button', { name: 'עריכה הזמנת מספק' }).click();
       await expect(tab(app, 'נקודת הזמנה')).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByRole('textbox', { name: 'נקודת הזמנה', exact: true })).toBeFocused();
-      await card.getByRole('button', { name: 'ערוך כרטיס' }).click();
+      await card.getByRole('button', { name: 'עריכה כרטיס' }).click();
       await expect(tab(app, 'מפרט')).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByLabel('קטגוריה', { exact: true })).toBeFocused();
     });
 
     test('single-unit items have no units section', async ({ app, page }) => {
       await app.goto(`/items/${ID.vest1}`);
-      await expect(page.getByRole('complementary', { name: 'כרטיס המוצר' }).getByRole('button', { name: 'ערוך יחידות' })).toHaveCount(0);
+      await expect(page.getByRole('complementary', { name: 'כרטיס המוצר' }).getByRole('button', { name: 'עריכה יחידות' })).toHaveCount(0);
     });
   });
 

@@ -289,14 +289,13 @@ function TopBar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: 
       <button
         type="button"
         onClick={onSearch}
-        aria-label="חיפוש מוצר, מק״ט, מסמך או פעולה"
         className="group flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-s border border-control bg-paper px-3 text-start text-[14px] text-ink-2 transition-colors hover:border-ink-2 sm:h-10 md:max-w-[460px]"
       >
         <Search className="size-4 shrink-0 text-ink-2" aria-hidden />
         <span className="hidden flex-1 min-[400px]:max-sm:block">חיפוש מוצר או מק״ט</span>
         <span className="flex-1 min-[400px]:hidden">חיפוש מוצר</span>
         <span className="hidden flex-1 truncate sm:block">חיפוש מוצר, מק״ט, מסמך או פעולה</span>
-        <span dir="ltr" className="hidden items-center gap-1 sm:flex">
+        <span dir="ltr" aria-hidden className="hidden items-center gap-1 sm:flex">
           <Kbd>{isMac ? '⌘' : 'Ctrl'}</Kbd>
           <Kbd>K</Kbd>
         </span>

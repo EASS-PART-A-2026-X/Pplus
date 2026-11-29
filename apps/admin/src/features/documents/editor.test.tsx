@@ -346,7 +346,7 @@ describe('creating and posting a receipt', () => {
     await pickItem(user, 0, 'שקית');
     await user.type(await screen.findByRole('textbox', { name: 'כמות בשורה 1' }), '3');
     await waitFor(() => expect(document.querySelector('[data-line] [data-n]')).toBeTruthy());
-    expect(document.querySelector('td[data-label="אחרי"]')?.textContent).toMatch(/\d/);
+    expect(document.querySelector('td[data-label="מלאי אחרי"]')?.textContent).toMatch(/\d/);
   });
 
   it('deleting a draft asks first, then removes it and returns to the list', async () => {

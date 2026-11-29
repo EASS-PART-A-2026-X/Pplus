@@ -720,7 +720,7 @@ function MovesToolbar({
             </P.Content>
           </P.Portal>
         </P.Root>
-        <div className="flex flex-wrap items-center gap-2" aria-label="סינונים פעילים">
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="סינונים פעילים">
           {activeFilters.map((f) => (
             <span key={f.param ?? f.label} className="inline-flex h-7 items-center gap-0.5 rounded-s bg-bag-tint ps-2.5 pe-0.5 text-[12.5px] font-medium text-bag">
               {f.label}

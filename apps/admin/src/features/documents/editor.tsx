@@ -14,7 +14,7 @@ import { EntityNotFound } from '@/pages/not-found';
 import { cx } from '@/lib/cx';
 import { useFocusMode } from '@/lib/focus-mode';
 import { useAutosave, useHotkeys, useUnsavedGuard } from '@/lib/forms';
-import { fmtDate, fmtDateTime, fmtWhen, linesText, movesText, num, toDateInput, unitName } from '@/lib/format';
+import { fmtDate, fmtDateTime, linesText, movesText, num, toDateInput, unitName } from '@/lib/format';
 import { DOC_KIND } from '@/lib/labels';
 import { useMedia } from '@/lib/use-media';
 import { LastDocCard, PostImpact, PrintSheet, ScanButton, ScanDialog, scanFeedback } from './extras';

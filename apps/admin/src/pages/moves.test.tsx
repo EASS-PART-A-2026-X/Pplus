@@ -137,13 +137,14 @@ describe('MovesPage: opening documents and narrowing the ledger', () => {
     expect(chip).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('grouping by document is a switch that can be turned on and off', async () => {
+  it('grouping by document is a segmented control that can be switched back and forth', async () => {
     const user = userEvent.setup();
     renderAt('/moves', <MovesPage />);
-    const sw = await screen.findByRole('switch');
-    const before = sw.getAttribute('aria-checked');
-    if (sw.hasAttribute('disabled') || sw.getAttribute('aria-disabled') === 'true') return;
-    await user.click(sw);
-    expect(sw.getAttribute('aria-checked')).not.toBe(before);
+    const group = await screen.findByRole('group', { name: 'קבץ לפי מסמך' });
+    const rows = within(group).getByRole('button', { name: 'שורות' });
+    const docs = within(group).getByRole('button', { name: 'מסמכים' });
+    const before = docs.getAttribute('aria-pressed');
+    await user.click(before === 'true' ? rows : docs);
+    expect(docs.getAttribute('aria-pressed')).not.toBe(before);
   });
 });
