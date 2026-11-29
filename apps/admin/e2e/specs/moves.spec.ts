@@ -1,7 +1,10 @@
+import type { Locator, Page } from '@playwright/test';
 import { expect, ID, test } from '../fixtures';
 
 const isoDay = (daysAgo: number) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date(Date.now() - daysAgo * 86_400_000));
+
+const view = (page: Page) => page.getByRole('group', { name: 'קבץ לפי מסמך' });
 
 test.describe('moves ledger', () => {
   test('grouped by document by default: one row per document, newest first (MOV-3)', async ({ app, page }) => {
@@ -9,7 +12,7 @@ test.describe('moves ledger', () => {
     await expect(app.heading()).toHaveText('תנועות מלאי');
     // RCT-3, RCT-2, SHP-2, ADJ-1 (one move each) + SHP-1 (3) and RCT-1 (12) folded.
     await expect(app.rows()).toHaveCount(6);
-    await expect(page.getByRole('switch', { name: 'קבץ לפי מסמך' })).toHaveAttribute('aria-checked', 'true');
+    await expect(view(page).getByRole('button', { name: 'מסמכים' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('moves-count')).toContainText('19 תנועות ב־6 מסמכים');
     await expect(app.rows().first()).toContainText('RCT-000003');
     const rct1 = app.rows().filter({ hasText: 'RCT-000001' });
@@ -31,12 +34,12 @@ test.describe('moves ledger', () => {
 
   test('flat view lists every move and survives reload', async ({ app, page }) => {
     await app.goto('/moves');
-    await page.getByRole('switch', { name: 'קבץ לפי מסמך' }).click();
+    await view(page).getByRole('button', { name: 'שורות' }).click();
     await expect(page).toHaveURL(/group=0/);
     await expect(app.rows()).toHaveCount(19);
     await page.reload();
     await expect(app.rows()).toHaveCount(19);
-    await expect(page.getByRole('switch', { name: 'קבץ לפי מסמך' })).toHaveAttribute('aria-checked', 'false');
+    await expect(view(page).getByRole('button', { name: 'שורות' })).toHaveAttribute('aria-pressed', 'true');
     await expect(page.getByTestId('moves-count')).toContainText('19 תנועות');
   });
 
@@ -57,12 +60,45 @@ test.describe('moves ledger', () => {
     await app.goto('/moves');
     const reversal = app.rows().first(); // RCT-000003, the newest move
     await expect(reversal).toContainText('RCT-000003');
-    await expect(reversal).toContainText('מבטל תנועה קודמת');
+    // The note sits in the document cell, once, and links to the original document.
+    const note = reversal.getByTestId('reversal-note');
+    await expect(note).toHaveText(/מבטל תנועה קודמת · RCT-000002/);
+    await expect(reversal.getByText('מבטל תנועה קודמת')).toHaveCount(1);
+    const orig = api.db.docs.find((d) => d.display_number === 'RCT-000002')!.id;
+    await expect(note.getByRole('link', { name: 'RCT-000002' })).toHaveAttribute('href', new RegExp(`/documents/${orig}$`));
     const undone = app.rows().filter({ hasText: 'RCT-000002' });
     await expect(undone.locator('td.line-through')).toHaveCount(1);
     await undone.getByRole('link', { name: 'בוטל ב-RCT-000003' }).click();
     const id = api.db.docs.find((d) => d.display_number === 'RCT-000003')!.id;
     await expect(page).toHaveURL(new RegExp(`/documents/${id}$`));
+  });
+
+  test('quantity cell is numeric only: sign, number, unit (ADM-P1-4)', async ({ app, page }) => {
+    await app.goto('/moves?group=0');
+    const qtyCol = (await page.getByRole('columnheader').allTextContents()).findIndex((h) => h.includes('כמות'));
+    for (const row of await app.rows().all()) {
+      const text = ((await row.locator('td').nth(qtyCol).textContent()) ?? '').trim();
+      expect(text).toMatch(/^[+\-−]?[\d,.]+\s*\S+$/);
+    }
+    const adj = app.rows().filter({ hasText: 'ADJ-000001' });
+    await expect(adj.locator('td').nth(qtyCol)).not.toContainText('פחת או נזק');
+  });
+
+  test('toolbar: two rows at 1440px, labelled export menu, no standalone switch (ADM-P1-3)', async ({ app, page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await app.goto('/moves');
+    await expect(page.getByRole('switch')).toHaveCount(0);
+    const box = async (l: Locator) => (await l.boundingBox())!;
+    const search = await box(page.getByRole('searchbox', { name: 'חיפוש בתנועות' }));
+    const picker = await box(page.getByRole('button', { name: 'בחר מוצר לכרטסת' }));
+    const seg = await box(view(page));
+    const exp = await box(page.getByRole('button', { name: 'ייצוא' }));
+    const chips = await box(page.getByRole('group', { name: 'סוג מסמך' }));
+    for (const b of [picker, seg, exp]) expect(Math.abs(b.y + b.height / 2 - (search.y + search.height / 2))).toBeLessThan(6);
+    expect(chips.y).toBeGreaterThan(search.y + search.height);
+    expect(Math.round(picker.width)).toBe(240);
+    await expect(page.getByRole('button', { name: 'ייצוא' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'נקה סינון' })).toHaveCount(0);
   });
 
   test('"בוטל ב-RCT-…" and document numbers never wrap at the hyphen (MOV-1)', async ({ app, page }) => {
@@ -101,7 +137,7 @@ test.describe('moves ledger', () => {
       await expect(page).toHaveURL(new RegExp(`kind=${kind}`));
       await expect(group.getByRole('button', { name: label })).toHaveAttribute('aria-pressed', 'true');
       await expect(app.rows()).toHaveCount(grouped);
-      await page.getByRole('switch', { name: 'קבץ לפי מסמך' }).click();
+      await view(page).getByRole('button', { name: 'שורות' }).click();
       await expect(app.rows()).toHaveCount(flat);
       await group.getByRole('button', { name: 'כל הסוגים' }).click();
       await expect(page).toHaveURL(/\/moves\?group=0$/);
@@ -124,7 +160,8 @@ test.describe('moves ledger', () => {
     await app.goto('/moves');
     await app.pickItem(page.getByRole('button', { name: 'בחר מוצר לכרטסת' }), '75x90', 'BAG-75x90');
     await expect(page).toHaveURL(new RegExp(`item=${ID.bag7590}`));
-    await expect(page.getByRole('switch', { name: 'קבץ לפי מסמך' })).toBeDisabled();
+    await expect(view(page).getByRole('button', { name: 'שורות' })).toBeDisabled();
+    await expect(view(page).getByRole('button', { name: 'מסמכים' })).toBeDisabled();
     // closing, SHP-2, SHP-1, RCT-1, opening
     await expect(app.rows()).toHaveCount(5);
     await expect(page.getByRole('columnheader', { name: 'יתרה אחרי' })).toBeVisible();
@@ -170,13 +207,17 @@ test.describe('moves ledger', () => {
     await expect(app.rows()).toHaveCount(19);
   });
 
-  test('"נקה הכול" clears every filter but keeps the view', async ({ app, page }) => {
-    await app.goto(`/moves?kind=shipment&item=${ID.bag7590}&from=${isoDay(4)}`);
+  test('"נקה סינון" resets chips, search and picker in one click and keeps the view', async ({ app, page }) => {
+    await app.goto(`/moves?group=0&kind=shipment&item=${ID.bag7590}&from=${isoDay(4)}&q=SHP`);
     await expect(app.rows().filter({ hasText: 'SHP-000002' })).toHaveCount(1);
-    await page.getByRole('button', { name: 'נקה הכול' }).click();
-    await expect(page).toHaveURL(/\/moves$/);
-    await expect(app.rows()).toHaveCount(6);
-    await expect(page.getByRole('button', { name: 'נקה הכול' })).toHaveCount(0);
+    await expect(page.getByRole('searchbox', { name: 'חיפוש בתנועות' })).toHaveValue('SHP');
+    await page.getByRole('button', { name: 'נקה סינון' }).click();
+    await expect(page).toHaveURL(/\/moves\?group=0$/);
+    await expect(page.getByRole('searchbox', { name: 'חיפוש בתנועות' })).toHaveValue('');
+    await expect(page.getByRole('button', { name: 'בחר מוצר לכרטסת' })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'סוג מסמך' }).getByRole('button', { name: 'כל הסוגים' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(app.rows()).toHaveCount(19);
+    await expect(page.getByRole('button', { name: 'נקה סינון' })).toHaveCount(0);
   });
 
   test('document filter shows its chip and can be removed', async ({ app, api, page }) => {
@@ -192,7 +233,7 @@ test.describe('moves ledger', () => {
   test('no match: filtered empty state', async ({ app, page }) => {
     await app.goto(`/moves?kind=adjustment&item=${ID.bag7590}&q=nothing`);
     await expect(page.getByText('אין תנועות שמתאימות לסינון.')).toBeVisible();
-    await page.getByRole('button', { name: 'פעולות נוספות' }).click();
+    await page.getByRole('button', { name: 'ייצוא' }).click();
     await expect(page.getByRole('menuitem', { name: 'ייצוא CSV' })).toHaveAttribute('aria-disabled', 'true');
   });
 
@@ -205,7 +246,7 @@ test.describe('moves ledger', () => {
   test('CSV export (from ⋯): every move, signed base quantities and reversal ids', async ({ app, page }) => {
     await app.goto('/moves');
     await expect(app.rows()).toHaveCount(6);
-    await page.getByRole('button', { name: 'פעולות נוספות' }).click();
+    await page.getByRole('button', { name: 'ייצוא' }).click();
     const { file, text } = await app.csv(() => page.getByRole('menuitem', { name: 'ייצוא CSV' }).click());
     expect(file.suggestedFilename()).toMatch(/^pplus-moves-\d{4}-\d{2}-\d{2}\.csv$/);
     const lines = text.slice(1).split('\r\n');

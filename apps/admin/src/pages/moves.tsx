@@ -1,5 +1,7 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, Download, Undo2 } from 'lucide-react';
+import * as DM from '@radix-ui/react-dropdown-menu';
+import * as P from '@radix-ui/react-popover';
+import { ArrowDownToLine, ArrowUpFromLine, ChevronDown, Download, MoreHorizontal, Search, SlidersHorizontal, Undo2, X } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, unwrap, type DocKind, type DocSummary, type Item, type Move } from '@/api/client';
@@ -7,7 +9,7 @@ import { useAllItems, useDocIndex, useItem, useLookups } from '@/api/hooks';
 import { BidiText } from '@/components/bidi';
 import { DataTable, useTableState, type ActiveFilter, type Column } from '@/components/data-table';
 import { ItemPicker } from '@/components/item-picker';
-import { Chip, Field, FilterChip, Input, PageHeader } from '@/components/ui';
+import { Button, Field, FilterChip, Input, PageHeader } from '@/components/ui';
 import { shortName, unitFactor } from '@/features/explain';
 import { cx } from '@/lib/cx';
 import { downloadCsv } from '@/lib/csv';
@@ -152,6 +154,9 @@ export function MovesPage() {
     return m;
   }, [moves]);
 
+  // The move a reversal undoes, when it is loaded: the link target of "מבטל תנועה קודמת".
+  const moveById = useMemo(() => new Map((moves ?? []).map(({ move: m }) => [m.id, m])), [moves]);
+
   const rows = useMemo<Row[] | undefined>(() => {
     if (!searched) return undefined;
     const out: Row[] = [];
@@ -295,6 +300,12 @@ export function MovesPage() {
           if (r.type === 'move' && r.child) return null;
           const m = r.type === 'doc' ? r.moves[0]! : r.move;
           const undoneBy = r.type === 'doc' ? (r.moves.every((x) => reversedBy.has(x.id)) ? reversedBy.get(m.id) : undefined) : reversedBy.get(m.id);
+          const mine = r.type === 'doc' ? r.moves : [r.move];
+          const reverses = mine.every((x) => x.reverses_move_id);
+          const origDocs = new Set(mine.map((x) => moveById.get(x.reverses_move_id ?? '')?.document_id));
+          const origId = origDocs.size === 1 ? [...origDocs][0] : undefined;
+          const origNo = origId ? (moveById.get(mine[0]!.reverses_move_id ?? '')?.document_number ?? docOf(origId)?.display_number) : undefined;
+          const reason = r.type === 'move' && m.reason_code ? look.reason.get(m.reason_code)?.name_he : undefined;
           return (
             <>
               <Link to={`/documents/${m.document_id}`} className="hover:text-bag hover:underline">
@@ -305,6 +316,22 @@ export function MovesPage() {
                   בוטל ב-<span className="ltr tnum">{undoneBy.document_number}</span>
                 </Link>
               )}
+              {reverses ? (
+                <span data-testid="reversal-note" className="flex items-center gap-1 text-[12.5px] text-ink-2">
+                  <Undo2 className="size-3.5 shrink-0" aria-hidden />
+                  מבטל תנועה קודמת
+                  {origId && origNo && (
+                    <>
+                      {' · '}
+                      <Link to={`/documents/${origId}`} className="whitespace-nowrap hover:text-bag hover:underline">
+                        <span className="ltr tnum">{origNo}</span>
+                      </Link>
+                    </>
+                  )}
+                </span>
+              ) : reason ? (
+                <span className="block text-[12.5px] text-ink-2">{reason}</span>
+              ) : null}
             </>
           );
         },
@@ -330,7 +357,7 @@ export function MovesPage() {
     return cols;
     // toggle is stable in behaviour (setState updater); the rest are the inputs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [docIndex, itemById, look, reversedBy, cardMode, factor, cardUnit, singleWarehouse]);
+  }, [docIndex, itemById, look, reversedBy, moveById, cardMode, factor, cardUnit, singleWarehouse]);
 
   const flat = searched?.map((r) => r.move) ?? [];
   const exportCsv = () =>
@@ -380,9 +407,23 @@ export function MovesPage() {
       <PageHeader
         title="תנועות מלאי"
         meta={cardMode ? 'כרטסת מוצר: כל תנועה עם היתרה אחריה.' : 'ספר התנועות. אין עריכה ואין מחיקה: טעות מתוקנת במסמך הפוך.'}
-        overflow={[
-          { label: 'ייצוא CSV', icon: <Download />, onSelect: exportCsv, disabled: !flat.length },
-        ]}
+      />
+
+      <MovesToolbar
+        t={t}
+        kind={kind}
+        itemId={itemId}
+        grouped={grouped}
+        canGroup={canGroup}
+        onGroup={setGrouped}
+        onExport={exportCsv}
+        canExport={flat.length > 0}
+        activeFilters={activeFilters}
+        dates={
+          <DateFields from={from} to={to} presets={presets} onChange={(f, tt) => t.setFilters({ from: f || null, to: tt || null })} />
+        }
+        dateCount={from || to ? 1 : 0}
+        onPickItem={(id) => t.setFilter('item', id)}
       />
 
       <DataTable<Row>
@@ -394,30 +435,6 @@ export function MovesPage() {
         dense
         minWidth={760}
         pageSize={0}
-        search={{ placeholder: 'מספר מסמך, שותף או מוצר', label: 'חיפוש בתנועות' }}
-        quickLabel="סוג מסמך"
-        quickFilters={[
-          { param: 'kind', value: null, label: 'כל הסוגים' },
-          ...(['receipt', 'shipment', 'adjustment'] as const).map((k) => ({ param: 'kind', value: k, label: DOC_KIND[k].many })),
-        ]}
-        moreFilters={
-          <DateFields
-            from={from}
-            to={to}
-            presets={presets}
-            onChange={(f, tt) => t.setFilters({ from: f || null, to: tt || null })}
-          />
-        }
-        moreFiltersCount={from || to ? 1 : 0}
-        activeFilters={activeFilters}
-        toolbar={
-          <>
-            <div className="w-full sm:w-72">
-              <ItemPicker value={itemId ?? null} onChange={(it) => t.setFilter('item', it.id)} label="מוצר לכרטסת" />
-            </div>
-            <GroupSwitch on={grouped} disabled={!canGroup} onChange={setGrouped} />
-          </>
-        }
         loading={loading || !look.ready}
         error={error}
         onRetry={() => (cardMode ? card.refetch() : ledger.refetch())}
@@ -476,17 +493,11 @@ function ItemLink({ item, className }: { item: Item | undefined; className?: str
   );
 }
 
-/** "+40 קר׳" with the reason or "מבטל תנועה" as a badge only when there is one (MOV-5). */
+/** "+40 קר׳": sign, number, unit and nothing else. Reason and reversal live in the document cell. */
 function MoveQty({ move: m, look, item }: { move: Move; look: Look; item: Item | undefined }) {
   const s = Math.sign(signedBase(m, look.internal));
-  const reason = m.reason_code ? look.reason.get(m.reason_code)?.name_he : undefined;
   return (
-    <span className="inline-flex items-center gap-2" title={`${fmtNum(m.qty_base)} ${unitName(item?.base_uom_code ?? 'unit', 2, true)} · מקדם ${m.uom_factor_snapshot}`}>
-      {m.reverses_move_id ? (
-        <Chip icon={<Undo2 className="size-3.5" aria-hidden />}>מבטל תנועה קודמת</Chip>
-      ) : reason ? (
-        <Chip tone="signal">{reason}</Chip>
-      ) : null}
+    <span title={`${fmtNum(m.qty_base)} ${unitName(item?.base_uom_code ?? 'unit', 2, true)} · מקדם ${m.uom_factor_snapshot}`}>
       <span className={cx(s > 0 ? 'text-bag' : 'text-ink')}>
         <span dir="ltr">{fmtSigned(s * num(m.qty_display))}</span>{' '}
         <span className="font-normal text-ink-2">{unitName(m.uom_code, num(m.qty_display), true)}</span>
@@ -577,33 +588,160 @@ function DateFields({
   );
 }
 
-function GroupSwitch({ on, disabled, onChange }: { on: boolean; disabled: boolean; onChange: (v: boolean) => void }) {
+const KINDS = [
+  { value: null as string | null, label: 'כל הסוגים' },
+  ...(['receipt', 'shipment', 'adjustment'] as const).map((k) => ({ value: k as string | null, label: DOC_KIND[k].many })),
+];
+
+/**
+ * Two rows (ADM-P1-3). Row 1: search, product picker, group-by segmented control, export menu.
+ * Row 2: document-type chips, date range, the active filters and one "נקה סינון" for all of them.
+ */
+function MovesToolbar({
+  t,
+  kind,
+  itemId,
+  grouped,
+  canGroup,
+  onGroup,
+  onExport,
+  canExport,
+  activeFilters,
+  dates,
+  dateCount,
+  onPickItem,
+}: {
+  t: ReturnType<typeof useTableState>;
+  kind: string | undefined;
+  itemId: string | undefined;
+  grouped: boolean;
+  canGroup: boolean;
+  onGroup: (v: boolean) => void;
+  onExport: () => void;
+  canExport: boolean;
+  activeFilters: ActiveFilter[];
+  dates: ReactNode;
+  dateCount: number;
+  onPickItem: (id: string) => void;
+}) {
+  const seg = (on: boolean) =>
+    cx(
+      'inline-flex h-8 items-center rounded-s px-3 text-[13px] font-medium whitespace-nowrap transition-colors disabled:text-ink-3',
+      on ? 'bg-ink text-on-accent' : 'text-ink hover:bg-mist disabled:hover:bg-transparent',
+    );
   return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={on}
-      disabled={disabled}
-      title={disabled ? 'בכרטסת מוצר או במסמך אחד כל תנועה בשורה משלה' : undefined}
-      onClick={() => onChange(!on)}
-      className="inline-flex h-8 items-center gap-2 rounded-s px-1 text-[13px] font-medium whitespace-nowrap text-ink disabled:text-ink-3"
-    >
-      <span
-        aria-hidden
-        className={cx(
-          'relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors',
-          on ? 'bg-bag' : 'bg-line-strong',
-          disabled && 'opacity-50',
+    <div className="mb-4 flex flex-col gap-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="relative min-w-48 flex-1">
+          <Search className="pointer-events-none absolute start-3 top-1/2 size-4 -translate-y-1/2 text-ink-2" aria-hidden />
+          <Input
+            type="search"
+            data-page-filter
+            value={t.q}
+            onChange={(e) => t.setQ(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape' && t.q) {
+                e.preventDefault();
+                e.stopPropagation();
+                t.setQ('');
+              }
+            }}
+            placeholder="מספר מסמך, שותף או מוצר"
+            aria-label="חיפוש בתנועות"
+            className="ps-9 [&::-webkit-search-cancel-button]:hidden"
+          />
+          <span className="pointer-events-none absolute end-2.5 top-1/2 hidden -translate-y-1/2 sm:block">
+            <kbd className="kbd">/</kbd>
+          </span>
+        </div>
+        <div className="w-full sm:w-60">
+          <ItemPicker value={itemId ?? null} onChange={(it) => onPickItem(it.id)} label="מוצר לכרטסת" />
+        </div>
+        <div
+          role="group"
+          aria-label="קבץ לפי מסמך"
+          title={canGroup ? undefined : 'בכרטסת מוצר או במסמך אחד כל תנועה בשורה משלה'}
+          className="inline-flex items-center gap-0.5 rounded-s border border-control bg-paper p-0.5"
+        >
+          <button type="button" aria-pressed={!grouped} disabled={!canGroup} onClick={() => onGroup(false)} className={seg(!grouped)}>
+            שורות
+          </button>
+          <button type="button" aria-pressed={grouped} disabled={!canGroup} onClick={() => onGroup(true)} className={seg(grouped)}>
+            מסמכים
+          </button>
+        </div>
+        <DM.Root>
+          <DM.Trigger asChild>
+            <Button className="data-[state=open]:bg-mist" icon={<MoreHorizontal className="size-4" aria-hidden />}>
+              ייצוא
+            </Button>
+          </DM.Trigger>
+          <DM.Portal>
+            <DM.Content align="end" sideOffset={6} collisionPadding={12} className="anim-pop z-50 min-w-52 rounded-m border border-line bg-paper p-1 shadow-float">
+              <DM.Item
+                disabled={!canExport}
+                onSelect={onExport}
+                className="flex h-10 cursor-pointer items-center gap-3 rounded-s px-3 text-[14px] text-ink outline-none data-[disabled]:cursor-default data-[disabled]:text-ink-3 data-[highlighted]:bg-mist [&_svg]:size-4 [&_svg]:text-ink-2"
+              >
+                <Download aria-hidden />
+                ייצוא CSV
+              </DM.Item>
+            </DM.Content>
+          </DM.Portal>
+        </DM.Root>
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap gap-2" role="group" aria-label="סוג מסמך">
+          {KINDS.map((k) => {
+            const active = (kind ?? null) === k.value;
+            return (
+              <FilterChip key={k.value ?? 'all'} active={active} onClick={() => t.setFilter('kind', active && k.value !== null ? null : k.value)}>
+                {k.label}
+              </FilterChip>
+            );
+          })}
+        </div>
+        <P.Root>
+          <P.Trigger asChild>
+            <button
+              type="button"
+              className={cx(
+                'inline-flex h-8 items-center gap-1.5 rounded-s border px-3 text-[13px] font-medium whitespace-nowrap transition-colors',
+                dateCount ? 'border-ink bg-ink text-on-accent' : 'border-control bg-paper text-ink hover:bg-mist',
+              )}
+            >
+              <SlidersHorizontal className="size-3.5" aria-hidden />
+              סינון
+            </button>
+          </P.Trigger>
+          <P.Portal>
+            <P.Content align="start" sideOffset={6} collisionPadding={12} className="anim-pop z-50 w-[min(360px,calc(100vw-24px))] rounded-m border border-line bg-paper p-4 shadow-float">
+              <div className="flex flex-col gap-3">{dates}</div>
+            </P.Content>
+          </P.Portal>
+        </P.Root>
+        <div className="flex flex-wrap items-center gap-2" aria-label="סינונים פעילים">
+          {activeFilters.map((f) => (
+            <span key={f.param ?? f.label} className="inline-flex h-7 items-center gap-0.5 rounded-s bg-bag-tint ps-2.5 pe-0.5 text-[12.5px] font-medium text-bag">
+              {f.label}
+              <button
+                type="button"
+                aria-label={`הסר סינון: ${f.label}`}
+                title="הסר"
+                className="inline-flex size-6 items-center justify-center rounded-s hover:bg-bag/10"
+                onClick={() => (f.onRemove ? f.onRemove() : f.param && t.setFilter(f.param, null))}
+              >
+                <X className="size-3.5" aria-hidden />
+              </button>
+            </span>
+          ))}
+        </div>
+        {t.isFiltered && (
+          <Button variant="quiet" size="s" className="!h-7 !px-2 underline" onClick={t.clearAll}>
+            נקה סינון
+          </Button>
         )}
-      >
-        <span
-          className={cx(
-            'absolute top-0.5 size-4 rounded-full bg-paper shadow-sm transition-[inset-inline-start]',
-            on ? 'start-[18px]' : 'start-0.5',
-          )}
-        />
-      </span>
-      קבץ לפי מסמך
-    </button>
+      </div>
+    </div>
   );
 }
