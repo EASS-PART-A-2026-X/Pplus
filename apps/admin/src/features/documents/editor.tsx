@@ -25,7 +25,7 @@ const ShipmentWorld = lazy(() => import('./shipment-world').then((m) => ({ defau
 import { HandledError, type ShipmentDraftApi } from './use-shipment-draft';
 import { addPlannerLine, LineRow, newLine, removePlannerLine, replacePlannerLines, type PlannerLineInput, pickerId, PostedRow, qtyId, type Line, type LineEffect, type TruckOption } from './lines';
 import { divQty, incQty, isPositiveQty, ScanDetector } from './logic';
-import { itemByBarcode, StatusChip, useDocDetail } from './shared';
+import { itemByBarcode, SaveChip, StatusChip, useDocDetail } from './shared';
 import { unmatchedText, type ScanOutcome } from './receipt-scan';
 import { ReceiptScanCard } from './receipt-scan-card';
 import './documents.css';
@@ -1020,7 +1020,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
   const status = (() => {
     if (!editable) return null;
     if (negatives.length && !allowNegative) return <span className="text-[13px] text-danger">לא ניתן לרשום: יש יתרה שלילית</span>;
-    if (auto.status === 'error' || auto.status === 'saving') return <AutosaveStatusText auto={auto} />;
+    if (auto.status === 'error' || auto.status === 'saving') return <SaveChip state={auto.status} onRetry={() => void auto.retry()} />;
     if (!creatable && (auto.dirty || !docIdRef.current) && localSig !== mountSig.current)
       return (
         <span className="text-[13px] text-ink-2">
@@ -1031,7 +1031,9 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
               : `יישמר אוטומטית כשייבחר ${kind === 'receipt' ? 'ספק' : 'לקוח'} ותהיה שורה עם כמות`}
         </span>
       );
-    if (auto.status === 'idle' && !auto.dirty && cur) return <span className="text-[13px] text-ink-2">נשמר · {fmtWhen(cur.updated_at)}</span>;
+    if (auto.status === 'idle' && !auto.dirty && cur) return <SaveChip state="saved" at={new Date(cur.updated_at)} />;
+    if (auto.status === 'saved' && !auto.dirty) return <SaveChip state="saved" at={auto.savedAt ?? undefined} />;
+    if (auto.dirty) return <SaveChip state="saving" />;
     return <AutosaveStatusText auto={auto} />;
   })();
 
@@ -1145,7 +1147,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
               </p>
             )}
             <div className="overflow-x-auto rounded-m border border-line max-md:overflow-visible">
-              <table className="dt dt-stack min-w-[820px]">
+              <table className="dt dt-stack doc-lines min-w-[980px]">
                 <thead>
                   <tr>
                     <th scope="col" className="w-10 text-center">
@@ -1171,12 +1173,12 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
                         צפוי
                       </th>
                     )}
-                    <th scope="col" className="num">
+                    <th scope="col" className="num min-w-[110px]">
                       {editable ? 'במלאי כעת' : 'ביחידת בסיס'}
                     </th>
                     {editable && (
-                      <th scope="col" className="num">
-                        אחרי
+                      <th scope="col" className="num min-w-[110px]">
+                        מלאי אחרי
                       </th>
                     )}
                     {editable && <th scope="col" className="w-12" aria-label="פעולות" />}

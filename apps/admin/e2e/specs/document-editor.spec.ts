@@ -357,7 +357,7 @@ test.describe('new shipment', () => {
     });
     await page.keyboard.press('Control+s');
     await expect(app.toast('כמות לא תקינה. הערה ארוכה מדי')).toBeVisible();
-    await expect(footer(app)).toContainText('לא נשמר — נסה שוב');
+    await expect(footer(app)).toContainText('שגיאה, נסה שוב');
   });
 
   test('offline save: says nothing was saved', async ({ app, api, page }) => {
@@ -437,8 +437,8 @@ test.describe('existing draft', () => {
     await page.waitForTimeout(1_800);
     expect(api.callsTo('PATCH', /\/documents\//)).toHaveLength(0); // opening a draft saves nothing
     await page.getByLabel('מס׳ תעודת משלוח של הספק').fill('DN-4472');
-    await expect(footer(app)).toContainText('שינויים יישמרו אוטומטית');
-    await expect(footer(app)).toContainText('נשמר · לפני רגע', { timeout: 5_000 });
+    await expect(footer(app)).toContainText('שומר…');
+    await expect(footer(app)).toContainText(/נשמר ב־\d\d:\d\d/, { timeout: 5_000 });
     expect(api.callsTo('PATCH', `/documents/${draftId(api)}`)[0]!.body).toMatchObject({
       version: 1,
       external_ref: 'DN-4472',
@@ -694,9 +694,10 @@ test.describe('editor: autosave (EDT-2)', () => {
     await app.goto(`/documents/${id}`);
     api.offlineNext('PATCH', `/documents/${id}`);
     await page.getByLabel('הערות').fill('בדיקה');
-    await expect(footer(app).getByRole('status')).toContainText('לא נשמר — נסה שוב', { timeout: 5_000 });
-    await footer(app).getByRole('status').click();
-    await expect(footer(app)).toContainText('נשמר · לפני רגע');
+    await expect(footer(app).getByRole('status')).toContainText('שגיאה, נסה שוב', { timeout: 5_000 });
+    await expect(footer(app).getByRole('status')).toHaveAttribute('aria-live', 'polite');
+    await footer(app).getByRole('button', { name: 'נסה שוב' }).click();
+    await expect(footer(app)).toContainText(/נשמר ב־\d\d:\d\d/);
     expect(api.db.docs.find((d) => d.id === id)!.notes).toBe('בדיקה');
   });
 
@@ -840,4 +841,24 @@ test.describe('editor: prefill and duplicate (ITM-4, EDT-7)', () => {
     await expect(sheet).toContainText('האורגים 5, חולון');
     await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
   });
+});
+
+test.describe('lines table fits its card (ADM-P0-2)', () => {
+  for (const width of [1440, 1024]) {
+    test(`at ${width}px nothing is clipped; the last header is a full label`, async ({ app, page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await app.goto('/receipts/new');
+      await expect(page.getByRole('columnheader', { name: 'מלאי אחרי' })).toBeVisible();
+      const clipped = await page.locator('table.doc-lines').evaluate((t) => {
+        const card = t.parentElement!;
+        const box = card.getBoundingClientRect();
+        const bad = [...t.querySelectorAll('th,td')].filter((c) => {
+          const r = c.getBoundingClientRect();
+          return r.width > 0 && (c.scrollWidth > c.clientWidth + 1 || (card.scrollWidth <= card.clientWidth && (r.left < box.left - 1 || r.right > box.right + 1)));
+        });
+        return { bad: bad.length, empty: [...t.querySelectorAll('tbody td')].every((c) => c.scrollWidth <= c.clientWidth + 1) };
+      });
+      expect(clipped.bad).toBe(0);
+    });
+  }
 });

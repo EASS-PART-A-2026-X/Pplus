@@ -254,7 +254,7 @@ export function LineRow({
       <td data-label="במלאי כעת" className="num">
         {item ? <Qty item={item} figure="on_hand" /> : <span className="text-ink-3">—</span>}
       </td>
-      <td data-label="אחרי" className={cx('num font-medium', negative ? 'text-danger' : deltaBase > 0 ? 'text-bag' : 'text-ink')}>
+      <td data-label="מלאי אחרי" className={cx('num font-medium', negative ? 'text-danger' : deltaBase > 0 ? 'text-bag' : 'text-ink')}>
         {item && num(line.qty) > 0 ? afterNode : <span className="font-normal text-ink-3">—</span>}
       </td>
       <td data-remove>
