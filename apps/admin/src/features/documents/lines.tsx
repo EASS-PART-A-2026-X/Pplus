@@ -7,6 +7,7 @@ import { BidiText } from '@/components/bidi';
 import { ItemPicker } from '@/components/item-picker';
 import { IconButton, Input, Select, Skeleton } from '@/components/ui';
 import { Qty } from '@/features/explain';
+import { UnitFactorsButton } from '@/features/unit-factors';
 import { cx } from '@/lib/cx';
 import { incQty } from './logic';
 import { fmtNum, fmtQty, fmtSigned, num, unitName } from '@/lib/format';
@@ -225,7 +226,12 @@ export function LineRow({
         />
       </td>
       <td data-label="יחידה">
-        <UnitSelect item={item} value={line.uom_code} onChange={(v) => onChange({ uom_code: v })} disabled={!item} n={n} />
+        <div className="flex items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <UnitSelect item={item} value={line.uom_code} onChange={(v) => onChange({ uom_code: v })} disabled={!item} n={n} />
+          </div>
+          {kind === 'receipt' && item && <UnitFactorsButton item={item} n={n} />}
+        </div>
       </td>
       {showExpected && (
         <td data-label="צפוי">

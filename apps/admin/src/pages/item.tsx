@@ -63,6 +63,7 @@ import { isItemNavList, itemNeighbours, readItemList, rememberItemList } from '@
 import { AUDIT_ACTION, DOC_KIND, FIELD_LABEL } from '@/lib/labels';
 import { dailyOnHand, signedBase, stockState, withRunningBalance } from '@/lib/stock';
 import { toastUndo } from '@/lib/undo';
+import { putUnitFactor } from '@/features/unit-factors';
 import { useMedia } from '@/lib/use-media';
 import { EntityNotFound } from '@/pages/not-found';
 
@@ -946,26 +947,7 @@ function UnitsTab({ item, request }: { item: ItemFull; request: EditRequest | nu
   const [qty, setQty] = useState('1');
   const [from, setFrom] = useState(item.display_uom_code);
 
-  const putFactor = async (code: string, factor: string) => {
-    const cur = edit.latest();
-    await unwrap(
-      api.PUT('/api/v1/items/{item_id}/units', {
-        params: { path: { item_id: item.id } },
-        body: {
-          version: cur.version,
-          units: cur.units.map((u) => ({
-            uom_code: u.uom_code,
-            parent_uom_code: u.parent_uom_code,
-            factor_to_parent: u.parent_uom_code ? (u.uom_code === code ? factor : u.factor_to_parent) : null,
-            rounding: u.rounding,
-          })),
-        } as never,
-      }),
-    );
-    // The new version comes with the item; wait for it so a following edit or undo sends it.
-    await qc.invalidateQueries({ queryKey: qk.item(item.id) });
-    void qc.invalidateQueries({ queryKey: qk.items });
-  };
+  const putFactor = (code: string, factor: string) => putUnitFactor(qc, item, code, factor);
 
   const save = (code: string) => async (v: string) => {
     const old = String(item.units.find((u) => u.uom_code === code)?.factor_to_parent ?? '');
