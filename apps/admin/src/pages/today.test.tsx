@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeApiClient, setFixtures } from '@/test/fakeApi';
@@ -52,9 +52,7 @@ const moves = [
   move('c', 'out', 'shipment', 3, 'WH', 'CUST', '4'),
 ];
 
-beforeEach(() => {
-  localStorage.clear();
-  setFixtures({
+const fixtures = () => ({
     items,
     locations: [
       { id: 'WH', name: 'מחסן', kind: 'internal', is_default: true },
@@ -71,7 +69,11 @@ beforeEach(() => {
       { id: 'dp', kind: 'receipt', status: 'posted', display_number: 'RCT-000009', partner_id: null, occurred_at: ago(1), lines: [] },
     ],
     shape: { profile: 'basic', capabilities: [], terminology: {} },
-  });
+});
+
+beforeEach(() => {
+  localStorage.clear();
+  setFixtures(fixtures());
 });
 
 describe('TodayPage', () => {
@@ -97,9 +99,37 @@ describe('TodayPage', () => {
     expect(screen.getByRole('link', { name: 'לכל המוצרים' })).toHaveAttribute('href', '/items');
   });
 
-  it('the legend explains the stock colours', async () => {
+  it('the stock table has no standing legend: the (i) popover explains it', async () => {
     renderAt('/today', <TodayPage />);
-    expect(await screen.findByTestId('stock-legend')).toHaveAccessibleName('מקרא');
+    expect(await screen.findByRole('button', { name: 'איך לקרוא את הטבלה' })).toBeInTheDocument();
+    expect(screen.queryByTestId('stock-legend')).toBeNull();
+  });
+
+  it('with no shipments in the window the stock section says so instead of an empty table', async () => {
+    const user = userEvent.setup();
+    setFixtures({ ...fixtures(), moves: moves.filter((m) => m.document_kind !== 'shipment') });
+    renderAt('/today', <TodayPage />);
+    const empty = await screen.findByTestId('no-movers');
+    expect(empty).toHaveTextContent('לא יצאו משלוחים ב־30 הימים האחרונים');
+    expect(document.querySelector('table')).toBeNull();
+    await user.click(within(empty).getByRole('button', { name: 'הצג את כל 3 המוצרים' }));
+    expect(await screen.findByRole('button', { name: 'הצג רק את המוצרים שזזו' })).toBeInTheDocument();
+    expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
+  });
+
+  it('the header offers the three daily documents', async () => {
+    renderAt('/today', <TodayPage />);
+    const nav = await screen.findByRole('navigation', { name: 'פעולות מהירות' });
+    expect(nav.querySelectorAll('a')).toHaveLength(3);
+  });
+
+  it('the queue header counts the morning by urgency', async () => {
+    renderAt('/today', <TodayPage />);
+    const tally = await screen.findByTestId('queue-tally');
+    expect(tally).toHaveTextContent('1 אזלו');
+    expect(tally).toHaveTextContent('1 נמוכים');
+    expect(tally).toHaveTextContent('1 טיוטה');
+    expect(screen.queryByText('מסודר לפי דחיפות')).toBeNull();
   });
 
   it('the day names are Hebrew and the date is shown', async () => {
@@ -111,13 +141,13 @@ describe('TodayPage', () => {
   it('on a return visit it says what happened since the last visit', async () => {
     localStorage.setItem('pplus.today.visit.v1', JSON.stringify({ since: now - 2 * 86_400_000, seen: now - 2 * 86_400_000 }));
     renderAt('/today', <TodayPage />);
-    expect(await screen.findByTestId('since-last-visit')).toHaveTextContent('מאז הביקור האחרון');
+    expect(await screen.findByTestId('since-strip')).toHaveTextContent('מאז שהיית כאן');
   });
 
   it('the first visit has no "since" line', async () => {
     renderAt('/today', <TodayPage />);
     await screen.findByRole('heading', { level: 1 });
-    expect(screen.queryByTestId('since-last-visit')).toBeNull();
+    expect(screen.queryByTestId('since-strip')).toBeNull();
   });
 
   it('a failed item load shows the error with a retry', async () => {
@@ -128,15 +158,19 @@ describe('TodayPage', () => {
 });
 
 describe('today: the queue of things to do', () => {
-  it('the out-of-stock card leads to a receipt, and the low-stock card to the filtered list', async () => {
+  it('the out-of-stock and low-stock cards each draft a receipt for their items', async () => {
     const user = userEvent.setup();
-    const { router } = renderAt('/today', <TodayPage />, [{ path: '/items', element: <p>מוצרים</p> }, { path: '/documents/*', element: <p>מסמך</p> }]);
-    await user.click(await screen.findByRole('button', { name: 'רשום קבלה' }));
-    await waitFor(() => expect(router.state.location.pathname).not.toBe('/today'));
+    const { router } = renderAt('/today', <TodayPage />, [{ path: '/receipts/new', element: <p>קבלה</p> }]);
+    const [outBtn] = await screen.findAllByRole('button', { name: 'רשום קבלה' });
+    expect(screen.queryByRole('button', { name: 'פתח רשימה' })).toBeNull();
+    await user.click(outBtn!);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/receipts/new'));
+    expect(new URLSearchParams(router.state.location.search).get('items')).toBe('out');
     await router.navigate('/today');
-    await user.click(await screen.findByRole('button', { name: 'פתח רשימה' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/items'));
-    expect(router.state.location.search).toBe('?filter=low');
+    const buttons = await screen.findAllByRole('button', { name: 'רשום קבלה' });
+    await user.click(buttons[buttons.length - 1]!);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/receipts/new'));
+    expect(new URLSearchParams(router.state.location.search).get('items')).toBe('low');
   });
 
   it('a card can be snoozed to tomorrow, and the restore button brings it back', async () => {
