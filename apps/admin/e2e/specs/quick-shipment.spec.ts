@@ -14,15 +14,16 @@ const panel = (app: App, name: string | RegExp) => app.dialog(name);
 const lines = (app: App) => app.page.getByRole('list', { name: 'שורות המשלוח' }).getByRole('listitem');
 
 test.describe('quick shipment from the customers list', () => {
-  test('rhythm strip on every row; the due lane lists who is due, most urgent first', async ({ app, api, page }) => {
+  test('rhythm strip on a row with a rhythm, a caption on the rest; the due lane lists who is due, most urgent first', async ({ app, api, page }) => {
     holonOnRhythm(api);
     await app.goto('/customers');
     await expect(page.getByRole('columnheader', { name: 'קצב משלוחים' })).toBeVisible();
     const holon = app.rows().filter({ hasText: 'עיריית חולון' });
     await expect(holon.getByRole('img', { name: /קצב משלוחים: כל ~15 ימים, צפוי (בעוד|להזמין)/ })).toBeVisible();
-    // One shipment is not a rhythm yet.
+    // One shipment is not a rhythm yet: a plain caption instead of the strip.
     const sheba = app.rows().filter({ hasText: 'מרכז רפואי שיבא' });
-    await expect(sheba.getByRole('img', { name: 'קצב משלוחים: משלוח אחד, עוד אין קצב' })).toBeVisible();
+    await expect(sheba.getByTestId('rhythm')).toHaveText('משלוח אחד, עוד אין קצב');
+    await expect(sheba.getByRole('img', { name: /^קצב משלוחים/ })).toHaveCount(0);
 
     const lane = page.getByRole('region', { name: 'מי צריך משלוח עכשיו' });
     await expect(lane.getByRole('listitem')).toHaveCount(1);

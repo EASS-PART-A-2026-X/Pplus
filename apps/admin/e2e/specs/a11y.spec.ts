@@ -43,6 +43,8 @@ const SCREENS: Screen[] = [
 for (const theme of ['light', 'dark'] as const) {
   test.describe(`accessibility (axe), ${theme}`, () => {
     test.beforeEach(async ({ page }) => {
+      // A whole screen plus a full axe scan: under a loaded machine this outgrows the default 30 s.
+      test.slow();
       await page.addInitScript((t) => localStorage.setItem('pplus.theme.v1', t), theme);
     });
 

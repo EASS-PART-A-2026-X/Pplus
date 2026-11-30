@@ -6,7 +6,9 @@ import { CAT, expect, ID, LOC, problem, test, type App } from '../fixtures';
  * editing adjustment reasons and partial failures in bulk actions.
  */
 
-const picker = (app: App, n = 1) => app.page.locator('table tbody tr').nth(n - 1).getByRole('button', { name: /מוצר/ });
+// The line's item picker: "בחר מוצר" while empty, "מוצר: <name>" once chosen (not the row's "ערוך פריסת מוצר" button).
+const picker = (app: App, n = 1) =>
+  app.page.locator('table tbody tr').nth(n - 1).getByRole('button', { name: /^(בחר מוצר$|מוצר:)/ });
 const footer = (app: App) => app.page.getByRole('region', { name: 'פעולות המסמך' });
 
 test.describe('capability gating', () => {
@@ -22,8 +24,8 @@ test.describe('capability gating', () => {
     await page.keyboard.press('Escape');
 
     await app.goto('/suppliers');
-    await expect(app.heading()).toHaveText('המסך כבוי');
-    await expect(page.getByRole('link', { name: 'להגדרות היכולות' })).toHaveAttribute('href', '/settings/profile#cap-suppliers');
+    await expect(app.heading()).toHaveText('המסך „ספקים” כבוי');
+    await expect(page.getByRole('link', { name: 'להדלקה בהגדרות' })).toHaveAttribute('href', '/settings/profile#cap-suppliers');
   });
 
   test('locations off: no transfers in the nav or the New menu', async ({ app, page }) => {
@@ -114,8 +116,14 @@ test.describe('documents', () => {
 
   test('"משלוח ללקוח" on a customer opens a shipment for that customer', async ({ app, page }) => {
     await app.goto(`/customers/${ID.holon}`);
+    // The customer page opens the quick-shipment panel for this customer (quick-shipment.spec.ts covers the panel).
     await page.getByRole('button', { name: 'משלוח ללקוח' }).click();
-    await expect(page).toHaveURL(new RegExp(`/shipments/new\\?partner=${ID.holon}$`));
+    await expect(app.dialog('עיריית חולון')).toBeVisible();
+    await expect(page).toHaveURL(new RegExp(`/customers/${ID.holon}$`));
+  });
+
+  test('/shipments/new?partner= opens a shipment for that customer', async ({ app, page }) => {
+    await app.goto(`/shipments/new?partner=${ID.holon}`);
     await expect(page.getByRole('combobox', { name: /^לקוח/ })).toHaveValue(ID.holon);
   });
 });

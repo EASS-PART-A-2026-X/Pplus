@@ -1,21 +1,30 @@
-import { expect, ID, test } from '../fixtures';
+import { expect, ID, test, type App } from '../fixtures';
 
 test.describe('404 page (NF-1)', () => {
+  // The 404 page has no search box of its own: its "חיפוש" opens the shell's search (one search, not two).
+  const search = async (app: App) => {
+    await app.page.locator('main').getByRole('button', { name: 'חיפוש', exact: true }).click();
+    const dlg = app.dialog('חיפוש ופעולות');
+    await expect(dlg).toBeVisible();
+    return dlg;
+  };
+
   test('search on the 404 page finds items, documents, partners and screens', async ({ app, page }) => {
     await app.goto('/nope');
     await expect(app.heading()).toHaveText('הדף לא נמצא');
-    const box = page.getByRole('searchbox');
+    const dlg = await search(app);
+    const box = dlg.getByRole('combobox');
     await box.fill('75x90');
-    const results = page.getByRole('list', { name: 'תוצאות חיפוש' }).getByRole('link');
-    await expect(results).toHaveCount(1);
-    await expect(results.first()).toContainText('מוצר');
+    await expect(dlg.getByRole('group', { name: 'מוצרים' }).getByRole('option')).toHaveCount(1);
     await box.fill('RCT-000002');
-    await expect(results.first()).toContainText('קבלה');
+    await expect(dlg.getByRole('group', { name: 'מסמכים' }).getByRole('option')).toHaveCount(1);
     await box.fill('שיבא');
-    await expect(results.filter({ hasText: 'לקוח' })).toContainText('מרכז רפואי שיבא');
+    await expect(dlg.getByRole('group', { name: 'לקוחות וספקים' })).toContainText('מרכז רפואי שיבא');
     await box.fill('ledger');
-    await expect(results.first()).toContainText('תנועות מלאי');
-    await results.first().click();
+    const screens = dlg.getByRole('group', { name: 'פעולות ומסכים' }).getByRole('option');
+    await expect(screens).toHaveCount(1);
+    await expect(screens.first()).toContainText('תנועות מלאי');
+    await screens.first().click();
     await expect(page).toHaveURL(/\/moves$/);
   });
 
@@ -26,10 +35,11 @@ test.describe('404 page (NF-1)', () => {
     await expect(page).toHaveURL(/\/receipts$/);
   });
 
-  test('no match says so', async ({ app, page }) => {
+  test('no match says so', async ({ app }) => {
     await app.goto('/nope');
-    await page.getByRole('searchbox').fill('zzzzqq');
-    await expect(page.getByRole('list', { name: 'תוצאות חיפוש' })).toContainText('לא נמצא דבר עבור „zzzzqq”');
+    const dlg = await search(app);
+    await dlg.getByRole('combobox').fill('zzzzqq');
+    await expect(dlg).toContainText('לא נמצא דבר עבור „zzzzqq”');
   });
 
   test('recent pages are listed, named, and the dead address is not one of them', async ({ app, page }) => {

@@ -31,6 +31,8 @@ test.describe('mobile: Today', () => {
       await expect(label).toBeVisible();
       expect(await label.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
       const queue = page.getByRole('region', { name: 'דורש טיפול' });
+      // The queue has loaded (read too early, the loop below checks nothing).
+      await expect(queue.getByRole('listitem')).toHaveCount(4);
       for (const row of await queue.getByRole('listitem').all()) {
         const primary = row.locator('[class*="min-[480px]:contents"] > *').first();
         const b = await primary.boundingBox();

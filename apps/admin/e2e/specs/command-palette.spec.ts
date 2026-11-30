@@ -219,7 +219,7 @@ test.describe('command palette (Ctrl+K)', () => {
     await page.keyboard.press('Control+k');
     const ctx = app.dialog('חיפוש ופעולות').getByRole('group', { name: /^במסמך הזה/ });
     await expect(ctx.getByRole('option', { name: 'רשום קבלה' })).toHaveCount(0);
-    await ctx.getByRole('option', { name: 'התנועות בלדג׳ר' }).click();
+    await ctx.getByRole('option', { name: 'תנועות המלאי של המסמך' }).click();
     await expect(page).toHaveURL(new RegExp(`/moves\\?document=${doc.id}$`));
   });
 
