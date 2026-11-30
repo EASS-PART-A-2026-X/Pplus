@@ -281,6 +281,23 @@ Port 8005 must be free: stop the compose api service first (`docker compose -f .
 
 The container waits up to `DB_WAIT_TIMEOUT` seconds for the database, runs migrations when `RUN_MIGRATIONS=true`, then starts uvicorn as a non-root user.
 
+### Regenerating uv.lock
+
+`uv.lock` is committed and resolved against public PyPI only. Docker, CI and `make install` use `uv sync --frozen`, so they never re-resolve. Regenerate the lock after any dependency change, off the private network (a lock made behind a mirror would record the mirror's URLs):
+
+- **Option A (GitHub Actions):** Actions, "lock" workflow, Run workflow; download the `uv-lock` artifact; copy `uv.lock` to `backend/uv.lock`; commit it.
+- **Option B (local, a machine without a private-index uv config):**
+
+  ```powershell
+  $env:UV_NO_CONFIG=1; uv lock --default-index https://pypi.org/simple
+  ```
+
+  ```bash
+  UV_NO_CONFIG=1 uv lock --default-index https://pypi.org/simple
+  ```
+
+Building the image requires network access to the lock's index (public PyPI), or a mirror that serves the same file paths; otherwise build off-network. `make lock` only prints these instructions. `tests/unit/test_lockfile.py` fails if the lock is missing or contains any non-PyPI registry source.
+
 ### Behind a package mirror
 
 If base images or Python packages must come from a private mirror, and the mirror uses a private CA, pass them to the build without baking anything into the image:
@@ -324,7 +341,7 @@ tests/               unit/ and integration/
 ## Operations notes
 
 - Do not enable server-side `log_statement=all` on the database: it would write bound parameters (business data) to the Postgres log.
-- `uv.lock` is committed and resolved against public PyPI; installs use `uv sync --frozen`. After changing dependencies regenerate it off-network (`make lock` prints the steps; see the root README, "Regenerating uv.lock"). `tests/unit/test_lockfile.py` guards that it contains only public PyPI sources.
+- `uv.lock` is committed and resolved against public PyPI; installs use `uv sync --frozen`. After changing dependencies regenerate it off-network (`make lock` prints the steps; see [Regenerating uv.lock](#regenerating-uvlock)). `tests/unit/test_lockfile.py` guards that it contains only public PyPI sources.
 - `make down-volumes` is the only destructive target; see [Restart and persistence procedure](#restart-and-persistence-procedure).
 
 ## Troubleshooting

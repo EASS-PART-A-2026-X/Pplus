@@ -2,7 +2,7 @@
 
 ## EX2 submission status (2026-11-30)
 
-Submitted for EX2: the warehouse UI (`apps/admin`) and the landing page (`apps/web`), with the backend additions they needed (B1, warehouse layouts, transfers, fleet and docks, receipt scan; sections below). Still open from R2 and carried forward: B2 sessions, B3 TOTP and recovery, B4 users and roles (the admin runs on `AUTH_MODE=dev` until then), the public leads endpoint for the landing page (the quote form falls back to WhatsApp or email), and sales orders, reservations, quotes and files. D6 therefore still holds: no role checks yet. The root `README.md` has the same list under *EX2 status*.
+Submitted for EX2: the warehouse UI (`apps/admin`) and the landing page (`apps/web`), with the backend additions they needed (B1, warehouse layouts, transfers, fleet and docks, receipt scan; sections below). Still open from R2 and carried forward: B2 sessions, B3 TOTP and recovery, B4 users and roles (the admin runs on `AUTH_MODE=dev` until then), the public leads endpoint for the landing page (the quote form falls back to WhatsApp or email), and sales orders, reservations, quotes and files. D6 therefore still holds: no role checks yet. The root `README.md` has the same list under *Roadmap and status*.
 
 ## Out of scope for EX1
 
