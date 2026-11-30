@@ -34,6 +34,11 @@ function docsByKind(moves: Move[]): Record<Pulsed, number> {
   return { receipt: sets.receipt.size, shipment: sets.shipment.size, adjustment: sets.adjustment.size };
 }
 
+/** A section's retry: reload every one of its queries that failed, not only the first. */
+function retryFailed(...queries: { error: unknown; refetch: () => Promise<unknown> }[]) {
+  for (const q of queries) if (q.error) void q.refetch();
+}
+
 function docsText(counts: Record<Pulsed, number>): string[] {
   return (['receipt', 'shipment', 'adjustment'] as const).filter((k) => counts[k] > 0).map((k) => kindCount(k, counts[k]));
 }
@@ -135,7 +140,7 @@ export function TodayPage() {
               <Skeleton className="h-16" />
             </div>
           ) : items.error || drafts.error ? (
-            <ErrorState error={items.error ?? drafts.error} onRetry={() => void (items.error ? items.refetch() : drafts.refetch())} />
+            <ErrorState error={items.error ?? drafts.error} onRetry={() => retryFailed(items, drafts)} />
           ) : (
             <Queue
               out={out}
@@ -164,10 +169,7 @@ export function TodayPage() {
             </span>
           </SectionTitle>
           {items.error || history.error ? (
-            <ErrorState
-              error={items.error ?? history.error}
-              onRetry={() => void (items.error ? items.refetch() : history.refetch())}
-            />
+            <ErrorState error={items.error ?? history.error} onRetry={() => retryFailed(items, history)} />
           ) : !items.data || !coverage ? (
             <Skeleton className="h-96" />
           ) : (
