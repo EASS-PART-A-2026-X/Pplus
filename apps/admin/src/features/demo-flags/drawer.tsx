@@ -36,7 +36,9 @@ type Filter = 'all' | 'on' | FlagType;
 
 export function DemoFlagsDrawer() {
   const [enabled] = useState(demoEnabled);
-  if (!enabled) return null;
+  // With nothing proposed there is nothing to decide: no tab at all.
+  const any = (SCREENS as readonly ScreenFlags[]).some((s) => s.flags.length > 0);
+  if (!enabled || !any) return null;
   return <Drawer />;
 }
 
@@ -119,11 +121,10 @@ function Drawer() {
           onClick={() => setOpen(true)}
           aria-label={`Open demo flags (${onCount} of ${total} on)`}
           title="Demo flags (Alt+Shift+D)"
-          className="fixed bottom-24 left-0 z-[70] flex items-center gap-2 rounded-e-m border border-s-0 border-line-strong bg-ink py-2 ps-2.5 pe-3 text-[13px] font-medium text-paper shadow-float transition-[padding] duration-150 hover:ps-3.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus md:bottom-6"
+          className="group fixed top-[38%] left-0 z-[70] flex w-7 flex-col items-center gap-1.5 rounded-e-m border border-s-0 border-line-strong bg-ink py-2 text-[13px] font-medium text-paper shadow-float transition-[width] duration-150 hover:w-8 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
           <ToggleRight className="size-4" aria-hidden />
-          <span>Demo</span>
-          <span className={cx('min-w-5 rounded-full px-1.5 text-center text-[12px] tabular-nums', onCount ? 'bg-bag text-on-accent' : 'bg-paper/15')}>
+          <span className={cx('min-w-5 rounded-full px-1 text-center text-[11.5px] tabular-nums', onCount ? 'bg-bag text-on-accent' : 'bg-paper/15')}>
             {onCount}
           </span>
         </button>
