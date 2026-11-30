@@ -123,7 +123,7 @@ export function ScanButton({ onClick }: { onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="no-print mb-4 flex h-14 w-full items-center justify-center gap-3 rounded-m border-2 border-dashed border-bag/50 bg-bag-tint/40 text-[16px] font-semibold text-bag active:bg-bag-tint md:hidden"
+      className="no-print mb-4 flex h-14 w-full items-center justify-center gap-2 rounded-m border-2 border-dashed border-bag/50 bg-bag-tint/40 px-2 text-[15px] font-semibold md:gap-3 md:text-[16px] text-bag active:bg-bag-tint md:hidden"
     >
       <ScanBarcode className="size-6" aria-hidden />
       סרוק ברקוד

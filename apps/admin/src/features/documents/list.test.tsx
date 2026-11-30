@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeApiClient, fake, setFixtures } from '@/test/fakeApi';
 import { renderAt } from '@/test/render';
+import { fmtDate } from '@/lib/format';
 import { DocumentsList, MainItems, pinDrafts, TotalQty } from './list';
 
 vi.mock('@/api/client', async (orig) => ({ ...(await orig<typeof import('@/api/client')>()), api: fakeApiClient }));
@@ -193,11 +194,12 @@ describe('DocumentsList', () => {
     expect(await screen.findByText(/תיקוני יתרה עם סיבה/)).toBeInTheDocument();
   });
 
-  it('an adjustment list shows the reason and the note of each row', async () => {
+  it('an adjustment list shows the reason of each row and leaves the note on the document', async () => {
     setFixtures({ ...fake.fixtures, documents: [summary({ id: 'a', kind: 'adjustment', display_number: 'ADJ-1', partner_id: null })], documentDetails: { a: fullDoc('a', { kind: 'adjustment', reason_code: 'damage', notes: 'נזק במשלוח', lines: [{ id: 'x', item_id: 'i1', qty: '-3', uom_code: 'carton', qty_base: '-60', moves: [] }] }) } });
     list('adjustment', '/adjustments');
     expect((await screen.findAllByText('פגם')).length).toBeGreaterThan(0);
-    expect((await screen.findAllByText('נזק במשלוח')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('נזק במשלוח')).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'הערות' })).toBeNull();
   });
 
   it('a shipment list names the customer and its external order', async () => {
@@ -207,13 +209,107 @@ describe('DocumentsList', () => {
     expect((await screen.findAllByText('PO-9')).length).toBeGreaterThan(0);
   });
 
-  it('the status-only empty result says so', async () => {
+  it('the status-only empty result says so, and keeps the active chip to turn it off', async () => {
+    setFixtures({ ...fake.fixtures, documents: [summary({ id: 'a', status: 'posted' })], documentDetails: { a: fullDoc('a') } });
+    renderAt('/receipts?status=draft', <DocumentsList kind="receipt" />, [], undefined, '/receipts');
+    expect(await screen.findByText(/אין מסמכים במצב הזה/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^טיוטות/ })).toBeInTheDocument();
+  });
+
+  it('status chips with no documents are hidden', async () => {
+    list();
+    await screen.findAllByText('RCT-000001');
+    const group = screen.getByRole('group', { name: 'סינון לפי מצב' });
+    expect(within(group).getByRole('button', { name: /^בוטלו/ })).toBeInTheDocument();
+    expect(within(group).queryByRole('button', { name: /^מאושרים/ })).toBeNull();
+  });
+
+  it('a cancelled row is muted and its number struck through', async () => {
+    list();
+    const number = (await screen.findAllByText('RCT-000003'))[0]!;
+    expect(number.closest('tr')!.className).toContain('doc-cancelled');
+    expect(number.closest('td')!.className).toContain('line-through');
+  });
+
+  it('a partner name in a row filters the list to that partner without opening the document', async () => {
     const user = userEvent.setup();
+    const { router } = list();
+    await screen.findAllByText('RCT-000001');
+    await user.click(screen.getAllByRole('button', { name: 'ספקית שנייה' })[0]!);
+    await waitFor(() => expect(router.state.location.search).toContain('partner=s2'));
+    expect(router.state.location.pathname).toBe('/receipts');
+  });
+
+  it('the open-drafts count in the summary filters to drafts', async () => {
+    const user = userEvent.setup();
+    const { router } = list();
+    const s = await screen.findByTestId('list-summary');
+    await user.click(within(s).getByRole('button', { name: 'טיוטה אחת פתוחה' }));
+    await waitFor(() => expect(router.state.location.search).toContain('status=draft'));
+  });
+
+  it('a draft has no number yet and says so; its partner reads under it on a narrow table', async () => {
+    list();
+    await screen.findAllByText('RCT-000001');
+    const draft = document.querySelector('tbody tr.doc-draft')!;
+    const number = draft.querySelector('td')!;
+    expect(number).toHaveTextContent('ללא מספר');
+    expect(number).toHaveTextContent('פלסטופק');
+  });
+
+  it('the date column shows the full date with its age, the stale draft in amber', async () => {
+    list();
+    await screen.findAllByText('RCT-000001');
+    const draft = document.querySelector('tbody tr.doc-draft')!;
+    const time = draft.querySelector('time')!;
+    expect(time).toHaveTextContent(fmtDate(docs[1]!.occurred_at as string));
+    expect(time.querySelector('span:last-child')!.className).toContain('text-signal');
+  });
+
+  it('every list shows the all, drafts and posted tabs, even at zero', async () => {
     setFixtures({ ...fake.fixtures, documents: [summary({ id: 'a', status: 'posted' })], documentDetails: { a: fullDoc('a') } });
     list();
     await screen.findAllByText('RCT-000001');
-    await user.click(screen.getByRole('button', { name: /טיוטות/ }));
-    expect(await screen.findByText(/אין מסמכים במצב הזה/)).toBeInTheDocument();
+    const group = screen.getByRole('group', { name: 'סינון לפי מצב' });
+    expect(within(group).getByRole('button', { name: /^טיוטות/ })).toHaveTextContent('0');
+    expect(within(group).getByRole('button', { name: /^נרשמו/ })).toBeInTheDocument();
+    expect(within(group).queryByRole('button', { name: /^בוטלו/ })).toBeNull();
+  });
+
+  it('the footer counts the documents in their own noun', async () => {
+    list();
+    await screen.findAllByText('RCT-000001');
+    expect(screen.getByText('3 קבלות')).toBeInTheDocument();
+  });
+
+  it('a short list explains how the kind works under the table; a full or filtered one does not', async () => {
+    const user = userEvent.setup();
+    list();
+    const guide = await screen.findByTestId('list-guide');
+    expect(guide).toHaveTextContent('איך עובדים עם קבלות');
+    expect(within(guide).getAllByRole('listitem')).toHaveLength(3);
+    await user.type(screen.getByRole('searchbox'), 'DN');
+    await waitFor(() => expect(screen.queryByTestId('list-guide')).toBeNull());
+  });
+
+  it('a long list has no guide', async () => {
+    const many = Array.from({ length: 6 }, (_, i) => summary({ id: `m${i}`, display_number: `RCT-00010${i}`, number: 100 + i }));
+    setFixtures({ ...fake.fixtures, documents: many, documentDetails: Object.fromEntries(many.map((d) => [d.id, fullDoc(d.id as string)])) });
+    list();
+    await screen.findAllByText('RCT-000100');
+    expect(screen.queryByTestId('list-guide')).toBeNull();
+  });
+
+  it('every list has a subtitle under its title', async () => {
+    list('shipment', '/shipments');
+    expect(await screen.findByText(/סחורה שיוצאת ללקוחות/)).toBeInTheDocument();
+  });
+
+  it('a draft left open for more than a day is called out above the table', async () => {
+    list();
+    const notice = await screen.findByTestId('stale-drafts');
+    expect(notice).toHaveTextContent('קבלה אחת מחכה לרישום יותר מיום.');
+    expect(within(notice).getByRole('link', { name: 'המשך את הוותיקה' })).toHaveAttribute('href', '/documents/b');
   });
 });
 

@@ -160,13 +160,33 @@
 .doc-lines td:last-child {
   min-width: 96px;
 }
-.doc-lines td:empty::before {
+.doc-lines td:empty:not([data-remove])::before {
   content: '—';
   color: var(--color-ink-3);
 }
 @media (max-width: 767px) {
+  /* A line with no product yet has no stock to show: its card is just the picker, quantity and unit. */
+  .doc-lines td[data-idle] {
+    display: none !important;
+  }
   .doc-lines th:last-child,
   .doc-lines td:last-child {
     min-width: 0;
+  }
+}
+
+/* A finished document's lines read as a record: no minimum width, quantities kept on one line. */
+.doc-lines-read td:last-child,
+.doc-lines-read th:last-child {
+  min-width: 0;
+}
+@media (max-width: 767px) {
+  /* The phone card: name and SKU on top, quantity and its base-unit equivalent side by side. */
+  .doc-lines-read tbody tr {
+    gap: 8px 12px;
+    padding: 12px 14px;
+  }
+  .doc-lines-read td[data-same-unit] {
+    display: none !important;
   }
 }

@@ -61,7 +61,7 @@ export function ReceiptScanCard({
         type="button"
         disabled={scan.isPending}
         onClick={() => input.current?.click()}
-        className="flex h-14 w-full items-center justify-center gap-3 rounded-m border-2 border-dashed border-bag/50 bg-bag-tint/40 text-[16px] font-semibold text-bag active:bg-bag-tint disabled:opacity-70"
+        className="flex h-14 w-full items-center justify-center gap-2 rounded-m border-2 border-dashed border-bag/50 bg-bag-tint/40 px-2 text-[15px] font-semibold md:gap-3 md:text-[16px] text-bag active:bg-bag-tint disabled:opacity-70"
       >
         {scan.isPending ? <LoaderCircle className="size-6 animate-spin" aria-hidden /> : <Camera className="size-6" aria-hidden />}
         {scan.isPending ? 'קורא את התעודה…' : 'סרוק תעודת משלוח'}

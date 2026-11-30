@@ -184,7 +184,7 @@ describe('ShipmentWorld', () => {
 
   it('a shipment not yet saved shows a note instead of the scene', () => {
     mount({ documentId: undefined });
-    expect(screen.getByText(/ברגע שיישמר/)).toBeInTheDocument();
+    expect(screen.getByText(/ברגע שהטיוטה תישמר/)).toBeInTheDocument();
     expect(screen.queryByTestId('loading-view')).toBeNull();
   });
 });

@@ -8,7 +8,7 @@ import { DataTable, useTableRows, useTableState, type ActiveFilter, type Column,
 import { Button, Chip, Field, FilterChip, Input, PageHeader, Select } from '@/components/ui';
 import { shortName } from '@/features/explain';
 import { downloadCsv } from '@/lib/csv';
-import { dayKey, fmtDate, fmtNum, fmtWhen, linesText, num, unitName } from '@/lib/format';
+import { dayKey, fmtDate, fmtNum, linesText, num, unitName } from '@/lib/format';
 import { DOC_KIND, DOC_STATUS } from '@/lib/labels';
 import {
   incQty,
@@ -20,6 +20,9 @@ import {
   rangeText,
   type RangePreset,
 } from './logic';
+import { DocDate, PartnerFilterButton } from './list-cells';
+import { GUIDE_BELOW, ListGuide } from './list-guide';
+import { staleDrafts, StaleDraftsNotice } from './list-stale-drafts';
 import { NEW_LABEL, StatusChip, useDocDetail, useDocList, useSeen } from './shared';
 
 const KIND_ICON: Record<DocKind, ReactNode> = {
@@ -36,6 +39,22 @@ const EMPTY_TEXT: Record<DocKind, string> = {
   transfer: 'עדיין אין העברות. העברה מזיזה סחורה בין מדפים במחסן.',
 };
 
+/** One line under every list's title: what the document is and what posting it does. */
+const SUBTITLE: Record<DocKind, string> = {
+  receipt: 'סחורה שנכנסת מספקים. קבלה שנרשמה מוסיפה למלאי, וטעות מתוקנת בתנועה הפוכה.',
+  shipment: 'סחורה שיוצאת ללקוחות. משלוח שנרשם מוריד מהמלאי, וטעות מתוקנת בתנועה הפוכה.',
+  adjustment: 'תיקוני יתרה עם סיבה. כל התאמה נרשמת בתנועות המלאי וניתנת לביטול בתנועה הפוכה.',
+  transfer: 'סחורה שעוברת בין מדפים או מחסנים. הכמות הכוללת במלאי לא משתנה.',
+};
+
+/** The footer count in the kind's own noun: "קבלה אחת", "4 משלוחים". */
+const MANY_TEXT: Record<DocKind, (n: number) => string> = {
+  receipt: (n) => (n === 1 ? 'קבלה אחת' : `${fmtNum(n)} קבלות`),
+  shipment: (n) => (n === 1 ? 'משלוח אחד' : `${fmtNum(n)} משלוחים`),
+  adjustment: (n) => (n === 1 ? 'התאמה אחת' : `${fmtNum(n)} התאמות`),
+  transfer: (n) => (n === 1 ? 'העברה אחת' : `${fmtNum(n)} העברות`),
+};
+
 const SEARCH_PLACEHOLDER: Record<DocKind, string> = {
   receipt: 'מספר, ספק או תעודת משלוח',
   shipment: 'מספר, לקוח או הזמנה',
@@ -43,7 +62,12 @@ const SEARCH_PLACEHOLDER: Record<DocKind, string> = {
   transfer: 'מספר',
 };
 
+const ALWAYS_TABS = new Set<string | null>([null, 'draft', 'posted']);
+
 const FILTERS = ['status', 'partner', 'from', 'to'] as const;
+
+/** Columns a phone-wide table drops; their content moves under the number. */
+const NARROW_HIDDEN = 'hidden @min-[520px]:table-cell';
 
 /**
  * Receipts / shipments / adjustments (DOC-1…4): DataTable with search, status chips with counts,
@@ -78,58 +102,78 @@ export function DocumentsList({ kind }: { kind: DocKind }) {
   const rows = useMemo(() => (list.data ? list.data.pages.flatMap((p) => p.items) : undefined), [list.data]);
 
   const partnerHead = kind === 'receipt' ? 'ספק' : kind === 'shipment' ? 'לקוח' : kind === 'transfer' ? 'מאיפה ← לאן' : 'סיבה';
-  const refHead = kind === 'receipt' ? 'תעודת משלוח' : kind === 'shipment' ? 'הזמנת הלקוח' : 'הערות';
+  const refHead = kind === 'receipt' ? 'תעודת משלוח' : 'הזמנת הלקוח';
   const partnerName = (d: DocSummary) => (d.partner_id ? (look.partner.get(d.partner_id) ?? '') : '');
+
+  /** The partner, reason or route as plain text, for the line under the number on a narrow table. */
+  const partnerText = (d: DocSummary): ReactNode =>
+    kind === 'adjustment' ? (
+      <DetailCell id={d.id}>{(doc) => reasonName(doc, reasons)}</DetailCell>
+    ) : kind === 'transfer' ? (
+      <DetailCell id={d.id}>{(doc) => <RouteText doc={doc} location={look.location} />}</DetailCell>
+    ) : (
+      partnerName(d) || '—'
+    );
+  const staleIds = useMemo(() => new Set(staleDrafts(allRows).map((d) => d.id)), [allRows]);
 
   const columns: Column<DocSummary>[] = [
     {
       id: 'number',
       header: 'מספר',
       sortValue: (d) => d.number ?? Number.MAX_SAFE_INTEGER,
-      cellClassName: 'font-medium',
-      cell: (d) =>
-        d.display_number ? (
-          <span className="ltr tnum whitespace-nowrap">{d.display_number}</span>
-        ) : (
-          <>
-            <span className="font-normal text-ink-3" title="יקבל מספר ברישום">
-              —
+      // A cancelled document moved no stock; striking its number keeps a scan of the list from counting it.
+      cellClassName: (d) => (d.status === 'cancelled' ? 'font-medium text-ink-3 line-through' : 'font-medium'),
+      cell: (d) => (
+        <>
+          {d.display_number ? (
+            <span className="ltr tnum whitespace-nowrap">{d.display_number}</span>
+          ) : (
+            <span className="font-normal text-ink-2" title="יקבל מספר ברישום">
+              ללא מספר
             </span>
-            {d.status === 'draft' && <div className="text-[12.5px] font-normal text-ink-2">{openFor(d.occurred_at)}</div>}
-          </>
-        ),
+          )}
+          {/* A narrow table drops the partner column; the partner (or reason, or route) reads under the number. */}
+          <div className="mt-0.5 text-[13px] font-normal text-ink-2 @min-[520px]:hidden">{partnerText(d)}</div>
+        </>
+      ),
     },
     {
       id: 'date',
       header: 'תאריך',
       firstDir: 'desc',
       sortValue: (d) => d.occurred_at,
-      cellClassName: 'tnum text-ink-2 whitespace-nowrap',
-      cell: (d) => fmtDate(d.occurred_at),
+      cellClassName: 'whitespace-nowrap',
+      cell: (d) => <DocDate iso={d.occurred_at} stale={staleIds.has(d.id)} />,
     },
     kind === 'adjustment'
-      ? { id: 'partner', header: partnerHead, cell: (d) => <DetailCell id={d.id}>{(doc) => <ReasonBadge doc={doc} reasons={reasons} />}</DetailCell> }
+      ? { id: 'partner', header: partnerHead, className: NARROW_HIDDEN, cell: (d) => <DetailCell id={d.id}>{(doc) => <ReasonBadge doc={doc} reasons={reasons} />}</DetailCell> }
       : kind === 'transfer'
-        ? { id: 'partner', header: partnerHead, cell: (d) => <DetailCell id={d.id}>{(doc) => <RouteText doc={doc} location={look.location} />}</DetailCell> }
+        ? { id: 'partner', header: partnerHead, className: NARROW_HIDDEN, cell: (d) => <DetailCell id={d.id}>{(doc) => <RouteText doc={doc} location={look.location} />}</DetailCell> }
         : {
           id: 'partner',
           header: partnerHead,
+          className: NARROW_HIDDEN,
           sortValue: partnerName,
-          cell: (d) => partnerName(d) || '—',
+          cell: (d) =>
+            d.partner_id && partnerName(d) && partner !== d.partner_id ? (
+              <PartnerFilterButton name={partnerName(d)} kind={kind} onPick={() => t.setFilter('partner', d.partner_id)} />
+            ) : (
+              partnerName(d) || '—'
+            ),
         },
-    !hasPartner
-      ? {
-          id: 'ref',
-          header: refHead,
-          cellClassName: 'text-ink-2 max-w-[220px] truncate',
-          cell: (d) => <DetailCell id={d.id}>{(doc) => doc.notes || '—'}</DetailCell>,
-        }
-      : {
-          id: 'ref',
-          header: refHead,
-          cellClassName: 'text-ink-2',
-          cell: (d) => (d.external_ref ? <span className="ltr tnum">{d.external_ref}</span> : '—'),
-        },
+    // Adjustments and transfers have no reference column: their notes are rarely filled, and the reason or
+    // route already says why each one exists. The notes stay on the document.
+    ...(hasPartner
+      ? [
+          {
+            id: 'ref',
+            header: refHead,
+            className: 'hidden @min-[640px]:table-cell',
+            cellClassName: 'text-ink-2',
+            cell: (d: DocSummary) => (d.external_ref ? <span className="ltr tnum">{d.external_ref}</span> : '—'),
+          },
+        ]
+      : []),
     {
       id: 'items',
       header: 'פריטים עיקריים',
@@ -155,13 +199,16 @@ export function DocumentsList({ kind }: { kind: DocKind }) {
   const view = useMemo(() => (searched && !t.sort ? pinDrafts(searched) : searched), [searched, t.sort]);
 
   const count = (s: DocStatus) => allRows.filter((d) => d.status === s).length;
-  const quickFilters: QuickFilter[] = [
+  const allQuickFilters: QuickFilter[] = [
     { param: 'status', value: null, label: 'הכול', count: allRows.length },
     { param: 'status', value: 'draft', label: 'טיוטות', count: count('draft') },
-    ...(count('approved') ? [{ param: 'status', value: 'approved', label: 'מאושרים', count: count('approved') }] : []),
+    { param: 'status', value: 'approved', label: 'מאושרים', count: count('approved') },
     { param: 'status', value: 'posted', label: 'נרשמו', count: count('posted') },
     { param: 'status', value: 'cancelled', label: 'בוטלו', count: count('cancelled') },
   ];
+  // Every list shows the same three tabs (all, drafts, posted), so the screens read alike. Approved and
+  // cancelled appear only when there is something behind them; the active one always stays to be turned off.
+  const quickFilters = allQuickFilters.filter((f) => ALWAYS_TABS.has(f.value) || f.count !== 0 || f.value === status);
 
   const preset = matchPreset(from, to);
   const activeFilters: ActiveFilter[] = [
@@ -180,6 +227,8 @@ export function DocumentsList({ kind }: { kind: DocKind }) {
     </Button>
   );
   const onlyStatus = Boolean(status) && !t.query && !moreCount;
+  // A new business has a handful of documents; under them, how this kind works instead of an empty page.
+  const showGuide = !everything.isLoading && !everything.error && allRows.length < GUIDE_BELOW && !t.isFiltered && !t.query;
   const exportCsv = () =>
     downloadCsv(
       meta.many,
@@ -198,17 +247,20 @@ export function DocumentsList({ kind }: { kind: DocKind }) {
     <div className="page !max-w-[1320px]">
       <PageHeader
         title={meta.many}
-        meta={
-          kind === 'adjustment'
-            ? 'תיקוני יתרה עם סיבה. כל התאמה נרשמת בתנועות המלאי וניתנת לביטול בתנועה הפוכה.'
-            : kind === 'transfer'
-              ? 'סחורה שעוברת בין מדפים או מחסנים. הכמות הכוללת במלאי לא משתנה.'
-              : undefined
-        }
+        meta={SUBTITLE[kind]}
         primary={{ label: NEW_LABEL[kind], icon: <Plus className="size-4" />, to: `${meta.path}/new` }}
         overflow={[{ label: 'ייצוא CSV', icon: <Download />, onSelect: exportCsv, disabled: !view?.length }]}
       />
-      <ListSummary kind={kind} rows={allRows} ranged={Boolean(from || to)} loading={everything.isLoading} />
+      <ListSummary
+        kind={kind}
+        rows={allRows}
+        ranged={Boolean(from || to)}
+        loading={everything.isLoading}
+        onShowDrafts={status === 'draft' ? undefined : () => t.setFilter('status', 'draft')}
+      />
+      {!everything.isLoading && (
+        <StaleDraftsNotice kind={kind} rows={allRows} showingDrafts={status === 'draft'} onShowDrafts={() => t.setFilter('status', 'draft')} />
+      )}
       <DataTable
         label={meta.many}
         rows={list.error ? undefined : view}
@@ -270,11 +322,16 @@ export function DocumentsList({ kind }: { kind: DocKind }) {
         noResults={onlyStatus ? 'אין מסמכים במצב הזה.' : 'אין מסמכים שמתאימים לסינון.'}
         noResultsAction={createButton}
         onRowClick={(d) => navigate(`/documents/${d.id}`)}
-        rowClassName={(d) => (d.status === 'draft' ? 'doc-draft bg-mist/60' : undefined)}
+        rowClassName={(d) =>
+          d.status === 'draft' ? 'doc-draft bg-mist/60' : d.status === 'cancelled' ? 'doc-cancelled text-ink-3' : undefined
+        }
         // The server pages by 100 already; rows fetch their details only when scrolled into view.
         pageSize={0}
+        countText={(shown, total) => (shown >= total ? MANY_TEXT[kind](total) : `מוצגות ${fmtNum(shown)} מתוך ${fmtNum(total)}`)}
+        hint={<span className="hidden md:pointer-fine:inline">J / K לדפדוף · Enter פותח</span>}
         loadMore={{ hasMore: Boolean(list.hasNextPage), loading: list.isFetchingNextPage, onLoadMore: () => void list.fetchNextPage() }}
       />
+      {showGuide && <ListGuide kind={kind} />}
     </div>
   );
 }
@@ -282,15 +339,6 @@ export function DocumentsList({ kind }: { kind: DocKind }) {
 /** Open drafts first (DOC-1); the rest keep the server's order. */
 export function pinDrafts<T extends { status: DocStatus }>(rows: T[]): T[] {
   return [...rows.filter((d) => d.status === 'draft'), ...rows.filter((d) => d.status !== 'draft')];
-}
-
-/** "פתוחה לפני 3 שעות" — how long a draft has been waiting. */
-function openFor(iso: string): string {
-  const secs = (Date.now() - new Date(iso).getTime()) / 1000;
-  if (secs < 60) return 'נפתחה עכשיו';
-  if (secs < 86_400) return `פתוחה ${fmtWhen(iso)}`;
-  const days = Math.floor(secs / 86_400);
-  return days === 1 ? 'פתוחה מאתמול' : `פתוחה ${fmtNum(days)} ימים`;
 }
 
 /* ── summary line (DOC-4) ─────────────────────────────────────────────── */
@@ -302,21 +350,55 @@ const COUNT_TEXT: Record<DocKind, (n: number) => string> = {
   transfer: (n) => (n === 1 ? 'העברה אחת נרשמה' : `${fmtNum(n)} העברות נרשמו`),
 };
 
-function ListSummary({ kind, rows, ranged, loading }: { kind: DocKind; rows: DocSummary[]; ranged: boolean; loading: boolean }) {
+function ListSummary({
+  kind,
+  rows,
+  ranged,
+  loading,
+  onShowDrafts,
+}: {
+  kind: DocKind;
+  rows: DocSummary[];
+  ranged: boolean;
+  loading: boolean;
+  onShowDrafts?: () => void;
+}) {
   if (loading || !rows.length) return null;
   const month = dayKey(new Date()).slice(0, 7);
   const scope = ranged ? rows : rows.filter((d) => dayKey(d.occurred_at).slice(0, 7) === month);
   const posted = scope.filter((d) => d.status === 'posted');
   const drafts = rows.filter((d) => d.status === 'draft').length;
   const lines = posted.reduce((s, d) => s + d.line_count, 0);
-  const parts = [
-    `${ranged ? 'בטווח' : 'החודש'}: ${posted.length ? COUNT_TEXT[kind](posted.length) : 'עוד לא נרשם דבר'}`,
-    ...(posted.length ? [linesText(lines)] : []),
-    ...(drafts ? [drafts === 1 ? 'טיוטה אחת פתוחה' : `${fmtNum(drafts)} טיוטות פתוחות`] : []),
-  ];
+  const draftText = drafts === 1 ? 'טיוטה אחת פתוחה' : `${fmtNum(drafts)} טיוטות פתוחות`;
+  const dot = <span className="text-ink-3"> · </span>;
+  // The scope reads quiet, the count reads strong, so the line does not blur into the subtitle above it.
   return (
-    <p data-testid="list-summary" className="mb-3 text-[14px] text-ink-2 tnum">
-      {parts.join(' · ')}
+    <p data-testid="list-summary" className="mb-4 text-[14px] text-ink-2 tnum">
+      {ranged ? 'בטווח' : 'החודש'}:{' '}
+      <span className="font-medium text-ink">{posted.length ? COUNT_TEXT[kind](posted.length) : 'עוד לא נרשם דבר'}</span>
+      {posted.length > 0 && (
+        <>
+          {dot}
+          {linesText(lines)}
+        </>
+      )}
+      {drafts > 0 && (
+        <>
+          {dot}
+          {onShowDrafts ? (
+            // The open-drafts count is also the way to see them.
+            <button
+              type="button"
+              onClick={onShowDrafts}
+              className="rounded-s font-medium text-bag underline decoration-bag/40 underline-offset-4 transition-colors hover:decoration-bag"
+            >
+              {draftText}
+            </button>
+          ) : (
+            draftText
+          )}
+        </>
+      )}
     </p>
   );
 }
@@ -343,9 +425,12 @@ function RouteText({ doc, location }: { doc: Doc; location: Map<string, { name: 
   );
 }
 
+const reasonName = (doc: Doc, reasons: { code: string; name_he: string }[]) =>
+  doc.reason_code ? (reasons.find((r) => r.code === doc.reason_code)?.name_he ?? doc.reason_code) : '—';
+
 function ReasonBadge({ doc, reasons }: { doc: Doc; reasons: { code: string; name_he: string }[] }) {
   if (!doc.reason_code) return <>—</>;
-  return <Chip tone="neutral">{reasons.find((r) => r.code === doc.reason_code)?.name_he ?? doc.reason_code}</Chip>;
+  return <Chip tone="neutral">{reasonName(doc, reasons)}</Chip>;
 }
 
 /** "שקית אשפה 50×60 +2 נוספים" (DOC-3). */

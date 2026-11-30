@@ -257,10 +257,10 @@ export function LineRow({
           </Select>
         </td>
       )}
-      <td data-label="במלאי כעת" className="num">
+      <td data-label="במלאי כעת" data-idle={!item || undefined} className="num">
         {item ? <Qty item={item} figure="on_hand" /> : <span className="text-ink-3">—</span>}
       </td>
-      <td data-label="מלאי אחרי" className={cx('num font-medium', negative ? 'text-danger' : deltaBase > 0 ? 'text-bag' : 'text-ink')}>
+      <td data-label="מלאי אחרי" data-idle={!item || undefined} className={cx('num font-medium', negative ? 'text-danger' : deltaBase > 0 ? 'text-bag' : 'text-ink')}>
         {item && num(line.qty) > 0 ? afterNode : <span className="font-normal text-ink-3">—</span>}
       </td>
       <td data-remove>
@@ -278,30 +278,40 @@ export function LineRow({
 
 export function PostedRow({ n, kind, line, trucks }: { n: number; kind: DocKind; line: DocLine; trucks?: TruckOption[] }) {
   const { data: item } = useItem(line.item_id);
+  // A line already in the base unit repeats its quantity there; the phone card leaves that out.
+  const sameUnit = Boolean(item) && line.uom_code === item!.base_uom_code;
   return (
     <tr>
       <td data-n className="text-center text-ink-3">
         {n}
       </td>
-      <td data-span="2">
+      <td data-span="2" className="py-2.5">
         {item ? (
-          <Link to={`/items/${item.id}`} className="font-medium hover:text-bag hover:underline">
-            <BidiText text={item.name_he} />
-          </Link>
+          <>
+            <Link to={`/items/${item.id}`} className="font-medium hover:text-bag hover:underline">
+              <BidiText text={item.name_he} />
+            </Link>
+            <div className="mt-0.5 text-[12.5px] text-ink-2">
+              מק״ט <span className="ltr tnum">{item.sku}</span>
+            </div>
+          </>
         ) : (
           <Skeleton className="h-4 w-48" />
         )}
-        {line.note && <div className="text-[12.5px] text-ink-2">{line.note}</div>}
+        {line.note && <div className="mt-0.5 text-[12.5px] text-ink-2">{line.note}</div>}
       </td>
       {kind === 'adjustment' && <td data-label="כיוון">{num(line.qty) < 0 ? 'הפחתה' : 'הוספה'}</td>}
-      <td data-label="כמות" className="num font-medium">
-        <span dir="ltr">{fmtNum(line.qty.replace(/^-/, ''))}</span>
+      <td data-label="כמות" className="num whitespace-nowrap">
+        <span dir="ltr" className="font-semibold">
+          {fmtNum(line.qty.replace(/^-/, ''))}
+        </span>{' '}
+        <span className="text-ink-2">{unitName(line.uom_code, num(line.qty))}</span>
       </td>
-      <td data-label="יחידה">{unitName(line.uom_code, num(line.qty))}</td>
       {trucks && trucks.length > 0 && <td data-label="משאית">{trucks.find((t) => t.id === line.vehicle_id)?.name ?? '—'}</td>}
       <td
         data-label="ביחידת בסיס"
-        className="num text-ink-2"
+        data-same-unit={sameUnit || undefined}
+        className="num whitespace-nowrap text-ink-2"
         title={line.uom_factor_snapshot ? `מקדם ביום הרישום: ${line.uom_factor_snapshot}` : undefined}
       >
         {line.qty_base ? fmtQty(line.qty_base.replace(/^-/, ''), item?.base_uom_code ?? 'unit', true) : '—'}

@@ -51,8 +51,11 @@ export function ShipmentWorld(p: ShipmentWorldProps) {
 
   if (!documentId) {
     return (
-      <section aria-label="המחסן" className="rounded-l border border-line bg-mist px-4 py-6 text-center text-[14px] text-ink-2">
-        המשלוח יופיע במחסן ברגע שיישמר, עם הלקוח והשורה הראשונה.
+      <section aria-label="המחסן" className="flex items-start gap-3 rounded-m border border-dashed border-line-strong px-4 py-3 text-[13.5px] text-ink-2">
+        <Warehouse className="mt-0.5 size-5 shrink-0 text-ink-3" aria-hidden />
+        <p>
+          <span className="font-medium text-ink">העמסה למשאיות</span> תיפתח כאן ברגע שהטיוטה תישמר: בחר לקוח והוסף שורה עם כמות.
+        </p>
       </section>
     );
   }
