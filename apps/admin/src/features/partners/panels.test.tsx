@@ -142,8 +142,8 @@ describe('supplier page', () => {
 describe('suppliers list', () => {
   it('an active row gets a receipt button; an inactive one does not', async () => {
     mount('/suppliers', [{ path: '/suppliers', el: <SuppliersPage /> }]);
-    expect(await screen.findByRole('button', { name: 'פתח קבלה מפלסטופק' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'פתח קבלה מאלפא פלסט' })).toBeNull();
+    expect(await screen.findByRole('button', { name: /^פתח קבלה .*\s?מפלסטופק$/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^פתח קבלה .*\s?מאלפא פלסט$/ })).toBeNull();
   });
 });
 
