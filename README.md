@@ -1,29 +1,38 @@
 # Pplus
 
-Inventory and stock-ledger backend for a small Israeli packaging distributor (EX1 submission).
+Inventory and stock-ledger system for a small Israeli packaging distributor: the backend (EX1) and the browser frontends that use it (EX2 submission).
 
 ## What this is
 
 Pplus is a warehouse and inventory system built around an append-only stock ledger. Items have a unit hierarchy (unit, roll, carton, pallet), stock changes only through documents (receipts, shipments, adjustments) that are posted in a single database transaction, and every posted document can be reversed by a mirrored document. The product is designed as three surfaces on one backend: a public landing page, a warehouse-management UI and an AI-assisted receiving service. The full design lives in [`docs/design/`](docs/design/README.md) (start with [`03-backend.md`](docs/design/03-backend.md)).
 
-This repository currently ships **EX1: the backend**. It is a FastAPI service with PostgreSQL 16, Alembic migrations, row-level security per tenant, idempotent commands, a tested posting algorithm, a Dockerfile, a compose stack and CI. The implementation spec is [`docs/specs/ex1-backend-spec.md`](docs/specs/ex1-backend-spec.md); what is deliberately left out is tracked in [`docs/specs/backlog.md`](docs/specs/backlog.md). The detailed developer guide is [`backend/README.md`](backend/README.md).
+This repository ships:
+
+- **EX1, the backend** ([`backend/`](backend/README.md)): a FastAPI service with PostgreSQL 16, Alembic migrations, row-level security per tenant, idempotent commands, a tested posting algorithm, a Dockerfile, a compose stack and CI. The implementation spec is [`docs/specs/ex1-backend-spec.md`](docs/specs/ex1-backend-spec.md).
+- **EX2, the frontends**, which run in the browser and use the backend:
+  - [`apps/admin/`](apps/admin/README.md) is the warehouse-management UI (React + Vite, Hebrew and RTL). It reads and writes only through `/api/v1`: the catalog, receipts, shipments, adjustments and transfers with posting and reversal, the stock ledger, customers and suppliers with notes, settings, a 3D warehouse map saved on the server, and truck loading on shipments. Screens have loading, empty and error-with-retry states; an offline banner appears when the network drops; a stale `version` on save shows the conflict instead of overwriting; API errors are shown from their problem+json messages.
+  - [`apps/web/`](apps/web/README.md) is the public landing page (Next.js, statically generated) with a quote request.
+- **Backend additions for EX2**: `/me`, the tenant profile, partner notes, warehouses and their saved layouts, transfers, vehicles and dock assignment, and a receipt scan (`POST /receipts/scan`, a local vision model through Ollama; optional, see [Configuration](#configuration)).
+
+What is deliberately left out, and every deviation from the spec, is tracked in [`docs/specs/backlog.md`](docs/specs/backlog.md); [EX2 status](#ex2-status) below lists what is not built yet.
 
 ## Architecture at a glance
 
 ```text
-  EX2 (later)               EX1 (this repo, shipped)                EX3 (later)
- +--------------+        +-------------------------------+       +----------------+
- |  Frontend    |  HTTP  |  Backend (FastAPI)            |  HTTP |  ai-service    |
- |  landing +   +------->|  /api/v1  tenant, catalog,    |<------+  (separate app)|
- |  warehouse UI|        |  partners, documents, ledger  |       +----------------+
- +--------------+        +---------------+---------------+
-                                         | SQL (RLS, 2 roles)
-                                 +-------v--------+
-                                 | PostgreSQL 16  |   volume: pplus_pgdata
-                                 +----------------+
+     EX2 (this repo)                 EX1 + EX2 (this repo)                 EX3 (later)
+ +-------------------+          +-------------------------------+       +----------------+
+ | apps/admin  :3000 |   HTTP   |  Backend (FastAPI)     :8005  |  HTTP |  ai-service    |
+ | warehouse UI      +--------->|  /api/v1  tenant, catalog,    |<------+  (separate app)|
+ +-------------------+          |  partners, documents, ledger, |       +----------------+
+ +-------------------+          |  warehouses, fleet            |
+ | apps/web    :3001 |          +---------------+---------------+
+ | landing page      |                          | SQL (RLS, 2 roles)
+ +-------------------+                  +-------v--------+
+                                        | PostgreSQL 16  |   volume: pplus_pgdata
+                                        +----------------+
 ```
 
-The backend is the only owner of data: the frontend and the AI service never touch the database, they call the API. In EX1 only the backend and PostgreSQL exist; the worker/outbox relay arrives in EX3 (outbox rows are already written inside each transaction).
+The backend is the only owner of data: the frontends and the AI service never touch the database, they call the API. The admin's dev server proxies `/api` to the backend, so the browser calls are same-origin. The landing page does not call the API yet (see [EX2 status](#ex2-status)). The worker and outbox relay arrive in EX3; outbox rows are already written inside each transaction.
 
 ## Quick start
 
@@ -41,6 +50,25 @@ make seed                # tenant, admin user, locations, units, items, partners
 `make test` and `make restart-check` run through [`uv`](https://docs.astral.sh/uv/), so `uv` must be installed on the host even for the Docker path.
 
 Then open <http://localhost:8005/api/v1/docs> (Swagger UI) or check `curl http://localhost:8005/api/v1/health`.
+
+### Frontends (EX2)
+
+Needs Node 20+ and the backend from the step above running on `:8005`.
+
+```bash
+cd apps/admin
+npm install
+npm run dev              # http://localhost:3000 (warehouse UI; /api is proxied to :8005)
+npm run demo             # optional, once after `make seed`: 60 days of receipts, shipments and adjustments
+```
+
+```bash
+cd apps/web
+npm install
+npm run dev              # http://localhost:3001 (landing page; needs no backend)
+```
+
+The admin signs in as the seeded admin through `AUTH_MODE=dev`; there is no login screen yet. To point the admin at another backend: `PPLUS_API_ORIGIN=http://host:8005 npm run dev`. More in [`apps/admin/README.md`](apps/admin/README.md) and [`apps/web/README.md`](apps/web/README.md).
 
 ### Local (API on the host, database in Docker)
 
@@ -98,6 +126,21 @@ What is covered:
 - **Unit tests** (`make test-fast`): unit-hierarchy factor resolution and Decimal exactness, the posting planner for every document kind and reversals, stock guards, capability and rules validation, schema strictness, pagination cursors, a no-`float` check.
 - **Integration tests** (API through the ASGI app against real Postgres), the 18 named tests of spec section 8.3: CRUD and validation errors (1), first receipt of a new item (2), posting with numbering, snapshots, outbox and audit (3), negative-stock rule (4), adjustments (5), idempotency (6), version conflicts (7), frozen UoM snapshots (8), duplicate delivery note (9), reversal (10), concurrency without deadlocks (11), ledger immutability (12), row-level security (13), ledger rebuild and drift (14), health and readiness (15), capability guards (16), cursor pagination (17), OpenAPI snapshot (18).
 - **Coverage gates:** 85 % for `app/` overall and 90 % each for `modules/ledger` and `modules/documents` (`make coverage-gate`, reads `coverage.json` from `make test`).
+
+### Frontend tests (EX2)
+
+```bash
+cd apps/admin
+npm run typecheck
+npm run test:vitest      # component and logic tests in jsdom (Vitest + Testing Library)
+npm run test:e2e         # Playwright, desktop and phone viewports, against an in-memory mock of the API
+cd ../web
+npm test                 # form validation and the quote message
+```
+
+- **Vitest** covers the pure modules, every shared component and the page screens through a fake API that answers the real endpoints, including the error paths (problem+json, `409` conflicts, offline, retry).
+- **Playwright** drives the real app in a browser against a stateful mock of the API (`apps/admin/e2e/mock/`), so it needs no backend or network. One spec file per screen, phone-viewport specs, and an axe accessibility pass (WCAG 2.1 A/AA) on every screen in light and dark mode. It uses the system Edge by default; `PW_CHANNEL=none` uses a Playwright-managed Chromium.
+- **CI** (`.github/workflows/frontend-ci.yml`): typecheck and Vitest for the admin and a production build of the landing page on every push; the Playwright suite on pull requests.
 
 ## Persistence and restart
 
@@ -199,7 +242,7 @@ Set in `backend/.env` (copy from `backend/.env.example`; `.env` is git-ignored).
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `APP_ENV` | `development` | `development`, `test` or `production`. `AUTH_MODE=dev` is refused when `production`. |
-| `AUTH_MODE` | `dev` | `dev` resolves the seeded admin user; `session` is declared and returns `501 auth.not_implemented` until EX2. |
+| `AUTH_MODE` | `dev` | `dev` resolves the seeded admin user; `session` is declared and returns `501 auth.not_implemented` until sessions are built (see [EX2 status](#ex2-status)). |
 | `DEV_USER_EMAIL` | `admin@pplus.local` | User resolved when `AUTH_MODE=dev`. |
 | `DEV_TENANT_SLUG` | `pplus` | Tenant resolved when `AUTH_MODE=dev`. |
 | `LOG_LEVEL` | `INFO` | Log verbosity. |
@@ -211,12 +254,16 @@ Set in `backend/.env` (copy from `backend/.env.example`; `.env` is git-ignored).
 | `DB_POOL_RECYCLE_SECONDS` | `1800` | Connections older than this are replaced on checkout. |
 | `WEB_CONCURRENCY` | (unset: 1 worker) | Read by uvicorn, not by the app: the number of worker processes. Each worker has its own DB pool, so keep workers × (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) below the database's `max_connections`. |
 | `PRINCIPAL_CACHE_TTL_SECONDS` | `30` | `AUTH_MODE=dev`: how long the resolved dev principal is reused instead of two lookups per request (`0` turns it off). |
-| `DATABASE_URL` | `postgresql+asyncpg://pplus_app:change-me-app@db:5432/pplus` | Runtime database role `pplus_app` (row-level security applies). Required. Migration 0001 creates the role with the password in this URL. |
+| `DATABASE_URL` | `postgresql+asyncpg://pplus_app:app@db:5432/pplus` | Runtime database role `pplus_app` (row-level security applies). Required. Migration 0001 creates the role with the password in this URL. |
 | `MIGRATION_DATABASE_URL` | `postgresql+asyncpg://pplus_migrator:change-me-migrator@db:5432/pplus` | Owner role `pplus_migrator`, used by Alembic. Required. Its password must equal `POSTGRES_PASSWORD`. |
 | `POSTGRES_PASSWORD` | `change-me-migrator` | Password of the `db` container's `pplus_migrator` user. |
 | `POSTGRES_DB` | `pplus` | Database name (compose pins it to `pplus`). |
 | `RUN_MIGRATIONS` | `true` | Whether the api container runs `alembic upgrade head` on start. |
 | `DB_WAIT_TIMEOUT` | `60` | Seconds the entrypoint waits for the database. |
+| `SCAN_OLLAMA_URL` | `http://localhost:11434` | Receipt scan: the local Ollama server. From the api container use `http://host.docker.internal:11434`. Without Ollama, `POST /receipts/scan` answers `503 not_ready` and everything else works. |
+| `SCAN_MODEL` | `qwen2.5vl:7b` | Receipt scan: the vision model (`ollama pull qwen2.5vl:7b` once). |
+| `SCAN_TIMEOUT_SECONDS` | `120` | Receipt scan: how long one model call may take. |
+| `SCAN_MAX_IMAGE_BYTES` | `8000000` | Receipt scan: the largest image accepted; larger bodies get `400 request.malformed`. |
 | `GIT_SHA` | unset | Optional; reported by `/health` when set. |
 | `BASE_REGISTRY` | unset | Optional prefix for base images (must end with `/`); read by compose. |
 | `TEST_DATABASE_URL` | unset | Optional; owner-role URL of a database for the tests instead of a testcontainer. |
@@ -232,8 +279,10 @@ README.md            this file (course-facing)
 CLAUDE.md            binding conventions for AI-assisted work
 compose.yaml         db + api (+ seed one-shot under the "tools" profile)
 backend/             FastAPI app, Alembic migrations, tests, Dockerfile, Makefile
-docs/design/         product and backend design
-docs/specs/          EX1 implementation spec and backlog
+apps/admin/          warehouse-management UI (React + Vite), Vitest and Playwright suites
+apps/web/            public landing page (Next.js)
+docs/design/         product, UI and backend design
+docs/specs/          EX1 implementation spec, API endpoints and backlog
 docs/adr/            architecture decision records
 .github/workflows/   CI
 ```
@@ -242,6 +291,8 @@ docs/adr/            architecture decision records
 - [`docs/adr/`](docs/adr/): decisions on ledger locking, the unit hierarchy, per-transaction row-level security, dev auth mode and Postgres-only tests.
 - [`docs/specs/ex1-backend-spec.md`](docs/specs/ex1-backend-spec.md) and [`docs/specs/backlog.md`](docs/specs/backlog.md): scope, API contract, deviations and open items.
 - [`backend/README.md`](backend/README.md): developer guide (module layout, migrations, Windows equivalents of the `make` targets).
+- [`apps/admin/README.md`](apps/admin/README.md): every admin screen and route, the test suites, and the browser storage keys.
+- [`apps/web/README.md`](apps/web/README.md): the landing page, its content files and the quote request.
 
 ### Regenerating uv.lock
 
@@ -273,6 +324,12 @@ Check 2 Persistence: make restart-check                         Expected: restar
 Check 3 Tests: make test                                        Expected: all passed, >=85 %     Observed: <paste>
 Check 4 Docker: docker build ... && docker run ...              Expected: /health 200             Observed: <paste>
 Check 5 Instructions: fresh clone, README only                  Expected: all steps work          Observed: <paste>
+EX2 check 6 UI + API: make up && make seed; apps/admin npm run dev; create, post and reverse a receipt in the browser
+                                                                Expected: the ledger and stock update  Observed: <paste>
+EX2 check 7 Error states: stop the api container while the admin is open
+                                                                Expected: offline/error state, retry works after `make up`  Observed: <paste>
+EX2 check 8 Frontend tests: apps/admin npm run typecheck && npm run test:vitest && npm run test:e2e
+                                                                Expected: all passed              Observed: <paste>
 Limits:       <anything not verified>
 ```
 
@@ -281,17 +338,31 @@ Limits:       <anything not verified>
 <!-- TODO(user): confirm or edit this note so it is accurate for what you actually did; it is a draft. -->
 
 - **Tools used:** Claude Code (Anthropic), used for planning, implementation and review, with subagents for implementation and for per-task review, under the rules in [`CLAUDE.md`](CLAUDE.md).
-- **Help received:** the implementation was drafted by Claude Code from the written spec, phase by phase (code, tests, migrations, Dockerfile, compose, CI and this documentation). The design documents and the spec are the author's direction; the author reviews and accepts each phase.
-- **Checks performed:** each phase's Done-when list was verified by running commands, not by reading code; every task was reviewed before acceptance; `make check` (lint, types, import contracts, tests, coverage gate, OpenAPI snapshot) runs in CI; the five grader checks in the evidence record are to be run by the author from a fresh clone.
-- **No AI at runtime:** the code and the tests call no AI service and no paid API.
+- **Help received:** the implementation was drafted by Claude Code from the written spec, phase by phase (code, tests, migrations, Dockerfile, compose, CI and this documentation). For EX2 the same applies to the two frontends: the screens follow the author's UI design documents ([`docs/design/`](docs/design/README.md)), and UX audits of the running app were turned into fixes and tests. The design documents and the spec are the author's direction; the author reviews and accepts each phase.
+- **Checks performed:** each phase's Done-when list was verified by running commands, not by reading code; every task was reviewed before acceptance; `make check` (lint, types, import contracts, tests, coverage gate, OpenAPI snapshot) and the frontend CI (typecheck, Vitest, Playwright, the landing-page build) run on GitHub Actions; the grader checks in the evidence record are to be run by the author from a fresh clone.
+- **AI at runtime:** only the optional receipt scan (`POST /receipts/scan`) calls a model, a local one through Ollama; there is no cloud or paid AI service. No test calls a model (the scan tests use a fake scanner), and no test reaches the network.
 
 ## Open-source contributions
 
 | Project | Contribution | Link | Status |
 | --- | --- | --- | --- |
 
+## EX2 status
+
+Built and in this repository:
+
+- The warehouse UI (`apps/admin`) on top of the whole `/api/v1` surface: items and units, receipts, shipments, adjustments and transfers (draft, autosave with `version`, approve, post, cancel, reverse), the ledger, stock balances, customers and suppliers with notes, tenant settings, capabilities and rules, the ledger rebuild check, warehouses with saved layouts, vehicles and truck loading, and the receipt scan.
+- The landing page (`apps/web`).
+- Backend endpoints the UI needed: `/me`, `/tenant/profile`, partner notes, `/warehouses` and layouts, `/transfers`, `/vehicles`, `/docks`, `/receipts/scan` (migrations `0007` to `0011`; details and deviations in [`docs/specs/backlog.md`](docs/specs/backlog.md)).
+
+Not built yet (planned in [`docs/specs/backlog.md`](docs/specs/backlog.md), phases B2 to B4):
+
+- **Login and sessions.** The admin runs as the seeded admin through `AUTH_MODE=dev`; `AUTH_MODE=session` still answers `501 auth.not_implemented`. Sessions with Argon2id and CSRF, TOTP and recovery codes, and users, roles and invitations are the next phases.
+- **Public API for the landing page.** `POST /public/leads` does not exist; until it does, the quote form opens a pre-written WhatsApp message or email (`NEXT_PUBLIC_LEADS_URL` switches it to the API).
+- Sales orders, reservations, quotes and files from the R2 requirements ([`docs/specs/backend-requirements.md`](docs/specs/backend-requirements.md) §8).
+
 ## Roadmap
 
-- **EX1 (this repo):** backend, PostgreSQL persistence, tests, Dockerfile, restart procedure.
-- **EX2:** frontend (landing page and warehouse UI) and authentication (login, sessions; replaces `AUTH_MODE=dev`).
+- **EX1:** backend, PostgreSQL persistence, tests, Dockerfile, restart procedure. Done.
+- **EX2:** warehouse UI and landing page, integrated with the backend, with error states and tests. Done, except login and the public leads API (see [EX2 status](#ex2-status)).
 - **EX3:** AI service (assisted receiving, as a separate application called over HTTP), worker with the outbox relay, additions to the compose stack and CI gates.

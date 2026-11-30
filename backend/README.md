@@ -1,6 +1,6 @@
-# Pplus backend (EX1)
+# Pplus backend (EX1, extended in EX2)
 
-FastAPI + PostgreSQL 16 backend for Pplus. This is the detailed developer guide; the repository root `README.md` has the overview and quick start. Design: `docs/specs/ex1-backend-spec.md`.
+FastAPI + PostgreSQL 16 backend for Pplus. This is the detailed developer guide; the repository root `README.md` has the overview and quick start. Design: `docs/specs/ex1-backend-spec.md`; what was added for EX2 (profile, notes, warehouses, transfers, fleet and docks, receipt scan) and every deviation: `docs/specs/backlog.md`. The browser frontends that use this API are in `apps/admin` and `apps/web`.
 
 All commands below run from `backend/` unless stated otherwise.
 
