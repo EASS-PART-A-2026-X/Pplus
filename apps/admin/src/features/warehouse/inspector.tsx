@@ -257,13 +257,15 @@ export function ZonesRacks({
                 <Bar ratio={f.ratio} color={z.color} />
               </div>
               {racks.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1">
+                // Rack codes read as a quiet row of links (a wall of bordered chips was louder than the zones they belong to).
+                <div className="-mx-1.5 mt-1.5 flex flex-wrap gap-x-0.5">
                   {racks.map((r) => (
                     <button
                       key={r.id}
                       type="button"
                       onClick={() => onRack(r.id)}
-                      className="ltr tnum h-7 rounded-s border border-control px-2 text-[12.5px] font-medium text-ink hover:border-ink-3 hover:bg-mist"
+                      title={`הצג את ${r.code} במפה`}
+                      className="ltr tnum h-7 rounded-s px-1.5 text-[12.5px] font-medium text-ink-2 underline-offset-2 hover:bg-mist hover:text-ink hover:underline pointer-coarse:h-9"
                     >
                       {r.code}
                     </button>

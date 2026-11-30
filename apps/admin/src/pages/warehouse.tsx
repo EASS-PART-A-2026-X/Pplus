@@ -146,6 +146,8 @@ import { useBuildBar } from '@/features/warehouse/build/build-bar';
 import { useFurniture } from '@/features/warehouse/build/furniture';
 import { resetTool } from '@/features/warehouse/build/tool';
 import { cx } from '@/lib/cx';
+import { OverflowAlert } from '@/features/warehouse/overflow-alert';
+import { RecentSearchList, useRecentSearches } from '@/features/warehouse/recent-searches';
 import { fmtCells, fmtNum, fmtQty } from '@/lib/format';
 
 
@@ -477,7 +479,7 @@ export function WarehousePage() {
         // Layout offsets, not rects: the bar sliding away (a transform) must not move the camera.
         const t = topRef.current;
         const peek = sheetGeo?.peek ?? 0;
-        // Padding above the floor: the bar and chips, and never less than ~120 px.
+        // Padding above the floor: the bar and chips, and never less than ~104 px.
         const camTop = Math.max(PHONE_TOP_PAD, t ? Math.round(t.offsetTop + t.offsetHeight) : 0);
         setInset({ top: 0, end: 0, bottom: peek, left: 0, right: 0, camTop, camBottom: peek });
         return;
@@ -1008,6 +1010,7 @@ export function WarehousePage() {
   // "No place on the map" means no slot in any warehouse.
   const unplaced = plc.filter((p) => p.unplaced && (showAll || !elsewhere.has(p.item.id)));
   const lowPlaced = plc.filter((p) => p.low && p.slots.length > 0);
+  const overflowing = plc.filter((p) => p.overflow > 0 && p.slots.length > 0);
   const siteName = sites ? activeSite(sites).name : locationName;
   const highlighted = highlightId ? itemById.get(highlightId) : undefined;
   // The searched item lives only in another warehouse: offer to go there.
@@ -1118,7 +1121,7 @@ export function WarehousePage() {
             id: 'overview',
             label: 'סקירה',
             icon: LayoutDashboard,
-            badge: unplaced.length + lowPlaced.length,
+            badge: unplaced.length + lowPlaced.length + overflowing.length,
             tone: 'signal',
             // Looking, not building (WH-1): the figures, then what needs a person, then the floor.
             content: (
@@ -1136,6 +1139,7 @@ export function WarehousePage() {
                     <Alerts unplaced={unplaced} low={lowPlaced} editing={editing} onHighlight={setHighlight} onPlace={goPlace} canPlace={canEdit} />
                   </div>
                 )}
+                <OverflowAlert rows={overflowing} capacity={layout.slotCapacity} onHighlight={setHighlight} />
                 {zonesRacks}
               </div>
             ),
@@ -1462,13 +1466,14 @@ export function WarehousePage() {
               <h1 className="text-title-l font-semibold text-ink">מפת המחסן</h1>
               <p className="mt-0.5 text-[14px] text-ink-2">
                 {subtitle}
-                {' · '}
-                {server ? (
-                  <span title="תוכנית המחסן נשמרת בשרת ומשותפת לכל המשתמשים. הכמויות מגיעות מהמלאי בזמן אמת.">הפריסה נשמרת בשרת</span>
-                ) : (
-                  <span title="יכולת 'מיקומים' כבויה, ולכן מיקום המדפים והשיבוץ נשמרים בדפדפן הזה. הפעלתה בהגדרות תשמור את הפריסה בשרת, לכל המשתמשים.">
-                    הפריסה נשמרת במכשיר הזה
-                  </span>
+                {/* Saved on the server is the normal case and goes unsaid; device-only is a risk the owner must know about. */}
+                {!server && (
+                  <>
+                    {' · '}
+                    <span title="יכולת 'מיקומים' כבויה, ולכן מיקום המדפים והשיבוץ נשמרים בדפדפן הזה. הפעלתה בהגדרות תשמור את הפריסה בשרת, לכל המשתמשים.">
+                      הפריסה נשמרת במכשיר הזה
+                    </span>
+                  </>
                 )}
               </p>
             </div>
@@ -1682,7 +1687,7 @@ export function WarehousePage() {
 /** A cell with no quantity: the product is sold out only if the whole warehouse is; otherwise its stock sits in its other cells. */
 const emptyCellText = (onHand: number) => (onHand > 0 ? 'ריק · המלאי בתאים אחרים' : 'אזל מהמלאי');
 /** Space kept clear above the floor on a phone: the search bar and chips. */
-const PHONE_TOP_PAD = 120;
+const PHONE_TOP_PAD = 104;
 const FAB_HINT_KEY = 'pplus.warehouse.fabhint.v1';
 const VIEW_KEY = 'pplus.warehouse.view.v1';
 const ONBOARD_KEY = 'pplus.warehouse.onboarding.v1';
@@ -1776,6 +1781,26 @@ function MapSearch({
   const [active, setActive] = useState(0);
   const hits = useMemo(() => matchItems(items, q).slice(0, 8), [items, q]);
   const slotCount = useMemo(() => new Map(plc.map((p) => [p.item.id, p.slots.length])), [plc]);
+  // "Where is it?" is why most people open this screen: "/" focuses the search from anywhere, and
+  // the empty field offers the last products found.
+  const { recent, remember } = useRecentSearches(items);
+  const showRecent = !q.trim() && recent.length > 0;
+  // What the arrow keys move through: the hits, or (nothing typed) the recent list.
+  const list = showRecent ? recent : hits;
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (highlighted) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+      if (t?.closest?.('[role=dialog],[role=menu]')) return;
+      e.preventDefault();
+      inputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [highlighted]);
 
   if (highlighted)
     return (
@@ -1804,6 +1829,7 @@ function MapSearch({
     );
 
   const pick = (it: Item) => {
+    remember(it.id);
     onPick(it.id);
     setQ('');
     setOpen(false);
@@ -1814,7 +1840,9 @@ function MapSearch({
         <Search className="size-[18px] shrink-0 text-ink" aria-hidden />
         <input
           role="combobox"
-          aria-expanded={open && hits.length > 0}
+          ref={inputRef}
+          aria-expanded={open && list.length > 0}
+          aria-keyshortcuts="/"
           aria-controls="wh-search-list"
           aria-label="איפה המוצר? חיפוש לפי שם או מק״ט"
           placeholder="איפה נמצא… שם מוצר או מק״ט"
@@ -1828,16 +1856,24 @@ function MapSearch({
           onFocus={() => setOpen(true)}
           onBlur={() => setOpen(false)}
           onKeyDown={(e) => {
-            if (e.key === 'ArrowDown') setActive((a) => Math.min(hits.length - 1, a + 1));
+            if (e.key === 'ArrowDown') setActive((a) => Math.min(list.length - 1, a + 1));
             else if (e.key === 'ArrowUp') setActive((a) => Math.max(0, a - 1));
-            else if (e.key === 'Enter' && hits[active]) pick(hits[active]);
+            else if (e.key === 'Enter' && list[active]) pick(list[active]);
             else if (e.key === 'Escape') setOpen(false);
             else return;
             e.preventDefault();
             e.stopPropagation();
           }}
         />
+        {!q && (
+          <span className="shrink-0 max-md:hidden pointer-coarse:hidden" aria-hidden title="הקישו / כדי לחפש">
+            <Kbd>/</Kbd>
+          </span>
+        )}
       </div>
+      {open && showRecent && (
+        <RecentSearchList items={recent} active={active} slotCount={slotCount} onPick={pick} onHover={setActive} />
+      )}
       {open && q.trim() && (
         <ul
           id="wh-search-list"
@@ -2003,7 +2039,11 @@ function foundSummary(cells: number, qty: number, unit: string) {
   return `${cells === 1 ? 'תא אחד' : `${fmtNum(cells)} תאים`} · ≈ ${fmtQty(qty, unit, true)}`;
 }
 
-/** First visit, nothing saved yet: three steps instead of a standing warning (WH-3). */
+/**
+ * First visit, nothing saved yet (WH-3): one slim line over the map, not a card. It says what the map
+ * is (a sample, filled from stock, not saved), and offers the three ways on: fit it to the real
+ * building (the editor opens on step 1, the size), start from an empty floor, or keep it as it is.
+ */
 function Onboarding({
   server,
   saving,
@@ -2019,35 +2059,27 @@ function Onboarding({
   onSaveAsIs: () => void;
   onHide: () => void;
 }) {
-  const steps = ['מידות', 'מדפים', 'שיבוץ'];
   return (
     <section aria-labelledby="wh-onboard-title" className="wh-onboard mb-3">
-      <div className="min-w-0 flex-1">
-        <h2 id="wh-onboard-title" className="text-[15px] font-semibold text-ink">
-          בנה את המחסן שלך ב-3 צעדים
-        </h2>
-        <ol className="wh-onboard-steps mt-1.5" aria-label="הצעדים">
-          {steps.map((t, i) => (
-            <li key={t}>
-              <span className="wh-onboard-num tnum" aria-hidden>
-                {i + 1}
-              </span>
-              {t}
-            </li>
-          ))}
-        </ol>
-        <p className="mt-1.5 text-[13px] text-ink-2">
-          במפה עכשיו הצעה: רצפה לדוגמה, והמוצרים שבמלאי שובצו בה אוטומטית.{' '}
-          {server ? 'אחרי השמירה הראשונה הפריסה נשמרת בשרת, לכל המשתמשים.' : 'הפריסה תישמר בדפדפן הזה.'}
-        </p>
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" icon={<Sparkles className="size-4" />} onClick={onTemplate}>
-          התחל מתבנית
+      <span className="wh-onboard-icon" aria-hidden>
+        <Sparkles className="size-4" />
+      </span>
+      <p className="min-w-0 flex-1 text-[13.5px] leading-5 text-ink-2">
+        <strong id="wh-onboard-title" className="font-semibold text-ink">
+          זו פריסה לדוגמה, עוד לא שמורה
+        </strong>
+        <span aria-hidden> · </span>
+        המוצרים שבמלאי שובצו בה אוטומטית. {server ? 'בשמירה היא עוברת לשרת, לכל המשתמשים.' : 'התאימו אותה למחסן שלכם, או שמרו כמו שהיא.'}
+      </p>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button size="s" variant="primary" icon={<Pencil className="size-3.5" />} onClick={onTemplate}>
+          התאם למחסן שלי
         </Button>
-        <Button onClick={onEmpty}>התחל ריק</Button>
-        <Button variant="quiet" icon={<Save className="size-4" />} onClick={onSaveAsIs} disabled={saving}>
-          שמור את ההצעה כמו שהיא
+        <Button size="s" variant="quiet" onClick={onSaveAsIs} disabled={saving}>
+          שמור כמו שהיא
+        </Button>
+        <Button size="s" variant="quiet" onClick={onEmpty}>
+          התחל ריק
         </Button>
         <IconButton label="הסתר את ההדרכה" size="s" onClick={onHide}>
           <X className="size-4" />
@@ -2106,10 +2138,27 @@ function FoundCard({
         <Link to={`/items/${item.id}`} className="inline-flex h-8 items-center rounded-s px-3 text-[13px] font-medium text-bag hover:bg-bag-tint">
           לדף המוצר
         </Link>
+        {/* After finding a product the next step is usually to count it or check what moved. */}
+        {item.low && (
+          <span className="self-center">
+            <Chip tone="signal" icon={<TriangleAlert className="size-3.5" aria-hidden />}>
+              מלאי נמוך
+            </Chip>
+          </span>
+        )}
+        <Link to={`/adjustments/new?item=${item.id}`} className={FOUND_ACTION}>
+          התאמת מלאי
+        </Link>
+        <Link to={`/moves?item=${item.id}`} className={FOUND_ACTION}>
+          תנועות המוצר
+        </Link>
       </div>
     </Card>
   );
 }
+
+const FOUND_ACTION =
+  'inline-flex h-8 items-center rounded-s border border-control px-3 text-[13px] font-medium text-ink hover:bg-mist pointer-coarse:h-11';
 
 function AddRackMenu({ layout, onAdd }: { layout: Layout | null; onAdd: (zoneId: string, kind: RackKind) => void }) {
   const row =
@@ -2238,18 +2287,24 @@ function SlotPanel({
               )}
             </div>
             <p className="ltr text-end text-[13px] text-ink-2">{item.sku}</p>
-            <dl className="mt-3 grid grid-cols-3 gap-3">
-              <div>
-                <dt className="text-[13px] text-ink-2">בתא הזה</dt>
-                <dd className="tnum text-[15px] font-semibold">{st ? `≈ ${fmtQty(st.qty, item.unit, true)}` : emptyCellText(item.onHand)}</dd>
-              </div>
-              <div>
-                <dt className="text-[13px] text-ink-2">במלאי</dt>
-                <dd className="text-[15px]">{apiItem && <Qty item={apiItem} figure="on_hand" emphasize />}</dd>
-              </div>
-              <div>
-                <dt className="text-[13px] text-ink-2">זמין</dt>
-                <dd className="text-[15px]">{apiItem && <Qty item={apiItem} figure="available" emphasize />}</dd>
+            {/* The figure in this cell leads; the ≈ marks it as an estimate, the tooltip says why. */}
+            <dl className="mt-3 rounded-s bg-mist px-3 py-3">
+              <dt className="text-[13px] text-ink-2">בתא הזה</dt>
+              <dd
+                className="tnum mt-0.5 text-[28px] leading-8 font-semibold text-ink"
+                title="חלוקה משוערת: המלאי נספר לכל המחסן, לא לכל תא."
+              >
+                {st ? `≈ ${fmtQty(st.qty, item.unit, true)}` : <span className="text-[17px] font-medium text-ink-2">{emptyCellText(item.onHand)}</span>}
+              </dd>
+              <div className="mt-2.5 flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-2.5 text-[13px]">
+                <div className="flex items-baseline gap-1.5">
+                  <dt className="text-ink-2">במחסן</dt>
+                  <dd>{apiItem && <Qty item={apiItem} figure="on_hand" />}</dd>
+                </div>
+                <div className="flex items-baseline gap-1.5">
+                  <dt className="text-ink-2">זמין</dt>
+                  <dd>{apiItem && <Qty item={apiItem} figure="available" />}</dd>
+                </div>
               </div>
             </dl>
             {st && st.qty > st.capacity && (
@@ -2257,9 +2312,6 @@ function SlotPanel({
                 יותר ממה שנכנס בתא ({fmtNum(st.capacity)}). כדאי לשבץ למוצר תא נוסף.
               </p>
             )}
-            <p className="mt-2 text-[13px] text-ink-3">
-              הכמות בתא היא חלוקה משוערת: המלאי נספר לכל המחסן, לא לכל תא.
-            </p>
             {others.length > 0 && (
               <div className="mt-3">
                 <div className="mb-1.5 text-[13px] text-ink-2">נמצא גם ב־</div>

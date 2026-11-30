@@ -28,8 +28,9 @@ test.describe('warehouse map: plans on the server', () => {
     await app.goto('/warehouse');
     await expect(page.locator('.wh-rack', { hasText: 'K-01' })).toBeVisible();
     await expect(page.locator('.wh-rack', { hasText: 'A-01' })).toHaveCount(0);
-    await expect(page.locator('main')).toContainText('הפריסה נשמרת בשרת');
-    await expect(page.getByRole('region', { name: 'בנה את המחסן שלך ב-3 צעדים' })).toHaveCount(0);
+    // On the server is the normal case and goes unsaid; only the device-only warning would show.
+    await expect(page.locator('main')).not.toContainText('הפריסה נשמרת במכשיר הזה');
+    await expect(page.getByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' })).toHaveCount(0);
 
     await page.getByRole('button', { name: 'ערוך פריסה' }).click();
     const panel = page.getByRole('complementary', { name: 'פרטים' });
@@ -81,12 +82,12 @@ test.describe('warehouse map: plans on the server', () => {
     expect(api.callsTo('GET', `/warehouses/${LOC.main}/layout`).length).toBeGreaterThan(0);
   });
 
-  test('nothing anywhere yet: the proposal and the 3-step card, and the first save creates the plan', async ({ api, app, page }) => {
+  test('nothing anywhere yet: the proposal and the sample line, and the first save creates the plan', async ({ api, app, page }) => {
     await app.goto('/warehouse');
-    const card = page.getByRole('region', { name: 'בנה את המחסן שלך ב-3 צעדים' });
-    await expect(card).toContainText('אחרי השמירה הראשונה הפריסה נשמרת בשרת');
+    const card = page.getByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' });
+    await expect(card).toContainText('בשמירה היא עוברת לשרת, לכל המשתמשים');
     expect(api.callsTo('PUT', /\/layout$/)).toHaveLength(0);
-    await card.getByRole('button', { name: 'שמור את ההצעה כמו שהיא' }).click();
+    await card.getByRole('button', { name: 'שמור כמו שהיא' }).click();
     await expect(app.toast(/^הפריסה נשמרה$/)).toBeVisible();
     await expect(card).toHaveCount(0);
     expect((api.callsTo('PUT', `/warehouses/${LOC.main}/layout`)[0]!.body as { version: number }).version).toBe(0);

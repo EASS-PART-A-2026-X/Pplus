@@ -58,7 +58,13 @@ export function ShipmentsList({ open, rows, vehicles, fillOf, loading, iconOnly,
         <button
           type="button"
           aria-label={iconOnly ? 'משלוחים' : undefined}
-          className={cx('wh-float inline-flex h-11 items-center gap-2 text-[13.5px] font-medium text-ink', iconOnly ? 'w-11 justify-center' : 'px-3')}
+          // Beside the page's other buttons it is one of them (same height, border and hover); on a phone, a round map button.
+          className={cx(
+            'inline-flex items-center gap-2 font-medium text-ink',
+            iconOnly
+              ? 'wh-float h-11 w-11 justify-center'
+              : 'h-10 rounded-s border border-control bg-paper px-3 text-[14px] transition-colors duration-150 hover:bg-mist pointer-coarse:h-11',
+          )}
           aria-haspopup="dialog"
         >
           <Truck className={cx('shrink-0 text-ink-2', iconOnly ? 'size-5' : 'size-4')} aria-hidden />

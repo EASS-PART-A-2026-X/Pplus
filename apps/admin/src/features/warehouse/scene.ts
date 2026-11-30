@@ -639,7 +639,10 @@ export class WarehouseScene {
     // fills a tall portrait view instead of floating in the middle of it. The yard in front of the
     // building is then the sideways extent and keeps the narrow-screen margin; the floor's length does not.
     const turned = this.isTurned(w, d, aspect);
-    const span = turned ? (Math.max((d / aspect) * margin, w) * base) / frac : (Math.max(w / aspect, d) * base * margin) / frac;
+    this.setZoneTagsTurned(turned);
+    // Straight down there is no near edge to widen, so a turned floor only keeps a thin margin (the yard
+    // beyond the ramps' bays, framed for trucks backing in, is air on that side already).
+    const span = turned ? (Math.max((d / aspect) * 1.07, w) * 1.05) / frac : (Math.max(w / aspect, d) * base * margin) / frac;
     const skew = (combined ? Math.min(w, 40) : w) * 0.24 * Math.min(1, aspect);
     // In edit mode the build bar covers the bottom of the stage: frame a little wider and look a
     // little further forward, so the front wall and its docks stay above the bar.
@@ -652,7 +655,13 @@ export class WarehouseScene {
         : new THREE.Vector3(w / 2 - skew, span * k * 1.05, d / 2 + lift + span * k * 1.22);
     // A narrow screen needs more distance than the usual zoom-out limit allows: widen the limit rather than crop the floor.
     this.controls.maxDistance = Math.max(this.controls.maxDistance, pos.distanceTo(target) * 1.1);
-    this.flyTo(pos, target, animate);
+    // Phone, from above: the floor is framed by its width, so it is shorter than the free part of the
+    // screen. It goes up to sit just under the search and chips, as a map app's content does; the
+    // spare height collects at the bottom, where the round buttons and the sheet's peek live.
+    const [p, t] = this.turn && this.view === 'top' ? this.lifted(pos, target, this.topSlack(pos, target, turned ? w : d)) : [pos, target];
+    this.flyTo(p, t, animate);
+    // One building's whole-floor view always keeps its labels (a narrow phone frames from further away).
+    this.homeDistance = combined ? 0 : pos.distanceTo(target);
     this.atHome = true;
   }
 
@@ -690,6 +699,17 @@ export class WarehouseScene {
     const right = dir.clone().cross(this.camera.up).normalize();
     const shift = right.cross(dir).normalize().multiplyScalar(-liftPx * perPx);
     return [pos.clone().add(shift), target.clone().add(shift)];
+  }
+
+  /** Pixels a floor `extent` metres tall (on screen) would leave free above it if centred in the uncovered view; 0 when it fills it. */
+  private topSlack(pos: THREE.Vector3, target: THREE.Vector3, extent: number) {
+    const fh = this.host.clientHeight + Math.abs(this.insets.top - this.insets.bottom);
+    const free = this.host.clientHeight - this.insets.top - this.insets.bottom;
+    if (!fh || free <= 0) return 0;
+    const perPx = (2 * pos.distanceTo(target) * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2))) / fh;
+    // The walls stand ~0.3 m outside the floor and lean outward a little in perspective; 10 px of air stays above them.
+    const floorPx = (extent + 1) / perPx;
+    return Math.max(0, Math.round((free - floorPx) / 2 - 10));
   }
 
   /** Pans (no zoom, no turn) so the selection sits in the middle of the view, `liftPx` above it. */
@@ -899,8 +919,35 @@ export class WarehouseScene {
     return o;
   }
 
+  /** Each zone's name tag, re-placed when the phone turns the map a quarter (see `placeZoneTag`). */
+  private zoneTags: { tag: CSS2DObject; zone: Layout['zones'][number] }[] = [];
+  private zoneTagsTurned = false;
+
+  /**
+   * A zone's name sits inside the zone, in the aisle along its edge (labels cannot hide behind racks).
+   * Upright: the front-left corner, the text running right along the front edge. Turned (phone, from
+   * above: +x runs down the screen, +z to the left): the corner that shows at the top right, the text
+   * running left, the way Hebrew reads, so a narrow zone's name does not spill into its neighbour's.
+   */
+  private placeZoneTag(tag: CSS2DObject, z: Layout['zones'][number]) {
+    if (this.zoneTagsTurned) {
+      tag.position.set(z.x + 0.35, 0.02, z.z + 0.35);
+      tag.center.set(1, 0);
+    } else {
+      tag.position.set(z.x + 0.4, 0.02, z.z + z.d - 0.3);
+      tag.center.set(0, 1);
+    }
+  }
+
+  private setZoneTagsTurned(on: boolean) {
+    if (on === this.zoneTagsTurned) return;
+    this.zoneTagsTurned = on;
+    for (const { tag, zone } of this.zoneTags) this.placeZoneTag(tag, zone);
+  }
+
   private buildFloor(l: Layout) {
     this.clearGroup(this.world);
+    this.zoneTags = [];
     const W = l.width;
     const D = l.depth;
 
@@ -943,13 +990,9 @@ export class WarehouseScene {
       );
       edge.computeLineDistances();
       edge.userData.ownGeo = true;
-      const tag = this.label(
-        'wh-zone',
-        `<span class="wh-zone-dot" style="background:${z.color}"></span>${z.name}`,
-        // Front-left corner, in the aisle: clear of the racks, which labels cannot hide behind.
-        new THREE.Vector3(z.x + 0.4, 0.02, z.z + z.d - 0.3),
-      );
-      tag.center.set(0, 1);
+      const tag = this.label('wh-zone', `<span class="wh-zone-dot" style="background:${z.color}"></span>${z.name}`, new THREE.Vector3());
+      this.zoneTags.push({ tag, zone: z });
+      this.placeZoneTag(tag, z);
       this.world.add(tint, edge, tag);
     }
 
@@ -992,7 +1035,9 @@ export class WarehouseScene {
       from = dock.x + doorW / 2;
       const apron = this.box(doorW, 0.012, 2.2, this.std(C.signal, { rough: 1, opacity: 0.18 }), dock.x, 0.006, D + 1.1, false);
       this.world.add(apron);
-      this.world.add(this.label('wh-dock', dock.label, new THREE.Vector3(dock.x, 0.05, D + 2.6)));
+      // A sign on the door opening itself: out of the bay in front (where a truck stands, or the
+      // shipping view's "+" waits) and in the aisle between the wall and the zones behind it.
+      this.world.add(this.label('wh-dock', dock.label, new THREE.Vector3(dock.x, 0.95, D + 0.12)));
     }
     if (from < X + W + t) this.world.add(this.box(X + W + t - from, wallH, t, wm, (from + X + W + t) / 2, wallH / 2, D + t / 2));
   }
@@ -1463,10 +1508,13 @@ export class WarehouseScene {
   private far = false;
   /** Grows with the floor, so the labels of a large warehouse stay up at its whole-floor view. */
   private lodScale = 1;
+  /** The distance of the last whole-floor framing of a single building (0 for several): labels stay up out to a bit beyond it. */
+  private homeDistance = 0;
   private levelOfDetail() {
     const { clientWidth: w, clientHeight: h } = this.host;
     const portrait = w && h ? Math.max(1, Math.sqrt(1.4 / (w / h))) : 1;
-    const d = this.camera.position.distanceTo(this.controls.target) / (this.lodScale * portrait);
+    const scale = Math.max(this.lodScale * portrait, this.homeDistance / 52);
+    const d = this.camera.position.distanceTo(this.controls.target) / scale;
     const far = this.far ? d > 62 : d > 70; // a little hysteresis so labels don't flicker at the edge
     if (far === this.far) return;
     this.far = far;
