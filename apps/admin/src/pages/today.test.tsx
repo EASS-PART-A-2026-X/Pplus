@@ -155,6 +155,33 @@ describe('TodayPage', () => {
     renderAt('/today', <TodayPage />);
     expect((await screen.findAllByRole('alert')).length).toBeGreaterThan(0);
   });
+
+  it('one retry reloads every failed request of a section once the server is back', async () => {
+    // The queue needs items + drafts and the stock table items + history: with the server down
+    // both requests of a section fail, and a single click must reload both, not one per click.
+    const real = fakeApiClient.GET.getMockImplementation()!;
+    let down = true;
+    fakeApiClient.GET.mockImplementation(((path: string, opts?: never) =>
+      down
+        ? { data: undefined, error: { code: 'x', title: 'נפל' }, response: new Response(null, { status: 502 }) }
+        : real(path, opts)) as never);
+    try {
+      const user = userEvent.setup();
+      renderAt('/today', <TodayPage />);
+      for (const name of ['דורש טיפול', 'מלאי: המוצרים שזזים הכי הרבה']) {
+        const section = await screen.findByRole('region', { name });
+        await within(section).findByRole('alert');
+      }
+      down = false;
+      for (const name of ['דורש טיפול', 'מלאי: המוצרים שזזים הכי הרבה']) {
+        const section = screen.getByRole('region', { name });
+        await user.click(within(section).getByRole('button', { name: 'נסה שוב' }));
+        await waitFor(() => expect(within(section).queryByRole('alert')).toBeNull());
+      }
+    } finally {
+      fakeApiClient.GET.mockImplementation(real);
+    }
+  });
 });
 
 describe('today: the queue of things to do', () => {
