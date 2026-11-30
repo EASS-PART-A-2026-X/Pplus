@@ -18,7 +18,7 @@ vi.mock('@/api/hooks', () => ({
   useLookups: () => ({ partner: mocks.partner }),
 }));
 
-import { deriveNotices, NotificationsBell, useNotices, type Notice } from './notifications';
+import { deriveNotices, lowItemIds, NotificationsBell, useNotices, type Notice } from './notifications';
 
 const NOW = Date.parse('2026-11-10T12:00:00Z');
 const DAY = 86_400_000;
@@ -240,5 +240,32 @@ describe('NotificationsBell', () => {
     await userEvent.click(screen.getByRole('button', { name: /שלא נראו/ }));
     const link = await screen.findByRole('link', { name: 'צור קבלה' });
     expect(link).toHaveAttribute('href', '/receipts/new?items=act');
+  });
+
+  it('offers one receipt for every low item once two or more are low', async () => {
+    mocks.items.data = { items: [item({ id: 'a' }), item({ id: 'b', stat: { available: '2', available_display: '2' } })] };
+    mocks.docs.data = { pages: [{ items: [] }] };
+    mocks.checks.data = [];
+    renderBell();
+    await userEvent.click(screen.getByRole('button', { name: /שלא נראו/ }));
+    const link = await screen.findByRole('link', { name: 'צור קבלה אחת ל־2 המוצרים החסרים' });
+    expect(link).toHaveAttribute('href', '/receipts/new?items=a,b');
+  });
+
+  it('a single low item has no bulk receipt button', async () => {
+    mocks.items.data = { items: [item({ id: 'one' })] };
+    mocks.docs.data = { pages: [{ items: [] }] };
+    mocks.checks.data = [];
+    renderBell();
+    await userEvent.click(screen.getByRole('button', { name: /שלא נראו/ }));
+    await screen.findByRole('link', { name: 'צור קבלה' });
+    expect(screen.queryByRole('link', { name: /צור קבלה אחת/ })).toBeNull();
+  });
+});
+
+describe('lowItemIds', () => {
+  it('takes the low and out-of-stock notices only, in order', () => {
+    const n = (key: string): Notice => ({ key, tone: 'signal', icon: 'low', title: '', detail: '', to: '' });
+    expect(lowItemIds([n('drift:1'), n('low:a'), n('draft:d'), n('low:b')])).toEqual(['a', 'b']);
   });
 });

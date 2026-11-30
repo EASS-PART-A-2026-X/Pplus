@@ -6,8 +6,21 @@ test.describe('mobile navigation', () => {
     await app.goto('/today');
     await expect(app.sidebar()).toBeHidden();
     const tabs = page.getByRole('navigation', { name: 'ניווט', exact: true });
-    await expect(tabs.getByRole('link')).toHaveText(['היום', 'מוצרים', 'קבלה']);
+    await expect(tabs.getByRole('link')).toHaveText(['היום', /^מוצרים/, 'קבלה']);
     await expect(tabs.getByRole('button', { name: 'עוד' })).toBeVisible();
+  });
+
+  test('the tabs carry the sidebar badges: low stock on "מוצרים", open drafts on "עוד"', async ({ app, page }) => {
+    await app.goto('/today');
+    const tabs = page.getByRole('navigation', { name: 'ניווט', exact: true });
+    await expect(tabs.getByLabel('2 מוצרים מתחת לנקודת הזמנה')).toHaveText('2');
+    await expect(tabs.getByRole('button', { name: /^עוד/ }).getByLabel(/טיוטות פתוחות|טיוטה אחת פתוחה/)).toBeVisible();
+  });
+
+  test('the top bar has no logo on a phone; the search keeps its hint', async ({ app, page }) => {
+    await app.goto('/today');
+    await expect(page.locator('header svg[viewBox="0 0 32 32"]')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /חיפוש מוצר/ })).toBeVisible();
   });
 
   const tabs: [string, RegExp][] = [
@@ -23,15 +36,27 @@ test.describe('mobile navigation', () => {
     });
   }
 
-  test('"עוד" opens every screen; choosing one navigates and closes the sheet', async ({ app, page }) => {
+  test('"עוד" groups the screens the tabs do not show; choosing one navigates and closes the sheet', async ({ app, page }) => {
     await app.goto('/today');
-    await page.getByRole('button', { name: 'עוד' }).click();
+    await page.getByRole('button', { name: /^עוד/ }).click();
     const sheet = app.dialog('עוד');
     await expect(sheet).toBeVisible();
-    await expect(sheet.getByRole('link')).toHaveCount(10);
-    await expect(sheet.getByRole('link', { name: /מוצרים/ })).toContainText('2');
+    // Today and items are tabs already, so the sheet leaves them out.
+    await expect(sheet.getByRole('link')).toHaveCount(8);
+    await expect(sheet.getByRole('link', { name: /מוצרים/ })).toHaveCount(0);
+    await expect(sheet.getByRole('region', { name: 'פעולות' })).toBeVisible();
+    await expect(sheet.getByRole('region', { name: 'רשומות' })).toBeVisible();
     await sheet.getByRole('link', { name: 'לקוחות' }).click();
     await expect(page).toHaveURL(/\/customers$/);
+    await expect(sheet).toHaveCount(0);
+  });
+
+  test('"עוד" opens a new document from its first row', async ({ app, page }) => {
+    await app.goto('/today');
+    await page.getByRole('button', { name: /^עוד/ }).click();
+    const sheet = app.dialog('עוד');
+    await sheet.getByRole('region', { name: 'פתח מסמך חדש' }).getByRole('button', { name: /משלוח/ }).click();
+    await expect(page).toHaveURL(/\/shipments\/new$/);
     await expect(sheet).toHaveCount(0);
   });
 

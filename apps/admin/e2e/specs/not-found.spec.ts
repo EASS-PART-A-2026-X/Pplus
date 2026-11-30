@@ -19,6 +19,13 @@ test.describe('404 page (NF-1)', () => {
     await expect(page).toHaveURL(/\/moves$/);
   });
 
+  test('a mistyped screen address offers the screen it most likely meant', async ({ app, page }) => {
+    await app.goto('/reciepts');
+    await expect(app.heading()).toHaveText('הדף לא נמצא');
+    await page.getByRole('link', { name: /התכוונת למסך קבלות/ }).click();
+    await expect(page).toHaveURL(/\/receipts$/);
+  });
+
   test('no match says so', async ({ app, page }) => {
     await app.goto('/nope');
     await page.getByRole('searchbox').fill('zzzzqq');

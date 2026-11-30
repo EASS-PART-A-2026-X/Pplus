@@ -210,14 +210,39 @@ describe('Shell actions', () => {
     expect(await screen.findByRole('dialog', { name: 'חיפוש ופעולות' })).toBeInTheDocument();
   });
 
-  it('the mobile "more" sheet lists every screen and closes', async () => {
+  it('the mobile "more" sheet groups the screens the tabs do not show, and closes', async () => {
     const user = userEvent.setup();
     setup('/today');
     await user.click(screen.getByRole('button', { name: 'עוד' }));
     const sheet = await screen.findByRole('dialog', { name: 'עוד' });
     expect(within(sheet).getByText('כל המסכים')).toBeInTheDocument();
+    expect(within(sheet).getByRole('region', { name: 'פעולות' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('region', { name: 'רשומות' })).toBeInTheDocument();
+    expect(within(sheet).getByRole('link', { name: /תנועות/ })).toHaveAttribute('href', '/moves');
+    // Today and items are tabs already.
+    expect(within(sheet).queryByRole('link', { name: 'היום' })).toBeNull();
+    expect(within(sheet).queryByRole('link', { name: /מוצרים/ })).toBeNull();
     await user.click(within(sheet).getAllByRole('button', { name: 'סגור' })[0]!);
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'עוד' })).toBeNull());
+  });
+
+  it('the "more" sheet opens a new document and closes itself', async () => {
+    const user = userEvent.setup();
+    const router = setup('/today');
+    await user.click(screen.getByRole('button', { name: 'עוד' }));
+    const sheet = await screen.findByRole('dialog', { name: 'עוד' });
+    await user.click(within(sheet).getByRole('button', { name: /משלוח/ }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/shipments/new'));
+    expect(screen.queryByRole('dialog', { name: 'עוד' })).toBeNull();
+  });
+
+  it('the phone tabs carry the low-stock and open-draft counts', () => {
+    mocks.low.data = { total: 4 };
+    mocks.drafts.data = { pages: [{ items: [{ kind: 'receipt' }, { kind: 'shipment' }] }] };
+    setup('/today');
+    const tabs = screen.getByRole('navigation', { name: 'ניווט' });
+    expect(within(tabs).getByLabelText('4 מוצרים מתחת לנקודת הזמנה')).toHaveTextContent('4');
+    expect(within(tabs).getByLabelText('2 טיוטות פתוחות')).toHaveTextContent('2');
   });
 
   it('the mobile tabs reach today, items and a new receipt', async () => {

@@ -1,5 +1,5 @@
 import * as P from '@radix-ui/react-popover';
-import { AlertTriangle, Bell, FileClock, PackageX, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, ArrowDownToLine, Bell, FileClock, PackageX, ShieldAlert } from 'lucide-react';
 import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { useBalanceChecks, useDocuments, useItems, useLookups } from '@/api/hooks';
@@ -235,8 +235,35 @@ export function NotificationsBell() {
               ))}
             </ul>
           )}
+          <ReceiptForAllLow notices={notices} onDone={() => setOpen(false)} />
         </P.Content>
       </P.Portal>
     </P.Root>
+  );
+}
+
+/** Ids of the items the notices mark as low or out of stock, in the panel's order. */
+export function lowItemIds(notices: readonly Notice[]): string[] {
+  return notices.filter((n) => n.key.startsWith('low:')).map((n) => n.key.slice(4));
+}
+
+/**
+ * One receipt draft for every low or out-of-stock item in the panel, so five low items are one tap
+ * and one draft instead of five. From two items up; a single item has its own "צור קבלה" action.
+ */
+function ReceiptForAllLow({ notices, onDone }: { notices: readonly Notice[]; onDone: () => void }) {
+  const ids = lowItemIds(notices);
+  if (ids.length < 2) return null;
+  return (
+    <div className="border-t border-line p-2">
+      <Link
+        to={`/receipts/new?items=${ids.join(',')}`}
+        onClick={onDone}
+        className="flex h-11 items-center justify-center gap-2 rounded-s bg-bag px-4 text-[14px] font-medium text-on-accent transition-colors hover:bg-bag-hover"
+      >
+        <ArrowDownToLine className="size-4" aria-hidden />
+        <span className="tnum">צור קבלה אחת ל־{ids.length} המוצרים החסרים</span>
+      </Link>
+    </div>
   );
 }

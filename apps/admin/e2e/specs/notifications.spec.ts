@@ -19,6 +19,14 @@ test.describe('notifications bell (G-10)', () => {
     await expect(panel).toHaveCount(0);
   });
 
+  test('one button opens a single receipt draft for every low and out-of-stock item', async ({ app, page }) => {
+    await app.goto('/today');
+    await page.getByRole('button', { name: /^התראות/ }).click();
+    await app.dialog('התראות').getByRole('link', { name: 'צור קבלה אחת ל־2 המוצרים החסרים' }).click();
+    await expect(page).toHaveURL(new RegExp(`/receipts/new\\?items=${ID.bag100},${ID.bag5060}$`));
+    await expect(app.dialog('התראות')).toHaveCount(0);
+  });
+
   test('opening the panel marks everything seen; the count survives a reload as seen', async ({ app, page }) => {
     await app.goto('/today');
     await page.getByRole('button', { name: 'התראות · 2 שלא נראו' }).click();
