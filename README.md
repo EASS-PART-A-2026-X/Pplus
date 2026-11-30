@@ -353,24 +353,80 @@ docs/adr/            architecture decision records
 
 ## Evidence record
 
-<!-- TODO(controller): fill this block after the grader checks have been run on the submitted commit (or leave the placeholders for the author to fill). -->
+Run on 2026-11-30 from a fresh clone of the revision below. One fix found by check 7 (the Today page's retry, see there) was merged right after it as `db3d212` (PR #9), before this record; check 8 ran with that fix in place.
 
 ```text
-Repository:   https://github.com/EASS-PART-A-2026-X/<name>
-Revision:     <git rev-parse HEAD>
-Environment:  <OS, Docker version, uv version, Python version, Node version>
-Check 1 CRUD: <command>        Expected: 201/200/204/404/422     Observed: <paste>
-Check 2 Persistence: make restart-check                         Expected: restart-check: OK      Observed: <paste>
-Check 3 Tests: make test                                        Expected: all passed, >=85 %     Observed: <paste>
-Check 4 Docker: docker build ... && docker run ...              Expected: /health 200             Observed: <paste>
-Check 5 Instructions: fresh clone, README only                  Expected: all steps work          Observed: <paste>
-EX2 check 6 UI + API: make up && make seed; apps/admin npm run dev; create, post and reverse a receipt in the browser
-                                                                Expected: the ledger and stock update  Observed: <paste>
-EX2 check 7 Error states: stop the api container while the admin is open
-                                                                Expected: offline/error state, retry works after `make up`  Observed: <paste>
-EX2 check 8 Frontend tests: apps/admin npm run typecheck && npm run test:vitest && npm run test:e2e
-                                                                Expected: all passed              Observed: <paste>
-Limits:       <anything not verified>
+Repository:   https://github.com/EASS-PART-A-2026-X/Pplus
+Revision:     e443fd960aef9534786c82d75c4c9fa7506606c0
+Environment:  Windows 11 Home 10.0.26300; Docker Desktop, engine 28.5.2, Compose 2.40.3;
+              uv 0.13.7; Python 3.12.10; Node 26.4.0, npm 11.17.0; Git Bash for make
+
+Check 1 CRUD: the API tour's six calls with the README's bodies, plus update, delete and errors,
+              against the fresh database of check 4
+  Expected:   201/200/204/404/422 and the tour's outputs
+  Observed:   item 201; receipt draft 201 (draft, version 1); post 200 RCT-000001, moves ["100"];
+              availability 200 on_hand 100; shipment draft 201, post 422 stock.negative;
+              reverse 200 RCT-000002 (source reversal), on_hand back to 0; reverse again 409
+              document.already_reversed. Extra item: create 201, read 200, PATCH 200 (version 2),
+              DELETE 204, read 404 not_found; invalid body 422 validation.failed;
+              POST without Idempotency-Key 428
+
+Check 2 Persistence: make restart-check (fresh clone, stack up and seeded)
+  Expected:   restart-check: OK
+  Observed:   restart-check: OK 01a22df2-7451-70db-817a-d5f408952700 (exit 0)
+
+Check 3 Tests: make test
+  Expected:   all passed, >= 85 % coverage
+  Observed:   972 passed in 578.85s; total coverage 99.79 % (gate 85 %); coverage gate OK for
+              app/modules/ledger 99.1 % and app/modules/documents 100.0 % (gate 90 %); exit 0
+
+Check 4 Docker: the README's plain docker build + docker run commands
+  Expected:   /health 200
+  Observed:   build exit 0; /health 200 {"status":"ok","version":"0.1.0"};
+              python -m app.seed: items=14, opening=1, users=1
+
+Check 5 Instructions: fresh clone, README quick start only (cp .env.example .env, make up, make seed,
+              then npm install + npm run dev in apps/admin and apps/web)
+  Expected:   all steps work
+  Observed:   make up exit 0 (db and api healthy); make seed exit 0; /api/v1/health 200,
+              /api/v1/docs 200; both npm install runs exit 0; admin on :3000 and the landing
+              page on :3001 load, with no console errors on the landing page
+
+EX2 check 6 UI + API: in the admin (fresh clone), create, post and reverse a receipt
+  Expected:   the ledger and stock update
+  Observed:   draft autosaved to the server; the post dialog showed 30 -> 35 cartons; posted as
+              RCT-000002 (API: posted, qty_base 1000, on_hand 7000 = 35 cartons); reversed from the
+              UI as RCT-000003 (API: source reversal, on_hand 6000 = 30 cartons)
+
+EX2 check 7 Error states: stop the api container while the admin is open, then make up
+  Expected:   error state with retry; retry works after make up
+  Observed:   all four sections of Today show "שגיאת שרת (502)" with a retry button; after
+              make up, retry reloads every section. On e443fd9 the "דורש טיפול" section needed two
+              clicks (its retry reloaded one of its two failed requests per click; the stock
+              section had the same flaw). Fixed in this commit: each retry reloads every failed
+              request of its section, covered by a Vitest test, and re-checked in the browser
+              (one click per section)
+
+EX2 check 8 Frontend tests: apps/admin npm run typecheck && npm run test:vitest && npm run test:e2e;
+              apps/web npm test
+  Expected:   all passed
+  Observed:   typecheck clean; Vitest 124 files, 1789 passed; landing page 3 passed.
+              Playwright (system Edge, 14 workers): 692 passed, 39 failed, 1 skipped of the
+              committed specs. Rerun at 4 workers on e443fd9 without the fix, 31 of the 39 still
+              fail (editor prefill and scanner, moves ledger, settings, 404 search, suppliers
+              gating and axe, items header, palette, quick shipment, density toggle): they
+              fail on main, and CI never caught it because the Playwright job of PR #5 hit its
+              30-minute limit. The other 8 (phone and tablet map, truck loading, theme, an
+              editor picker test, Today's empty queue) pass at low load or fail on e443fd9 too;
+              none is caused by the Today retry fix. The 39 are not fixed in this commit
+
+Limits:       jq is not installed on this machine, so check 1 sent the tour's requests from a
+              Python script instead of curl | jq. Check 4 used the volume pplus_evidence_pgdata
+              instead of pplus_pgdata so it would not share the developer's database. Check 5
+              ran against the existing pplus_pgdata volume (the compose file pins its name), so
+              make seed found the data already seeded (opening=0). The offline banner was not
+              exercised (the browser stayed online). GitHub Actions did not run on this revision:
+              jobs are blocked by the account's billing limit.
 ```
 
 ## AI-use note
