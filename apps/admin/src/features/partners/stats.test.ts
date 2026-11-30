@@ -10,6 +10,7 @@ import {
   dayNumber,
   fmtAgo,
   flowByItem,
+  flowsByPartner,
   isDormant,
   isPositiveDec,
   negDec,
@@ -206,6 +207,25 @@ describe('flow of items to and from a partner', () => {
       move({ id: 'b', document_id: 'd1', item_id: 'z', location_from_id: 'EXT', location_to_id: 'WH', qty_base: '5', qty_display: '5', uom_code: 'unit' }),
     ];
     expect(flowByItem(moves, docs, INTERNAL, 'out')).toEqual([]);
+  });
+
+  it('flowsByPartner splits the moves by the partner of their posted document', () => {
+    const ds = [
+      doc({ id: 'd1', partner_id: 's1', kind: 'receipt' }),
+      doc({ id: 'd2', partner_id: 's2', kind: 'receipt' }),
+      doc({ id: 'd3', partner_id: 's2', kind: 'receipt', status: 'draft' }),
+    ];
+    const IN = { location_from_id: 'EXT', location_to_id: 'WH' };
+    const moves = [
+      move({ id: 'a', document_id: 'd1', item_id: 'i1', ...IN }),
+      move({ id: 'b', document_id: 'd2', item_id: 'i2', ...IN }),
+      move({ id: 'c', document_id: 'd2', item_id: 'i3', ...IN }),
+      move({ id: 'x', document_id: 'd3', item_id: 'i4', ...IN }),
+    ];
+    const m = flowsByPartner(ds, moves, INTERNAL, 'in');
+    expect(m.get('s1')!.map((f) => f.item_id)).toEqual(['i1']);
+    expect(m.get('s2')!.map((f) => f.item_id).sort()).toEqual(['i2', 'i3']);
+    expect(flowsByPartner(ds, [], INTERNAL, 'in').size).toBe(0);
   });
 
   it('totalsByUnit adds the quantities per unit, most-used unit first', () => {

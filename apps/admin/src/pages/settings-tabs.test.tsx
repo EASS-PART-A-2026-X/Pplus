@@ -24,7 +24,7 @@ beforeEach(() => {
   localStorage.clear();
   setFixtures({
     shape: { profile: 'basic', capabilities: [], terminology: {}, rules: {}, tenant: { name: 'עסק לדוגמה' } },
-    capabilities: { suppliers: false, barcode: false },
+    capabilities: { profile: 'basic', capabilities: [] },
     rules: {},
     uoms,
     categories: [],
@@ -92,7 +92,7 @@ describe('catalogue: units of measure', () => {
   it('a unit in use cannot be deleted; an unused one can, with an undo', async () => {
     setFixtures({
       shape: { profile: 'basic', capabilities: [], terminology: {}, rules: {}, tenant: { name: 'עסק לדוגמה' } },
-      capabilities: { suppliers: false, barcode: false },
+      capabilities: { profile: 'basic', capabilities: [] },
       rules: {},
       uoms,
       categories: [],

@@ -4,23 +4,22 @@ test.describe('settings', () => {
   test('/settings opens the profile tab; the side nav switches tabs', async ({ app, page }) => {
     await app.goto('/settings');
     const nav = page.getByRole('navigation', { name: 'הגדרות' });
+    // Each link carries its section's current value after the name; "users and permissions" is left out until it does something.
     await expect(nav.getByRole('link')).toHaveText([
-      'פרופיל ויכולות',
-      'פרטי העסק',
-      'כללים',
-      'קטגוריות ויחידות',
-      'סיבות התאמה',
-      'משתמשים והרשאות',
-      'בדיקת יתרות',
-      'מדריך',
+      /^פרופיל ויכולות/,
+      /^פרטי העסק/,
+      /^כללים/,
+      /^קטגוריות ויחידות/,
+      /^סיבות התאמה/,
+      /^בדיקת יתרות/,
+      /^מדריך/,
     ]);
     await expect(page.getByRole('heading', { name: 'פרופיל' })).toBeVisible();
     for (const [label, path, marker] of [
-      ['פרטי העסק', 'business', 'הלוגו נשמר במכשיר הזה בלבד'],
+      ['פרטי העסק', 'business', 'הלוגו נשמר בדפדפן הזה בלבד'],
       ['כללים', 'rules', 'מלאי שלילי'],
       ['קטגוריות ויחידות', 'catalog', 'יחידות מידה'],
       ['סיבות התאמה', 'reasons', 'סיבה חדשה'],
-      ['משתמשים והרשאות', 'users', 'בקרוב'],
       ['בדיקת יתרות', 'ledger', 'בדיקת יתרות מול הלדג׳ר'],
       ['פרופיל ויכולות', 'profile', 'יכולות'],
     ] as const) {
@@ -31,9 +30,10 @@ test.describe('settings', () => {
   });
 
   test.describe('profile and capabilities', () => {
-    test('marks the active profile and lists every capability', async ({ app, page }) => {
+    test('names the active profile and lists every capability, grouped', async ({ app, page }) => {
       await app.goto('/settings/profile');
-      await expect(page.locator('[aria-current="true"]')).toContainText('עסקי');
+      await expect(page.getByRole('heading', { name: /^פרופיל:/ })).toContainText('עסקי');
+      await expect(page.getByRole('group', { name: 'מלאי ומחסן' })).toBeVisible();
       // 12 capabilities + the per-device forklift animation switch.
       await expect(page.getByRole('switch')).toHaveCount(13);
       await expect(page.getByRole('switch', { name: 'ספקים' })).toHaveAttribute('aria-checked', 'true');
@@ -283,7 +283,7 @@ test.describe('settings', () => {
   test.describe('business details (SET-2)', () => {
     test('saved to the server (logo on this device), validated, previewed and kept across reloads', async ({ app, api, page }) => {
       await app.goto('/settings/business');
-      await expect(page.getByRole('note').filter({ hasText: 'משותפים לכל המשתמשים' })).toContainText('הלוגו נשמר במכשיר הזה בלבד');
+      await expect(page.locator('#biz-logo')).toContainText('הלוגו נשמר בדפדפן הזה בלבד');
       await page.getByLabel('שם העסק').fill('פלסטיק פלוס בע״מ');
       await page.getByLabel('כתובת').fill('האורגים 5, חולון');
       const tax = page.getByLabel('ח.פ. / עוסק מורשה');
@@ -420,7 +420,9 @@ test.describe('settings', () => {
     });
   });
 
-  test('users and permissions is an honest placeholder', async ({ app, page }) => {
+  test('users and permissions is an honest placeholder, reached by its link only', async ({ app, page }) => {
+    await app.goto('/settings');
+    await expect(page.getByRole('navigation', { name: 'הגדרות' }).getByRole('link', { name: /משתמשים והרשאות/ })).toHaveCount(0);
     await app.goto('/settings/users');
     const s = page.locator('#users');
     await expect(s).toContainText('בקרוב');
@@ -434,7 +436,7 @@ test.describe('settings', () => {
       const box = page.getByRole('searchbox', { name: 'חיפוש בהגדרות' });
       await box.fill('ברקוד');
       const nav = page.getByRole('navigation', { name: 'הגדרות' });
-      await expect(nav.getByRole('link')).toHaveText(['פרופיל ויכולות']);
+      await expect(nav.getByRole('link')).toHaveText([/^פרופיל ויכולות/]);
       const results = page.getByRole('list', { name: 'תוצאות חיפוש בהגדרות' });
       await expect(results.getByRole('link').first()).toContainText('ברקוד');
       await box.press('Enter');
@@ -472,7 +474,7 @@ test.describe('settings', () => {
       await expect(page.getByRole('navigation', { name: 'הגדרות' }).getByRole('link')).toHaveCount(0);
       await box.press('Escape');
       await expect(box).toHaveValue('');
-      await expect(page.getByRole('navigation', { name: 'הגדרות' }).getByRole('link')).toHaveCount(8);
+      await expect(page.getByRole('navigation', { name: 'הגדרות' }).getByRole('link')).toHaveCount(7);
     });
   });
 });
