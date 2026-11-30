@@ -21,10 +21,7 @@ beforeEach(() => {
       rules: {},
       tenant: { name: 'עסק לדוגמה' },
     },
-    capabilities: {
-      suppliers: true,
-      barcode: false,
-    },
+    capabilities: { profile: 'basic', capabilities: ['suppliers'] },
     rules: {},
     uoms: [{ code: 'unit', name: 'יחידה', factor_to_base: '1' }],
     categories: [{ id: 'c1', name_he: 'שקיות אשפה', slug: 'trash-bags', sku_prefix: 'BAG' }],
@@ -52,24 +49,24 @@ function mount(path: string) {
 }
 
 describe('SettingsPage', () => {
-  it('has the page title and a navigation of every settings tab', () => {
+  it('has the page title and a navigation of every working settings tab', () => {
     mount('/settings/profile');
     expect(screen.getByRole('heading', { level: 1, name: 'הגדרות' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'הגדרות' });
     expect(nav).toBeInTheDocument();
-    expect(nav.querySelectorAll('a').length).toBe(8);
+    expect(nav.querySelectorAll('a').length).toBe(7);
   });
 
   it('the profile tab lists the capabilities of the business', async () => {
     mount('/settings/profile');
     expect(await screen.findByRole('heading', { name: 'יכולות' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'פרופיל' })).toBeInTheDocument();
+    expect(document.getElementById('profile')).toHaveTextContent('פרופיל');
   });
 
   it('the profile tab has an animations section whose forklift switch stores the choice', async () => {
     const user = userEvent.setup();
     mount('/settings/profile');
-    expect(await screen.findByRole('heading', { name: 'אנימציות' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'במכשיר הזה' })).toBeInTheDocument();
     const sw = screen.getByRole('switch', { name: 'טעינה במלגזה' });
     expect(sw).toHaveAttribute('aria-checked', 'true');
     await user.click(sw);

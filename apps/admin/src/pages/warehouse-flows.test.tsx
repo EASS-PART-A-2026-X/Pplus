@@ -50,19 +50,20 @@ beforeEach(() => {
 describe('WarehousePage on this device (no locations capability)', () => {
   it('starts from a proposal built from the catalogue, with the onboarding offered', async () => {
     renderAt('/warehouse', <WarehousePage />);
-    expect(await screen.findByRole('list', { name: 'הצעדים' }).catch(() => null)).toBeTruthy();
+    expect(await screen.findByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' })).toBeInTheDocument();
     expect(screen.getByText(/הפריסה נשמרת במכשיר הזה/)).toBeInTheDocument();
   });
 
   it('the onboarding can be hidden for good, and stays hidden on the next visit', async () => {
     const user = userEvent.setup();
     const { unmount } = renderAt('/warehouse', <WarehousePage />);
+    expect(await screen.findByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' })).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'הסתר את ההדרכה' }));
-    expect(screen.queryByRole('list', { name: 'הצעדים' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' })).toBeNull();
     unmount();
     renderAt('/warehouse', <WarehousePage />);
     await screen.findByRole('heading', { name: 'מפת המחסן' });
-    expect(screen.queryByRole('list', { name: 'הצעדים' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' })).toBeNull();
   });
 
   it('switching to the 3D view is remembered; the colour choice changes the map key', async () => {
@@ -136,8 +137,10 @@ describe('WarehousePage with the locations capability (plans on the server)', ()
     const user = userEvent.setup();
     setFixtures({ ...base(), shape: { ...base().shape, capabilities: ['locations'] }, warehouses: [warehouse('WH', 'מחסן ראשי', null)] } as never);
     renderAt('/warehouse', <WarehousePage />);
-    expect(await screen.findByText(/הפריסה נשמרת בשרת/)).toBeInTheDocument();
-    await user.click(await screen.findByRole('button', { name: 'ערוך פריסה' }));
+    const edit = await screen.findByRole('button', { name: 'ערוך פריסה' });
+    // On the server is the normal case and goes unsaid; only the device-only warning would show.
+    expect(screen.queryByText(/הפריסה נשמרת במכשיר הזה/)).not.toBeInTheDocument();
+    await user.click(edit);
     await user.click(screen.getByRole('button', { name: 'שמור פריסה' }));
     await waitFor(() => expect(fakeApiClient.PUT).toHaveBeenCalledWith('/api/v1/warehouses/{location_id}/layout', expect.anything()));
   });

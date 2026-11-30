@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -11,7 +11,10 @@ import { NotFound, EntityNotFound, entityOfPath } from './not-found';
 import { ReceiptsPage, ShipmentsPage, AdjustmentsPage } from './documents';
 import { pushRecent, readRecent } from '@/lib/recent';
 
-vi.mock('@/api/client', async (orig) => ({ ...(await orig<typeof import('@/api/client')>()), api: fakeApiClient }));
+vi.mock('@/api/client', async (orig) => ({
+  ...(await orig<typeof import('@/api/client')>()),
+  api: fakeApiClient,
+}));
 
 beforeEach(() => {
   setFixtures({ items: [], customers: [], suppliers: [], documents: [] });
@@ -75,18 +78,49 @@ describe('NotFound', () => {
     expect(readRecent().map((r) => r.path)).not.toContain('/zzz/unknown');
   });
 
-  it('the search box finds a product and recent pages are offered', async () => {
-    setFixtures({
-      items: [{ id: 'i1', name_he: 'כוס חד פעמי', sku: 'CUP-1', barcode: null, is_active: true, display_uom_code: 'unit', stat: { available: '3', available_display: '3' } }],
-      customers: [],
-      suppliers: [],
-      documents: [],
-    });
+  it('offers recent pages, the main screens and a search that opens the shell palette', async () => {
+    // The search button is for wide screens (the phone layout has the top bar's search instead).
+    const realMatchMedia = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ ...realMatchMedia(q), matches: q.includes('min-width: 640px') })) as typeof window.matchMedia;
     pushRecent('/items');
     const user = userEvent.setup();
+    const keys: KeyboardEvent[] = [];
+    const onKey = (e: KeyboardEvent) => keys.push(e);
+    window.addEventListener('keydown', onKey);
     at('/zzz/unknown', <NotFound />);
-    await user.type(screen.getByPlaceholderText(/חיפוש מוצר/), 'כוס');
-    expect(await screen.findByRole('link', { name: /כוס חד פעמי/ })).toHaveAttribute('href', '/items/i1');
+    expect(screen.getByRole('region', { name: 'עמודים אחרונים' })).toHaveTextContent('מוצרים');
+    const tiles = screen.getByRole('region', { name: 'מסכים עיקריים' });
+    expect(within(tiles).getByRole('link', { name: 'מפת המחסן' })).toHaveAttribute('href', '/warehouse');
+    expect(within(tiles).getByRole('link', { name: 'תנועות מלאי' })).toHaveAttribute('href', '/moves');
+    // One search in the app: the 404 opens the shell's palette instead of a second search box.
+    expect(screen.queryByRole('searchbox')).toBeNull();
+    await user.click(screen.getByRole('button', { name: /חיפוש/ }));
+    expect(keys.some((e) => e.ctrlKey && e.code === 'KeyK')).toBe(true);
+    window.removeEventListener('keydown', onKey);
+    window.matchMedia = realMatchMedia;
+  });
+
+  it('shows the dead address as an isolated LTR token, so /nope never reads as nope/', () => {
+    at('/nope', <NotFound />);
+    const token = screen.getByText('/nope');
+    expect(token.tagName).toBe('BDI');
+    expect(token).toHaveAttribute('dir', 'ltr');
+  });
+
+  it('a typo makes the suggestion the main way out: going home is then a secondary action', () => {
+    at('/reciepts', <NotFound />);
+    expect(screen.getByRole('link', { name: /התכוונת למסך קבלות/ })).toHaveAttribute('href', '/receipts');
+    expect(screen.getByRole('link', { name: 'חזרה להיום' }).className).not.toMatch(/bg-bag/);
+  });
+
+  it('a mistyped screen address suggests the screen it most likely meant, keeping the rest of the path', () => {
+    at('/reciepts/abc', <NotFound />);
+    expect(screen.getByRole('link', { name: /התכוונת ל/ })).toHaveAttribute('href', '/receipts/abc');
+  });
+
+  it('an address far from any screen gets no suggestion', () => {
+    at('/zzz/unknown', <NotFound />);
+    expect(screen.queryByRole('link', { name: /התכוונת ל/ })).toBeNull();
   });
 });
 
@@ -118,7 +152,12 @@ describe('RouteError', () => {
   it('a route error response shows its status', async () => {
     // The shape react-router recognises as a route error response.
     const Thrower = () => {
-      throw { status: 418, statusText: 'teapot', data: 'nope', internal: false };
+      throw {
+        status: 418,
+        statusText: 'teapot',
+        data: 'nope',
+        internal: false,
+      };
     };
     const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
     at('/items/x', <Thrower />, <RouteError />);
@@ -129,7 +168,10 @@ describe('RouteError', () => {
   it('reload is wired to the browser reload', async () => {
     const reload = vi.fn();
     const original = window.location;
-    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, reload, pathname: '/x' } });
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: { ...original, reload, pathname: '/x' },
+    });
     const Boom = () => {
       throw new Error('x');
     };
@@ -137,7 +179,45 @@ describe('RouteError', () => {
     at('/items/x', <Boom />, <RouteError />);
     await userEvent.click(await screen.findByRole('button', { name: 'רענון הדף' }));
     expect(reload).toHaveBeenCalled();
-    Object.defineProperty(window, 'location', { configurable: true, value: original });
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      value: original,
+    });
+    spy.mockRestore();
+  });
+
+  it('copies the path and the error to the clipboard for a support message', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    const Boom = () => {
+      throw new Error('נפל');
+    };
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    at('/items/x', <Boom />, <RouteError />);
+    fireEvent.click(await screen.findByRole('button', { name: 'העתק פרטים לתמיכה' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalled());
+    expect(writeText.mock.calls[0]![0]).toMatch(/^ERR-[0-9A-Z]{1,6}-[0-9A-Z]{4}\n\/items\/x\nנפל\n/);
+    // The same reference code is on the screen, so a phone call can quote it.
+    expect(screen.getByText(/^ERR-/).textContent).toBe((writeText.mock.calls[0]![0] as string).split('\n')[0]);
+    spy.mockRestore();
+  });
+
+  it('offers to go back when there is a previous screen', async () => {
+    Object.defineProperty(window.history, 'length', {
+      configurable: true,
+      get: () => 2,
+    });
+    const Boom = () => {
+      throw new Error('x');
+    };
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    at('/items/x', <Boom />, <RouteError />);
+    expect(await screen.findByRole('button', { name: 'חזרה למסך הקודם' })).toBeInTheDocument();
+    // Drop the own property so the prototype's real length shows through again.
+    delete (window.history as { length?: number }).length;
     spy.mockRestore();
   });
 });
@@ -149,7 +229,15 @@ describe('document list routes', () => {
       customers: [],
       suppliers: [],
       documents: [
-        { id: 'd1', kind: 'receipt', status: 'draft', display_number: 'RCT-000001', occurred_at: '2026-11-05T10:00:00Z', partner_id: null, lines: [] },
+        {
+          id: 'd1',
+          kind: 'receipt',
+          status: 'draft',
+          display_number: 'RCT-000001',
+          occurred_at: '2026-11-05T10:00:00Z',
+          partner_id: null,
+          lines: [],
+        },
       ],
     });
     const { unmount } = renderAt('/receipts', <ReceiptsPage />);
