@@ -101,12 +101,11 @@ describe('UserMenu', () => {
     expect(localStorage.getItem('pplus.theme.v1')).toBeNull();
   });
 
-  it('sign-out is shown but disabled until password sign-in exists', async () => {
+  it('has no sign-out item until password sign-in exists', async () => {
     renderMenu();
     await userEvent.click(screen.getByRole('button', { name: /תפריט משתמש/ }));
-    const item = await screen.findByRole('menuitem', { name: /התנתקות/ });
-    expect(item).toHaveAttribute('data-disabled');
-    expect(item).toHaveTextContent('זמין עם כניסה בסיסמה');
+    await screen.findByRole('menuitem', { name: /קיצורי מקלדת/ });
+    expect(screen.queryByRole('menuitem', { name: /התנתקות/ })).toBeNull();
   });
 
   it('shows the development note in the menu', async () => {

@@ -10,6 +10,14 @@ test.describe('Today', () => {
     await expect(page.locator('main header')).toContainText(today);
   });
 
+  test('quick actions start a receipt, a shipment or an adjustment', async ({ app, page }) => {
+    await app.goto('/today');
+    const actions = page.getByRole('navigation', { name: 'פעולות מהירות' });
+    await expect(actions.getByRole('link')).toHaveText(['רשום קבלה', 'רשום משלוח', 'רשום התאמה']);
+    await actions.getByRole('link', { name: 'רשום משלוח' }).click();
+    await expect(page).toHaveURL(/\/shipments\/new$/);
+  });
+
   test.describe('queue', () => {
     test('lists out-of-stock, open drafts and low items in that order', async ({ app, page }) => {
       await app.goto('/today');
@@ -23,12 +31,16 @@ test.describe('Today', () => {
       await expect(rows.nth(2)).toContainText('שורה אחת');
       await expect(rows.nth(2)).toContainText('DN-4471');
       await expect(rows.nth(3)).toContainText('מוצר אחד מתחת לנקודת הזמנה');
-      await expect(queue).toContainText('מסודר לפי דחיפות');
+      const tally = queue.getByTestId('queue-tally');
+      await expect(tally).toContainText('1 אזלו');
+      await expect(tally).toContainText('1 נמוכים');
+      await expect(tally).toContainText('2 טיוטות');
     });
 
     test('"רשום קבלה" opens a receipt prefilled with the out-of-stock items', async ({ app, page }) => {
       await app.goto('/today');
-      await page.getByRole('button', { name: 'רשום קבלה' }).click();
+      const card = page.getByRole('listitem').filter({ hasText: 'מוצר אחד אזל מהמלאי' });
+      await card.getByRole('button', { name: 'רשום קבלה' }).click();
       await expect(page).toHaveURL(new RegExp(`/receipts/new\\?items=${ID.bag100}$`));
       await expect(page.getByRole('button', { name: /^מוצר: שקית אשפה 100×120/ })).toBeVisible();
     });
@@ -41,11 +53,12 @@ test.describe('Today', () => {
       await expect(app.heading()).toContainText('טיוטת קבלה');
     });
 
-    test('"פתח רשימה" opens the items list filtered to low stock', async ({ app, page }) => {
+    test('the low-stock card drafts a receipt for its items', async ({ app, page }) => {
       await app.goto('/today');
-      await page.getByRole('button', { name: 'פתח רשימה' }).click();
-      await expect(page).toHaveURL(/\/items\?filter=low$/);
-      await expect(page.getByRole('button', { name: /^צריך להזמין/ })).toHaveAttribute('aria-pressed', 'true');
+      const card = page.getByRole('listitem').filter({ hasText: 'מוצר אחד מתחת לנקודת הזמנה' });
+      await card.getByRole('button', { name: 'רשום קבלה' }).click();
+      await expect(page).toHaveURL(new RegExp(`/receipts/new\\?items=${ID.bag5060}$`));
+      await expect(page.getByRole('button', { name: /^מוצר: שקית אשפה 50×60/ })).toBeVisible();
     });
 
     test('item names in the queue link to the item', async ({ app, page }) => {
@@ -199,11 +212,11 @@ test.describe('Today', () => {
 });
 
 test.describe('Today: closing the loop (TDY-2…5)', () => {
-  test('the stock explanation sits behind (i), with a tiny legend (TDY-2)', async ({ app, page }) => {
+  test('the stock explanation sits behind (i), with no standing legend (TDY-2)', async ({ app, page }) => {
     await app.goto('/today');
     const stock = page.getByRole('region', { name: 'מלאי: המוצרים שזזים הכי הרבה' });
     await expect(stock).not.toContainText('מחושב מקצב המשלוחים');
-    await expect(stock.getByTestId('stock-legend')).toContainText('נקודת הזמנה');
+    await expect(stock.getByTestId('stock-legend')).toHaveCount(0);
     await stock.getByRole('button', { name: 'איך לקרוא את הטבלה' }).click();
     await expect(page.getByRole('dialog')).toContainText('מחושב מקצב המשלוחים ב־30 הימים האחרונים');
     await page.keyboard.press('Escape');
@@ -285,44 +298,66 @@ test.describe('Today: closing the loop (TDY-2…5)', () => {
     await expect(link).toContainText('▲100%');
   });
 
-  test('each pulse states its period and a keyboard reader can walk the bars (ADM-P2-2)', async ({ app, page }) => {
+  test('the pulse states its comparison once and a keyboard reader can walk the calendar (ADM-P2-2)', async ({ app, page }) => {
     await app.goto('/today');
     const region = page.getByRole('region', { name: '30 הימים האחרונים' });
-    await expect(region.getByText('ב־30 יום').first()).toBeVisible();
-    const summary = region.getByTestId('pulse-summary-receipt');
-    await expect(summary).toContainText('קבלות ב־30 הימים האחרונים: 3');
-    await summary.focus();
-    await page.keyboard.press('ArrowLeft');
-    await expect(region.getByRole('tooltip').first()).toBeVisible();
-    await expect(summary).toContainText('·');
-  });
-
-  test('each bar has a tooltip and opens that day in the ledger (TDY-4)', async ({ app, page }) => {
-    await app.goto('/today');
-    const region = page.getByRole('region', { name: '30 הימים האחרונים' });
-    const bar = region.getByRole('group', { name: 'קבלות לפי יום' }).locator(`a[data-day="${isoDay(1)}"]`);
-    await bar.hover();
+    await expect(region.getByTestId('pulse-vs')).toHaveText('השינוי לעומת 30 הימים שלפניהם');
+    await expect(region.getByRole('link', { name: /^קבלות: 3 ב־30 הימים האחרונים/ })).toBeVisible();
+    const cal = region.getByRole('group', { name: 'פעילות לפי יום' });
+    await expect(cal.getByRole('link')).toHaveCount(30);
+    // One tab stop: today. Right arrow is the day before (the calendar reads right to left).
+    const today = cal.locator(`a[data-day="${isoDay(0)}"]`);
+    await expect(today).toHaveAttribute('tabindex', '0');
+    await today.focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(cal.locator(`a[data-day="${isoDay(1)}"]`)).toBeFocused();
     const tip = region.getByRole('tooltip');
     await expect(tip).toContainText('קבלה אחת');
     await expect(tip).toContainText('RCT-000003');
-    await bar.click();
-    await expect(page).toHaveURL(new RegExp(`/moves\\?kind=receipt&from=${isoDay(1)}&to=${isoDay(1)}$`));
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(new RegExp(`/moves\\?from=${isoDay(1)}&to=${isoDay(1)}$`));
+  });
+
+  test('each day has a tooltip and opens that day in the ledger (TDY-4)', async ({ app, page }) => {
+    await app.goto('/today');
+    const region = page.getByRole('region', { name: '30 הימים האחרונים' });
+    const day = region.getByRole('group', { name: 'פעילות לפי יום' }).locator(`a[data-day="${isoDay(1)}"]`);
+    await expect(day).toHaveAttribute('data-count', '1');
+    await day.hover();
+    const tip = region.getByRole('tooltip');
+    await expect(tip).toContainText('קבלה אחת');
+    await expect(tip).toContainText('RCT-000003');
+    await day.click();
+    await expect(page).toHaveURL(new RegExp(`/moves\\?from=${isoDay(1)}&to=${isoDay(1)}$`));
     await expect(app.rows()).toHaveCount(1);
     await expect(app.rows().first()).toContainText('RCT-000003');
   });
 
-  test('"מאז הביקור האחרון" summarises what changed since then (TDY-5)', async ({ app, page }) => {
+  test('a new business: the stock and the pulse explain what will appear (TDY-1, TDY-4)', async ({ app, api, page }) => {
+    api.db.moves = [];
+    api.db.docs = [];
+    await app.goto('/today');
+    const stock = page.getByRole('region', { name: 'מלאי: המוצרים שזזים הכי הרבה' });
+    await expect(stock.getByTestId('no-movers')).toContainText('לא יצאו משלוחים ב־30 הימים האחרונים');
+    await expect(stock.locator('table')).toHaveCount(0);
+    const pulse = page.getByRole('region', { name: '30 הימים האחרונים' });
+    await expect(pulse.getByTestId('pulse-vs')).toContainText('עוד לא נרשמו מסמכים בתקופה');
+    await stock.getByRole('button', { name: 'הצג את כל 12 המוצרים' }).click();
+    await expect(stock.locator('tbody tr')).toHaveCount(12);
+  });
+
+  test('"מאז שהיית כאן" summarises what changed since then (TDY-5)', async ({ app, page }) => {
     // The first open only records the visit.
     await app.goto('/today');
-    await expect(page.getByTestId('since-last-visit')).toHaveCount(0);
+    await expect(page.getByTestId('since-strip')).toHaveCount(0);
     // A visit four days ago: SHP-2 (3 days), RCT-2 (2 days) and RCT-3 (1 day) came after it.
     await page.evaluate((seen) => localStorage.setItem('pplus.today.visit.v1', JSON.stringify({ since: null, seen })), Date.now() - 4 * 86_400_000);
     await page.reload();
-    const line = page.getByTestId('since-last-visit');
-    await expect(line).toContainText('מאז הביקור האחרון');
+    const line = page.getByTestId('since-strip');
+    await expect(line).toContainText('מאז שהיית כאן');
     await expect(line).toContainText('2 קבלות, משלוח אחד');
     // A reload a moment later is the same visit: the baseline stays.
     await page.reload();
-    await expect(page.getByTestId('since-last-visit')).toContainText('2 קבלות, משלוח אחד');
+    await expect(page.getByTestId('since-strip')).toContainText('2 קבלות, משלוח אחד');
   });
 });

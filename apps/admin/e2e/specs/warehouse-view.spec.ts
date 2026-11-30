@@ -62,27 +62,25 @@ test.describe('warehouse map: view mode', () => {
     await expect(page).not.toHaveURL(/item=/);
   });
 
-  test('first visit: "build it in 3 steps" starts the editor on the building, from the template or empty', async ({ app, page }) => {
+  test('first visit: the sample line opens the editor on the building, fitting the sample or from empty', async ({ app, page }) => {
     await app.goto('/warehouse');
-    const card = page.getByRole('region', { name: 'בנה את המחסן שלך ב-3 צעדים' });
-    await expect(card).toContainText('מידות');
-    await expect(card).toContainText('מדפים');
-    await expect(card).toContainText('שיבוץ');
+    const card = page.getByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' });
+    await expect(card).toContainText('שובצו בה אוטומטית');
     await card.getByRole('button', { name: 'התחל ריק' }).click();
     await expect(panel(page).getByRole('tab', { name: 'מבנה' })).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('.wh-rack', { hasText: 'A-01' })).toHaveCount(0);
     await page.getByRole('button', { name: 'צא בלי לשמור' }).click();
     // Leaving brings the proposal back, and the card with it.
     await expect(page.locator('.wh-rack', { hasText: 'A-01' })).toBeVisible();
-    await card.getByRole('button', { name: 'התחל מתבנית' }).click();
+    await card.getByRole('button', { name: 'התאם למחסן שלי' }).click();
     await expect(page.getByRole('button', { name: 'שמור פריסה' })).toBeVisible();
     await expect(card).toHaveCount(0);
   });
 
   test('first visit: the card can be hidden, and is gone for good after the first save', async ({ app, page }) => {
     await app.goto('/warehouse');
-    const card = page.getByRole('region', { name: 'בנה את המחסן שלך ב-3 צעדים' });
-    await card.getByRole('button', { name: 'שמור את ההצעה כמו שהיא' }).click();
+    const card = page.getByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' });
+    await card.getByRole('button', { name: 'שמור כמו שהיא' }).click();
     await expect(app.toast('הפריסה נשמרה במכשיר הזה')).toBeVisible();
     await expect(card).toHaveCount(0);
     await page.reload();

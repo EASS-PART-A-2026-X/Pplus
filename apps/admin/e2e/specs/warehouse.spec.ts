@@ -14,8 +14,8 @@ test.describe('warehouse map', () => {
     await app.sidebar().getByRole('link', { name: 'מפת המחסן' }).click();
     await expect(page).toHaveURL(/\/warehouse$/);
     await expect(app.heading()).toHaveText('מפת המחסן');
-    // Nothing saved yet: a one-time "build it in 3 steps" card, not a standing warning (WH-3).
-    await expect(page.getByRole('region', { name: 'בנה את המחסן שלך ב-3 צעדים' })).toBeVisible();
+    // Nothing saved yet: one slim "this is a sample" line with the ways on, not a standing warning (WH-3).
+    await expect(page.getByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' })).toBeVisible();
     await expect(page.locator('canvas.wh-canvas')).toBeVisible();
     await expect(page.locator('.wh-rack', { hasText: 'A-01' })).toBeVisible(); // a label three.js placed
     await expect(page.locator('main')).not.toContainText('WebGL');
@@ -36,7 +36,7 @@ test.describe('warehouse map', () => {
     await page.addInitScript(() => localStorage.setItem('pplus.warehouse.labs.v1', JSON.stringify({ plan: false })));
     await page.setViewportSize({ width: 1440, height: 900 });
     await app.goto('/warehouse');
-    const banner = page.getByRole('region', { name: 'בנה את המחסן שלך ב-3 צעדים' });
+    const banner = page.getByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' });
     await expect(banner).toBeVisible();
     await page.getByRole('button', { name: 'הסתר את ההדרכה' }).click();
     await expect(banner).toHaveCount(0);

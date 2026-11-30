@@ -44,11 +44,13 @@ export function SiteBar({
   const tab = (on: boolean) =>
     cx(
       'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-s px-3 text-[14px] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50',
-      on ? 'bg-ink text-on-accent' : 'text-ink-2 hover:bg-mist hover:text-ink',
+      on ? 'bg-bag-tint font-semibold text-bag' : 'text-ink-2 hover:bg-mist hover:text-ink',
     );
+  // One quiet control: the warehouse tabs, then "add" and "more" as small icons after a hairline.
+  const icon = 'disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent';
   return (
-    <nav aria-label="מחסנים" className={cx(!flush && 'mb-3', 'flex flex-wrap items-center gap-2')}>
-      <div role="tablist" aria-label="בחירת מחסן" className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-m border border-line bg-paper p-1">
+    <nav aria-label="מחסנים" className={cx(!flush && 'mb-3', 'flex max-w-full items-center gap-0.5 rounded-m border border-line bg-paper p-1')}>
+      <div role="tablist" aria-label="בחירת מחסן" className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
         {sites.map((s) => (
           <button
             key={s.id}
@@ -79,12 +81,13 @@ export function SiteBar({
           </button>
         )}
       </div>
+      <span className="mx-1 h-5 w-px shrink-0 bg-line" aria-hidden />
 
       <DM.Root dir="rtl">
         <DM.Trigger asChild>
-          <Button size="s" variant="quiet" icon={<Plus className="size-4" />} disabled={locked}>
-            מחסן חדש
-          </Button>
+          <IconButton label="מחסן חדש" size="s" className={icon} disabled={locked}>
+            <Plus className="size-4" />
+          </IconButton>
         </DM.Trigger>
         <DM.Portal>
           <DM.Content align="start" sideOffset={6} className={menu}>
@@ -107,7 +110,7 @@ export function SiteBar({
       {!all && current && (
         <DM.Root dir="rtl">
           <DM.Trigger asChild>
-            <IconButton label={`פעולות על ${current.name}`} size="s" disabled={locked}>
+            <IconButton label={`פעולות על ${current.name}`} size="s" className={icon} disabled={locked}>
               <MoreHorizontal className="size-4" />
             </IconButton>
           </DM.Trigger>

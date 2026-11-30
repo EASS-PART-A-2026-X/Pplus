@@ -4,7 +4,8 @@ import { expect, ID, problem, test, type App } from '../fixtures';
 const modal = (app: App) => app.page.getByRole('dialog').first();
 const details = (app: App) => app.page.getByRole('region', { name: 'פרטים' });
 const kpis = (app: App) => app.page.getByRole('main').locator('dl[aria-label="מדדים"]');
-const timeline = (app: App) => app.page.getByRole('list', { name: 'ציר זמן' }).getByRole('listitem');
+// Entries only: the month headings are list items too, but they are not timeline entries.
+const timeline = (app: App) => app.page.getByRole('list', { name: 'ציר זמן' }).locator(':scope > li[data-kind]');
 
 test.describe('customers', () => {
   test('list: newest activity first, kind, terms, contact, 90-day counts (PRT-2)', async ({ app, page }) => {
@@ -264,7 +265,9 @@ test.describe('customers', () => {
     test('details block, contacts with tel/mailto/copy, timeline', async ({ app, page }) => {
       await app.goto(`/customers/${ID.holon}`);
       await expect(app.heading()).toHaveText('עיריית חולון');
-      await expect(details(app)).toContainText('סוגרשות מקומית');
+      // The kind is under the name, so the details block does not repeat it.
+      await expect(app.page.getByRole('main')).toContainText('רשות מקומית');
+      await expect(details(app)).not.toContainText('סוג');
       await expect(details(app)).toContainText('תנאי תשלוםשוטף+60');
       await expect(details(app)).toContainText('ח.פ.500000005');
       // Identifiers left the KPI row (PRT-3).
@@ -419,11 +422,13 @@ test.describe('suppliers', () => {
     await expect(plasto).toContainText('7 ימים');
     await expect(plasto).toContainText('דנה כהן');
     await expect(plasto).toContainText('לפני 4 שבועות');
-    await expect(plasto.locator('td').last()).toHaveText('1');
+    await expect(plasto.locator('td.num').last()).toHaveText('1');
+    await expect(plasto.getByRole('button', { name: 'קבלה מפלסטופק' })).toBeVisible();
     // Alfa's only receipt was reversed: it does not count.
     const alfa = app.rows().filter({ hasText: 'אלפא פלסט' });
     await expect(alfa).toContainText('לא פעיל');
-    await expect(alfa.locator('td').last()).toHaveText('0');
+    await expect(alfa.locator('td.num').last()).toHaveText('0');
+    await expect(alfa.getByRole('button', { name: /^קבלה מ/ })).toHaveCount(0);
   });
 
   test('create a supplier; lead time is validated on blur', async ({ app, api, page }) => {
@@ -447,7 +452,7 @@ test.describe('suppliers', () => {
     await app.goto(`/suppliers/${ID.plastopack}`);
     const k = kpis(app);
     await expect(k).toContainText('זמן אספקה7 ימים');
-    await expect(k).toContainText('אין עדיין הזמנות רכש');
+    await expect(k).toContainText('מה שהספק מתחייב לו');
     await expect(k).toContainText('קבלה אחת');
     await expect(k).toContainText('מוצרים מהספק12');
     await expect(k).toContainText('קבלה אחרונהלפני 4 שבועות');
@@ -459,7 +464,7 @@ test.describe('suppliers', () => {
     await expect(app.toast('הפרטים נשמרו')).toBeVisible();
     expect(api.callsTo('PATCH', `/suppliers/${ID.plastopack}`)[0]!.body).toMatchObject({ lead_time_days: 5 });
     await expect(k).toContainText('זמן אספקה5 ימים');
-    await expect(details(app)).toContainText('זמן אספקה מוצהר5 ימים');
+    await expect(details(app)).not.toContainText('זמן אספקה');
     await page.getByRole('button', { name: 'קבלה מהספק' }).click();
     await expect(page).toHaveURL(/\/receipts\/new\?partner=/);
     await expect(page.getByRole('combobox', { name: /^ספק/ })).not.toHaveValue('');

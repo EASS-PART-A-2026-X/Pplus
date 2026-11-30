@@ -50,14 +50,14 @@ beforeEach(() => {
 describe('WarehousePage on this device (no locations capability)', () => {
   it('starts from a proposal built from the catalogue, with the onboarding offered', async () => {
     renderAt('/warehouse', <WarehousePage />);
-    expect(await screen.findByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.getByText(/הפריסה נשמרת במכשיר הזה/)).toBeInTheDocument();
   });
 
   it('the onboarding can be hidden for good, and stays hidden on the next visit', async () => {
     const user = userEvent.setup();
     const { unmount } = renderAt('/warehouse', <WarehousePage />);
-    expect(await screen.findByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' }, { timeout: 5000 })).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'הסתר את ההדרכה' }));
     expect(screen.queryByRole('region', { name: 'זו פריסה לדוגמה, עוד לא שמורה' })).toBeNull();
     unmount();

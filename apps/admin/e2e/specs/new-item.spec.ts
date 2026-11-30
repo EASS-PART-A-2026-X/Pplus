@@ -1,6 +1,10 @@
 import type { Page } from '@playwright/test';
 import { expect, ID, problem, test } from '../fixtures';
 
+/** The "add a larger unit" row: one button per unit that can still be added. */
+const addUnit = (page: Page, name: string) =>
+  page.getByRole('group', { name: 'הוסף יחידה גדולה יותר' }).getByRole('button', { name });
+
 test.describe('new item', () => {
   test.beforeEach(async ({ app }) => {
     await app.goto('/items/new');
@@ -31,30 +35,30 @@ test.describe('new item', () => {
 
   test.describe('unit chain builder', () => {
     test('adds levels with a live unit-ladder sentence and offers them as display units (NEW-3)', async ({ page }) => {
-      const add = page.getByRole('button', { name: 'הוסף יחידה גדולה יותר' });
-      await add.click();
+      await addUnit(page, 'גליל').click();
       await expect(page.getByLabel('יחידה 2')).toHaveValue('roll');
       const ladder = page.locator('[data-unit-ladder]');
       await expect(ladder).toHaveCount(0);
       await page.getByLabel('כמה יח׳ בגליל').fill('25');
       await expect(ladder).toHaveText('גליל אחד = 25 יח׳');
-      await add.click();
-      await page.getByLabel('יחידה 3').selectOption('carton');
+      await addUnit(page, 'קרטון').click();
+      await expect(page.getByLabel('יחידה 3')).toHaveValue('carton');
       await expect(ladder).toHaveCount(0);
       await page.getByLabel('כמה גלילים בקרטון').fill('10');
       await expect(ladder).toHaveText('קרטון אחד = 10 גלילים = 250 יח׳');
       await expect(page.getByLabel(/^יחידת תצוגה/).locator('option')).toHaveText(['יח׳', 'גלילים', 'קרטונים']);
     });
 
-    test('the add button disappears when no unit is left; kg is never offered', async ({ page }) => {
-      const add = page.getByRole('button', { name: 'הוסף יחידה גדולה יותר' });
-      for (let i = 0; i < 3; i++) await add.click();
-      await expect(add).toHaveCount(0);
+    test('each added unit leaves the row, which disappears when none is left; kg is never offered', async ({ page }) => {
+      const group = page.getByRole('group', { name: 'הוסף יחידה גדולה יותר' });
+      await expect(group.getByRole('button')).toHaveText(['גליל', 'קרטון', 'משטח']);
+      for (const name of ['גליל', 'קרטון', 'משטח']) await addUnit(page, name).click();
+      await expect(group).toHaveCount(0);
       for (const n of [2, 3, 4]) await expect(page.getByLabel(`יחידה ${n}`).locator('option', { hasText: 'ק״ג' })).toHaveCount(0);
     });
 
     test('a missing factor blocks submit', async ({ api, page }) => {
-      await page.getByRole('button', { name: 'הוסף יחידה גדולה יותר' }).click();
+      await addUnit(page, 'גליל').click();
       await page.getByLabel(/^שם המוצר/).fill('בדיקה');
       await page.getByLabel(/^מק״ט/).fill('T-1');
       await page.getByLabel(/^נקודת הזמנה/).fill('1');
@@ -64,7 +68,7 @@ test.describe('new item', () => {
     });
 
     test('removing the last level resets a display unit that pointed at it', async ({ page }) => {
-      await page.getByRole('button', { name: 'הוסף יחידה גדולה יותר' }).click();
+      await addUnit(page, 'גליל').click();
       await page.getByLabel('כמה יח׳ בגליל').fill('25');
       await page.getByLabel(/^יחידת תצוגה/).selectOption('roll');
       await expect(page.getByLabel(/^נקודת הזמנה/).locator('xpath=..')).toContainText('גלילים');
@@ -87,7 +91,7 @@ test.describe('new item', () => {
     await page.getByLabel('רוחב').fill('60');
     await page.getByLabel('אורך').fill('80');
     await page.getByLabel('עובי').fill('20');
-    await page.getByRole('button', { name: 'הוסף יחידה גדולה יותר' }).click();
+    await addUnit(page, 'גליל').click();
     await page.getByLabel('כמה יח׳ בגליל').fill('25');
     await page.getByLabel(/^יחידת תצוגה/).selectOption('roll');
     await page.getByLabel(/^נקודת הזמנה/).fill('4');
@@ -258,7 +262,7 @@ test.describe('new item', () => {
 
   test('"צור והוסף עוד" creates and keeps category and units for the next size (NEW-2)', async ({ app, api, page }) => {
     await page.getByLabel(/^קטגוריה/).selectOption('cat-vest');
-    await page.getByRole('button', { name: 'הוסף יחידה גדולה יותר' }).click();
+    await addUnit(page, 'גליל').click();
     await page.getByLabel('כמה יח׳ בגליל').fill('25');
     await page.getByLabel(/^שם המוצר/).fill('שקית גופיה 30×50');
     await page.getByLabel(/^מק״ט/).fill('VEST-30x50');
@@ -327,6 +331,8 @@ test.describe('new item', () => {
     };
 
     test('"שכפל ממוצר קיים" fills everything but SKU and barcode', async ({ app, api, page }) => {
+      // The picker opens on demand, so the form starts with the product name.
+      await page.getByRole('button', { name: 'שכפל ממוצר קיים' }).click();
       await app.pickItem(page.getByRole('button', { name: 'בחר מוצר לשכפול' }), '75x90');
       await expectCopied(page);
       await page.getByLabel(/^מק״ט/).fill('BAG-75x90-28-HD');

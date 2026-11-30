@@ -84,7 +84,7 @@ test.describe('moves ledger', () => {
     await expect(adj.locator('td').nth(qtyCol)).not.toContainText('פחת או נזק');
   });
 
-  test('toolbar: two rows at 1440px, labelled export menu, no standalone switch (ADM-P1-3)', async ({ app, page }) => {
+  test('toolbar: two rows at 1440px, labelled export button, no standalone switch (ADM-P1-3)', async ({ app, page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await app.goto('/moves');
     await expect(page.getByRole('switch')).toHaveCount(0);
@@ -92,12 +92,12 @@ test.describe('moves ledger', () => {
     const search = await box(page.getByRole('searchbox', { name: 'חיפוש בתנועות' }));
     const picker = await box(page.getByRole('button', { name: 'בחר מוצר לכרטסת' }));
     const seg = await box(view(page));
-    const exp = await box(page.getByRole('button', { name: 'ייצוא' }));
+    const exp = await box(page.getByRole('button', { name: 'ייצוא CSV' }));
     const chips = await box(page.getByRole('group', { name: 'סוג מסמך' }));
     for (const b of [picker, seg, exp]) expect(Math.abs(b.y + b.height / 2 - (search.y + search.height / 2))).toBeLessThan(6);
     expect(chips.y).toBeGreaterThan(search.y + search.height);
     expect(Math.round(picker.width)).toBe(240);
-    await expect(page.getByRole('button', { name: 'ייצוא' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'ייצוא CSV' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'נקה סינון' })).toHaveCount(0);
   });
 
@@ -170,10 +170,11 @@ test.describe('moves ledger', () => {
     await expect(app.rows().filter({ hasText: 'SHP-000002' })).toContainText('30 קר׳');
     await expect(app.rows().filter({ hasText: 'SHP-000001' })).toContainText('34 קר׳');
     await expect(app.rows().filter({ hasText: 'RCT-000001' })).toContainText('40 קר׳');
-    const count = page.getByTestId('moves-count');
-    await expect(count).toContainText('נכנס 40 קר׳');
-    await expect(count).toContainText('יצא 10 קר׳');
-    await expect(count).toContainText('נטו +30');
+    // The card above the table reads as one sum: opening + in − out = closing.
+    const eq = page.getByTestId('balance-equation');
+    await expect(eq).toContainText('+40');
+    await expect(eq).toContainText('−10');
+    await expect(eq.getByTestId('eq-closing')).toHaveText('30');
     await page.reload();
     await expect(page.getByTestId('balance-closing')).toHaveText('30 קר׳');
     await page.getByRole('button', { name: /הסר סינון: מוצר:/ }).click();
@@ -233,8 +234,7 @@ test.describe('moves ledger', () => {
   test('no match: filtered empty state', async ({ app, page }) => {
     await app.goto(`/moves?kind=adjustment&item=${ID.bag7590}&q=nothing`);
     await expect(page.getByText('אין תנועות שמתאימות לסינון.')).toBeVisible();
-    await page.getByRole('button', { name: 'ייצוא' }).click();
-    await expect(page.getByRole('menuitem', { name: 'ייצוא CSV' })).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByRole('button', { name: 'ייצוא CSV' })).toBeDisabled();
   });
 
   test('no moves at all: unfiltered empty state', async ({ app, api }) => {
@@ -243,11 +243,10 @@ test.describe('moves ledger', () => {
     await expect(app.page.getByText('עוד אין תנועות. הן נוצרות כשרושמים קבלה, משלוח או התאמה.')).toBeVisible();
   });
 
-  test('CSV export (from ⋯): every move, signed base quantities and reversal ids', async ({ app, page }) => {
+  test('CSV export: every move, signed base quantities and reversal ids', async ({ app, page }) => {
     await app.goto('/moves');
     await expect(app.rows()).toHaveCount(6);
-    await page.getByRole('button', { name: 'ייצוא' }).click();
-    const { file, text } = await app.csv(() => page.getByRole('menuitem', { name: 'ייצוא CSV' }).click());
+    const { file, text } = await app.csv(() => page.getByRole('button', { name: 'ייצוא CSV' }).click());
     expect(file.suggestedFilename()).toMatch(/^pplus-moves-\d{4}-\d{2}-\d{2}\.csv$/);
     const lines = text.slice(1).split('\r\n');
     expect(lines[0]).toBe('תאריך,שעה,מק״ט,מוצר,כמות (בסיס),כמות,יחידה,מ,אל,סיבה,מסמך,מבטל תנועה');

@@ -227,10 +227,25 @@ describe('NewDocumentPage (a new document)', () => {
     expect(screen.getByRole('radio', { name: 'הפחתה' })).toBeInTheDocument();
   });
 
-  it('the header tells the person what a new document will do', async () => {
+  it('a pristine new document never claims to be saving: the footer says what autosave waits for', async () => {
+    // Two suppliers, so none is picked by itself and the form stays exactly as it opened.
+    setFixtures(fixtures({ suppliers: [...fixtures().suppliers, { id: 's2', name: 'אלפא', is_active: true, lead_time_days: 7, contacts: [] }] }));
     newReceipt();
-    await screen.findByRole('heading', { level: 1 });
-    expect(screen.getByText(/סחורה שהגיעה מספק/)).toBeInTheDocument();
+    const footer = await screen.findByRole('region', { name: 'פעולות המסמך' });
+    await waitFor(() => expect(footer).toHaveTextContent('יישמר אוטומטית כשייבחר ספק ותהיה שורה עם כמות'));
+    expect(footer).not.toHaveTextContent('שומר…');
+    expect(footer.querySelector('[data-save-state="saving"]')).toBeNull();
+    // Past the autosave delay nothing was sent, and it still is not "saving".
+    await act(() => new Promise((r) => setTimeout(r, 1_700)));
+    expect(footer).not.toHaveTextContent('שומר…');
+    expect(fakeApiClient.POST).not.toHaveBeenCalledWith('/api/v1/receipts', expect.anything());
+  });
+
+  it('a new shipment, untouched, waits for a customer instead of showing a spinner', async () => {
+    renderAt('/shipments/new', <NewDocumentPage kind="shipment" />);
+    const footer = await screen.findByRole('region', { name: 'פעולות המסמך' });
+    await waitFor(() => expect(footer).toHaveTextContent('יישמר אוטומטית כשייבחר לקוח ותהיה שורה עם כמות'));
+    expect(footer).not.toHaveTextContent('שומר…');
   });
 
   it('a new adjustment has a reason field and no partner field', async () => {

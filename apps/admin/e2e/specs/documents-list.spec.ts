@@ -24,8 +24,11 @@ for (const k of kinds) {
       await group.getByRole('button', { name: /^טיוטות/ }).click();
       await expect(page).toHaveURL(/status=draft$/);
       await expect(app.rows()).toHaveCount(k.all - k.posted);
-      await group.getByRole('button', { name: 'בוטלו' }).click();
+      // Nothing is cancelled, so that chip is hidden; reached by URL it stays, active, to be turned off.
+      await expect(group.getByRole('button', { name: /^בוטלו/ })).toHaveCount(0);
+      await app.goto(`${k.path}?status=cancelled`);
       await expect(page.getByText('אין מסמכים במצב הזה.')).toBeVisible();
+      await expect(group.getByRole('button', { name: /^בוטלו/ })).toBeVisible();
       await group.getByRole('button', { name: 'הכול' }).click();
       await expect(page).toHaveURL(new RegExp(`${k.path}$`));
       await expect(app.rows()).toHaveCount(k.all);
@@ -86,7 +89,7 @@ test.describe('documents lists: details', () => {
     await expect(posted).toContainText('נרשם');
   });
 
-  test('a draft row: muted "—" number, age text, pinned on top (DOC-1)', async ({ app, api }) => {
+  test('a draft row: "ללא מספר", the date with its age (amber when stale), pinned on top (DOC-1)', async ({ app, api }) => {
     // An older draft still sorts above newer posted documents.
     api.db.draft('receipt', { partner: ID.alfa, external_ref: 'OLD-DRAFT', occurred_at: new Date(Date.now() - 3 * 86_400_000).toISOString(), lines: [{ item_id: ID.vest1, qty: 1, uom_code: 'unit' }] });
     await app.goto('/receipts');
@@ -97,10 +100,41 @@ test.describe('documents lists: details', () => {
     await expect(rows.nth(2)).not.toHaveClass(/\bdoc-draft\b/);
     const old = rows.filter({ hasText: 'OLD-DRAFT' });
     const number = old.locator('td').first();
-    await expect(number).toContainText('—');
-    await expect(number).toContainText('פתוחה 3 ימים');
+    await expect(number).toContainText('ללא מספר');
     await expect(number).not.toContainText('טיוטה');
+    const date = old.locator('time');
+    await expect(date).toContainText(/\d{1,2}\.\d{1,2}\.\d{4}/);
+    await expect(date.locator('span').last()).toHaveClass(/text-signal/);
     await expect(old.locator('td').last()).toHaveText('טיוטה');
+    // A draft open for more than a day is called out above the table.
+    await expect(app.page.getByTestId('stale-drafts')).toContainText('המשך את הוותיקה');
+  });
+
+  test('every date reads the same way: the full date, with how long ago under it', async ({ app }) => {
+    await app.goto('/receipts');
+    const dates = app.page.locator('tbody time');
+    await expect(dates).toHaveCount(4);
+    for (const d of await dates.all()) await expect(d.locator('span').first()).toHaveText(/^\d{1,2}\.\d{1,2}\.\d{4}$/);
+  });
+
+  test('a short list: the count in its own noun, and how the kind works under it', async ({ app, page }) => {
+    await app.goto('/receipts');
+    await expect(page.getByText('4 קבלות', { exact: true })).toBeVisible();
+    const guide = page.getByTestId('list-guide');
+    await expect(guide).toContainText('איך עובדים עם קבלות');
+    await expect(guide.getByRole('listitem')).toHaveCount(3);
+    await page.getByRole('searchbox', { name: 'סינון קבלות' }).fill('DN-1001');
+    await expect(guide).toHaveCount(0);
+  });
+
+  test('every list shares one header: title, subtitle, summary, the same tabs', async ({ app, page }) => {
+    for (const path of ['/receipts', '/shipments', '/adjustments']) {
+      await app.goto(path);
+      await expect(page.locator('main header h1 + div')).not.toBeEmpty();
+      await expect(page.getByTestId('list-summary')).toBeVisible();
+      const group = page.getByRole('group', { name: 'סינון לפי מצב' });
+      for (const tab of [/^הכול/, /^טיוטות/, /^נרשמו/]) await expect(group.getByRole('button', { name: tab })).toBeVisible();
+    }
   });
 
   test('the drafts chip shows the draft count', async ({ app, page }) => {
@@ -111,7 +145,8 @@ test.describe('documents lists: details', () => {
   test('adjustments show the reason as a badge, read from the document', async ({ app }) => {
     await app.goto('/adjustments');
     await expect(app.rows().first().locator('td').nth(2)).toHaveText('פחת או נזק');
-    await expect(app.rows().first()).toContainText('נקרע במחסן');
+    // The note stays on the document; the list has no notes column for adjustments.
+    await expect(app.rows().first()).not.toContainText('נקרע במחסן');
     await expect(app.rows().first()).toContainText('−10 יח׳');
     await expect(app.page.locator('main header')).toContainText('תיקוני יתרה עם סיבה');
   });
@@ -143,7 +178,21 @@ test.describe('documents lists: search, filters and summary (DOC-2, DOC-4)', () 
     await expect(group.getByRole('button', { name: /^הכול/ })).toContainText('4');
     await expect(group.getByRole('button', { name: /^טיוטות/ })).toContainText('1');
     await expect(group.getByRole('button', { name: /^נרשמו/ })).toContainText('3');
-    await expect(group.getByRole('button', { name: /^בוטלו/ })).toContainText('0');
+    // A status with no documents has no chip.
+    await expect(group.getByRole('button', { name: /^בוטלו/ })).toHaveCount(0);
+  });
+
+  test('a supplier name in a row filters the list to that supplier', async ({ app, page }) => {
+    await app.goto('/receipts');
+    await app.rows().filter({ hasText: 'DN-4471' }).getByRole('button', { name: 'פלסטופק' }).click();
+    await expect(page).toHaveURL(/\/receipts\?partner=/);
+    await expect(page.getByLabel('סינונים פעילים')).toContainText('ספק: פלסטופק');
+  });
+
+  test('the open-drafts count in the summary filters to drafts', async ({ app, page }) => {
+    await app.goto('/shipments');
+    await page.getByTestId('list-summary').getByRole('button', { name: 'טיוטה אחת פתוחה' }).click();
+    await expect(page).toHaveURL(/status=draft$/);
   });
 
   test('search by number, delivery note and supplier', async ({ app, page }) => {

@@ -42,6 +42,10 @@ import {
 import { BarcodeLabelPrint } from '@/features/barcode-label';
 import { ItemSpecLine, Qty, shortName, unitFactor } from '@/features/explain';
 import { InlineField, numberError, useInlineEditing } from '@/features/inline-edit';
+import { MoveKindChips, type MoveKind } from '@/features/item/move-kind-chips';
+import { ReorderDelta } from '@/features/item/reorder-delta';
+import { StockRunway } from '@/features/item/stock-runway';
+import { TopCustomers } from '@/features/item/top-customers';
 import { ProductLookEditor, type LookValue } from '@/features/product-look-editor';
 import { copyText } from '@/lib/clipboard';
 import { cx } from '@/lib/cx';
@@ -113,7 +117,8 @@ export function ItemPage() {
         <T.Root dir="rtl" value={tab} onValueChange={setTab} className="min-w-0">
           <T.List
             aria-label="פרטי המוצר"
-            className="no-print -mx-1 mb-6 flex gap-1 overflow-x-auto border-b border-line px-1"
+            // On a phone the strip runs to the screen edge and the last tab peeks out under a fade: there is more.
+            className="no-print -mx-4 mb-6 flex gap-1 overflow-x-auto border-b border-line px-4 sm:-mx-1 sm:px-1 max-md:pe-10 max-md:[mask-image:linear-gradient(to_right,transparent,#000_40px)]"
           >
             {[
               ['stock', 'מלאי'],
@@ -151,7 +156,7 @@ export function ItemPage() {
             <HistoryTab item={item} />
           </T.Content>
         </T.Root>
-        <ItemFacts item={item} categoryName={cat?.name_he} onEdit={editIn} />
+        <ItemFacts item={item} onEdit={editIn} />
       </div>
     </div>
   );
@@ -442,68 +447,74 @@ function useDailyDemandBase(item: ItemFull) {
 }
 
 function Kpis({ item }: { item: ItemFull }) {
+  const navigate = useNavigate();
   const [unit, setUnit] = useUnitPref('item-kpis', item.display_uom_code, item.units);
   const uf = num(item.units.find((u) => u.uom_code === unit)?.factor_to_base ?? 1) || 1;
   const demandBase = useDailyDemandBase(item);
+  // Nothing reserved: on hand = available, so the two extra figures would only repeat it.
+  const collapse = num(item.stat.reserved) === 0;
   const availBase = num(item.stat.available);
   const rpBase = num(item.reorder_point);
-  const days = demandBase && demandBase > 0 ? availBase / demandBase : null;
-  const lead = item.lead_time_days ?? 0;
-  const short = days !== null && lead > 0 && days < lead;
   const rp = rpBase / uf;
   // The unit is said once, in the label; the figure is the number alone.
   const qtyCls = '[&_.qty-unit]:hidden';
   const unitOne = unitName(unit, 1);
 
-  const cell = 'flex flex-col justify-end gap-1.5 px-5 py-4';
+  const small = 'flex flex-col justify-center gap-1.5 bg-paper px-5 py-4';
   const value = 'text-[26px] leading-none font-semibold';
   return (
     <section
       aria-label="מלאי במספרים"
-      className="grid grid-cols-2 divide-line overflow-hidden rounded-m border border-line sm:grid-cols-[minmax(0,1.6fr)_repeat(4,minmax(0,1fr))] sm:divide-x sm:divide-x-reverse"
+      // gap-px over the line colour draws the dividers, whichever cells wrap where.
+      className={cx(
+        'grid gap-px overflow-hidden rounded-m border border-line bg-line',
+        collapse
+          ? 'sm:grid-cols-[minmax(0,1fr)_minmax(0,1.7fr)]'
+          : 'sm:grid-cols-2 lg:grid-cols-[minmax(0,1fr)_minmax(0,0.9fr)_minmax(0,1.45fr)]',
+      )}
     >
-      <div className="col-span-2 flex flex-col gap-2 bg-bag-tint/50 px-5 py-4 sm:col-span-1" data-kpi="available">
-        <span
-          className={cx('text-kpi font-semibold', availBase <= 0 ? 'text-danger' : availBase < rpBase ? 'text-signal' : 'text-ink')}
-        >
-          <Qty item={item} figure="available" short={false} unit={unit} units={item.units} className={qtyCls} />
+      <div className="flex flex-col gap-2 bg-paper bg-linear-to-b from-bag-tint/50 to-bag-tint/50 px-5 py-4" data-kpi="available">
+        <span className="flex items-start justify-between gap-3">
+          <span
+            className={cx('text-kpi font-semibold', availBase <= 0 ? 'text-danger' : availBase < rpBase ? 'text-signal' : 'text-ink')}
+          >
+            <Qty item={item} figure="available" short={false} unit={unit} units={item.units} className={qtyCls} />
+          </span>
+          <UnitToggle units={item.units} value={unit} onChange={setUnit} className="mt-1" />
         </span>
-        <span className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[14px] font-medium text-ink">זמין למכירה · {unitOne}</span>
-          <UnitToggle units={item.units} value={unit} onChange={setUnit} />
+        <span className="text-[14px] font-medium text-ink">זמין למכירה · {unitOne}</span>
+        <span className="flex flex-wrap gap-x-3 gap-y-0.5 text-[13px] text-ink-2">
+          <span data-kpi="reorder">
+            נקודת הזמנה · <span className="tnum font-medium text-ink">{fmtNum(Math.round(rp * 10) / 10)}</span>
+          </span>
+          {collapse && <span>אין שריונים, כל המלאי זמין</span>}
         </span>
       </div>
-      <div className={cell}>
-        <span className={value}>
-          <Qty item={item} figure="on_hand" short={false} unit={unit} units={item.units} className={qtyCls} />
-        </span>
-        <span className="text-[13px] text-ink-2">במלאי · {unitOne}</span>
-      </div>
-      <div className={cell}>
-        <span className={value}>
-          <Qty item={item} figure="reserved" short={false} unit={unit} units={item.units} className={qtyCls} />
-        </span>
-        <span className="text-[13px] text-ink-2">משוריין להזמנות · {unitOne}</span>
-      </div>
-      <div className={cell} data-kpi="cover" data-short={short || undefined}>
-        <span
-          className={cx('tnum', value, short ? 'text-danger' : 'text-ink')}
-          title={lead > 0 ? `זמן אספקה מהספק: ${fmtNum(lead)} ימים` : undefined}
-        >
-          {days === null ? '—' : days > 365 ? '365+' : fmtNum(Math.round(days))}
-          <span className="ms-1.5 text-[14px] font-normal text-ink-2">ימים</span>
-        </span>
-        <span className="text-[13px] text-ink-2">
-          {demandBase ? `מספיק לפי ${fmtNum1(demandBase / uf)} ${unitName(unit, 2, true)} ליום` : 'אין יציאות ב-30 יום'}
-        </span>
-        {short && <span className="text-[12.5px] font-medium text-danger">פחות מזמן האספקה ({fmtNum(lead)} ימים)</span>}
-      </div>
-      <div className={cell}>
-        <span className={cx('tnum', value)}>
-          {fmtNum(Math.round(rp * 10) / 10)}
-        </span>
-        <span className="text-[13px] text-ink-2">נקודת הזמנה · {unitOne}</span>
-      </div>
+      {!collapse && (
+        <div className="grid grid-cols-2 gap-px bg-line lg:grid-cols-1">
+          <div className={small}>
+            <span className={value}>
+              <Qty item={item} figure="on_hand" short={false} unit={unit} units={item.units} className={qtyCls} />
+            </span>
+            <span className="text-[13px] text-ink-2">במלאי · {unitOne}</span>
+          </div>
+          <div className={small}>
+            <span className={value}>
+              <Qty item={item} figure="reserved" short={false} unit={unit} units={item.units} className={qtyCls} />
+            </span>
+            <span className="text-[13px] text-ink-2">משוריין להזמנות · {unitOne}</span>
+          </div>
+        </div>
+      )}
+      <StockRunway
+        className={cx('bg-paper justify-center', !collapse && 'sm:col-span-2 lg:col-span-1')}
+        availableBase={availBase}
+        dailyBase={demandBase}
+        leadDays={item.lead_time_days ?? 0}
+        unitLabel={unitName(unit, 2, true)}
+        factor={uf}
+        onReceipt={() => navigate(`/receipts/new?items=${item.id}`)}
+      />
     </section>
   );
 }
@@ -522,6 +533,8 @@ function StockTab({ item }: { item: ItemFull }) {
   const [view, setView] = useState<'level' | 'flow'>('level');
   const [range, setRange] = useState<Range>(90);
   const [shown, setShown] = useState(MOVES_PAGE);
+  const [kind, setKind] = useState<MoveKind>('all');
+  const phone = useMedia('(max-width: 767px)');
   const f = unitFactor(item);
   const unitShort = unitName(item.display_uom_code, 2, true);
 
@@ -578,47 +591,49 @@ function StockTab({ item }: { item: ItemFull }) {
     if (last) navigate(`/documents/${last.document_id}`);
   };
 
+  /** Who or why: the reversal, the adjustment reason, the partner, or the other location. */
+  const details = (move: Move, delta: number): ReactNode =>
+    move.reverses_move_id ? (
+      <span className="inline-flex items-center gap-1 text-ink">
+        <Undo2 className="size-3.5" aria-hidden />
+        מבטל תנועה קודמת
+      </span>
+    ) : move.reason_code ? (
+      look.reason.get(move.reason_code)?.name_he
+    ) : (
+      (look.partner.get(docIndex.get(move.document_id)?.partner_id ?? '') ??
+      (delta > 0 ? look.location.get(move.location_from_id)?.name : look.location.get(move.location_to_id)?.name))
+    );
+
   if (isLoading || !look.ready) return <Skeleton className="h-80" />;
-  const rest = rows.length - shown;
+  const listed = kind === 'all' ? rows : rows.filter((r) => r.move.document_kind === kind);
+  const rest = listed.length - shown;
   return (
     <div className="space-y-8">
       <section>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
           <h2 className="text-title-s font-semibold">
             {view === 'level' ? 'רמת המלאי' : 'כניסות ויציאות'} ב-{range} הימים האחרונים
           </h2>
-          <Segmented
-            label="טווח"
-            value={String(range)}
-            onChange={(v) => setRange(Number(v) as Range)}
-            options={RANGES.map((r) => [String(r), `${r} יום`] as const)}
-          />
-        </div>
-        <div role="tablist" aria-label="תצוגה" className="mb-3 flex gap-5 border-b border-line">
-          {(
-            [
-              ['level', 'רמת מלאי'],
-              ['flow', 'כניסות ויציאות'],
-            ] as const
-          ).map(([v, l]) => (
-            <button
-              key={v}
-              type="button"
+          {/* What the chart shows and over how long: two small switches, one row (not a second row of tabs). */}
+          <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end sm:gap-3">
+            <Segmented
+              label="תצוגה"
               role="tab"
-              id={`stock-view-${v}`}
-              aria-selected={view === v}
-              aria-controls="stock-chart"
-              onClick={() => setView(v)}
-              className={cx(
-                'relative -mb-px h-9 text-[14px] transition-colors pointer-coarse:h-11',
-                view === v
-                  ? 'font-semibold text-ink after:absolute after:inset-x-0 after:-bottom-px after:h-[3px] after:rounded-t-full after:bg-bag'
-                  : 'text-ink-2 hover:text-ink',
-              )}
-            >
-              {l}
-            </button>
-          ))}
+              value={view}
+              onChange={(v) => setView(v as 'level' | 'flow')}
+              options={[
+                ['level', 'רמת מלאי'],
+                ['flow', 'כניסות ויציאות'],
+              ]}
+            />
+            <Segmented
+              label="טווח"
+              value={String(range)}
+              onChange={(v) => setRange(Number(v) as Range)}
+              options={RANGES.map((r) => [String(r), `${r} יום`] as const)}
+            />
+          </div>
         </div>
         <div id="stock-chart" className="rounded-m border border-line px-3 pt-4 pb-1">
           {view === 'level' ? (
@@ -648,14 +663,21 @@ function StockTab({ item }: { item: ItemFull }) {
               </span>
             </>
           ) : (
-            <span>
-              היתרה בסוף כל יום, משוחזרת מהתנועות. הקו המקווקו הוא נקודת ההזמנה.
-              {trimmed && days[0] ? ` הגרף מתחיל בתנועה הראשונה (${fmtDay(days[1]?.date ?? days[0].date)}).` : ''} נקודה על
-              הקו פותחת את המסמך.
-            </span>
+            trimmed &&
+            days[0] && <span>הגרף מתחיל בתנועה הראשונה ({fmtDay(days[1]?.date ?? days[0].date)}).</span>
           )}
         </p>
       </section>
+
+      <TopCustomers
+        moves={moves ?? []}
+        rangeDays={range}
+        internal={look.internal}
+        partnerName={look.partner}
+        docIndex={docIndex}
+        factor={f}
+        unitLabel={unitShort}
+      />
 
       <section>
         <div className="mb-3 flex items-baseline justify-between">
@@ -664,70 +686,99 @@ function StockTab({ item }: { item: ItemFull }) {
             בספר התנועות
           </Link>
         </div>
+        <MoveKindChips
+          moves={rows.map((r) => r.move)}
+          value={kind}
+          onChange={(k) => {
+            setKind(k);
+            setShown(MOVES_PAGE);
+          }}
+        />
         {rows.length === 0 ? (
           <EmptyState text="אין תנועות בשנה האחרונה. קבלה ראשונה תופיע כאן." />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="dt dense min-w-[640px]">
-              <thead>
-                <tr>
-                  <th scope="col">תאריך</th>
-                  <th scope="col">מסמך</th>
-                  <th scope="col">פרטים</th>
-                  <th scope="col" className="num">
-                    שינוי
-                  </th>
-                  <th scope="col" className="num">
-                    יתרה אחרי
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.slice(0, shown).map(({ move, delta, after }) => {
+          <div className={cx(!phone && 'overflow-x-auto')}>
+            {phone ? (
+              // A phone has no room for five columns: each move is two lines, the change at the end.
+              <ul className="divide-y divide-line border-y border-line" aria-label="תנועות">
+                {listed.slice(0, shown).map(({ move, delta, after }) => {
                   const undone = reversedBy.get(move.id);
                   return (
-                    <tr key={move.id} data-reversed={undone ? '' : undefined} className={cx(undone && 'text-ink-3')}>
-                      <td className="tnum text-ink-2">
-                        {fmtDay(move.occurred_at)} <span className="text-ink-3">{fmtTime(move.occurred_at)}</span>
-                      </td>
-                      <td>
-                        <Link to={`/documents/${move.document_id}`} className="hover:text-bag hover:underline">
-                          {DOC_KIND[move.document_kind as keyof typeof DOC_KIND]?.one}{' '}
-                          <span className="ltr tnum">{move.document_number}</span>
-                        </Link>
-                        {undone && (
-                          <Link
-                            to={`/documents/${undone.document_id}`}
-                            className="ms-2 whitespace-nowrap text-[12.5px] text-danger hover:underline"
-                          >
-                            בוטל ב-<span className="ltr tnum">{undone.document_number}</span>
+                    <li key={move.id} data-reversed={undone ? '' : undefined} className="flex items-start justify-between gap-4 py-3">
+                      <div className={cx('min-w-0', undone && 'text-ink-3')}>
+                        <div className="flex flex-wrap items-baseline gap-x-2">
+                          <Link to={`/documents/${move.document_id}`} className="font-medium hover:text-bag hover:underline">
+                            {DOC_KIND[move.document_kind as keyof typeof DOC_KIND]?.one}{' '}
+                            <span className="ltr tnum">{move.document_number}</span>
                           </Link>
-                        )}
-                      </td>
-                      <td className="text-ink-2">
-                        {move.reverses_move_id ? (
-                          <span className="inline-flex items-center gap-1 text-ink">
-                            <Undo2 className="size-3.5" aria-hidden />
-                            מבטל תנועה קודמת
-                          </span>
-                        ) : move.reason_code ? (
-                          look.reason.get(move.reason_code)?.name_he
-                        ) : (
-                          (look.partner.get(docIndex.get(move.document_id)?.partner_id ?? '') ??
-                          (delta > 0
-                            ? look.location.get(move.location_from_id)?.name
-                            : look.location.get(move.location_to_id)?.name))
-                        )}
-                      </td>
-                      <td className={cx('num font-medium', delta > 0 ? 'text-bag' : 'text-ink', undone && '!text-ink-3 line-through')}>
-                        <span dir="ltr">{fmtSigned(delta / f)}</span>
-                      </td>
-                      <td className="num text-ink-2">{fmtNum(Math.round((after / f) * 100) / 100)}</td>
-                    </tr>
+                          {undone && (
+                            <Link to={`/documents/${undone.document_id}`} className="text-[12.5px] text-danger hover:underline">
+                              בוטל ב-<span className="ltr tnum">{undone.document_number}</span>
+                            </Link>
+                          )}
+                        </div>
+                        <div className="mt-0.5 truncate text-[13px] text-ink-2">
+                          {details(move, delta)} · <span className="tnum">{fmtDay(move.occurred_at)}</span>
+                        </div>
+                      </div>
+                      <div className="shrink-0 text-end">
+                        <div className={cx('tnum font-semibold', delta > 0 ? 'text-bag' : 'text-ink', undone && '!text-ink-3 line-through')}>
+                          <span dir="ltr">{fmtSigned(delta / f)}</span>
+                        </div>
+                        <div className="tnum mt-0.5 text-[12.5px] text-ink-3">יתרה {fmtNum(Math.round((after / f) * 100) / 100)}</div>
+                      </div>
+                    </li>
                   );
                 })}
-              </tbody>
-            </table>
+              </ul>
+            ) : (
+              <table className="dt dense min-w-[640px]">
+                <thead>
+                  <tr>
+                    <th scope="col">תאריך</th>
+                    <th scope="col">מסמך</th>
+                    <th scope="col">פרטים</th>
+                    <th scope="col" className="num">
+                      שינוי
+                    </th>
+                    <th scope="col" className="num">
+                      יתרה אחרי
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {listed.slice(0, shown).map(({ move, delta, after }) => {
+                    const undone = reversedBy.get(move.id);
+                    return (
+                      <tr key={move.id} data-reversed={undone ? '' : undefined} className={cx(undone && 'text-ink-3')}>
+                        <td className="tnum text-ink-2">
+                          {fmtDay(move.occurred_at)} <span className="text-ink-3">{fmtTime(move.occurred_at)}</span>
+                        </td>
+                        <td>
+                          <Link to={`/documents/${move.document_id}`} className="hover:text-bag hover:underline">
+                            {DOC_KIND[move.document_kind as keyof typeof DOC_KIND]?.one}{' '}
+                            <span className="ltr tnum">{move.document_number}</span>
+                          </Link>
+                          {undone && (
+                            <Link
+                              to={`/documents/${undone.document_id}`}
+                              className="ms-2 whitespace-nowrap text-[12.5px] text-danger hover:underline"
+                            >
+                              בוטל ב-<span className="ltr tnum">{undone.document_number}</span>
+                            </Link>
+                          )}
+                        </td>
+                        <td className="text-ink-2">{details(move, delta)}</td>
+                        <td className={cx('num font-medium', delta > 0 ? 'text-bag' : 'text-ink', undone && '!text-ink-3 line-through')}>
+                          <span dir="ltr">{fmtSigned(delta / f)}</span>
+                        </td>
+                        <td className="num text-ink-2">{fmtNum(Math.round((after / f) * 100) / 100)}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
             {rest > 0 && (
               <Button variant="quiet" size="s" className="mt-2" onClick={() => setShown((s) => s + MOVES_PAGE)}>
                 הצג עוד {Math.min(MOVES_PAGE, rest)} תנועות
@@ -740,28 +791,34 @@ function StockTab({ item }: { item: ItemFull }) {
   );
 }
 
+/** A small segmented switch: radios (a value), or tabs over the chart (`role="tab"`). */
 function Segmented({
   label,
   value,
   onChange,
   options,
+  role = 'radio',
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   options: readonly (readonly [string, string])[];
+  role?: 'radio' | 'tab';
 }) {
+  const tab = role === 'tab';
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex rounded-s border border-control p-0.5">
+    <div role={tab ? 'tablist' : 'radiogroup'} aria-label={label} className="inline-flex rounded-s border border-control p-0.5">
       {options.map(([v, l]) => (
         <button
           key={v}
           type="button"
-          role="radio"
-          aria-checked={value === v}
+          role={role}
+          {...(tab
+            ? { 'aria-selected': value === v, 'aria-controls': 'stock-chart', id: `stock-view-${v}` }
+            : { 'aria-checked': value === v })}
           onClick={() => onChange(v)}
           className={cx(
-            'h-8 rounded-[3px] px-3 text-[13px] font-medium transition-colors',
+            'h-8 rounded-[3px] px-2.5 text-[13px] font-medium whitespace-nowrap transition-colors sm:px-3 pointer-coarse:h-9',
             value === v ? 'bg-ink text-on-accent' : 'text-ink-2 hover:text-ink',
           )}
         >
@@ -892,7 +949,6 @@ function SpecTab({ item, request }: { item: ItemFull; request: EditRequest | nul
           name={item.name_he}
         />
       </section>
-      <p className="mb-4 text-[13px] text-ink-2">לחץ על ערך כדי לשנות אותו. Enter שומר, Esc מבטל, ואפשר לבטל מההודעה שאחרי השמירה.</p>
       {SPEC_GROUPS.map((g) => (
         <section key={g.title} aria-label={g.title} className="mb-8">
           <h3 className="mb-1 text-title-s font-semibold">{g.title}</h3>
@@ -1092,7 +1148,6 @@ function ReorderTab({ item, request }: { item: ItemFull; request: EditRequest | 
   return (
     <div className="grid max-w-[980px] gap-10 lg:grid-cols-[1fr_380px]">
       <div>
-        <p className="mb-3 text-[13px] text-ink-2">לחץ על ערך כדי לשנות אותו. Enter שומר, Esc מבטל.</p>
         {qtyField('reorder_point', 'נקודת הזמנה', rp, 'מתחת לזה המוצר מופיע ב„דורש טיפול”')}
         {qtyField('safety_stock', 'מלאי ביטחון', shown(item.safety_stock))}
         <InlineField
@@ -1127,6 +1182,9 @@ function ReorderTab({ item, request }: { item: ItemFull; request: EditRequest | 
               <strong className="text-[22px] font-semibold">{fmtNum(suggested ?? 0)}</strong> {unitName(unit, suggested ?? 0)}
             </p>
             <p className="mt-1 text-[12.5px] text-ink-3">הביקוש: משלוחים ב-30 הימים האחרונים חלקי 30.</p>
+            {suggested !== null && suggested > 0 && (
+              <ReorderDelta current={num(rp)} suggested={suggested} unitLabel={unitName(unit, 2, true)} />
+            )}
             {num(lt) === 0 && <p className="mt-3 text-[13px] text-signal">הזן זמן אספקה כדי שההצעה תהיה שימושית.</p>}
             <Button
               size="s"
@@ -1289,15 +1347,7 @@ function Diff({ field, from, to }: { field: string; from: unknown; to: unknown }
 
 /* ── Side card (xl+): a read-only summary; each block's pencil opens its tab for editing (ITEM-1) ── */
 
-function ItemFacts({
-  item,
-  categoryName,
-  onEdit,
-}: {
-  item: ItemFull;
-  categoryName?: string;
-  onEdit: (tab: string, field: string) => void;
-}) {
+function ItemFacts({ item, onEdit }: { item: ItemFull; onEdit: (tab: string, field: string) => void }) {
   const moves = useRecentMoves(90, item.id).data;
   const f = unitFactor(item);
   const unit = item.display_uom_code;
@@ -1326,12 +1376,10 @@ function ItemFacts({
   return (
     <aside aria-label="כרטיס המוצר" className="hidden xl:block">
       <div className="sticky top-20 divide-y divide-line rounded-m border border-line">
+        {/* Category, SKU and barcode are in the page header already; the card keeps what isn't. */}
         <section className="p-5">
-          {head('כרטיס', 'כרטיס', () => onEdit('spec', 'category_id'))}
+          <h2 className="mb-3 text-[13px] font-medium text-ink-2">פעילות</h2>
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13.5px]">
-            {row('קטגוריה', categoryName ?? '—')}
-            {row('מק״ט', <CopyValue value={item.sku} what="sku" />)}
-            {row('ברקוד', item.barcode ? <CopyValue value={item.barcode} what="barcode" /> : '—')}
             {row('קבלה אחרונה', lastIn ? <Link to={`/documents/${lastIn.document_id}`} className="tnum hover:text-bag hover:underline">{fmtDate(lastIn.occurred_at)}</Link> : '—')}
             {row('משלוח אחרון', lastOut ? <Link to={`/documents/${lastOut.document_id}`} className="tnum hover:text-bag hover:underline">{fmtDate(lastOut.occurred_at)}</Link> : '—')}
             {row('באתר', item.is_published ? <Stamp>מפורסם</Stamp> : 'לא מפורסם')}

@@ -1,14 +1,17 @@
 import * as P from '@radix-ui/react-popover';
-import { ArrowDownToLine, ArrowLeft, CalendarClock, CircleAlert, CircleCheck, EyeOff, FileClock, Info, PackageX, Truck } from 'lucide-react';
-import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { ArrowLeft, CalendarClock, ChevronDown, CircleAlert, CircleCheck, EyeOff, FileClock, Hourglass, Info, PackageX } from 'lucide-react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { DocKind, DocSummary, Item, Move } from '@/api/client';
 import { useAllItems, useDisplayFactors, useDocuments, useLookups, useRecentMoves } from '@/api/hooks';
 import { BidiText } from '@/components/bidi';
 import { Sparkline, StockGauge } from '@/components/charts';
-import { Delta } from '@/components/numbers';
 import { Button, ErrorState, IconButton, OverflowMenu, PageHeader, SectionTitle, Skeleton } from '@/components/ui';
 import { ItemSpecLine, Qty, shortName } from '@/features/explain';
+import { QueueTally } from '@/features/today/queue-tally';
+import { QuickActions } from '@/features/today/quick-actions';
+import { DOT, kindCount, Pulse, PULSE_WINDOW } from '@/features/today/pulse';
+import { SinceStrip } from '@/features/today/since-strip';
 import { cx } from '@/lib/cx';
 import { addDays, dayStart, todayKey, whenShort } from '@/lib/dates';
 import { dayKey, linesText, fmtDate, fmtDay, fmtNum, fmtNum1, fmtWeekday, fmtWhen, num, unitName } from '@/lib/format';
@@ -19,14 +22,10 @@ import { useMedia } from '@/lib/use-media';
 
 const WINDOW = 30;
 const DAY = 86_400_000;
+/** An item whose cover at the current shipping pace is shorter than this shows in the queue. */
+const RUNWAY_DAYS = 7;
 
 type Pulsed = 'receipt' | 'shipment' | 'adjustment';
-
-/** "קבלה אחת" / "2 קבלות" / "משלוח אחד". */
-function kindCount(kind: Pulsed, n: number): string {
-  if (n === 1) return kind === 'shipment' ? 'משלוח אחד' : `${DOC_KIND[kind].one} אחת`;
-  return `${fmtNum(n)} ${DOC_KIND[kind].many}`;
-}
 
 /** Distinct documents per kind among `moves`. */
 function docsByKind(moves: Move[]): Record<Pulsed, number> {
@@ -49,6 +48,7 @@ export function TodayPage() {
   const factors = useDisplayFactors(items.data);
   const visit = useLastVisit();
   const hidden = useHiddenCards();
+  const phone = useMedia('(max-width: 767px)');
 
   const moves = useMemo(() => {
     if (!history.data) return undefined;
@@ -69,6 +69,18 @@ export function TodayPage() {
   const out = items.data?.filter((it) => it.is_active && stockState(it) === 'out') ?? [];
   const low = items.data?.filter((it) => it.is_active && stockState(it) === 'low') ?? [];
   const draftList = drafts.data?.pages.flatMap((p) => p.items) ?? [];
+  // Still above the reorder point, but the last 30 days' shipping empties it within a week: the
+  // reorder point alone reacts too late for a fast mover.
+  const soon =
+    coverage && items.data
+      ? items.data
+          .filter((it) => it.is_active && stockState(it) === 'ok')
+          .filter((it) => {
+            const d = coverage.get(it.id)?.daysLeft;
+            return d != null && d < RUNWAY_DAYS;
+          })
+          .sort((a, b) => (coverage.get(a.id)?.daysLeft ?? 0) - (coverage.get(b.id)?.daysLeft ?? 0))
+      : [];
 
   // "Since your last visit" (TDY-5): documents dated after it, and items that ran out since.
   const since = useMemo(() => {
@@ -92,25 +104,29 @@ export function TodayPage() {
   const today = new Date();
   return (
     <div className="page">
+      {/* On a phone the three actions get the full width under the title, so neither the date nor
+          the labels are squeezed into what is left beside "היום". */}
       <PageHeader
         title="היום"
+        actions={phone ? undefined : <QuickActions />}
         meta={
-          <>
+          <span className="whitespace-nowrap">
             {fmtWeekday(today)}, <span className="tnum">{fmtDate(today)}</span>
-            {since && (
-              <span className="mt-0.5 block text-[13px] text-ink-2" data-testid="since-last-visit">
-                מאז הביקור האחרון (<span className="tnum">{since.when}</span>): {since.text}
-              </span>
-            )}
-          </>
+          </span>
         }
       />
+      {phone && (
+        <div className="-mt-1 mb-6">
+          <QuickActions />
+        </div>
+      )}
+      {since && <SinceStrip when={since.when} text={since.text} />}
 
       {/* One grid, three shapes: stacked on a phone; queue on top of stock + side column on a laptop;
           three columns on a wide screen — the queue becomes an inbox on the start side. */}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-10 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[380px_minmax(0,1fr)_320px]">
         <section aria-labelledby="queue" className="xl:col-span-2 2xl:col-span-1">
-          <SectionTitle aside={draftList.length + out.length + low.length > 0 ? 'מסודר לפי דחיפות' : undefined}>
+          <SectionTitle aside={<QueueTally {...tallyOf({ out, low, soon, drafts: draftList }, hidden)} />}>
             <span id="queue">דורש טיפול</span>
           </SectionTitle>
           {items.isLoading || drafts.isLoading ? (
@@ -121,7 +137,16 @@ export function TodayPage() {
           ) : items.error || drafts.error ? (
             <ErrorState error={items.error ?? drafts.error} onRetry={() => void (items.error ? items.refetch() : drafts.refetch())} />
           ) : (
-            <Queue out={out} low={low} drafts={draftList} partner={look.partner} hidden={hidden} yesterday={yesterday} />
+            <Queue
+              out={out}
+              low={low}
+              drafts={draftList}
+              partner={look.partner}
+              hidden={hidden}
+              yesterday={yesterday}
+              soon={soon}
+              daysLeft={(id) => coverage?.get(id)?.daysLeft ?? null}
+            />
           )}
         </section>
 
@@ -138,7 +163,6 @@ export function TodayPage() {
               <StockHelp />
             </span>
           </SectionTitle>
-          <Legend />
           {items.error || history.error ? (
             <ErrorState
               error={items.error ?? history.error}
@@ -154,7 +178,7 @@ export function TodayPage() {
         <aside className="space-y-10">
           <section aria-labelledby="pulse">
             <SectionTitle>
-              <span id="pulse">{WINDOW} הימים האחרונים</span>
+              <span id="pulse">{PULSE_WINDOW} הימים האחרונים</span>
             </SectionTitle>
             {history.error ? (
               <ErrorState error={history.error} onRetry={() => void history.refetch()} />
@@ -275,6 +299,20 @@ type QueueRow = {
   action: ReactNode;
 };
 
+const ids = (list: Item[]) => list.map((i) => i.id).sort().join(',');
+
+/** The tally beside the title counts what the queue shows: a snoozed or ignored card drops out of it too. */
+function tallyOf(q: { out: Item[]; low: Item[]; soon: Item[]; drafts: DocSummary[] }, hidden: Hidden) {
+  const shown = (list: Item[], kind: string) => (list.length && !hidden.isHidden(`${kind}:${ids(list)}`) ? list.length : 0);
+  const drafts =
+    q.drafts.length > 2
+      ? hidden.isHidden(`drafts:${q.drafts.map((d) => d.id).sort().join(',')}`)
+        ? 0
+        : q.drafts.length
+      : q.drafts.filter((d) => !hidden.isHidden(`draft:${d.id}`)).length;
+  return { out: shown(q.out, 'out'), low: shown(q.low, 'low'), soon: shown(q.soon, 'soon'), drafts };
+}
+
 function receiptUrl(items: Item[]) {
   const q = new URLSearchParams();
   q.set('items', items.map((i) => i.id).join(','));
@@ -288,6 +326,8 @@ function Queue({
   partner,
   hidden,
   yesterday,
+  soon,
+  daysLeft,
 }: {
   out: Item[];
   low: Item[];
@@ -295,10 +335,13 @@ function Queue({
   partner: Map<string, string>;
   hidden: Hidden;
   yesterday: string[] | null;
+  /** Items that run out within a week at the current shipping pace. */
+  soon: Item[];
+  daysLeft: (id: string) => number | null;
 }) {
   const navigate = useNavigate();
+  const [draftsOpen, setDraftsOpen] = useState(false);
   const rows: QueueRow[] = [];
-  const ids = (list: Item[]) => list.map((i) => i.id).sort().join(',');
 
   if (out.length)
     rows.push({
@@ -314,7 +357,38 @@ function Queue({
         </Button>
       ),
     });
-  drafts.forEach((d) =>
+  // More than two open drafts fold into one row that opens in place, so a week of half-finished
+  // documents cannot push the out-of-stock and low-stock cards off screen.
+  const folded = drafts.length > 2;
+  if (folded) {
+    const oldest = drafts.reduce((a, b) => (b.occurred_at < a.occurred_at ? b : a));
+    const byKind = (['receipt', 'shipment', 'adjustment', 'transfer'] as const)
+      .map((k) => ({ k, n: drafts.filter((d) => d.kind === k).length }))
+      .filter((x) => x.n > 0)
+      .map(({ k, n }) => `${fmtNum(n)} ${n === 1 ? DOC_KIND[k].one : DOC_KIND[k].many}`);
+    rows.push({
+      key: `drafts:${drafts.map((d) => d.id).sort().join(',')}`,
+      tone: 'neutral',
+      icon: <FileClock />,
+      title: `${fmtNum(drafts.length)} טיוטות ממתינות לרישום`,
+      detail: (
+        <>
+          {byKind.join(', ')}, הוותיקה נפתחה <span className="whitespace-nowrap">{fmtWhen(oldest.occurred_at)}</span>
+        </>
+      ),
+      action: (
+        <Button
+          size="s"
+          aria-expanded={draftsOpen}
+          icon={<ChevronDown className={cx('transition-transform', draftsOpen && 'rotate-180')} aria-hidden />}
+          onClick={() => setDraftsOpen((v) => !v)}
+        >
+          {draftsOpen ? 'הסתר טיוטות' : 'הצג טיוטות'}
+        </Button>
+      ),
+    });
+  }
+  (folded && !draftsOpen ? [] : drafts).forEach((d) =>
     rows.push({
       key: `draft:${d.id}`,
       tone: 'neutral',
@@ -351,9 +425,45 @@ function Queue({
       icon: <CircleAlert />,
       title: low.length === 1 ? 'מוצר אחד מתחת לנקודת הזמנה' : `${low.length} מוצרים מתחת לנקודת הזמנה`,
       detail: <NameList items={low} />,
+      // The fix, not a filtered list: the same prefilled receipt draft as the out-of-stock card.
       action: (
-        <Button size="s" onClick={() => navigate('/items?filter=low')}>
-          פתח רשימה
+        <Button size="s" onClick={() => navigate(receiptUrl(low))}>
+          {low.length === 1 ? 'רשום קבלה' : 'צור טיוטת קבלה לכולם'}
+        </Button>
+      ),
+    });
+  if (soon.length)
+    rows.push({
+      key: `soon:${ids(soon)}`,
+      tone: 'signal',
+      icon: <Hourglass />,
+      title: soon.length === 1 ? 'מוצר אחד ייגמר בתוך שבוע' : `${fmtNum(soon.length)} מוצרים ייגמרו בתוך שבוע`,
+      detail: (
+        <>
+          לפי קצב המשלוחים ב־{WINDOW} הימים האחרונים:{' '}
+          {soon.slice(0, 3).map((it, i) => {
+            const d = daysLeft(it.id);
+            return (
+              <span key={it.id}>
+                {i > 0 && ', '}
+                <Link to={`/items/${it.id}`} className="hover:text-ink hover:underline">
+                  <BidiText text={shortName(it.name_he)} />
+                </Link>
+                {d != null && (
+                  <span className="tnum whitespace-nowrap">
+                    {' '}
+                    ({d < 1 ? 'פחות מיום' : `${fmtNum(Math.floor(d))} ימים`})
+                  </span>
+                )}
+              </span>
+            );
+          })}
+          {soon.length > 3 && ` ועוד ${soon.length - 3}`}
+        </>
+      ),
+      action: (
+        <Button size="s" onClick={() => navigate(receiptUrl(soon))}>
+          {soon.length === 1 ? 'רשום קבלה' : 'צור טיוטת קבלה לכולם'}
         </Button>
       ),
     });
@@ -493,21 +603,6 @@ function StockHelp() {
   );
 }
 
-function Legend() {
-  return (
-    <div className="-mt-1 mb-3 flex items-center gap-4 text-[12.5px] text-ink-2" aria-label="מקרא" data-testid="stock-legend">
-      <span className="inline-flex items-center gap-1.5">
-        <span aria-hidden className="inline-block h-3 w-[3px] rounded-[1px] bg-ink" />
-        נקודת הזמנה
-      </span>
-      <span className="inline-flex items-center gap-1.5">
-        <span aria-hidden className="inline-block h-2 w-4 rounded-[2px] bg-bag" />
-        זמין
-      </span>
-    </div>
-  );
-}
-
 function StockTable({
   items,
   coverage,
@@ -559,6 +654,33 @@ function StockTable({
       {all ? 'הצג רק את המוצרים שזזו' : `הצג את כל ${active.length} המוצרים`}
     </Button>
   );
+
+  // Nothing shipped in the window (a new business, or a quiet month): say so, instead of headers
+  // over an empty table.
+  if (!rows.length)
+    return (
+      <div className="rounded-m border border-dashed border-line-strong px-5 py-6 text-center" data-testid="no-movers">
+        <p className="text-[15px] font-medium text-ink">
+          {active.length ? `לא יצאו משלוחים ב־${WINDOW} הימים האחרונים` : 'עוד אין מוצרים בקטלוג'}
+        </p>
+        <p className="mx-auto mt-1 max-w-[46ch] text-[13px] text-ink-2">
+          {active.length
+            ? 'כשיירשמו משלוחים, יופיעו כאן המוצרים שיוצאים הכי הרבה ולכמה ימים המלאי שלהם מספיק.'
+            : 'מוצר שנוסף יופיע כאן עם המלאי שלו מול נקודת ההזמנה.'}
+        </p>
+        <div className="mt-3 flex justify-center">
+          {active.length ? (
+            <Button size="s" onClick={() => setAll(true)}>
+              {`הצג את כל ${active.length} המוצרים`}
+            </Button>
+          ) : (
+            <Button size="s" variant="primary" onClick={() => navigate('/items/new')}>
+              מוצר חדש
+            </Button>
+          )}
+        </div>
+      </div>
+    );
 
   // A phone gets cards: name, available, days of cover — the table would scroll sideways (TDY-6).
   if (phone)
@@ -672,168 +794,13 @@ function StockTable({
   );
 }
 
-/* ── 30-day pulse: documents per day, by kind, against the 30 before (TDY-4) ── */
-
-const GOOD: Record<Pulsed, 'up' | 'down' | 'none'> = { shipment: 'up', receipt: 'none', adjustment: 'down' };
-
-function Pulse({ moves }: { moves: Move[] }) {
+/** "לפני 3 שעות" today, "אתמול", "27.11" this year, the full date before that. */
+function feedWhen(iso: string): string {
+  const k = dayKey(iso);
   const today = todayKey();
-  const first = addDays(today, -(WINDOW - 1));
-  const series = useMemo(() => {
-    const days = Array.from({ length: WINDOW }, (_, i) => addDays(first, i));
-    const per: Record<Pulsed, Map<string, Map<string, string>>> = { receipt: new Map(), shipment: new Map(), adjustment: new Map() };
-    const prev: Record<Pulsed, Set<string>> = { receipt: new Set(), shipment: new Set(), adjustment: new Set() };
-    const prevFrom = addDays(first, -WINDOW);
-    for (const m of moves) {
-      const kind = m.document_kind as Pulsed;
-      if (!per[kind]) continue;
-      const k = dayKey(m.occurred_at);
-      if (k >= first) {
-        const bucket = per[kind];
-        if (!bucket.has(k)) bucket.set(k, new Map());
-        bucket.get(k)!.set(m.document_id, m.document_number ?? '');
-      } else if (k >= prevFrom) prev[kind].add(m.document_id);
-    }
-    return (['shipment', 'receipt', 'adjustment'] as const).map((kind) => {
-      const bars = days.map((d) => ({ day: d, docs: [...(per[kind].get(d)?.values() ?? [])] }));
-      const total = new Set(bars.flatMap((b) => [...(per[kind].get(b.day)?.keys() ?? [])])).size;
-      return { kind, bars, total, previous: prev[kind].size };
-    });
-  }, [moves, first]);
-  const icons = { shipment: <Truck />, receipt: <ArrowDownToLine />, adjustment: <CircleAlert /> };
-  return (
-    <ul className="space-y-5">
-      {series.map((s) => (
-        <PulseRow key={s.kind} {...s} icon={icons[s.kind]} first={first} today={today} />
-      ))}
-      <li className="text-[12.5px] text-ink-3">מסמכים שנרשמו בכל יום. העמודה הימנית ביותר היא היום. לחיצה על עמודה פותחת את תנועות היום.</li>
-    </ul>
-  );
-}
-
-function PulseRow({
-  kind,
-  bars,
-  total,
-  previous,
-  icon,
-  first,
-  today,
-}: {
-  kind: Pulsed;
-  bars: { day: string; docs: string[] }[];
-  total: number;
-  previous: number;
-  icon: ReactNode;
-  first: string;
-  today: string;
-}) {
-  const [hover, setHover] = useState<number | null>(null);
-  const max = Math.max(1, ...bars.map((b) => b.docs.length));
-  const range = (from: string, to: string) => `/moves?kind=${kind}&from=${from}&to=${to}`;
-  const h = hover !== null ? bars[hover] : undefined;
-  const navigate = useNavigate();
-  const busiest = bars.reduce<(typeof bars)[number] | undefined>((best, x) => (!best || x.docs.length > best.docs.length ? x : best), undefined);
-  const summary = `${DOC_KIND[kind].many} ב־${WINDOW} הימים האחרונים: ${total}${
-    busiest?.docs.length ? `. הכי הרבה: ${fmtDay(dayStart(busiest.day))} · ${kindCount(kind, busiest.docs.length)}` : ''
-  }`;
-  // Arrow keys walk the bars from the summary line, so a keyboard reader reaches every day's value.
-  const onKey = (e: KeyboardEvent<HTMLElement>) => {
-    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
-    if (step !== undefined) {
-      e.preventDefault();
-      setHover((i) => Math.min(bars.length - 1, Math.max(0, (i ?? bars.length) + step)));
-    } else if (e.key === 'Home' || e.key === 'End') {
-      e.preventDefault();
-      setHover(e.key === 'Home' ? 0 : bars.length - 1);
-    } else if (e.key === 'Enter' && h) {
-      navigate(range(h.day, h.day));
-    } else if (e.key === 'Escape') setHover(null);
-  };
-  return (
-    <li>
-      {/* Named by its own text (WCAG 2.5.3): "משלוחים: 2 ב־30 הימים האחרונים, עלייה של 100%". */}
-      <Link to={range(first, today)} className="group flex items-baseline justify-between gap-2">
-        <span className="sr-only">{`${DOC_KIND[kind].many}: ${total} ב־${WINDOW} הימים האחרונים, `}</span>
-        <span aria-hidden className="flex items-center gap-2 text-[14px] text-ink-2 group-hover:text-ink [&_svg]:size-4">
-          {icon}
-          {DOC_KIND[kind].many}
-        </span>
-        <span className="flex items-baseline gap-2">
-          <Delta current={total} previous={previous} good={GOOD[kind]} vs={`לעומת ${WINDOW} הימים הקודמים`} />
-          <span aria-hidden className="tnum text-[22px] leading-none font-semibold text-ink">
-            {total}
-          </span>
-          <span aria-hidden className="text-[12.5px] text-ink-3">
-            ב־{WINDOW} יום
-          </span>
-        </span>
-      </Link>
-      <div className="relative mt-2" onPointerLeave={() => setHover(null)}>
-        <div className="flex h-7 items-end gap-[2px]" dir="ltr" role="group" aria-label={`${DOC_KIND[kind].many} לפי יום`}>
-          {bars.map((b, i) => {
-            const c = b.docs.length;
-            const label = `${fmtDay(dayStart(b.day))}: ${c ? kindCount(kind, c) : `אין ${DOC_KIND[kind].many}`}`;
-            return (
-              <Link
-                key={b.day}
-                to={range(b.day, b.day)}
-                tabIndex={-1}
-                aria-label={label}
-                data-day={b.day}
-                onPointerEnter={() => setHover(i)}
-                onFocus={() => setHover(i)}
-                className="flex h-full flex-1 items-end"
-              >
-                <span
-                  className={cx(
-                    'w-full rounded-t-[2px] transition-opacity',
-                    c ? (kind === 'receipt' ? 'bg-bag' : 'bg-ink-2') : 'bg-mist',
-                    hover !== null && hover !== i && 'opacity-60',
-                  )}
-                  style={{ height: c ? `${18 + (c / max) * 82}%` : '12%' }}
-                />
-              </Link>
-            );
-          })}
-        </div>
-        <p
-          tabIndex={0}
-          data-testid={`pulse-summary-${kind}`}
-          onKeyDown={onKey}
-          onBlur={() => setHover(null)}
-          className="mt-1 rounded-xs text-[12px] text-ink-3"
-          aria-describedby={`pulse-tip-${kind}`}
-        >
-          {h && hover !== null
-            ? `${fmtDay(dayStart(h.day))} · ${h.docs.length ? kindCount(kind, h.docs.length) : `אין ${DOC_KIND[kind].many}`}`
-            : summary}
-        </p>
-        <span id={`pulse-tip-${kind}`} className="sr-only">
-          החצים עוברים בין הימים, Enter פותח את היום בתנועות.
-        </span>
-        {h && hover !== null && (
-          <div
-            role="tooltip"
-            dir="rtl"
-            className="pointer-events-none absolute -top-2 z-10 flex -translate-x-1/2 -translate-y-full flex-col items-start gap-0.5 rounded-s bg-ink px-2.5 py-1.5 text-[12.5px] whitespace-nowrap text-on-accent shadow-float"
-            style={{ left: `clamp(60px, ${((hover + 0.5) / bars.length) * 100}%, calc(100% - 60px))` }}
-          >
-            <span className="text-on-accent/70">
-              {fmtWeekday(dayStart(h.day))}, <span className="tnum">{fmtDate(dayStart(h.day))}</span>
-            </span>
-            <span>{h.docs.length ? kindCount(kind, h.docs.length) : `אין ${DOC_KIND[kind].many}`}</span>
-            {h.docs.length > 0 && (
-              <span className="ltr tnum text-on-accent/80">
-                {h.docs.slice(0, 3).join(', ')}
-                {h.docs.length > 3 ? ' …' : ''}
-              </span>
-            )}
-          </div>
-        )}
-      </div>
-    </li>
-  );
+  if (k === today) return fmtWhen(iso);
+  if (k === addDays(today, -1)) return 'אתמול';
+  return k.slice(0, 4) === today.slice(0, 4) ? fmtDay(new Date(iso)) : fmtDate(iso);
 }
 
 function Feed({ docs, partner, loading }: { docs: DocSummary[]; partner: Map<string, string>; loading: boolean }) {
@@ -845,6 +812,8 @@ function Feed({ docs, partner, loading }: { docs: DocSummary[]; partner: Map<str
       {latest.map((d) => (
         <li key={d.id}>
           <Link to={`/documents/${d.id}`} className="group flex items-center gap-3 py-2.5">
+            {/* The same colour as the kind's dot in the pulse above. */}
+            <span aria-hidden className={cx('size-2 shrink-0 rounded-full', DOT[d.kind as keyof typeof DOT] ?? 'bg-line-strong')} />
             <span className="min-w-0 flex-1">
               <span className="block text-[14px] text-ink group-hover:text-bag">
                 {DOC_KIND[d.kind as DocKind].one} <span className="ltr tnum">{d.display_number}</span>
@@ -853,8 +822,10 @@ function Feed({ docs, partner, loading }: { docs: DocSummary[]; partner: Map<str
                 {d.partner_id ? partner.get(d.partner_id) : linesText(d.line_count)}
               </span>
             </span>
-            <span className="tnum text-[12.5px] text-ink-3">{fmtWhen(d.occurred_at)}</span>
-            <ArrowLeft className="size-4 text-ink-3 group-hover:text-bag ltr:rotate-180" aria-hidden />
+            <time dateTime={d.occurred_at} className="tnum shrink-0 text-[12.5px] text-ink-3" title={fmtDate(d.occurred_at)}>
+              {feedWhen(d.occurred_at)}
+            </time>
+            <ArrowLeft className="size-4 shrink-0 text-ink-3 group-hover:text-bag ltr:rotate-180" aria-hidden />
           </Link>
         </li>
       ))}

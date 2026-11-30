@@ -1,7 +1,7 @@
 import { expect, test } from '../fixtures';
 
 test.describe('user menu (G-5) and dark mode (G-9)', () => {
-  test('the avatar opens a menu: who, business, settings, shortcuts, guide, theme, sign out', async ({ app, page }) => {
+  test('the avatar opens a menu: who, business, settings, shortcuts, guide, theme', async ({ app, page }) => {
     await app.goto('/today');
     await page.getByRole('button', { name: 'תפריט משתמש' }).click();
     const menu = page.getByRole('menu');
@@ -13,10 +13,8 @@ test.describe('user menu (G-5) and dark mode (G-9)', () => {
     await expect(menu.getByRole('menuitem', { name: /קיצורי מקלדת/ })).toBeVisible();
     await expect(menu.getByRole('menuitem', { name: 'מדריך למשתמש' })).toBeVisible();
     await expect(menu.getByRole('menuitemradio')).toHaveText(['בהיר', 'כהה', 'לפי המערכת']);
-    // No sign-in in AUTH_MODE=dev: the item is there, disabled, and says when it comes.
-    const out = menu.getByRole('menuitem', { name: /התנתקות/ });
-    await expect(out).toHaveAttribute('aria-disabled', 'true');
-    await expect(out).toContainText('מצב session');
+    // No sign-in in AUTH_MODE=dev, so there is nothing to sign out of.
+    await expect(menu.getByRole('menuitem', { name: /התנתקות/ })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
   });

@@ -28,6 +28,8 @@ import { cx } from '@/lib/cx';
 import { useIsFocusMode } from '@/lib/focus-mode';
 import { pushRecent } from '@/lib/recent';
 import { GuideButton, GuideLayer } from '@/features/guide/guide';
+import { MoreSheet, TabBadge } from '@/features/shell/mobile-nav';
+import { OfflineBanner } from '@/features/shell/offline-banner';
 import { CommandPalette } from './command-palette';
 import { NotificationsBell } from './notifications';
 import { ShortcutsDialog, useGlobalShortcuts } from './shortcuts';
@@ -189,14 +191,15 @@ export function Shell() {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar onSearch={openPalette} onShortcuts={openHelp} />
+        <OfflineBanner />
         <main id="main" className="min-w-0 flex-1 px-4 pt-6 pb-28 sm:px-6 md:px-8 md:pb-12 lg:px-10">
           <Outlet />
         </main>
       </div>
 
       {/* EDT-6: a document being edited is a focused task screen; the tabs step back. */}
-      {!focusMode && <MobileTabs onMore={() => setMoreOpen(true)} />}
-      {moreOpen && <MobileMore nav={nav.flatMap((g) => g.items)} onClose={() => setMoreOpen(false)} />}
+      {!focusMode && <MobileTabs onMore={() => setMoreOpen(true)} nav={nav} />}
+      {moreOpen && <MobileMore groups={nav} onClose={() => setMoreOpen(false)} />}
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onShortcuts={openHelp} />
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
       <GuideLayer />
@@ -281,9 +284,7 @@ function TopBar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: 
   const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
   return (
     <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-paper/95 px-4 backdrop-blur sm:px-6 md:px-8 lg:px-10">
-      <div className="flex items-center gap-2 md:hidden">
-        <Logo />
-      </div>
+      {/* No logo on a phone: the search box needs the whole row for its hint. */}
       <button
         type="button"
         onClick={onSearch}
@@ -348,7 +349,10 @@ function TopBar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: 
 }
 
 /** Below 768 px: four tabs, the third opens a new receipt (02 §3, §10). */
-function MobileTabs({ onMore }: { onMore: () => void }) {
+function MobileTabs({ onMore, nav }: { onMore: () => void; nav: NavGroupDef[] }) {
+  const flat = nav.flatMap((g) => g.items);
+  const lowN = flat.find((it) => it.to === '/items')?.badge ?? 0;
+  const draftsN = flat.filter((it) => it.tone === 'neutral').reduce((n, it) => n + (it.badge ?? 0), 0);
   const tab = 'flex flex-1 flex-col items-center justify-center gap-1 text-[11.5px] font-medium [&_svg]:size-[22px] [&_svg]:stroke-[1.75]';
   return (
     <nav
@@ -363,21 +367,25 @@ function MobileTabs({ onMore }: { onMore: () => void }) {
         <NavLink
           key={to as string}
           to={to as string}
-          className={({ isActive }) => cx(tab, isActive ? 'text-bag' : 'text-ink-2')}
+          className={({ isActive }) => cx(tab, 'relative', isActive ? 'text-bag' : 'text-ink-2')}
         >
           {icon}
           {label}
+          {to === '/items' && (
+            <TabBadge n={lowN} tone="signal" label={lowN === 1 ? 'מוצר אחד מתחת לנקודת הזמנה' : `${lowN} מוצרים מתחת לנקודת הזמנה`} />
+          )}
         </NavLink>
       ))}
-      <button type="button" onClick={onMore} className={cx(tab, 'text-ink-2')}>
+      <button type="button" onClick={onMore} className={cx(tab, 'relative text-ink-2')}>
         <Menu />
         עוד
+        <TabBadge n={draftsN} tone="neutral" label={draftsText(draftsN)} />
       </button>
     </nav>
   );
 }
 
-function MobileMore({ nav, onClose }: { nav: NavItem[]; onClose: () => void }) {
+function MobileMore({ groups, onClose }: { groups: NavGroupDef[]; onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-40 md:hidden" role="dialog" aria-modal aria-label="עוד">
       <button className="anim-fade absolute inset-0 bg-ink/25" aria-label="סגור" onClick={onClose} />
@@ -388,35 +396,7 @@ function MobileMore({ nav, onClose }: { nav: NavItem[]; onClose: () => void }) {
             <X className="size-5" />
           </button>
         </div>
-        <ul className="grid grid-cols-3 gap-2">
-          {nav.map((it) => (
-            <li key={it.to}>
-              <NavLink
-                to={it.to}
-                className={({ isActive }) =>
-                  cx(
-                    'relative flex h-20 flex-col items-center justify-center gap-1.5 rounded-m border text-[13px] [&_svg]:size-6 [&_svg]:stroke-[1.75]',
-                    isActive ? 'border-bag bg-bag-tint text-bag' : 'border-line text-ink',
-                  )
-                }
-              >
-                {it.icon}
-                {it.label}
-                {!!it.badge && (
-                  <span
-                    className={cx(
-                      'tnum absolute top-2 end-2 rounded-s px-1.5 text-[11px] font-semibold',
-                      it.tone === 'signal' ? 'bg-signal-tint text-signal' : 'bg-mist text-ink-2',
-                    )}
-                    title={it.badgeTitle}
-                  >
-                    {it.badge}
-                  </span>
-                )}
-              </NavLink>
-            </li>
-          ))}
-        </ul>
+        <MoreSheet groups={groups} hide={['/today', '/items']} onClose={onClose} />
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -173,7 +173,9 @@ describe('customer page', () => {
     const box = screen.getByPlaceholderText(/משלוח בימי ראשון|מעדיפים/);
     await user.type(box, 'לשאול על הזמנה לחורף');
     await user.click(screen.getByRole('button', { name: /הוסף הערה|הוסיפו הערה|שמור הערה|הוסף/ }));
-    expect(await screen.findByText('לשאול על הזמנה לחורף')).toBeInTheDocument();
+    // The newest note is also pinned above the figures, so look for it inside the timeline.
+    const timeline = await screen.findByRole('list', { name: 'ציר זמן' });
+    expect(await within(timeline).findByText('לשאול על הזמנה לחורף')).toBeInTheDocument();
     expect(fake.calls.find((c) => c.method === 'POST' && c.path === '/api/v1/customers/{customer_id}/notes')?.body).toEqual({ body: 'לשאול על הזמנה לחורף' });
   });
 

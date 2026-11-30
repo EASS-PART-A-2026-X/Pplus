@@ -154,14 +154,23 @@ test.describe('item page', () => {
 
   test('KPIs: stock figures, days of cover, reorder point', async ({ app, page }) => {
     await app.goto(`/items/${ID.bag7590}`);
-    await expect(page.getByRole('button', { name: /^במלאי: 30 קרטונים/ }).first()).toBeVisible();
-    await expect(page.getByRole('button', { name: /^משוריין: 0 קרטונים/ }).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /^זמין: 30 קרטונים/ }).first()).toBeVisible();
+    // Nothing is reserved, so "on hand" and "reserved" would only repeat "available".
+    const strip = page.getByRole('region', { name: 'מלאי במספרים' });
+    await expect(strip).toContainText('אין שריונים, כל המלאי זמין');
+    await expect(strip.getByRole('button', { name: /^במלאי:/ })).toHaveCount(0);
+    await expect(strip.getByRole('button', { name: /^משוריין:/ })).toHaveCount(0);
     const main = page.locator('main');
     await expect(main).toContainText('מספיק לפי 0.3 קר׳ ליום');
     await expect(main).toContainText('90ימים');
     await expect(page.locator('[data-kpi="available"]')).toContainText('זמין למכירה · קרטון');
-    await expect(main).toContainText('נקודת הזמנה · קרטון');
+    // The reorder point sits under "available", the figure it is the threshold for.
+    await expect(page.locator('[data-kpi="available"] [data-kpi="reorder"]')).toContainText('נקודת הזמנה · 10');
+    // Days of cover and the runway are one cell: the bar, the order-by day, the run-out day.
+    const cover = strip.getByRole('region', { name: 'כמה זמן המלאי יחזיק' });
+    await expect(cover).toHaveAttribute('data-kpi', 'cover');
+    await expect(cover).toContainText('הזמן מהספק עד');
+    await expect(cover).toContainText('נגמר בערך ב-');
   });
 
   test('ITEM-2: available comes first; one unit switch converts the whole strip', async ({ app, page }) => {
@@ -174,8 +183,7 @@ test.describe('item page', () => {
     await expect(strip.getByRole('button', { name: /^זמין: 7,500 יח׳/ })).toBeVisible();
     await toggle.click();
     await expect(strip.getByRole('button', { name: /^זמין: 300 גלילים/ })).toBeVisible();
-    await expect(strip.getByRole('button', { name: /^במלאי: 300 גלילים/ })).toBeVisible();
-    await expect(strip).toContainText('נקודת הזמנה · גליל'); // reorder point, unit once in the label
+    await expect(strip.locator('[data-kpi="reorder"]')).toContainText('נקודת הזמנה · 100'); // 10 cartons, in rolls
     await expect(strip).toContainText('מספיק לפי 3.3 גל׳ ליום');
     // Remembered per device.
     await page.reload();
@@ -228,23 +236,26 @@ test.describe('item page', () => {
       await expect(panel(app)).toContainText('נכנס 40 קר׳');
       await expect(panel(app)).toContainText('יצא 10 קר׳');
       await level.click();
-      await expect(panel(app)).toContainText('הקו המקווקו הוא נקודת ההזמנה');
+      await expect(level).toHaveAttribute('aria-selected', 'true');
+      await expect(panel(app)).toContainText('רמת המלאי ב-90 הימים האחרונים');
     });
 
-    test('ADM-P1-5: metric is underlined sub-tabs, range a segmented control on the other side', async ({ app }) => {
+    test('ADM-P1-5: metric and range are two segmented switches on the title row, not a second row of tabs', async ({ app }) => {
       await app.goto(`/items/${ID.bag7590}`);
       const tabs = app.page.getByRole('tablist', { name: 'תצוגה' });
       const range = app.page.getByRole('radiogroup', { name: 'טווח' });
       await expect(tabs.getByRole('tab')).toHaveCount(2);
       await expect(range.getByRole('radio')).toHaveCount(3);
       const [t, r, h] = [await tabs.boundingBox(), await range.boundingBox(), await panel(app).getByRole('heading', { level: 2 }).first().boundingBox()];
-      expect(t!.y).toBeGreaterThan(r!.y); // tabs sit under the title row
-      // Title and range share a row and sit at opposite ends of it.
-      expect(Math.abs(r!.y - h!.y)).toBeLessThan(40);
-      expect(r!.x >= h!.x + h!.width || r!.x + r!.width <= h!.x).toBe(true);
-      expect(Math.abs(r!.x + r!.width / 2 - (h!.x + h!.width / 2))).toBeGreaterThan(300);
-      await expect(tabs.getByRole('tab', { name: 'רמת מלאי' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      // Both switches share the title's row and sit at its other end.
+      for (const box of [t!, r!]) {
+        expect(Math.abs(box.y - h!.y)).toBeLessThan(40);
+        expect(box.x >= h!.x + h!.width || box.x + box.width <= h!.x).toBe(true);
+      }
+      expect(Math.abs(t!.y - r!.y)).toBeLessThan(4);
+      await expect(tabs.getByRole('tab', { name: 'כניסות ויציאות' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       await tabs.getByRole('tab', { name: 'כניסות ויציאות' }).click();
+      await expect(tabs.getByRole('tab', { name: 'רמת מלאי' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
       await range.getByRole('radio', { name: '30 יום' }).click();
       await expect(panel(app)).toContainText('כניסות ויציאות ב-30 הימים האחרונים');
     });
@@ -648,7 +659,10 @@ test.describe('item page', () => {
     test('facts, last receipt and shipment links', async ({ app, api, page }) => {
       await app.goto(`/items/${ID.bag7590}`);
       const card = page.getByRole('complementary', { name: 'כרטיס המוצר' });
-      await expect(card).toContainText('שקיות אשפה');
+      // Category, SKU and barcode are in the header; the card does not repeat them.
+      await expect(card).not.toContainText('BAG-75x90-28-LD');
+      await expect(card).not.toContainText('7290000000017');
+      await expect(card).toContainText('קבלה אחרונה');
       await expect(card).toContainText('1 קרטון = 10 גלילים');
       await expect(card).toContainText('1 גליל = 25 יח׳');
       await expect(card).toContainText('7 ימים');
@@ -660,7 +674,7 @@ test.describe('item page', () => {
     test("ITEM-1: each block's pencil opens its tab with the first field in edit mode", async ({ app, page }) => {
       await app.goto(`/items/${ID.bag7590}`);
       const card = page.getByRole('complementary', { name: 'כרטיס המוצר' });
-      for (const name of ['עריכה כרטיס', 'עריכה יחידות', 'עריכה הזמנת מספק']) {
+      for (const name of ['עריכה יחידות', 'עריכה הזמנת מספק']) {
         const b = card.getByRole('button', { name });
         await expect(b).toContainText('עריכה'); // ADM-P1-6: visible text, not an icon alone
         const box = await b.boundingBox();
@@ -673,9 +687,6 @@ test.describe('item page', () => {
       await card.getByRole('button', { name: 'עריכה הזמנת מספק' }).click();
       await expect(tab(app, 'נקודת הזמנה')).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByRole('textbox', { name: 'נקודת הזמנה', exact: true })).toBeFocused();
-      await card.getByRole('button', { name: 'עריכה כרטיס' }).click();
-      await expect(tab(app, 'מפרט')).toHaveAttribute('aria-selected', 'true');
-      await expect(page.getByLabel('קטגוריה', { exact: true })).toBeFocused();
     });
 
     test('single-unit items have no units section', async ({ app, page }) => {

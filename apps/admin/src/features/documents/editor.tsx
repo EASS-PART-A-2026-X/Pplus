@@ -1,10 +1,10 @@
 import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
-import { Ban, Copy, FileText, ListPlus, Plus, Printer, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
+import { Ban, CircleCheck, Copy, FileText, ListPlus, Plus, Printer, Trash2, TriangleAlert, Undo2 } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { api, ApiError, unwrap, type Doc, type DocKind, type Item, type ItemFull } from '@/api/client';
-import { qk, useAllItems, useCustomers, useInvalidateStock, useLocations, useLookups, useReasons, useShape, useSuppliers, useVehicles } from '@/api/hooks';
+import { qk, useAllItems, useCustomers, useMe, useInvalidateStock, useLocations, useLookups, useReasons, useShape, useSuppliers, useVehicles } from '@/api/hooks';
 import { AutosaveStatusText, UnsavedChangesDialog } from '@/components/form-status';
 import { ConfirmDialog } from '@/components/overlay';
 import { Button, ErrorState, Field, Input, PageHeader, Select, Skeleton, type OverflowItem } from '@/components/ui';
@@ -28,6 +28,7 @@ import { divQty, incQty, isPositiveQty, ScanDetector } from './logic';
 import { itemByBarcode, SaveChip, StatusChip, useDocDetail } from './shared';
 import { unmatchedText, type ScanOutcome } from './receipt-scan';
 import { ReceiptScanCard } from './receipt-scan-card';
+import { DateNotToday, DuplicateRefNote, LinesTotal, ReadinessStrip } from './editor-hints';
 import './documents.css';
 
 /* ═══ Routes ══════════════════════════════════════════════════════════ */
@@ -969,13 +970,16 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
           hint={kind === 'receipt' && editable ? 'מונע רישום כפול של אותה תעודה' : undefined}
         >
           {editable ? (
-            <Input
-              id="d-ref"
-              dir="ltr"
-              className="tnum text-end"
-              value={head.external_ref}
-              onChange={(e) => setHead((h) => ({ ...h, external_ref: e.target.value }))}
-            />
+            <>
+              <Input
+                id="d-ref"
+                dir="ltr"
+                className="tnum text-end"
+                value={head.external_ref}
+                onChange={(e) => setHead((h) => ({ ...h, external_ref: e.target.value }))}
+              />
+              <DuplicateRefNote kind={kind} partnerId={head.partner} externalRef={head.external_ref} selfId={cur?.id} />
+            </>
           ) : (
             <ReadValueSlot>{head.external_ref ? <span className="ltr tnum">{head.external_ref}</span> : '—'}</ReadValueSlot>
           )}
@@ -983,14 +987,17 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
       )}
       <Field label="תאריך" htmlFor="d-date">
         {editable ? (
-          <Input
-            id="d-date"
-            type="date"
-            max={toDateInput(new Date())}
-            value={head.date}
-            onChange={(e) => setHead((h) => ({ ...h, date: e.target.value }))}
-            className="tnum"
-          />
+          <>
+            <Input
+              id="d-date"
+              type="date"
+              max={toDateInput(new Date())}
+              value={head.date}
+              onChange={(e) => setHead((h) => ({ ...h, date: e.target.value }))}
+              className="tnum"
+            />
+            <DateNotToday date={head.date} today={toDateInput(new Date())} onToday={() => setHead((h) => ({ ...h, date: toDateInput(new Date()) }))} />
+          </>
         ) : (
           <ReadValueSlot>
             <span className="tnum">{cur ? fmtDate(cur.occurred_at) : ''}</span>
@@ -1013,7 +1020,34 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
     </>
   );
 
-  const foldedSummary = [head.external_ref, head.date !== toDateInput(new Date()) ? head.date.split('-').reverse().join('.') : '', head.notes]
+  /* ── a posted (or cancelled) document reads as a record, not as a disabled form ── */
+  const partnerLink = head.partner ? (
+    <Link to={`/${kind === 'receipt' ? 'suppliers' : 'customers'}/${head.partner}`} className="font-semibold text-ink hover:text-bag hover:underline">
+      {partnerName ?? '—'}
+    </Link>
+  ) : (
+    '—'
+  );
+  const readFacts: [string, ReactNode, boolean?][] =
+    editable || !cur
+      ? []
+      : [
+          ...(kind === 'transfer'
+            ? ([
+                ['מאיפה', locName(head.from) || '—'],
+                ['לאן', locName(head.to) || '—'],
+              ] as [string, ReactNode][])
+            : kind === 'adjustment'
+              ? ([['סיבה', <span className="font-semibold">{reason?.name_he ?? head.reason}</span>]] as [string, ReactNode][])
+              : ([[kind === 'receipt' ? 'ספק' : 'לקוח', partnerLink]] as [string, ReactNode][])),
+          ...(hasPartnerKind(kind)
+            ? ([[kind === 'receipt' ? 'מס׳ תעודת משלוח' : 'מס׳ הזמנה', head.external_ref ? <span className="ltr tnum">{head.external_ref}</span> : '—']] as [string, ReactNode][])
+            : []),
+          ['תאריך המסמך', <span className="tnum">{fmtDate(cur.occurred_at)}</span>],
+          ...(head.notes ? ([['הערות', head.notes, kind !== 'transfer']] as [string, ReactNode, boolean][]) : []),
+        ];
+
+  const foldedSummary =[head.external_ref, head.date !== toDateInput(new Date()) ? head.date.split('-').reverse().join('.') : '', head.notes]
     .filter(Boolean)
     .join(' · ');
 
@@ -1021,9 +1055,11 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
     if (!editable) return null;
     if (negatives.length && !allowNegative) return <span className="text-[13px] text-danger">לא ניתן לרשום: יש יתרה שלילית</span>;
     if (auto.status === 'error' || auto.status === 'saving') return <SaveChip state={auto.status} onRetry={() => void auto.retry()} />;
-    if (!creatable && (auto.dirty || !docIdRef.current) && localSig !== mountSig.current)
+    // Not saveable yet (a new form, pristine or half filled; or a draft whose last line was cleared): say what autosave waits for.
+    // "Dirty" alone is not "saving": nothing is sent until the document can be created.
+    if (!creatable && (auto.dirty || !docIdRef.current))
       return (
-        <span className="text-[13px] text-ink-2">
+        <span className={cx('text-[13px] text-ink-2', !docIdRef.current && 'max-sm:hidden')} data-save-state="waiting">
           {kind === 'adjustment'
             ? 'יישמר אוטומטית כשתיבחר סיבה ותהיה שורה עם כמות'
             : kind === 'transfer'
@@ -1031,11 +1067,23 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
               : `יישמר אוטומטית כשייבחר ${kind === 'receipt' ? 'ספק' : 'לקוח'} ותהיה שורה עם כמות`}
         </span>
       );
-    if (auto.status === 'idle' && !auto.dirty && cur) return <SaveChip state="saved" at={new Date(cur.updated_at)} />;
-    if (auto.status === 'saved' && !auto.dirty) return <SaveChip state="saved" at={auto.savedAt ?? undefined} />;
+    // Saveable and changed: the autosave timer is running, the save goes out in a moment.
     if (auto.dirty) return <SaveChip state="saving" />;
+    if (auto.status === 'saved') return <SaveChip state="saved" at={auto.savedAt ?? undefined} />;
+    if (cur) return <SaveChip state="saved" at={new Date(cur.updated_at)} />;
     return <AutosaveStatusText auto={auto} />;
   })();
+
+  const readyChecks: [string, boolean][] = [
+    [
+      kind === 'adjustment' ? 'נבחרה סיבה' : kind === 'transfer' ? 'נבחרו מקור ויעד שונים' : kind === 'receipt' ? 'נבחר ספק' : 'נבחר לקוח',
+      kind === 'transfer' ? headReady : kind === 'adjustment' ? !!head.reason : !!head.partner,
+    ],
+    ['לכל שורה מוצר וכמות', effective.length > 0 && effective.every((l) => isPositiveQty(l.qty))],
+    ['אין יתרה שלילית', allowNegative || negatives.length === 0],
+    ...(isShipment && truckLoads.length ? ([['המשאיות בתוך המשקל והמקום', overloaded.length === 0]] as [string, boolean][]) : []),
+    ...(bigDeltas.length ? ([['ההפרש מהצפוי אושר', ackDelta]] as [string, boolean][]) : []),
+  ];
 
   return (
     <div className="page">
@@ -1065,32 +1113,27 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
               <span>
                 נוצר <span className="tnum">{fmtDateTime(cur.created_at)}</span>
               </span>
-              {cur.posted_at && (
-                <span>
-                  נרשם <span className="tnum">{fmtDateTime(cur.posted_at)}</span>
-                </span>
-              )}
-              {cur.reversed_by_document_id && (
-                <Link to={`/documents/${cur.reversed_by_document_id}`} className="font-medium text-danger hover:underline">
-                  בוטל ב-<span className="ltr tnum">{reversedBy?.display_number ?? 'תנועה הפוכה'}</span>
-                </Link>
-              )}
             </span>
-          ) : kind === 'receipt' ? (
-            'סחורה שהגיעה מספק. נשמר אוטומטית כטיוטה; רושמים אחרי הספירה.'
-          ) : kind === 'shipment' ? (
-            'סחורה שיוצאת ללקוח. הרישום מוריד מהמלאי.'
-          ) : kind === 'transfer' ? (
-            'סחורה שעוברת בין מדפים או מחסנים. נשמר אוטומטית כטיוטה; הכמות הכוללת במלאי לא משתנה.'
-          ) : (
-            'תיקון יתרה עם סיבה. אחרי הרישום אפשר לתקן רק בתנועה הפוכה.'
-          )
+          ) : undefined
         }
         overflow={overflow}
       />
 
       <div className="grid grid-cols-[minmax(0,1fr)] gap-8 xl:grid-cols-[minmax(0,1fr)_320px] 2xl:grid-cols-[minmax(0,1fr)_360px]">
         <div className="min-w-0">
+          {!editable && cur && <RecordStrip doc={cur} reversedNumber={reversedBy?.display_number ?? null} />}
+          {!editable && cur ? (
+            <section aria-label="פרטי המסמך" className="mb-6 border-b border-line pb-5">
+              <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
+                {readFacts.map(([label, value, wide]) => (
+                  <div key={label} className={cx('min-w-0', wide && 'max-sm:col-span-2')}>
+                    <dt className="text-[12.5px] text-ink-2">{label}</dt>
+                    <dd className="mt-0.5 break-words text-[15px] text-ink">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ) : (
           <section className="mb-6 grid gap-4 rounded-m border border-line p-4 sm:grid-cols-2 sm:p-5 lg:grid-cols-4" aria-label="פרטי המסמך">
             {partnerField}
             {phone && editable ? (
@@ -1110,15 +1153,18 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
               otherFields
             )}
           </section>
+          )}
 
           {editable && hasPartnerKind(kind) && head.partner && partnerName && !effective.length && (
             <LastDocCard kind={kind} partnerId={head.partner} partnerName={partnerName} onCopy={copyFrom} />
           )}
 
           {isShipment && (
-            <Suspense fallback={<Skeleton className="h-[200px] w-full" />}>
-              <ShipmentWorld documentId={cur?.id} draft={shipmentDraft} truckId={activeTruck} onTruck={setActiveTruck} phone={phone} />
-            </Suspense>
+            <div className="mb-6">
+              <Suspense fallback={<Skeleton className="h-[200px] w-full" />}>
+                <ShipmentWorld documentId={cur?.id} draft={shipmentDraft} truckId={activeTruck} onTruck={setActiveTruck} phone={phone} />
+              </Suspense>
+            </div>
           )}
 
           <section aria-labelledby="lines-h">
@@ -1132,8 +1178,12 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
                 </span>
               )}
             </div>
-            {editable && kind === 'receipt' && <ReceiptScanCard items={allItems} suppliers={suppliers} onResult={onReceiptScan} />}
-            {editable && <ScanButton onClick={() => setScanOpen(true)} />}
+            {editable && (
+              <div className={cx('no-print mb-4 grid gap-3 [&>*]:mb-0', kind === 'receipt' ? 'max-md:grid-cols-2' : 'md:hidden')}>
+                {kind === 'receipt' && <ReceiptScanCard items={allItems} suppliers={suppliers} onResult={onReceiptScan} />}
+                <ScanButton onClick={() => setScanOpen(true)} />
+              </div>
+            )}
             {errors.trucks && (
               <p role="alert" className="mb-3 flex items-center gap-2 rounded-s bg-danger-tint px-3 py-2 text-[14px] text-danger">
                 <TriangleAlert className="size-4 shrink-0" />
@@ -1147,22 +1197,24 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
               </p>
             )}
             <div className="overflow-x-auto rounded-m border border-line max-md:overflow-visible">
-              <table className="dt dt-stack doc-lines min-w-[980px]">
+              <table className={cx('dt dt-stack doc-lines', editable ? 'min-w-[820px]' : 'doc-lines-read')}>
                 <thead>
                   <tr>
                     <th scope="col" className="w-10 text-center">
                       #
                     </th>
-                    <th scope="col" className="min-w-[280px]">
+                    <th scope="col" className={editable ? 'w-[38%] min-w-[240px]' : undefined}>
                       מוצר
                     </th>
                     {kind === 'adjustment' && <th scope="col">כיוון</th>}
-                    <th scope="col" className="num w-32">
+                    <th scope="col" className={cx('num', editable ? 'w-28' : 'w-40')}>
                       כמות
                     </th>
-                    <th scope="col" className="w-36">
-                      יחידה
-                    </th>
+                    {editable && (
+                      <th scope="col" className="w-40 min-w-[156px]">
+                        יחידה
+                      </th>
+                    )}
                     {truckOptions.length > 0 && (
                       <th scope="col" className="w-44">
                         משאית
@@ -1212,15 +1264,24 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
                 </tbody>
               </table>
             </div>
+            <LinesTotal lines={editable || !cur ? lines : cur.lines} />
             {editable && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 <Button variant="quiet" size="s" icon={<Plus className="size-4" />} onClick={addLine}>
                   הוסף שורה
                 </Button>
                 {kind === 'receipt' && !showExpected && (
-                  <Button variant="quiet" size="s" onClick={() => setShowExpected(true)} title="להשוואה מול תעודת המשלוח או ההזמנה">
-                    השווה לכמות צפויה
-                  </Button>
+                  <span className="flex min-w-0 flex-wrap items-center gap-x-1">
+                    <Button variant="quiet" size="s" onClick={() => setShowExpected(true)} aria-describedby="expected-hint">
+                      השווה לכמות צפויה
+                    </Button>
+                    <span id="expected-hint" className="text-[12.5px] text-ink-2">
+                      עמודה לכמות שהוזמנה; הפרש של יותר מ-20% יסומן לבדיקה
+                    </span>
+                  </span>
+                )}
+                {kind === 'receipt' && showExpected && (
+                  <span className="text-[12.5px] text-ink-2">«צפוי»: הכמות בהזמנה או בתעודה. הפרש של יותר מ-20% יסומן לבדיקה לפני הרישום.</span>
                 )}
               </div>
             )}
@@ -1252,16 +1313,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
           lines={lines}
           effects={effects}
           allItems={allItems}
-          checks={[
-            [
-              kind === 'adjustment' ? 'נבחרה סיבה' : kind === 'transfer' ? 'נבחרו מקור ויעד שונים' : kind === 'receipt' ? 'נבחר ספק' : 'נבחר לקוח',
-              kind === 'transfer' ? headReady : kind === 'adjustment' ? !!head.reason : !!head.partner,
-            ],
-            ['לכל שורה מוצר וכמות', effective.length > 0 && effective.every((l) => isPositiveQty(l.qty))],
-            ['אין יתרה שלילית', allowNegative || negatives.length === 0],
-            ...(isShipment && truckLoads.length ? ([['המשאיות בתוך המשקל והמקום', overloaded.length === 0]] as [string, boolean][]) : []),
-            ...(bigDeltas.length ? ([['ההפרש מהצפוי אושר', ackDelta]] as [string, boolean][]) : []),
-          ]}
+          checks={readyChecks}
         />
       </div>
 
@@ -1287,6 +1339,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
                   <span className="max-sm:sr-only">בטל מסמך</span>
                 </Button>
               )}
+              <ReadinessStrip checks={readyChecks} onShow={() => void validate(true)} />
               <span className="ms-auto min-w-0 truncate">{status}</span>
               {canApproveOnly ? (
                 <Button variant="primary" onClick={requestPost} loading={approve.isPending} disabled={busy} data-doc-action="post">
@@ -1307,18 +1360,16 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
           ) : (
             <>
               {cur?.status === 'posted' && !cur.reversed_by_document_id && (
-                <Button variant="danger" icon={<Undo2 className="size-4" />} onClick={() => setConfirm('reverse')}>
+                <Button variant="quiet" icon={<Undo2 className="size-4" />} onClick={() => setConfirm('reverse')}>
                   תנועה הפוכה
                 </Button>
               )}
-              <Link
-                to={`/moves?document=${cur?.id}`}
-                className="inline-flex h-10 items-center gap-2 rounded-s px-3 text-[14px] text-ink-2 hover:bg-mist hover:text-ink"
+              <Button
+                className="ms-auto"
+                variant="primary"
+                icon={<Printer className="size-4" />}
+                onClick={() => window.print()}
               >
-                <FileText className="size-4" />
-                תנועות המלאי של המסמך
-              </Link>
-              <Button className="ms-auto" icon={<Printer className="size-4" />} onClick={() => window.print()}>
                 הדפס
               </Button>
             </>
@@ -1394,6 +1445,64 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
         onConfirm={() => cancelDoc.mutate()}
         loading={cancelDoc.isPending}
       />
+    </div>
+  );
+}
+
+/**
+ * The line under a finished document's title: what happened to the stock, when and by whom, and the way
+ * to its moves. A reversed document says so first, with a link to the reversal.
+ */
+function RecordStrip({ doc, reversedNumber }: { doc: Doc; reversedNumber: string | null }) {
+  const moves = doc.lines.reduce((s, l) => s + l.moves.length, 0);
+  const me = useMe().data;
+  // Only a name we can show: the API gives the poster's id, and there is no user directory yet.
+  const by = doc.posted_by && me && doc.posted_by === me.id ? me.display_name : null;
+  if (doc.status === 'cancelled')
+    return (
+      <p data-record="cancelled" className="mb-5 flex items-center gap-2 rounded-m bg-mist px-4 py-3 text-[14px] text-ink-2">
+        <Ban className="size-4 shrink-0" aria-hidden />
+        המסמך בוטל לפני שנרשם. המלאי לא השתנה.
+      </p>
+    );
+  if (doc.status !== 'posted') return null;
+  const reversed = Boolean(doc.reversed_by_document_id);
+  return (
+    <div
+      data-record={reversed ? 'reversed' : 'posted'}
+      className={cx(
+        'mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-m px-4 py-3 text-[14px]',
+        reversed ? 'bg-danger-tint text-ink' : 'bg-bag-tint/60 text-ink',
+      )}
+    >
+      {reversed ? (
+        <>
+          <Undo2 className="size-4 shrink-0 text-danger" aria-hidden />
+          <Link to={`/documents/${doc.reversed_by_document_id}`} className="font-semibold text-danger hover:underline">
+            בוטל ב-<span className="ltr tnum">{reversedNumber ?? 'תנועה הפוכה'}</span>
+          </Link>
+          <span className="text-ink-2">התנועה ההפוכה החזירה את המלאי למצבו שלפני המסמך.</span>
+        </>
+      ) : (
+        <>
+          <CircleCheck className="size-4 shrink-0 text-bag" aria-hidden />
+          <span className="min-w-0 text-ink-2">
+            <span className="font-semibold text-bag">נרשם במלאי</span>
+            {[doc.posted_at ? fmtDateTime(doc.posted_at) : null, by ? `על ידי ${by}` : null, movesText(moves)]
+              .filter(Boolean)
+              .map((t) => (
+                <span key={t} className="tnum">
+                  {' · '}
+                  {t}
+                </span>
+              ))}
+          </span>
+        </>
+      )}
+      <Link to={`/moves?document=${doc.id}`} className="ms-auto inline-flex items-center gap-1 font-medium text-bag hover:underline">
+        <FileText className="size-4" aria-hidden />
+        הצג בספר התנועות
+      </Link>
     </div>
   );
 }

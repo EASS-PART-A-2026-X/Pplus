@@ -1,5 +1,5 @@
 import * as DM from '@radix-ui/react-dropdown-menu';
-import { Check, CircleHelp, Keyboard, LogOut, Monitor, Moon, Settings, Sun } from 'lucide-react';
+import { Check, CircleHelp, Keyboard, Monitor, Moon, Settings, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useMe, useShape } from '@/api/hooks';
@@ -113,14 +113,6 @@ export function UserMenu({ onShortcuts }: { onShortcuts: () => void }) {
               </DM.RadioItem>
             ))}
           </DM.RadioGroup>
-          <DM.Separator className="my-1 h-px bg-line" />
-          <DM.Item className={item} disabled>
-            <LogOut />
-            <span className="flex-1 leading-tight">
-              התנתקות
-              <span className="block text-[12px]">זמין עם כניסה בסיסמה (מצב session)</span>
-            </span>
-          </DM.Item>
         </DM.Content>
       </DM.Portal>
     </DM.Root>

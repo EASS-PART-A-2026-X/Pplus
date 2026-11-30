@@ -39,6 +39,33 @@ test.describe('mobile: Today', () => {
     });
   }
 
+  test('quick actions take the full width under the title, labels unclipped, the date on one line', async ({ app, page }) => {
+    await app.goto('/today');
+    const header = page.locator('main header').first();
+    const actions = page.getByRole('navigation', { name: 'פעולות מהירות' });
+    const h = (await header.boundingBox())!;
+    const a = (await actions.boundingBox())!;
+    // Under the header, not squeezed beside "היום".
+    expect(a.y).toBeGreaterThanOrEqual(h.y + h.height - 1);
+    const main = (await page.locator('main .page').first().boundingBox())!;
+    expect(a.width).toBeGreaterThan(main.width * 0.85);
+    for (const link of await actions.getByRole('link').all()) {
+      const b = (await link.boundingBox())!;
+      expect(b.height).toBeGreaterThanOrEqual(48);
+      // The label has room on both sides (≥ 8 px), not touching the edges.
+      const room = await link.evaluate((el) => {
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        const t = [...r.getClientRects()].reduce((w, x) => Math.max(w, x.width), 0);
+        return el.getBoundingClientRect().width - t;
+      });
+      expect(room).toBeGreaterThanOrEqual(16);
+    }
+    const date = header.getByText(/^יום /);
+    const oneLine = await date.evaluate((el) => el.getBoundingClientRect().height < 1.9 * parseFloat(getComputedStyle(el).fontSize));
+    expect(oneLine).toBe(true);
+  });
+
   test('queue cards keep their ⋯ menu on a phone', async ({ app, page }) => {
     await app.goto('/today');
     const queue = page.getByRole('region', { name: 'דורש טיפול' });
