@@ -105,9 +105,10 @@ export function useSearch(q: string, docsEnabled: boolean) {
         ]
       : [];
     const actionHits = NAV_ACTIONS.filter((a) => enabled(a.to) && (!tokens.length || hit(`${a.label} ${a.kw}`)));
-    // SET-3: single settings ("מע״מ", "ברקוד", "סיבת התאמה"), deep-linked to their row.
+    // SET-3: single settings ("מע״מ", "ברקוד", "סיבת התאמה"), deep-linked to their row. The users
+    // tab is only a placeholder until accounts exist, so it is left out (the settings nav hides it too).
     const settingHits = tokens.length
-      ? searchSettings(q).filter((e) => !NAV_ACTIONS.some((a) => a.label === e.label)).slice(0, 6)
+      ? searchSettings(q).filter((e) => e.tab !== 'users' && !NAV_ACTIONS.some((a) => a.label === e.label)).slice(0, 6)
       : [];
     return {
       tokens,

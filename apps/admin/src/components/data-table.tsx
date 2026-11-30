@@ -237,6 +237,8 @@ export type DataTableProps<T> = {
   activeFilters?: ActiveFilter[];
   /** At the end of the filter bar (segmented control, column picker…). */
   toolbar?: ReactNode;
+  /** Keep the toolbar right after the quick chips instead of pushing it to the far end (a related filter chip). */
+  toolbarInline?: boolean;
 
   /* states */
   loading?: boolean;
@@ -288,6 +290,8 @@ export type DataTableProps<T> = {
   loadMore?: { hasMore: boolean; loading?: boolean; onLoadMore: () => void; label?: string };
   /** Known total (server lists) for the footer count. */
   total?: number;
+  /** The footer count in the list's own words ("4 קבלות"); default "4 שורות" / "מוצגות 50 מתוך 230". */
+  countText?: (shown: number, total: number) => string;
   footer?: ReactNode;
 
   /* layout */
@@ -609,7 +613,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
       {showFooter && (
         <div className="mt-3 flex flex-wrap items-center gap-3 text-[13px] text-ink-2">
           <span className="tnum" aria-live="polite">
-            {shownText(shown.length, Math.max(total ?? 0, all.length))}
+            {(props.countText ?? shownText)(shown.length, Math.max(total ?? 0, all.length))}
           </span>
           {hasMoreLocal && (
             <Button variant="quiet" size="s" onClick={() => setLimit((l) => l + pageSize)}>
@@ -659,6 +663,7 @@ function FilterBar<T>({
   moreFiltersCount,
   activeFilters,
   toolbar,
+  toolbarInline,
   label,
 }: DataTableProps<T>) {
   if (!search && !quickFilters?.length && !moreFilters && !toolbar && !activeFilters?.length) return null;
@@ -742,7 +747,7 @@ function FilterBar<T>({
             </P.Portal>
           </P.Root>
         )}
-        {toolbar && <div className="ms-auto flex flex-wrap items-center gap-2">{toolbar}</div>}
+        {toolbar && <div className={cx(!toolbarInline && 'ms-auto', 'flex flex-wrap items-center gap-2')}>{toolbar}</div>}
       </div>
       {showActive && (
         <div className="flex flex-wrap items-center gap-2" aria-label="סינונים פעילים">

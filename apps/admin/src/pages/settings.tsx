@@ -1,20 +1,39 @@
-import * as Sw from '@radix-ui/react-switch';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  BookOpen,
+  Boxes,
   Building2,
+  Calculator,
+  Camera,
   Check,
+  ClipboardList,
+  FileText,
+  Forklift,
+  Gavel,
   ImagePlus,
   Info,
+  ListPlus,
   Lock,
+  MapPin,
+  MonitorSmartphone,
   Pencil,
   Play,
   Plus,
   RotateCcw,
+  ScanBarcode,
+  Scale,
   Search,
   ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Tags,
+  Timer,
   Trash2,
   TriangleAlert,
+  Truck,
   Users,
+  Webhook,
+  type LucideIcon,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router';
@@ -27,7 +46,10 @@ import { ConfirmDialog, Modal, ModalClose } from '@/components/overlay';
 import { ORDER } from '@/features/guide/content';
 import { ChapterList, useGuide } from '@/features/guide/guide';
 import { capabilityEffect, dependents } from '@/features/settings/capability-effects';
-import { Button, Chip, EmptyState, ErrorState, Field, IconButton, Input, PageHeader, Select, Skeleton } from '@/components/ui';
+import { CapabilityDependents, CapabilityGroups } from '@/features/settings/capability-groups';
+import { LEDGER_RECENT, LedgerVerdict, latestCheck, newestFirst } from '@/features/settings/ledger-verdict';
+import { NavTabStatus } from '@/features/settings/nav-status';
+import { Button, Chip, EmptyState, ErrorState, Field, IconButton, Input, PageHeader, Select, Skeleton, Switch } from '@/components/ui';
 import {
   isValidIsraeliId,
   LOGO_MAX_BYTES,
@@ -56,9 +78,10 @@ export function SettingsPage() {
   return (
     <div className="page-mid">
       <PageHeader title="הגדרות" />
-      <div className="grid gap-8 md:grid-cols-[220px_1fr]">
+      <div className="grid gap-6 md:grid-cols-[230px_1fr] md:gap-10">
         <SettingsNav tab={tab} />
-        <div className="min-w-0">
+        {/* Settings read as a column of rows: past ~800px a switch drifts too far from its label. */}
+        <div className="min-w-0 max-w-[820px]">
           {tab === 'profile' && <ProfileTab />}
           {tab === 'business' && <BusinessTab />}
           {tab === 'rules' && <RulesTab />}
@@ -75,14 +98,28 @@ export function SettingsPage() {
 
 /* ── Side nav with search (SET-3) ──────────────────────────────────── */
 
+const TAB_ICON: Record<SettingsTab, LucideIcon> = {
+  profile: SlidersHorizontal,
+  business: Building2,
+  rules: Scale,
+  catalog: Tags,
+  reasons: ClipboardList,
+  users: Users,
+  ledger: ShieldCheck,
+  guide: BookOpen,
+};
+
 function SettingsNav({ tab }: { tab: SettingsTab }) {
   const [q, setQ] = useState('');
   const navigate = useNavigate();
   const query = q.trim();
-  const hits = useMemo(() => (query ? searchSettings(query) : []), [query]);
-  const tabs = query
-    ? SETTINGS_TABS.filter((t) => matchesSearch(`${t.label} ${t.kw}`, query) || hits.some((h) => h.tab === t.id))
-    : SETTINGS_TABS;
+  /* "Users and permissions" only lists what is coming later, so nav and search skip it; its link still works, and it shows while open. */
+  const hits = useMemo(() => (query ? searchSettings(query).filter((h) => h.tab !== 'users') : []), [query]);
+  const tabs = SETTINGS_TABS.filter(
+    (t) =>
+      (t.id !== 'users' || tab === 'users') &&
+      (!query || matchesSearch(`${t.label} ${t.kw}`, query) || hits.some((h) => h.tab === t.id)),
+  );
   const go = (to: string) => {
     navigate(to);
     setQ('');
@@ -111,20 +148,32 @@ function SettingsNav({ tab }: { tab: SettingsTab }) {
           className="ps-9 [&::-webkit-search-cancel-button]:hidden"
         />
       </div>
-      <nav aria-label="הגדרות" className="flex gap-1 overflow-x-auto md:flex-col">
-        {tabs.map((t) => (
-          <NavLink
-            key={t.id}
-            to={`/settings/${t.id}`}
-            onClick={() => setQ('')}
-            className={cx(
-              'flex h-10 shrink-0 items-center rounded-s px-3 text-[14px] transition-colors',
-              tab === t.id ? 'bg-mist font-semibold text-ink' : 'text-ink-2 hover:bg-mist/60 hover:text-ink',
-            )}
-          >
-            {t.label}
-          </NavLink>
-        ))}
+      {/* On a phone every section shows at once as wrapping chips (a sideways strip hid half of them and the current one). */}
+      <nav aria-label="הגדרות" className="flex flex-wrap gap-1.5 md:flex-col md:flex-nowrap md:gap-0.5">
+        {tabs.map((t) => {
+          const Icon = TAB_ICON[t.id];
+          const current = tab === t.id;
+          return (
+            <NavLink
+              key={t.id}
+              to={`/settings/${t.id}`}
+              onClick={() => setQ('')}
+              className={cx(
+                'flex min-h-9 items-center gap-2 rounded-full border px-3 text-[13.5px] transition-colors pointer-coarse:min-h-11',
+                'md:relative md:min-h-11 md:items-start md:gap-2.5 md:rounded-s md:border-0 md:px-3 md:py-2 md:text-[14px]',
+                current
+                  ? 'border-ink bg-ink font-semibold text-on-accent md:bg-mist md:text-ink md:before:absolute md:before:inset-y-2 md:before:start-0 md:before:w-[3px] md:before:rounded-full md:before:bg-bag'
+                  : 'border-line text-ink-2 hover:bg-mist/60 hover:text-ink',
+              )}
+            >
+              <Icon className={cx('size-4 shrink-0 md:mt-0.5', current ? 'md:text-bag' : 'text-ink-3')} aria-hidden />
+              <span className="flex min-w-0 flex-col">
+                <span>{t.label}</span>
+                <NavTabStatus tab={t.id} />
+              </span>
+            </NavLink>
+          );
+        })}
       </nav>
       {query && (
         <div>
@@ -189,23 +238,43 @@ function useAnchorFlash(tab: SettingsTab) {
   }, [hash, tab]);
 }
 
-function Toggle({ checked, onChange, disabled, label }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label: string }) {
+function Toggle({ checked, onChange, disabled, locked, label, id }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; locked?: boolean; label: string; id?: string }) {
+  return <Switch id={id} checked={checked} onCheckedChange={onChange} disabled={disabled} locked={locked} label={label} />;
+}
+
+/** Every tab opens the same way: what this section is, in one sentence, and its main action. */
+function TabHeader({ title, text, aside, id }: { title: ReactNode; text?: ReactNode; aside?: ReactNode; id?: string }) {
   return (
-    <Sw.Root
-      checked={checked}
-      onCheckedChange={onChange}
-      disabled={disabled}
-      aria-label={label}
-      className="relative h-6 w-11 shrink-0 rounded-full border border-control bg-control transition-colors disabled:cursor-not-allowed disabled:opacity-60 data-[state=checked]:border-bag data-[state=checked]:bg-bag"
-    >
-      <Sw.Thumb className="absolute top-[1px] start-[1px] block size-5 rounded-full border border-ink-2 bg-paper shadow-sm transition-[inset-inline-start] duration-150 data-[state=checked]:start-[21px]" />
-    </Sw.Root>
+    <header className="mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
+      <div className="min-w-0 max-w-[60ch]">
+        <h2 id={id} className="text-[18px] leading-snug font-semibold">
+          {title}
+        </h2>
+        {text && <p className="mt-1 text-[13.5px] text-pretty text-ink-2">{text}</p>}
+      </div>
+      {aside}
+    </header>
   );
 }
 
 /* ── Profile and capabilities (02 §11, SET-1) ─────────────────────── */
 
 const names = (cs: Capability[]) => cs.map((c) => CAPABILITY[c].name).join(', ');
+
+const CAP_ICON: Partial<Record<Capability, LucideIcon>> = {
+  multi_uom: Boxes,
+  locations: MapPin,
+  lots: Timer,
+  barcode: ScanBarcode,
+  abc_counting: ClipboardList,
+  suppliers: Truck,
+  reservations: FileText,
+  computed_reorder: Calculator,
+  photo_receiving: Camera,
+  custom_fields: ListPlus,
+  api_webhooks: Webhook,
+  tenders: Gavel,
+};
 
 function ProfileTab() {
   const caps = useCapabilities();
@@ -242,97 +311,111 @@ function ProfileTab() {
     });
   };
 
-  return (
-    <div className="space-y-8">
-      <section id="profile">
-        <h2 className="mb-3 text-title-s font-semibold">פרופיל</h2>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {(Object.keys(PROFILE) as (keyof typeof PROFILE)[]).map((k) => (
-            <div
-              key={k}
-              className={cx('rounded-m border p-4', k === profile ? 'border-bag bg-bag-tint/50' : 'border-line')}
-              aria-current={k === profile || undefined}
-            >
-              <div className="flex items-center justify-between">
-                <span className="font-semibold">{PROFILE[k].name}</span>
-                {k === profile && <Check className="size-4 text-bag" aria-label="פעיל" />}
-              </div>
-              <p className="mt-1.5 text-[13px] leading-relaxed text-ink-2">{PROFILE[k].text}</p>
-            </div>
-          ))}
-        </div>
-        <p className="mt-2 text-[13px] text-ink-3">החלפת פרופיל נעשית בזמן ההקמה (seed). כאן מדליקים ומכבים יכולות בודדות.</p>
-      </section>
-      <section>
-        <h2 className="mb-1 text-title-s font-semibold">יכולות</h2>
-        <p className="mb-3 text-[13px] text-ink-2">כיבוי יכולת מסתיר אותה בלבד. הנתונים נשמרים וחוזרים כשמדליקים שוב.</p>
-        <ul className="divide-y divide-line rounded-m border border-line">
-          {(Object.keys(CAPABILITY) as Capability[]).map((c) => {
-            const on = active.has(c);
-            const missing = CAPABILITY[c].needs?.filter((n) => !active.has(n)) ?? [];
-            const locked = !on && missing.length > 0;
-            return (
-              <li
-                key={c}
-                id={`cap-${c}`}
-                data-locked={locked || undefined}
-                className={cx('flex items-start gap-4 px-4 py-3.5', locked && 'bg-mist/40')}
+  const capRow = (c: Capability) => {
+    const on = active.has(c);
+    const missing = CAPABILITY[c].needs?.filter((n) => !active.has(n)) ?? [];
+    const locked = !on && missing.length > 0;
+    const Icon = CAP_ICON[c] ?? Sparkles;
+    return (
+      <li key={c} id={`cap-${c}`} data-locked={locked || undefined} className="flex items-start gap-3.5 px-4 py-3.5">
+        {/* The icon carries the state at a glance: tinted when on, grey when off, so a column of twelve can be scanned. */}
+        <span
+          aria-hidden
+          className={cx(
+            'mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-m transition-colors',
+            on ? 'bg-bag-tint text-bag' : 'bg-mist text-ink-3',
+          )}
+        >
+          <Icon className="size-[18px]" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <label htmlFor={`cap-sw-${c}`} className={cx('block text-[14.5px] font-medium', locked ? 'text-ink-2' : 'cursor-pointer')}>
+            {CAPABILITY[c].name}
+          </label>
+          <div className="text-[13px] text-ink-2">{CAPABILITY[c].text}</div>
+          {locked && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-2">
+              <Lock className="size-3.5 shrink-0" aria-hidden />
+              <span>נעול · דורש: {names(missing)}</span>
+              <span aria-hidden>·</span>
+              <button
+                type="button"
+                className="font-medium text-bag underline underline-offset-2 hover:text-ink disabled:opacity-60"
+                aria-label={`הפעל ${names(missing)}`}
+                disabled={patch.isPending}
+                onClick={() => void change(missing, true)}
               >
-                <div className="relative mt-0.5">
-                  <Toggle
-                    checked={on}
-                    label={CAPABILITY[c].name}
-                    disabled={patch.isPending || locked}
-                    onChange={(v) => void change([c], v)}
-                  />
-                  {locked && (
-                    <Lock
-                      className="pointer-events-none absolute top-1/2 start-[5px] size-3 -translate-y-1/2 text-ink-2"
-                      aria-hidden
-                    />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <div className={cx('text-[14.5px] font-medium', locked && 'text-ink-2')}>{CAPABILITY[c].name}</div>
-                  <div className="text-[13px] text-ink-2">{CAPABILITY[c].text}</div>
-                  {locked && (
-                    <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-ink-2">
-                      <Lock className="size-3.5 shrink-0" aria-hidden />
-                      <span>נעול · דורש: {names(missing)}</span>
-                      <span aria-hidden>·</span>
-                      <button
-                        type="button"
-                        className="font-medium text-bag underline underline-offset-2 hover:text-ink disabled:opacity-60"
-                        aria-label={`הפעל ${names(missing)}`}
-                        disabled={patch.isPending}
-                        onClick={() => void change(missing, true)}
-                      >
-                        הפעל
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </section>
-      <section aria-labelledby="motion-h">
-        <h2 id="motion-h" className="mb-1 text-title-s font-semibold">
-          אנימציות
-        </h2>
-        <p className="mb-3 text-[13px] text-ink-2">ההגדרה נשמרת במכשיר הזה בלבד.</p>
-        <ul className="divide-y divide-line rounded-m border border-line">
-          <li className="flex items-start gap-4 px-4 py-3.5">
-            <div className="mt-0.5">
-              <Toggle checked={forklift} label="טעינה במלגזה" onChange={setForklift} />
+                הפעל
+              </button>
             </div>
-            <div className="min-w-0">
-              <div className="text-[14.5px] font-medium">טעינה במלגזה</div>
-              <div className="text-[13px] text-ink-2">מלגזות מעמיסות משטחים על המשאיות במפת המחסן. כיבוי משאיר את התנועה בלי אנימציה.</div>
-            </div>
-          </li>
-        </ul>
+          )}
+          <CapabilityDependents cap={c} active={active} />
+        </div>
+        <div className="mt-2">
+          <Toggle
+            id={`cap-sw-${c}`}
+            checked={on}
+            label={CAPABILITY[c].name}
+            locked={locked}
+            disabled={patch.isPending}
+            onChange={(v) => void change([c], v)}
+          />
+        </div>
+      </li>
+    );
+  };
+
+  const total = Object.keys(CAPABILITY).length;
+  return (
+    <div>
+      <TabHeader
+        title="יכולות"
+        text="מדליקים רק את מה שהעסק צריך, והמסכים מתאימים את עצמם. כיבוי מסתיר בלבד: הנתונים נשמרים וחוזרים כשמדליקים שוב."
+        aside={
+          <span className="tnum text-[13px] text-ink-2">
+            <span className="font-semibold text-ink">{fmtNum(active.size)}</span> מתוך {fmtNum(total)} פעילות
+          </span>
+        }
+      />
+      {/* The profile is only where the business started (set at setup, not switchable here), so it is a quiet note, not a heading. */}
+      <p id="profile" className="mb-6 flex items-start gap-2 rounded-m bg-mist/60 px-3.5 py-2.5 text-[13px] text-ink-2">
+        <Info className="mt-0.5 size-4 shrink-0 text-ink-3" aria-hidden />
+        <span>
+          העסק הוקם עם <span className="font-semibold text-ink">פרופיל {PROFILE[profile].name}</span>, שהדליק את יכולות הבסיס. מכאן כל יכולת נדלקת ונכבית לבד.
+        </span>
+      </p>
+      <CapabilityGroups active={active} row={capRow} />
+
+      {/* Per-device preferences are not capabilities: their own block, set apart and labelled as such. */}
+      <section aria-labelledby="device-h" className="mt-10">
+        <div className="overflow-hidden rounded-m border border-line">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 border-b border-line bg-mist/50 px-4 py-2.5">
+            <h3 id="device-h" className="flex items-center gap-2 text-[14px] font-semibold">
+              <MonitorSmartphone className="size-4 text-ink-3" aria-hidden />
+              במכשיר הזה
+            </h3>
+            <span className="text-[12.5px] text-ink-3">לא משפיע על משתמשים אחרים</span>
+          </div>
+          <ul>
+            <li className="flex items-start gap-3.5 px-4 py-3.5">
+              <span
+                aria-hidden
+                className={cx('mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-m', forklift ? 'bg-bag-tint text-bag' : 'bg-mist text-ink-3')}
+              >
+                <Forklift className="size-[18px]" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <label htmlFor="pref-forklift" className="block cursor-pointer text-[14.5px] font-medium">
+                  טעינה במלגזה
+                </label>
+                <div className="text-[13px] text-ink-2">מלגזות מעמיסות משטחים על המשאיות במפת המחסן. כיבוי משאיר את התנועה בלי אנימציה.</div>
+              </div>
+              <div className="mt-2">
+                <Toggle id="pref-forklift" checked={forklift} label="טעינה במלגזה" onChange={setForklift} />
+              </div>
+            </li>
+          </ul>
+        </div>
       </section>
     </div>
   );
@@ -383,25 +466,28 @@ function BusinessForm({ initial }: { initial: BusinessDetails }) {
     r.readAsDataURL(file);
   };
 
+  const missing = [!v.name.trim() && 'שם', !v.tax_id.trim() && 'ח.פ.', !v.address.trim() && 'כתובת'].filter(Boolean);
   return (
-    <div className="space-y-6">
-      <div role="note" className="flex items-start gap-3 rounded-m border border-signal/40 bg-signal-tint px-4 py-3 text-[13.5px] text-ink">
-        <Info className="mt-0.5 size-4 shrink-0 text-signal" aria-hidden />
-        <div>
-          <div className="font-medium">הלוגו נשמר במכשיר הזה בלבד</div>
-          <div className="text-ink-2">
-            השם, מספר ח.פ. והכתובת נשמרים בשרת ומשותפים לכל המשתמשים. ללוגו עוד אין מקום בשרת, ולכן הוא נשמר בדפדפן הזה
-            ויופיע רק במסמכים שמודפסים ממנו.
-          </div>
-        </div>
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-[1fr_280px]">
-        <div className="space-y-4">
+    <div>
+      <TabHeader
+        title="פרטי העסק"
+        text="מופיעים בראש כל תעודה שמודפסת מהמערכת, אצל כל המשתמשים."
+        aside={
+          /* Before the first edit the status line would be empty: say up front that there is no save button. */
+          !auto.dirty && !auto.savedAt && auto.status !== 'saving' && auto.status !== 'error' ? (
+            <span className="text-[13px] text-ink-3">השינויים נשמרים אוטומטית</span>
+          ) : (
+            <AutosaveStatusText auto={auto} />
+          )
+        }
+      />
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_260px]">
+        <div className="space-y-5">
           <Field label="שם העסק" htmlFor="biz-name" hint="כפי שיופיע בראש תעודת משלוח והצעת מחיר.">
             <Input id="biz-name" value={v.name} onChange={set('name')} placeholder="פלסטיק פלוס בע״מ" autoComplete="organization" />
           </Field>
           <Field
+            className="max-w-64"
             label="ח.פ. / עוסק מורשה"
             htmlFor="biz-tax"
             error={taxTouched && !taxOk ? 'המספר לא תקין: 9 ספרות עם ספרת ביקורת.' : null}
@@ -416,7 +502,6 @@ function BusinessForm({ initial }: { initial: BusinessDetails }) {
               aria-describedby={taxTouched && !taxOk ? 'biz-tax-err' : undefined}
               onChange={(e) => setV((p) => ({ ...p, tax_id: e.target.value.replace(/[^\d-\s]/g, '') }))}
               onBlur={() => setTaxTouched(true)}
-              className="w-48"
             />
           </Field>
           <Field label="כתובת" htmlFor="biz-address">
@@ -454,23 +539,50 @@ function BusinessForm({ initial }: { initial: BusinessDetails }) {
               )}
             </div>
             <p className="text-[13px] text-ink-3">PNG,‏ JPG,‏ SVG או WebP, עד {LOGO_MAX_BYTES / 1024}KB.</p>
+            {/* Only the logo stays on this device, so the note sits by the logo, in a quiet tone that keeps amber for real alerts. */}
+            <p className="flex items-start gap-1.5 text-[12.5px] text-ink-3">
+              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              הלוגו נשמר בדפדפן הזה בלבד ויופיע רק במסמכים שמודפסים ממנו. שאר הפרטים נשמרים בשרת לכל המשתמשים.
+            </p>
           </div>
-          <div className="flex min-h-6 items-center gap-3 text-[13px] text-ink-2">
-            <AutosaveStatusText auto={auto} />
-            {!taxOk && <span className="text-danger">לא נשמר עד שמספר ח.פ. יהיה תקין.</span>}
-          </div>
+          {!taxOk && (
+            <p role="status" className="flex items-center gap-1.5 text-[13px] text-danger">
+              <TriangleAlert className="size-4 shrink-0" aria-hidden />
+              לא נשמר עד שמספר ח.פ. יהיה תקין.
+            </p>
+          )}
         </div>
 
-        <aside aria-label="תצוגה מקדימה של ראש מסמך" className="self-start rounded-m border border-line p-4">
-          <div className="mb-3 text-[12px] font-medium text-ink-3">כך זה ייראה בראש מסמך</div>
-          <div className="flex items-start gap-3">
-            {v.logo && <img src={v.logo} alt="" className="size-12 shrink-0 object-contain" />}
-            <div className="min-w-0 text-[13px] leading-relaxed">
-              <div className="text-[15px] font-semibold text-ink">{v.name.trim() || 'שם העסק'}</div>
-              {v.tax_id.trim() && <div className="text-ink-2">ח.פ. <span className="tnum" dir="ltr">{v.tax_id.trim()}</span></div>}
-              {v.address.trim() && <div className="text-ink-2">{v.address.trim()}</div>}
+        {/* A miniature of the printed page: what is missing shows as a dashed gap where it will go. */}
+        <aside aria-label="תצוגה מקדימה של ראש מסמך" className="self-start lg:sticky lg:top-20">
+          <div className="mb-2 text-[12.5px] font-medium text-ink-2">כך זה ייראה בראש מסמך</div>
+          <div className="rounded-m border border-line bg-paper p-4 shadow-sm">
+            <div className="flex items-start gap-3 border-b-2 border-ink pb-3">
+              {v.logo && <img src={v.logo} alt="" className="size-12 shrink-0 object-contain" />}
+              <div className="min-w-0 space-y-0.5 text-[13px] leading-relaxed">
+                <div className={cx('text-[15px] font-semibold', v.name.trim() ? 'text-ink' : 'text-ink-3')}>{v.name.trim() || 'שם העסק'}</div>
+                {v.tax_id.trim() ? (
+                  <div className="text-ink-2">
+                    ח.פ. <span className="tnum" dir="ltr">{v.tax_id.trim()}</span>
+                  </div>
+                ) : (
+                  <div className="w-fit rounded-s border border-dashed border-line-strong px-1.5 text-[12px] text-ink-3">ח.פ.</div>
+                )}
+                {v.address.trim() ? (
+                  <div className="text-ink-2">{v.address.trim()}</div>
+                ) : (
+                  <div className="w-fit rounded-s border border-dashed border-line-strong px-1.5 text-[12px] text-ink-3">כתובת</div>
+                )}
+              </div>
+            </div>
+            <div aria-hidden className="mt-3 space-y-1.5">
+              <div className="h-1.5 w-2/3 rounded-full bg-mist" />
+              <div className="h-1.5 w-1/2 rounded-full bg-mist" />
             </div>
           </div>
+          {missing.length > 0 && (
+            <p className="mt-2 text-[12.5px] text-signal">חסר בראש המסמך: {missing.join(', ')}.</p>
+          )}
         </aside>
       </div>
     </div>
@@ -478,6 +590,18 @@ function BusinessForm({ initial }: { initial: BusinessDetails }) {
 }
 
 /* ── Business rules ────────────────────────────────────────────────── */
+
+/** Which rule each row edits, to mark the rows changed since the last save. */
+const RULE_ROW_KEY: Record<string, keyof Rules> = {
+  'rule-negative': 'allow_negative_stock',
+  'rule-reservation': 'reservation_window_days',
+  'rule-reorder': 'reorder_policy',
+  'rule-recount': 'count_recount_threshold_pct',
+  'rule-weight': 'weight_tolerance_pct',
+  'rule-approval': 'require_approval_before_post',
+  'rule-quote': 'quote_validity_days',
+  'rule-vat': 'vat_rate',
+};
 
 type RuleNumber = 'reservation_window_days' | 'quote_validity_days' | 'count_recount_threshold_pct' | 'weight_tolerance_pct' | 'vat_rate';
 
@@ -501,6 +625,14 @@ function RulesTab() {
   useEffect(() => {
     if (shape.data) setR(shape.data.rules);
   }, [shape.data]);
+  const unsaved = !!r && !!shape.data && JSON.stringify(r) !== JSON.stringify(shape.data.rules);
+  /* Rules are saved by hand, so closing the tab with changes asks first. */
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsaved]);
   const save = useMutation({
     mutationFn: (body: Partial<Rules>) => unwrap(api.PATCH('/api/v1/tenant/rules', { body: body as never })),
     onSuccess: () => {
@@ -510,13 +642,13 @@ function RulesTab() {
     onError: (e) => toast.error(errText(e, 'השמירה נכשלה.')),
   });
   if (!r || !shape.data) return <Skeleton className="h-96" />;
-  const dirty = JSON.stringify(r) !== JSON.stringify(shape.data.rules);
+  const dirty = unsaved;
   const errors = rulesErrors(r);
   const invalid = Object.keys(errors).length > 0;
   /** An input plus its error line; whole days are kept as numbers, NaN while the field is empty. */
   const num = (key: keyof typeof errors, label: string, suffix: string, value: string, onChange: (v: string) => void) => (
-    <div className="flex flex-col items-end gap-1">
-      <Input numeric aria-label={label} className="w-32" suffix={suffix} value={value} invalid={!!errors[key]} onChange={(e) => onChange(e.target.value)} />
+    <div className="flex w-32 shrink-0 flex-col gap-1">
+      <Input numeric aria-label={label} suffix={suffix} value={value} invalid={!!errors[key]} onChange={(e) => onChange(e.target.value)} />
       {errors[key] && (
         <p className="text-[12.5px] text-danger" data-rule-error={key}>
           {errors[key]}
@@ -526,10 +658,23 @@ function RulesTab() {
   );
   const days = (v: string) => (v.trim() === '' ? Number.NaN : Number(v));
   const dayText = (n: number) => (Number.isNaN(n) ? '' : String(n));
-  const row = (id: string, title: string, text: ReactNode, control: ReactNode) => (
-    <li id={id} className="flex flex-wrap items-center justify-between gap-4 px-4 py-4">
-      <div className="min-w-0 max-w-[52ch]">
-        <div className="text-[14.5px] font-medium">{title}</div>
+  const saved = shape.data.rules;
+  const changedRows = Object.entries(RULE_ROW_KEY).filter(([, k]) => r[k] !== saved[k]).map(([id]) => id);
+  /** A switch stays beside its label on a phone too; a field drops under the text when the row is narrow. */
+  const row = (id: string, title: string, text: ReactNode, control: ReactNode, inline = false) => (
+    <li
+      id={id}
+      className={cx(
+        'flex items-center justify-between gap-x-6 gap-y-3 px-4 py-4',
+        inline ? 'flex-nowrap' : 'flex-wrap',
+        changedRows.includes(id) && 'relative before:absolute before:inset-y-2 before:start-0 before:w-[3px] before:rounded-full before:bg-bag',
+      )}
+    >
+      <div className="min-w-0 max-w-[52ch] flex-1">
+        <div className="text-[14.5px] font-medium">
+          {title}
+          {changedRows.includes(id) && <span className="ms-2 text-[12px] font-normal text-bag">שונה, לא נשמר</span>}
+        </div>
         <div className="text-[13px] text-ink-2">{text}</div>
       </div>
       {control}
@@ -537,15 +682,17 @@ function RulesTab() {
   );
   return (
     <div>
-      <div className="space-y-6">
-      <section aria-labelledby="rules-stock-h" className="max-w-[720px]">
-        <h2 id="rules-stock-h" className="mb-2 text-[13px] font-semibold text-ink-2">מלאי</h2>
-        <ul className="divide-y divide-line rounded-m border border-line">
+      <TabHeader title="כללים" text="איך המערכת מתנהגת ברישום, בספירה ובהצעות מחיר. השינויים חלים על כל המשתמשים אחרי ״שמור כללים״." />
+      <div className="space-y-4">
+      <section aria-labelledby="rules-stock-h" className="max-w-[720px] overflow-hidden rounded-m border border-line">
+        <h3 id="rules-stock-h" className="border-b border-line bg-mist/50 px-4 py-2.5 text-[14px] font-semibold">מלאי</h3>
+        <ul className="divide-y divide-line">
         {row(
           'rule-negative',
           'מלאי שלילי',
           'כשכבוי, רישום שיוריד יתרה מתחת לאפס נחסם עם הודעה. מומלץ להשאיר כבוי.',
           <Toggle label="מלאי שלילי" checked={r.allow_negative_stock} onChange={(v) => setR({ ...r, allow_negative_stock: v })} />,
+          true,
         )}
         {row(
           'rule-reservation',
@@ -557,16 +704,16 @@ function RulesTab() {
           'rule-reorder',
           'מדיניות נקודת הזמנה',
           'ידנית, או מחושבת מביקוש יומי × זמן אספקה + מלאי ביטחון.',
-          <Select aria-label="מדיניות נקודת הזמנה" className="w-40" value={r.reorder_policy} onChange={(e) => setR({ ...r, reorder_policy: e.target.value as Rules['reorder_policy'] })}>
+          <Select aria-label="מדיניות נקודת הזמנה" className="w-32 shrink-0" value={r.reorder_policy} onChange={(e) => setR({ ...r, reorder_policy: e.target.value as Rules['reorder_policy'] })}>
             <option value="manual">ידנית</option>
             <option value="computed">מחושבת</option>
           </Select>,
         )}
         </ul>
       </section>
-      <section aria-labelledby="rules-counts-h" className="max-w-[720px]">
-        <h2 id="rules-counts-h" className="mb-2 text-[13px] font-semibold text-ink-2">ספירות וקבלה</h2>
-        <ul className="divide-y divide-line rounded-m border border-line">
+      <section aria-labelledby="rules-counts-h" className="max-w-[720px] overflow-hidden rounded-m border border-line">
+        <h3 id="rules-counts-h" className="border-b border-line bg-mist/50 px-4 py-2.5 text-[14px] font-semibold">ספירות וקבלה</h3>
+        <ul className="divide-y divide-line">
         {row(
           'rule-recount',
           'סף לספירה חוזרת',
@@ -581,9 +728,9 @@ function RulesTab() {
         )}
         </ul>
       </section>
-      <section aria-labelledby="rules-docs-h" className="max-w-[720px]">
-        <h2 id="rules-docs-h" className="mb-2 text-[13px] font-semibold text-ink-2">מסמכים והצעות מחיר</h2>
-        <ul className="divide-y divide-line rounded-m border border-line">
+      <section aria-labelledby="rules-docs-h" className="max-w-[720px] overflow-hidden rounded-m border border-line">
+        <h3 id="rules-docs-h" className="border-b border-line bg-mist/50 px-4 py-2.5 text-[14px] font-semibold">מסמכים והצעות מחיר</h3>
+        <ul className="divide-y divide-line">
         {row(
           'rule-approval',
           'אישור לפני רישום',
@@ -593,6 +740,7 @@ function RulesTab() {
             checked={r.require_approval_before_post}
             onChange={(v) => setR({ ...r, require_approval_before_post: v })}
           />,
+          true,
         )}
         {row(
           'rule-quote',
@@ -609,7 +757,19 @@ function RulesTab() {
         </ul>
       </section>
       </div>
-      <div className="mt-6 flex gap-2">
+      {/* The save button would sit under the last rule; while there are changes the bar follows the scroll so they are not left behind. */}
+      <div
+        className={cx(
+          'mt-6 flex gap-2',
+          dirty &&
+            'sticky bottom-0 z-10 max-w-[720px] flex-wrap items-center rounded-t-m border border-b-0 border-line bg-paper px-4 py-3 shadow-[0_-4px_12px_-8px_var(--color-ink)]',
+        )}
+      >
+        {dirty && (
+          <span className="me-auto self-center text-[13px] font-medium text-ink" role="status">
+            {changedRows.length === 1 ? 'שינוי אחד לא נשמר' : changedRows.length ? `${changedRows.length} שינויים לא נשמרו` : 'יש שינויים שלא נשמרו'}
+          </span>
+        )}
         <Button variant="primary" className="disabled:border-line disabled:bg-mist disabled:text-ink-2" disabled={!dirty || invalid} loading={save.isPending} onClick={() => save.mutate(r)}>
           שמור כללים
         </Button>
@@ -681,7 +841,11 @@ function CategoriesSection() {
       cell: (c) => (
         <div>
           <div className="font-medium">{c.name_he}</div>
-          {c.name_en && <div className="ltr text-[12.5px] text-ink-3">{c.name_en}</div>}
+          {c.name_en && (
+            <div className="text-[12.5px] text-ink-3">
+              <bdi dir="ltr">{c.name_en}</bdi>
+            </div>
+          )}
         </div>
       ),
     },
@@ -696,17 +860,16 @@ function CategoriesSection() {
 
   return (
     <section id="categories" aria-labelledby="cats-h">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
-        <div>
-          <h2 id="cats-h" className="text-title-s font-semibold">
-            קטגוריות
-          </h2>
-          <p className="text-[13px] text-ink-2">כל מוצר שייך לקטגוריה אחת. קטגוריה שיש בה מוצרים אי אפשר למחוק.</p>
-        </div>
-        <Button size="s" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>
-          קטגוריה חדשה
-        </Button>
-      </div>
+      <TabHeader
+        id="cats-h"
+        title="קטגוריות"
+        text="כל מוצר שייך לקטגוריה אחת. קטגוריה שיש בה מוצרים אי אפשר למחוק."
+        aside={
+          <Button size="s" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>
+            קטגוריה חדשה
+          </Button>
+        }
+      />
       <DataTable
         label="קטגוריות"
         rows={rows}
@@ -718,7 +881,12 @@ function CategoriesSection() {
         pageSize={0}
         dense
         stickyHeader={false}
-        empty="עוד אין קטגוריות."
+        empty="עוד אין קטגוריות. כל מוצר צריך קטגוריה, אז מתחילים כאן."
+        emptyAction={
+          <Button size="s" variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>
+            הוסף קטגוריה ראשונה
+          </Button>
+        }
         rowActions={(c) => {
           const n = usage.get(c.id) ?? 0;
           return (
@@ -879,19 +1047,16 @@ function UomsSection() {
 
   return (
     <section id="uoms" aria-labelledby="uoms-h">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
-        <div>
-          <h2 id="uoms-h" className="text-title-s font-semibold">
-            יחידות מידה
-          </h2>
-          <p className="text-[13px] text-ink-2">
-            הרשימה שממנה בונים את שרשרת היחידות של כל מוצר (יחידה ← גליל ← קרטון). יחידה שמוצר משתמש בה אי אפשר למחוק.
-          </p>
-        </div>
-        <Button size="s" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>
-          יחידה חדשה
-        </Button>
-      </div>
+      <TabHeader
+        id="uoms-h"
+        title="יחידות מידה"
+        text="הרשימה שממנה בונים את שרשרת היחידות של כל מוצר (יחידה ← גליל ← קרטון). יחידה שמוצר משתמש בה אי אפשר למחוק."
+        aside={
+          <Button size="s" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>
+            יחידה חדשה
+          </Button>
+        }
+      />
       <DataTable
         label="יחידות מידה"
         rows={uoms.data}
@@ -903,7 +1068,12 @@ function UomsSection() {
         pageSize={0}
         dense
         stickyHeader={false}
-        empty="עוד אין יחידות מידה."
+        empty="עוד אין יחידות מידה. בלי יחידה אי אפשר ליצור מוצר."
+        emptyAction={
+          <Button size="s" variant="primary" icon={<Plus className="size-4" />} onClick={() => setEditing('new')}>
+            הוסף יחידה ראשונה
+          </Button>
+        }
         rowActions={(u) => {
           const n = usage.get(u.code) ?? 0;
           return (
@@ -1053,7 +1223,7 @@ function ReasonsTab() {
     {
       id: 'active',
       header: 'פעילה',
-      className: 'w-16',
+      className: 'w-20',
       cell: (r) => (
         <Toggle label={`${r.name_he} פעילה`} checked={r.is_active} onChange={(v) => toggle.mutate({ c: r.code, body: { is_active: v } })} />
       ),
@@ -1061,19 +1231,32 @@ function ReasonsTab() {
     {
       id: 'name',
       header: 'סיבה',
-      cell: (r) => <span className={cx('text-[14.5px]', !r.is_active && 'text-ink-3')}>{r.name_he}</span>,
+      // Name, code and note requirement in one cell: three narrow columns wrapped the names on a phone.
+      cell: (r) => (
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className={cx('text-[14.5px] font-medium', !r.is_active && 'text-ink-2')}>{r.name_he}</span>
+            {r.requires_note && <Chip>דורשת הערה</Chip>}
+            {!r.is_active && <span className="text-[12.5px] text-ink-3">כבויה, לא תוצע בהתאמה חדשה</span>}
+          </div>
+          <div className="text-[12.5px] text-ink-3">
+            <bdi dir="ltr">{r.code}</bdi>
+          </div>
+        </div>
+      ),
     },
-    { id: 'note', header: 'הערה', cell: (r) => (r.requires_note ? <Chip>דורשת הערה</Chip> : null) },
-    { id: 'code', header: 'קוד', cell: (r) => <span className="ltr text-[12.5px] text-ink-3">{r.code}</span> },
   ];
   return (
     <div id="reasons">
-      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
-        <p className="text-[13px] text-ink-2">כל התאמה נרשמת עם אחת הסיבות. סיבה שכבר בשימוש אפשר לכבות, לא למחוק.</p>
-        <Button id="reason-new" size="s" icon={<Plus className="size-4" />} onClick={() => open('new')}>
-          סיבה חדשה
-        </Button>
-      </div>
+      <TabHeader
+        title="סיבות התאמה"
+        text="כל התאמת מלאי נרשמת עם אחת הסיבות האלה. סיבה שכבר בשימוש אפשר לכבות, לא למחוק."
+        aside={
+          <Button id="reason-new" size="s" icon={<Plus className="size-4" />} onClick={() => open('new')}>
+            סיבה חדשה
+          </Button>
+        }
+      />
       <DataTable
         label="סיבות התאמה"
         rows={reasons.data}
@@ -1084,7 +1267,12 @@ function ReasonsTab() {
         onRetry={() => reasons.refetch()}
         pageSize={0}
         stickyHeader={false}
-        empty="עוד אין סיבות התאמה."
+        empty="עוד אין סיבות התאמה. בלי סיבה אי אפשר לרשום התאמת מלאי."
+        emptyAction={
+          <Button size="s" variant="primary" icon={<Plus className="size-4" />} onClick={() => open('new')}>
+            הוסף סיבה ראשונה
+          </Button>
+        }
         rowClassName={(r) => (r.is_active ? undefined : 'bg-mist/30')}
         rowActions={(r) => (
           <IconButton size="s" label={`ערוך ${r.name_he}`} onClick={() => open(r)}>
@@ -1183,6 +1371,10 @@ function LedgerTab() {
   const items = useAllItems().data ?? [];
   const qc = useQueryClient();
   const health = useQuery({ queryKey: ['health'], queryFn: () => unwrap(api.GET('/api/v1/health')) });
+  const [allChecks, setAllChecks] = useState(false);
+  const last = latestCheck(checks.data);
+  const sortedChecks = newestFirst(checks.data ?? []);
+  const shownChecks = allChecks ? sortedChecks : sortedChecks.slice(0, LEDGER_RECENT);
   const run = useMutation({
     mutationFn: () => unwrap(api.POST('/api/v1/admin/ledger/rebuild')),
     onSuccess: (r) => {
@@ -1195,25 +1387,33 @@ function LedgerTab() {
   });
   const name = (id: string) => items.find((i) => i.id === id)?.name_he.split(',')[0] ?? id.slice(0, 8);
   return (
-    <div className="space-y-6">
-      <div id="ledger" className="flex flex-wrap items-start justify-between gap-4 rounded-m border border-line p-5">
-        <div className="max-w-[56ch]">
-          <h2 className="text-title-s font-semibold">בדיקת יתרות מול התנועות</h2>
-          <p className="mt-1 text-[13.5px] text-ink-2">
-            מחשב מחדש כל יתרה מכל התנועות שנרשמו ומשווה ליתרה השמורה. אם יש פער, הערך שחושב מהתנועות הוא הנכון.
-          </p>
-        </div>
-        <Button variant="primary" icon={<ShieldCheck className="size-4" />} loading={run.isPending} onClick={() => run.mutate()}>
-          הרץ בדיקה
-        </Button>
-      </div>
+    <div id="ledger" className="space-y-5">
+      <TabHeader
+        title="בדיקת יתרות מול התנועות"
+        text="מחשב מחדש כל יתרה מכל התנועות שנרשמו ומשווה ליתרה השמורה. הבדיקה רק קוראת ולא משנה דבר; אם יש פער, הערך שחושב מהתנועות הוא הנכון."
+        aside={
+          <Button variant="primary" icon={<ShieldCheck className="size-4" />} loading={run.isPending} onClick={() => run.mutate()}>
+            הרץ בדיקה
+          </Button>
+        }
+      />
+      {last && <LedgerVerdict check={last} />}
       {checks.isLoading ? (
         <Skeleton className="h-32" />
       ) : !checks.data?.length ? (
-        <EmptyState text="עוד לא הורצה בדיקה." />
+        <EmptyState
+          text={
+            <>
+              <span className="block font-medium text-ink">עוד לא הורצה בדיקה.</span>
+              <span className="mt-1 block text-[13.5px]">כדאי להריץ אחרי ייבוא נתונים, או כשיתרה נראית לא נכונה. ״הרץ בדיקה״ למעלה, וזה לוקח כמה שניות.</span>
+            </>
+          }
+        />
       ) : (
+        <>
+        <h3 className="text-[14px] font-semibold">בדיקות קודמות</h3>
         <ol className="divide-y divide-line rounded-m border border-line">
-          {checks.data.map((c) => (
+          {shownChecks.map((c) => (
             <li key={c.id} className="px-4 py-3">
               <div className="flex items-center gap-3">
                 {c.drift_count ? (
@@ -1253,9 +1453,22 @@ function LedgerTab() {
             </li>
           ))}
         </ol>
+        </>
+      )}
+      {!allChecks && sortedChecks.length > LEDGER_RECENT && (
+        <Button size="s" variant="quiet" onClick={() => setAllChecks(true)}>
+          הצג את כל {fmtNum(sortedChecks.length)} הבדיקות
+        </Button>
       )}
       <p className="text-[12.5px] text-ink-3">
-        שרת: {health.data ? `פעיל, גרסה ${(health.data as { version: string }).version}` : '…'}
+        שרת:{' '}
+        {health.data ? (
+          <>
+            פעיל, גרסה <bdi dir="ltr">{(health.data as { version: string }).version}</bdi>
+          </>
+        ) : (
+          '…'
+        )}
       </p>
     </div>
   );
@@ -1277,22 +1490,11 @@ function GuideTab() {
         : 'עוד לא התחלתם.';
   return (
     <section id="guide" aria-label="מדריך למשתמש" className="space-y-6">
-      <ul className="divide-y divide-line rounded-m border border-line">
-        <li className="flex items-start gap-4 px-4 py-4">
-          <Toggle label="הצג את המדריך" checked={shown} onChange={(v) => act({ type: v ? 'show' : 'hide' })} />
-          <div className="min-w-0">
-            <div className="text-[14.5px] font-medium">הצג את המדריך</div>
-            <div className="text-[13px] text-ink-2">
-              כשדלוק: כפתור המדריך בראש המסך, והצעה להמשיך כשהמדריך בהשהיה. כיבוי מסתיר בלבד, וההתקדמות נשמרת. ההגדרה נשמרת במכשיר הזה.
-            </div>
-          </div>
-        </li>
-      </ul>
-
+      <TabHeader title="מדריך למשתמש" text="סיור מודרך בכל מסך, צעד אחר צעד. הדף נשאר פעיל בזמן הסיור, ואפשר לעצור ולהמשיך מאותו מקום." />
       <div className="rounded-m border border-line p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <h2 className="text-title-s font-semibold">התקדמות</h2>
+            <h3 className="text-[15px] font-semibold">התקדמות</h3>
             <p className="mt-1 text-[13.5px] text-ink-2">{status}</p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -1310,20 +1512,39 @@ function GuideTab() {
             )}
           </div>
         </div>
-        <div
-          className="mt-4 h-1.5 overflow-hidden rounded-full bg-mist"
-          role="progressbar"
-          aria-label="התקדמות במדריך"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={pct}
-        >
-          <div className="h-full rounded-full bg-bag" style={{ width: `${pct}%` }} />
+        <div className="mt-4 flex items-center gap-3">
+          <div
+            className="h-1.5 flex-1 overflow-hidden rounded-full bg-mist"
+            role="progressbar"
+            aria-label="התקדמות במדריך"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={pct}
+          >
+            <div className="h-full rounded-full bg-bag" style={{ width: `${pct}%` }} />
+          </div>
+          <span className="tnum text-[12.5px] text-ink-2">{fmtNum(pct)}%</span>
         </div>
       </div>
 
+      <ul className="rounded-m border border-line">
+        <li className="flex items-start gap-3.5 px-4 py-3.5">
+          <div className="min-w-0 flex-1">
+            <label htmlFor="guide-shown" className="block cursor-pointer text-[14.5px] font-medium">
+              הצג את המדריך
+            </label>
+            <div className="text-[13px] text-ink-2">
+              כשדלוק: כפתור המדריך בראש המסך, והצעה להמשיך כשהמדריך בהשהיה. כיבוי מסתיר בלבד, וההתקדמות נשמרת. ההגדרה נשמרת במכשיר הזה.
+            </div>
+          </div>
+          <div className="mt-1">
+            <Toggle id="guide-shown" label="הצג את המדריך" checked={shown} onChange={(v) => act({ type: v ? 'show' : 'hide' })} />
+          </div>
+        </li>
+      </ul>
+
       <div>
-        <h2 className="mb-1 text-title-s font-semibold">פרקים</h2>
+        <h3 className="mb-1 text-[15px] font-semibold">פרקים</h3>
         <p className="mb-3 text-[13px] text-ink-2">לחיצה על פרק פותחת את המדריך בתחילתו ומעבירה למסך שלו.</p>
         <div className="rounded-m border border-line p-1">
           <ChapterList seen={state.seen} current={state.stepId} onPick={(id) => act({ type: 'start', stepId: id })} />

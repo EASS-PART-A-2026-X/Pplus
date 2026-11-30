@@ -33,11 +33,14 @@ import { Sparkline, StockGauge } from '@/components/charts';
 import { DataTable, useTableState, type ActiveFilter, type Column, type Sort } from '@/components/data-table';
 import { UnsavedChangesDialog } from '@/components/form-status';
 import { ItemPicker } from '@/components/item-picker';
-import { Button, Chip, Field, FilterChip, IconButton, Input, Kbd, PageHeader, Select, Skeleton, Stamp } from '@/components/ui';
+import { Button, Chip, Field, IconButton, Input, Kbd, PageHeader, Select, Skeleton, SpecDimension, Stamp } from '@/components/ui';
 import { BarcodeScanButton } from '@/features/barcode-scan';
 import { ItemSpecLine, Qty, shortName } from '@/features/explain';
 import { ItemPreview } from '@/features/item-preview';
 import { FacetPanel, type FacetRow } from '@/features/item-facets-panel';
+import { StockStatus } from '@/features/items/stock-overview';
+import { ShortcutsButton } from '@/features/items/shortcuts-button';
+import { SimilarItems } from '@/features/items/similar-items';
 import {
   ColumnPicker,
   FilterSheetButton,
@@ -163,7 +166,6 @@ export function ItemsPage() {
   // show how many products it would leave.
   const apiFilters: ItemFilters = { q: t.query || undefined };
   const list = useItems(apiFilters);
-  const lowCount = useItems({ below_reorder_point: true }).data?.total;
   const categories = useCategories().data ?? [];
   const catName = new Map(categories.map((c) => [c.id, c.name_he]));
   const catSlug = new Map(categories.map((c) => [c.id, c.slug]));
@@ -358,15 +360,6 @@ export function ItemsPage() {
     setPicked(next);
     toast(added ? `${countText(added)} נוספו לבחירה (${name})` : `כל המוצרים של „${name}” כבר נבחרו`);
   };
-  const reorderChip = (
-    <FilterChip
-      active={isReorder(facets)}
-      count={lowCount}
-      onClick={() => setFacets({ ...facets, stock: isReorder(facets) ? new Set() : new Set(['out', 'low'] as const) })}
-    >
-      צריך להזמין
-    </FilterChip>
-  );
   const panel = facetRows ? (
     <FacetPanel rows={facetRows} facets={facets} categories={categories} onToggle={toggle} onPick={pick} />
   ) : null;
@@ -423,7 +416,7 @@ export function ItemsPage() {
           </Link>
           <div className="cell-sub flex flex-wrap items-baseline gap-x-3 text-[12.5px] text-ink-2">
             <span className={cx('ltr tnum hidden text-ink-3 @min-[480px]:inline', cols.sku && '@min-[1040px]:hidden')}>{it.sku}</span>
-            <ItemSpecLine item={it} />
+            <ItemSpecLine item={{ spec: withoutNamedSize(it) }} />
           </div>
         </div>
       </div>
@@ -440,7 +433,7 @@ export function ItemsPage() {
       id: 'category',
       header: 'קטגוריה',
       className: 'hidden @min-[1200px]:table-cell',
-      cell: (it) => <span className="text-ink-2">{catName.get(it.category_id) ?? ''}</span>,
+      cell: (it) => <span className="whitespace-nowrap text-ink-2">{catName.get(it.category_id) ?? ''}</span>,
     },
     {
       id: 'on_hand',
@@ -472,6 +465,12 @@ export function ItemsPage() {
       return (
         <>
           <Qty item={it} emphasize={st !== 'ok'} />
+          {/* On a phone the state rides under the figure, so the name gets the width. */}
+          {phone && cols.status && st !== 'ok' && (
+            <div className="mt-1">
+              <StateChip state={st} />
+            </div>
+          )}
           {differs && !cols.on_hand && (
             <div className="cell-sub tnum text-[12px] text-ink-3" data-on-hand="">
               מתוך {fmtQty(it.stat.on_hand_display, it.display_uom_code, true)}
@@ -490,10 +489,11 @@ export function ItemsPage() {
       className: 'hidden w-[180px] @min-[560px]:table-cell',
       cell: (it) => {
         const rp = num(it.reorder_point) / (factors.get(it.id) ?? 1);
+        // No bare figure beside the gauge: next to "available" it read as another quantity.
         return (
-          <div className="flex items-center gap-3" title={`נקודת הזמנה: ${fmtQty(rp, it.display_uom_code)}`}>
-            <StockGauge available={num(it.stat.available_display)} reorder={rp} className="flex-1" />
-            <span className="tnum w-10 text-[12.5px] text-ink-3">{fmtNum(Math.round(rp * 10) / 10)}</span>
+          // A healthy row's gauge steps back, so the eye lands on the rows that need something.
+          <div title={`נקודת הזמנה: ${fmtQty(rp, it.display_uom_code)}`} className={cx(stockState(it) === 'ok' && 'opacity-40')}>
+            <StockGauge available={num(it.stat.available_display)} reorder={rp} />
           </div>
         );
       },
@@ -540,18 +540,41 @@ export function ItemsPage() {
       id: 'status',
       header: 'מצב',
       // Only the exceptions: a healthy row stays empty (ITM-2).
-      cell: (it) => {
-        const st = stockState(it);
-        return st === 'out' ? <Chip tone="danger">אזל</Chip> : st === 'low' ? <Chip tone="signal">נמוך</Chip> : null;
-      },
+      cell: (it) => <StateChip state={stockState(it)} />,
     },
   ];
   const columns: Column<Item>[] = [
     nameCol,
     ...optional.filter((c) => cols[c.id]),
     available,
-    ...tail.filter((c) => cols[c.id]),
+    ...tail.filter((c) => cols[c.id] && !(phone && c.id === 'status')),
   ];
+
+  // Right above the table, under the filters: the morning check (what to order, how the list stands),
+  // in one strip — the "צריך להזמין" filter, the split by state and one receipt for all of it.
+  const toggleReorder = () => setFacets({ ...facets, stock: isReorder(facets) ? new Set() : new Set(['out', 'low'] as const) });
+  const overview = facetRows ? (
+    <StockStatus
+      rows={facetRows.map((r) => ({ row: r.row, stock: r.facts.stock }))}
+      coverage={coverage}
+      catSlug={catSlug}
+      active={facets.stock}
+      reorderActive={isReorder(facets)}
+      onReorder={toggleReorder}
+      onSelect={(k) => setFacets({ ...facets, stock: facets.stock.size === 1 && facets.stock.has(k) ? new Set() : new Set([k]) })}
+      onOpen={(it) => (phone ? navigate(`/items/${it.id}`) : setSel(it.id))}
+      onReceipt={(ids) => navigate(`/receipts/new?items=${ids.join(',')}`)}
+    />
+  ) : null;
+  // A bar on the row's start edge (the right, in RTL) so out / low rows stand out while scrolling.
+  const edgeClass = (it: Item) => {
+    const st = stockState(it);
+    return st === 'out'
+      ? '[&>td:first-child]:shadow-[inset_-3px_0_0_var(--color-danger)]'
+      : st === 'low'
+        ? '[&>td:first-child]:shadow-[inset_-3px_0_0_var(--color-signal)]'
+        : undefined;
+  };
 
   const preview = selected ? <ItemPreview key={selected} id={selected} onClose={close} /> : null;
   const filterCount = facetCount(facets);
@@ -579,7 +602,13 @@ export function ItemsPage() {
         state={t}
         search={{ placeholder: 'שם, מק״ט, ברקוד או מידה (75×90)' }}
         activeFilters={activeFilters}
-        beforeTable={phone ? null : panel}
+        beforeTable={
+          <>
+            {phone ? null : panel}
+            {overview}
+          </>
+        }
+        rowClassName={edgeClass}
         selected={picked}
         onSelectedChange={setPicked}
         selectCell={(it, s) => (
@@ -610,14 +639,12 @@ export function ItemsPage() {
           </button>
         )}
         toolbar={
-          phone ? (
-            reorderChip
-          ) : (
+          phone ? undefined : (
             <>
-              {reorderChip}
               <BarcodeScanButton onScan={(code) => t.setQ(code)} />
               {Object.keys(current).length > 0 && !activeView && <SaveViewButton suggest={viewName || 'התצוגה שלי'} onSave={saveView} />}
               <ColumnPicker value={cols} onChange={setCols} />
+              <ShortcutsButton />
             </>
           )
         }
@@ -682,11 +709,6 @@ export function ItemsPage() {
             </Button>
           </>
         )}
-        hint={
-          phone
-            ? undefined
-            : 'לחיצה על תמונת המוצר בוחרת אותו (Shift לטווח). לחיצה על השורה או רווח פותחים תצוגה מקדימה, Esc סוגר. Enter פותח את הכרטיס. J/K לדפדוף, X לבחירה.'
-        }
       />
     </div>
   );
@@ -696,20 +718,7 @@ export function ItemsPage() {
       <PageHeader
         phoneFab={false}
         title="מוצרים"
-        meta={
-          list.data ? (
-            <>
-              <span className="tnum">{list.data.total}</span> מוצרים
-              {lowCount ? (
-                <>
-                  , <span className="tnum font-medium text-signal">{lowCount}</span> מתחת לנקודת הזמנה
-                </>
-              ) : null}
-            </>
-          ) : (
-            'טוען מלאי…'
-          )
-        }
+        meta={list.data ? <><span className="tnum">{fmtNum(list.data.total)}</span> מוצרים</> : 'טוען מלאי…'}
         primary={{ label: 'מוצר חדש', icon: <Plus className="size-4" />, to: '/items/new' }}
         overflow={[
           { label: 'ייצוא CSV', icon: <Download />, onSelect: () => rows && exportCsv(rows), disabled: !rows?.length },
@@ -733,6 +742,18 @@ export function ItemsPage() {
       )}
     </div>
   );
+}
+
+function StateChip({ state }: { state: ReturnType<typeof stockState> }) {
+  return state === 'out' ? <Chip tone="danger">אזל</Chip> : state === 'low' ? <Chip tone="signal">נמוך</Chip> : null;
+}
+
+/** The spec for the row's second line, without the size when the name already says it ("שקית 75×90 ס״מ"). */
+function withoutNamedSize(it: Item): Item['spec'] {
+  const { size_w_cm: w, size_h_cm: h, ...rest } = it.spec as Record<string, unknown>;
+  if (!w) return it.spec;
+  const dims = h ? `${Number(w)}×${Number(h)}` : `${Number(w)}`;
+  return shortName(it.name_he).includes(dims) ? (rest as Item['spec']) : it.spec;
 }
 
 function ratio(it: Item, factors: Map<string, number>) {
@@ -869,6 +890,8 @@ export function NewItemPage() {
   const [leaving, setLeaving] = useState<string | null>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const skuRef = useRef<HTMLInputElement>(null);
+  // The copy picker opens on demand, so the form starts with the product name.
+  const [copyOpen, setCopyOpen] = useState(false);
 
   const change = (k: keyof Form) => (e: { target: { value: string } }) => {
     const next = { ...form, [k]: e.target.value };
@@ -1025,8 +1048,14 @@ export function NewItemPage() {
   const lookKind = iconFor({ icon: lookV.icon }, cat?.slug, form.name_he);
   const lookLabel = ICONS.find((i) => i.kind === lookKind)?.label ?? '';
 
+  const required = [
+    { key: 'name', label: 'שם', ok: Boolean(form.name_he.trim()) },
+    { key: 'sku', label: 'מק״ט', ok: Boolean(form.sku.trim()) && !skuTaken },
+    { key: 'cat', label: 'קטגוריה', ok: Boolean(form.category_id) },
+  ];
+
   return (
-    <div className="mx-auto max-w-[760px]">
+    <div className="mx-auto max-w-[1180px]">
       <PageHeader
         back={
           <Link to="/items" className="mb-1 inline-block text-[13px] text-ink-2 hover:text-ink">
@@ -1034,303 +1063,497 @@ export function NewItemPage() {
           </Link>
         }
         title="מוצר חדש"
-        meta="שם, מק״ט וקטגוריה הם החובה. מפרט, מחירים ופרסום באתר אפשר להשלים אחר כך בדף המוצר."
+        meta="רק שם, מק״ט וקטגוריה הם חובה. את כל השאר אפשר להשלים עכשיו או אחר כך בדף המוצר."
       />
 
-      <div className="mb-6 flex flex-wrap items-center gap-3 rounded-m border border-line bg-mist/50 px-4 py-3">
-        <Copy className="size-4 text-ink-2" aria-hidden />
-        <span className="text-[13.5px] text-ink-2">{copiedFrom ? <>הועתק מ„{copiedFrom}”. אפשר לבחור מוצר אחר:</> : 'שכפל ממוצר קיים:'}</span>
-        <div className="min-w-56 flex-1">
-          <ItemPicker value={null} onChange={(it) => void copy(it.id)} label="מוצר לשכפול" />
+      {!copyOpen && !copiedFrom ? (
+        <div className="-mt-2 mb-5">
+          <Button type="button" size="s" variant="quiet" icon={<Copy className="size-3.5" />} onClick={() => setCopyOpen(true)}>
+            שכפל ממוצר קיים
+          </Button>
         </div>
-      </div>
-
-      <form
-        className="space-y-8"
-        onSubmit={(e) => {
-          e.preventDefault();
-          submit(false);
-        }}
-        noValidate
-      >
-        <fieldset className="grid gap-4 sm:grid-cols-2">
-          <legend className="mb-3 text-title-s font-semibold">זיהוי</legend>
-          <Field label="שם המוצר" htmlFor="name" required error={errors.name_he} className="sm:col-span-2">
-            <Input
-              ref={nameRef}
-              id="name"
-              value={form.name_he}
-              onChange={change('name_he')}
-              onBlur={blur('name_he')}
-              invalid={!!errors.name_he}
-              placeholder="שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה"
-            />
-          </Field>
-          <Field
-            label="מק״ט"
-            htmlFor="sku"
-            required
-            error={errors.sku || skuTaken}
-            hint={skuCheck.state === 'checking' ? 'בודק שהמק״ט פנוי…' : skuCheck.state === 'free' ? 'המק״ט פנוי' : undefined}
-          >
-            <Input
-              ref={skuRef}
-              id="sku"
-              dir="ltr"
-              value={form.sku}
-              onChange={change('sku')}
-              onBlur={blur('sku')}
-              invalid={!!(errors.sku || skuTaken)}
-              placeholder="BAG-75x90-28-LD"
-              className="text-end"
-            />
-          </Field>
-          <Field label="קטגוריה" htmlFor="cat" required>
-            <Select id="cat" value={form.category_id} onChange={change('category_id')}>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name_he}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field label="ברקוד" htmlFor="bc" error={errors.barcode || bcTaken} hint={bcCheck.state === 'checking' ? 'בודק…' : 'לא חובה'}>
-            <Input id="bc" numeric value={form.barcode} onChange={change('barcode')} onBlur={blur('barcode')} invalid={!!(errors.barcode || bcTaken)} />
-          </Field>
-          <div className="grid grid-cols-3 gap-2">
-            <Field label="רוחב" htmlFor="w">
-              <Input id="w" numeric value={form.w} onChange={change('w')} suffix="ס״מ" />
-            </Field>
-            <Field label="אורך" htmlFor="h">
-              <Input id="h" numeric value={form.h} onChange={change('h')} suffix="ס״מ" />
-            </Field>
-            <Field label="עובי" htmlFor="mic">
-              <Input id="mic" numeric value={form.micron} onChange={change('micron')} suffix="מיק׳" />
-            </Field>
+      ) : (
+        <div className="mb-5 flex flex-wrap items-center gap-3 rounded-m border border-line bg-mist/50 px-4 py-3 lg:me-[352px]">
+          <Copy className="size-4 text-ink-2" aria-hidden />
+          <span className="text-[13.5px] text-ink-2">{copiedFrom ? <>הועתק מ„{copiedFrom}”. אפשר לבחור מוצר אחר:</> : 'שכפל ממוצר קיים:'}</span>
+          <div className="min-w-56 flex-1">
+            <ItemPicker value={null} onChange={(it) => void copy(it.id)} label="מוצר לשכפול" autoFocus={copyOpen && !copiedFrom} />
           </div>
-          {showSuggestion && suggestion && (
-            <div
-              role="status"
-              aria-label="הצעה למק״ט ולשם"
-              className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-m border border-bag/30 bg-bag-tint/50 px-4 py-3 sm:col-span-2"
-            >
-              <Sparkles className="size-4 shrink-0 text-bag" aria-hidden />
-              <div className="min-w-0 flex-1 text-[13.5px]">
-                <span className="text-ink-2">הצעה לפי הקטגוריה והמידות: </span>
-                <span className="ltr tnum font-medium" data-suggested-sku="">
-                  {suggestion.sku}
-                </span>
-                <span className="text-ink-2"> · </span>
-                <span className="font-medium" data-suggested-name="">
-                  <BidiText text={suggestion.name} />
-                </span>
-              </div>
-              <Button
-                type="button"
-                size="s"
-                onClick={() => {
-                  const next = { ...form, sku: suggestion.sku, name_he: suggestion.name };
-                  setForm(next);
-                  setErrors((er) => ({ ...er, sku: '', name_he: '' }));
-                }}
-              >
-                השתמש בהצעה
-              </Button>
-            </div>
-          )}
-        </fieldset>
+        </div>
+      )}
 
-        <fieldset>
-          <legend className="mb-3 text-title-s font-semibold">מראה</legend>
-          {/* NEW-4: folded by default, with the icon the category suggests. */}
-          <div className="flex flex-wrap items-center gap-3 rounded-m border border-line px-4 py-2.5">
-            <span className="grid size-11 place-items-center rounded-s bg-mist">
-              <ProductIcon
-                spec={{ size_w_cm: '60', size_h_cm: '70', color: lookV.color, color_hex: lookV.color_hex }}
-                kind={lookKind}
-                box={40}
-                frameCm={90}
-                sticker="none"
-              />
-            </span>
-            <p className="min-w-0 flex-1 text-[13.5px]" data-look-summary="">
-              <span className="text-ink-2">סמל: </span>
-              <span className="font-medium">{lookLabel}</span>
-              {!lookV.icon && <span className="text-ink-3"> (מוצע לפי הקטגוריה)</span>}
-              <span className="text-ink-2"> · צבע: </span>
-              <span className="font-medium">{lookV.color || (lookV.color_hex ? <span className="ltr tnum">{lookV.color_hex}</span> : 'לא נבחר')}</span>
-            </p>
-            <Button
-              type="button"
-              size="s"
-              variant="quiet"
-              aria-expanded={lookOpen}
-              aria-controls="look-editor"
-              icon={<ChevronDown className={cx('size-4 transition-transform', lookOpen && 'rotate-180')} />}
-              onClick={() => setLookOpen((o) => !o)}
-            >
-              {lookOpen ? 'סגור' : 'שנה'}
-            </Button>
-          </div>
-          {lookOpen && (
-            <div id="look-editor" className="mt-3">
-              <ProductLookEditor
-                value={lookV}
-                onChange={(p) => setLook((v) => ({ ...v, ...p }))}
-                size={{ size_w_cm: form.w, size_h_cm: form.h, micron: form.micron }}
-                categorySlug={cat?.slug}
-                name={form.name_he}
-                box={200}
-              />
-            </div>
-          )}
-        </fieldset>
-
-        <fieldset>
-          <legend className="mb-1 text-title-s font-semibold">יחידות מידה</legend>
-          <p className="mb-4 text-[13px] text-ink-2">
-            כל יחידה מוגדרת לפי היחידה שמתחתיה. המערכת מחשבת את ההמרה ליחידת הבסיס, כך שאי אפשר ליצור טבלה סותרת.
-          </p>
-          <div className="space-y-2">
-            <div className="flex items-center gap-3">
-              <span className="w-24 text-[13px] text-ink-2">יחידת בסיס</span>
-              <Select
-                aria-label="יחידת בסיס"
-                value={form.base_uom_code}
-                onChange={(e) => setForm((f) => ({ ...f, base_uom_code: e.target.value, display_uom_code: e.target.value }))}
-                className="w-40"
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <form
+          className="min-w-0 space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit(false);
+          }}
+          noValidate
+        >
+          <FormSection n={1} title="זיהוי" tag="חובה" required>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="שם המוצר" htmlFor="name" required error={errors.name_he} className="sm:col-span-2">
+                <Input
+                  ref={nameRef}
+                  id="name"
+                  value={form.name_he}
+                  onChange={change('name_he')}
+                  onBlur={blur('name_he')}
+                  invalid={!!errors.name_he}
+                  placeholder="שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה"
+                />
+              </Field>
+              <Field
+                label="מק״ט"
+                htmlFor="sku"
+                required
+                error={errors.sku || skuTaken}
+                hint={skuCheck.state === 'checking' ? 'בודק שהמק״ט פנוי…' : skuCheck.state === 'free' ? 'המק״ט פנוי' : undefined}
               >
-                {uoms
-                  .filter((u) => !u.is_weight)
-                  .map((u) => (
-                    <option key={u.code} value={u.code}>
-                      {unitName(u.code, 1)}
-                    </option>
-                  ))}
-              </Select>
-            </div>
-            {chain.map((r, i) => (
-              <div key={i} className="flex flex-wrap items-start gap-3">
-                <span className="mt-2.5 w-24 text-[13px] text-ink-2">1</span>
-                <Select
-                  aria-label={`יחידה ${i + 2}`}
-                  value={r.uom_code}
-                  onChange={(e) => setChain((c) => c.map((x, j) => (j === i ? { ...x, uom_code: e.target.value } : x)))}
-                  className="w-40"
-                >
-                  {[r.uom_code, ...free.map((u) => u.code)].map((code) => (
-                    <option key={code} value={code}>
-                      {unitName(code, 1)}
+                <Input
+                  ref={skuRef}
+                  id="sku"
+                  dir="ltr"
+                  value={form.sku}
+                  onChange={change('sku')}
+                  onBlur={blur('sku')}
+                  invalid={!!(errors.sku || skuTaken)}
+                  placeholder="BAG-75x90-28-LD"
+                  className="text-end"
+                />
+              </Field>
+              <Field label="קטגוריה" htmlFor="cat" required>
+                <Select id="cat" value={form.category_id} onChange={change('category_id')}>
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name_he}
                     </option>
                   ))}
                 </Select>
-                <span className="mt-2.5 text-[14px]">=</span>
-                <div className="w-44">
-                  <Input
-                    numeric
-                    aria-label={`כמה ${unitName(unitCodes[i]!)} ב${unitName(r.uom_code, 1)}`}
-                    value={r.factor}
-                    onChange={(e) => {
-                      const v = e.target.value;
-                      setChain((c) => c.map((x, j) => (j === i ? { ...x, factor: v } : x)));
-                      if (errors[`factor${i}`] && num(v) > 0) setErrors((er) => ({ ...er, [`factor${i}`]: '' }));
-                    }}
-                    onBlur={() => setErrors((er) => ({ ...er, [`factor${i}`]: num(r.factor) > 0 ? '' : 'הזן כמות גדולה מ-0' }))}
-                    suffix={unitName(unitCodes[i]!)}
-                    invalid={!!errors[`factor${i}`]}
-                  />
-                  {errors[`factor${i}`] && <p className="mt-1 text-[13px] text-danger">{errors[`factor${i}`]}</p>}
-                </div>
-                {i === chain.length - 1 && (
-                  <IconButton
+              </Field>
+            </div>
+          </FormSection>
+
+          <FormSection n={2} title="מפרט ומראה" tag="לא חובה" desc="המידות מופיעות בחיפוש (למשל 75×90), ומהן נציע שם ומק״ט.">
+            <div className="grid gap-4 sm:grid-cols-2">
+              {/* Width × length reads like the size on the box; thickness beside it. */}
+              <div role="group" aria-label="מידות" className="grid grid-cols-[1fr_auto_1fr_1fr] items-start gap-x-2 sm:col-span-2 sm:max-w-[520px]">
+                <Field label="רוחב (ס״מ)" htmlFor="w">
+                  <Input id="w" numeric value={form.w} onChange={change('w')} />
+                </Field>
+                <span aria-hidden className="mt-[34px] text-[15px] text-ink-3 pointer-coarse:mt-[36px]">
+                  ×
+                </span>
+                <Field label="אורך (ס״מ)" htmlFor="h">
+                  <Input id="h" numeric value={form.h} onChange={change('h')} />
+                </Field>
+                <Field label="עובי (מיקרון)" htmlFor="mic" className="ms-2">
+                  <Input id="mic" numeric value={form.micron} onChange={change('micron')} />
+                </Field>
+              </div>
+              <SimilarItems
+                items={allItems}
+                w={form.w}
+                h={form.h}
+                micron={form.micron}
+                catSlug={new Map(categories.map((c) => [c.id, c.slug]))}
+                onCopy={(id) => void copy(id)}
+              />
+              {showSuggestion && suggestion && (
+                <div
+                  role="status"
+                  aria-label="הצעה למק״ט ולשם"
+                  className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-m border border-bag/30 bg-bag-tint/50 px-4 py-3 sm:col-span-2"
+                >
+                  <Sparkles className="size-4 shrink-0 text-bag" aria-hidden />
+                  <div className="min-w-0 flex-1 text-[13.5px]">
+                    <span className="text-ink-2">הצעה לפי הקטגוריה והמידות: </span>
+                    <span className="ltr tnum font-medium" data-suggested-sku="">
+                      {suggestion.sku}
+                    </span>
+                    <span className="text-ink-2"> · </span>
+                    <span className="font-medium" data-suggested-name="">
+                      <BidiText text={suggestion.name} />
+                    </span>
+                  </div>
+                  <Button
                     type="button"
-                    label="הסר יחידה"
+                    size="s"
                     onClick={() => {
-                      setChain((c) => c.slice(0, -1));
-                      setErrors((er) => ({ ...er, [`factor${i}`]: '' }));
-                      if (form.display_uom_code === r.uom_code) setForm((f) => ({ ...f, display_uom_code: f.base_uom_code }));
+                      const next = { ...form, sku: suggestion.sku, name_he: suggestion.name };
+                      setForm(next);
+                      setErrors((er) => ({ ...er, sku: '', name_he: '' }));
                     }}
                   >
-                    <Trash2 className="size-4" />
-                  </IconButton>
-                )}
-              </div>
-            ))}
-            {free.length > 0 && (
-              <Button
-                type="button"
-                variant="quiet"
-                size="s"
-                icon={<Plus className="size-4" />}
-                onClick={() => setChain((c) => [...c, { uom_code: free[0]!.code, factor: '' }])}
+                    השתמש בהצעה
+                  </Button>
+                </div>
+              )}
+              <Field
+                label="ברקוד"
+                htmlFor="bc"
+                error={errors.barcode || bcTaken}
+                hint={bcCheck.state === 'checking' ? 'בודק…' : 'כדי לסרוק את המוצר בקבלה ובמשלוח'}
               >
-                הוסף יחידה גדולה יותר
-              </Button>
-            )}
-          </div>
-          {/* NEW-3: the chain as one live sentence. */}
-          {ladder && (
-            <p className="mt-4 rounded-s bg-mist px-3 py-2 text-[14px] text-ink" data-unit-ladder="" aria-live="polite">
-              <span className="tnum">{ladder}</span>
-            </p>
-          )}
-        </fieldset>
+                <Input
+                  id="bc"
+                  numeric
+                  value={form.barcode}
+                  onChange={change('barcode')}
+                  onBlur={blur('barcode')}
+                  invalid={!!(errors.barcode || bcTaken)}
+                  placeholder="8–14 ספרות"
+                />
+              </Field>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-[13px] font-medium text-ink-2" id="look-label">
+                  מראה
+                </span>
+                {/* NEW-4: folded by default, with the icon the category suggests. */}
+                <div className="flex min-h-10 items-center gap-3 rounded-s border border-control px-2 py-1" aria-labelledby="look-label" role="group">
+                  <span className="grid size-8 shrink-0 place-items-center rounded-s bg-mist">
+                    <ProductIcon
+                      spec={{ size_w_cm: '60', size_h_cm: '70', color: lookV.color, color_hex: lookV.color_hex }}
+                      kind={lookKind}
+                      box={30}
+                      frameCm={90}
+                      sticker="none"
+                    />
+                  </span>
+                  <p className="min-w-0 flex-1 truncate text-[13px]" data-look-summary="">
+                    <span className="text-ink-2">סמל: </span>
+                    <span className="font-medium">{lookLabel}</span>
+                    {!lookV.icon && <span className="text-ink-3"> (מוצע לפי הקטגוריה)</span>}
+                    <span className="text-ink-2"> · צבע: </span>
+                    <span className="font-medium">{lookV.color || (lookV.color_hex ? <span className="ltr tnum">{lookV.color_hex}</span> : 'לא נבחר')}</span>
+                  </p>
+                  <Button
+                    type="button"
+                    size="s"
+                    variant="quiet"
+                    aria-expanded={lookOpen}
+                    aria-controls="look-editor"
+                    icon={<ChevronDown className={cx('size-4 transition-transform', lookOpen && 'rotate-180')} />}
+                    onClick={() => setLookOpen((o) => !o)}
+                  >
+                    {lookOpen ? 'סגור' : 'שנה'}
+                  </Button>
+                </div>
+              </div>
+              {lookOpen && (
+                <div id="look-editor" className="sm:col-span-2">
+                  <ProductLookEditor
+                    value={lookV}
+                    onChange={(p) => setLook((v) => ({ ...v, ...p }))}
+                    size={{ size_w_cm: form.w, size_h_cm: form.h, micron: form.micron }}
+                    categorySlug={cat?.slug}
+                    name={form.name_he}
+                    box={200}
+                  />
+                </div>
+              )}
+            </div>
+          </FormSection>
 
-        <fieldset className="grid gap-4 sm:grid-cols-2">
-          <legend className="mb-3 text-title-s font-semibold">ספירה והזמנה</legend>
-          <Field label="יחידת תצוגה" htmlFor="disp" required hint="היחידה שבה סופרים ורואים את המלאי">
-            <Select id="disp" value={form.display_uom_code} onChange={change('display_uom_code')}>
-              {unitCodes.map((c) => (
-                <option key={c} value={c}>
-                  {unitName(c, 2)}
-                </option>
-              ))}
-            </Select>
-          </Field>
-          <Field
-            label="נקודת הזמנה"
-            htmlFor="rp"
-            error={errors.reorder_point}
-            hint="אפשר להשאיר 0 — אחרי חודש של תנועות כרטיס המוצר יציע ערך. מתחת לכמות הזו המוצר יופיע ב„דורש טיפול”."
+          <FormSection
+            n={3}
+            title="יחידות מידה"
+            tag="לא חובה"
+            desc="יחידת הבסיס היא הקטנה ביותר שנספרת. כל יחידה גדולה מוגדרת לפי היחידה שמתחתיה, והמערכת מחשבת את ההמרה."
           >
-            <Input
-              id="rp"
-              numeric
-              value={form.reorder_point}
-              onChange={change('reorder_point')}
-              onBlur={blur('reorder_point')}
-              placeholder="0"
-              suffix={unitName(form.display_uom_code)}
-              invalid={!!errors.reorder_point}
-            />
-          </Field>
-        </fieldset>
+            <div className="space-y-2">
+              <div className="flex items-center gap-3">
+                <span className="w-24 text-[13px] text-ink-2">יחידת בסיס</span>
+                <Select
+                  aria-label="יחידת בסיס"
+                  value={form.base_uom_code}
+                  onChange={(e) => setForm((f) => ({ ...f, base_uom_code: e.target.value, display_uom_code: e.target.value }))}
+                  className="w-40"
+                >
+                  {uoms
+                    .filter((u) => !u.is_weight)
+                    .map((u) => (
+                      <option key={u.code} value={u.code}>
+                        {unitName(u.code, 1)}
+                      </option>
+                    ))}
+                </Select>
+              </div>
+              {chain.map((r, i) => (
+                <div key={i} className="flex flex-wrap items-start gap-3">
+                  <span className="mt-2.5 w-24 text-[13px] text-ink-2">1</span>
+                  <Select
+                    aria-label={`יחידה ${i + 2}`}
+                    value={r.uom_code}
+                    onChange={(e) => setChain((c) => c.map((x, j) => (j === i ? { ...x, uom_code: e.target.value } : x)))}
+                    className="w-40"
+                  >
+                    {[r.uom_code, ...free.map((u) => u.code)].map((code) => (
+                      <option key={code} value={code}>
+                        {unitName(code, 1)}
+                      </option>
+                    ))}
+                  </Select>
+                  <span className="mt-2.5 text-[14px]">=</span>
+                  <div className="w-44">
+                    <Input
+                      numeric
+                      aria-label={`כמה ${unitName(unitCodes[i]!)} ב${unitName(r.uom_code, 1)}`}
+                      value={r.factor}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setChain((c) => c.map((x, j) => (j === i ? { ...x, factor: v } : x)));
+                        if (errors[`factor${i}`] && num(v) > 0) setErrors((er) => ({ ...er, [`factor${i}`]: '' }));
+                      }}
+                      onBlur={() => setErrors((er) => ({ ...er, [`factor${i}`]: num(r.factor) > 0 ? '' : 'הזן כמות גדולה מ-0' }))}
+                      suffix={unitName(unitCodes[i]!)}
+                      invalid={!!errors[`factor${i}`]}
+                    />
+                    {errors[`factor${i}`] && <p className="mt-1 text-[13px] text-danger">{errors[`factor${i}`]}</p>}
+                  </div>
+                  {i === chain.length - 1 && (
+                    <IconButton
+                      type="button"
+                      label="הסר יחידה"
+                      onClick={() => {
+                        setChain((c) => c.slice(0, -1));
+                        setErrors((er) => ({ ...er, [`factor${i}`]: '' }));
+                        if (form.display_uom_code === r.uom_code) setForm((f) => ({ ...f, display_uom_code: f.base_uom_code }));
+                      }}
+                    >
+                      <Trash2 className="size-4" />
+                    </IconButton>
+                  )}
+                </div>
+              ))}
+              {free.length > 0 && (
+                // One button per unit that can still be added, so roll → carton → pallet is three clicks.
+                <div role="group" aria-label="הוסף יחידה גדולה יותר" className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <span className="me-1 text-[13px] text-ink-2">הוסף יחידה גדולה יותר:</span>
+                  {free.map((u) => (
+                    <Button
+                      key={u.code}
+                      type="button"
+                      size="s"
+                      icon={<Plus className="size-3.5" />}
+                      onClick={() => setChain((c) => [...c, { uom_code: u.code, factor: '' }])}
+                    >
+                      {unitName(u.code, 1)}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </div>
+            {/* NEW-3: the chain as one live sentence. */}
+            {ladder && (
+              <p className="mt-4 rounded-s bg-mist px-3 py-2 text-[14px] text-ink" data-unit-ladder="" aria-live="polite">
+                <span className="tnum">{ladder}</span>
+              </p>
+            )}
+          </FormSection>
 
-        {/* NEW-2: the actions stay in reach while the form scrolls (above the phone's bottom tabs). */}
-        <StickyActions>
-          <Button type="submit" variant="primary" loading={create.isPending && !create.variables?.another}>
-            צור מוצר
-          </Button>
-          <Button type="button" loading={create.isPending && create.variables?.another} onClick={() => submit(true)}>
-            צור והוסף עוד
-          </Button>
-          <Button type="button" variant="quiet" onClick={() => navigate('/items')}>
-            ביטול
-          </Button>
-          <span className="me-auto hidden text-[12.5px] text-ink-3 md:inline">
-            <span dir="ltr">
-              <Kbd>Ctrl</Kbd>+<Kbd>Enter</Kbd>
-            </span>{' '}
-            או{' '}
-            <span dir="ltr">
-              <Kbd>Ctrl</Kbd>+<Kbd>S</Kbd>
-            </span>{' '}
-            יוצרים את המוצר
-          </span>
-        </StickyActions>
-      </form>
+          <FormSection n={4} title="ספירה והזמנה" desc="באיזו יחידה רואים את המלאי, ומתי המוצר מסומן «נמוך».">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="יחידת תצוגה" htmlFor="disp" required hint="היחידה שבה סופרים ורואים את המלאי">
+                <Select id="disp" value={form.display_uom_code} onChange={change('display_uom_code')}>
+                  {unitCodes.map((c) => (
+                    <option key={c} value={c}>
+                      {unitName(c, 2)}
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+              <Field
+                label="נקודת הזמנה"
+                htmlFor="rp"
+                error={errors.reorder_point}
+                hint="אפשר להשאיר 0 — אחרי חודש של תנועות כרטיס המוצר יציע ערך. מתחת לכמות הזו המוצר יופיע ב„דורש טיפול”."
+              >
+                <Input
+                  id="rp"
+                  numeric
+                  value={form.reorder_point}
+                  onChange={change('reorder_point')}
+                  onBlur={blur('reorder_point')}
+                  placeholder="0"
+                  suffix={unitName(form.display_uom_code)}
+                  invalid={!!errors.reorder_point}
+                />
+              </Field>
+            </div>
+          </FormSection>
+
+          {/* NEW-2: the actions stay in reach while the form scrolls (above the phone's bottom tabs). */}
+          <StickyActions>
+            <Button type="submit" variant="primary" loading={create.isPending && !create.variables?.another}>
+              צור מוצר
+            </Button>
+            <Button type="button" loading={create.isPending && create.variables?.another} onClick={() => submit(true)}>
+              צור והוסף עוד
+            </Button>
+            <Button type="button" variant="quiet" onClick={() => navigate('/items')}>
+              ביטול
+            </Button>
+            <span className="me-auto hidden text-[12.5px] text-ink-3 md:inline">
+              <span dir="ltr">
+                <Kbd>Ctrl</Kbd>+<Kbd>Enter</Kbd>
+              </span>{' '}
+              או{' '}
+              <span dir="ltr">
+                <Kbd>Ctrl</Kbd>+<Kbd>S</Kbd>
+              </span>{' '}
+              יוצרים את המוצר
+            </span>
+          </StickyActions>
+        </form>
+
+        <NewItemSummary
+          name={form.name_he}
+          sku={form.sku}
+          category={cat?.name_he}
+          spec={{ size_w_cm: form.w, size_h_cm: form.h, micron: form.micron, color: lookV.color, color_hex: lookV.color_hex }}
+          kind={lookKind}
+          ladder={ladder}
+          display={form.display_uom_code}
+          reorder={form.reorder_point}
+          required={required}
+        />
+      </div>
       <UnsavedChangesDialog guard={guard} body="המוצר עוד לא נוצר. אם תצא עכשיו הפרטים שמילאת יאבדו." />
     </div>
+  );
+}
+
+/** A numbered card per part of the form; the tag says at a glance whether it can be skipped. */
+function FormSection({
+  n,
+  title,
+  tag,
+  required,
+  desc,
+  children,
+}: {
+  n: number;
+  title: string;
+  tag?: string;
+  required?: boolean;
+  desc?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="rounded-m border border-line bg-paper p-4 sm:p-5">
+      <fieldset className="min-w-0">
+        <legend className="flex w-full items-center gap-2">
+          <span aria-hidden className="tnum grid size-6 place-items-center rounded-full bg-mist text-[12px] font-semibold text-ink-2">
+            {n}
+          </span>
+          <span className="text-title-s font-semibold">{title}</span>
+          {tag && (
+            <span className={cx('rounded-s px-1.5 py-0.5 text-[12px] font-medium', required ? 'bg-danger-tint text-danger' : 'text-ink-3')}>
+              {tag}
+            </span>
+          )}
+        </legend>
+        {desc && <p className="mt-1 text-[13px] text-ink-2">{desc}</p>}
+        <div className="mt-4">{children}</div>
+      </fieldset>
+    </section>
+  );
+}
+
+/**
+ * Desktop side card: the product as it will appear, drawn from the form as it is typed, and what is
+ * still missing before it can be created.
+ */
+function NewItemSummary({
+  name,
+  sku,
+  category,
+  spec,
+  kind,
+  ladder,
+  display,
+  reorder,
+  required,
+}: {
+  name: string;
+  sku: string;
+  category?: string;
+  spec: { size_w_cm: string; size_h_cm: string; micron: string; color: string; color_hex: string | null };
+  kind: ReturnType<typeof iconFor>;
+  ladder: string | null;
+  display: string;
+  reorder: string;
+  required: { key: string; label: string; ok: boolean }[];
+}) {
+  const missing = required.filter((r) => !r.ok);
+  const w = cleanSize(spec.size_w_cm);
+  const h = cleanSize(spec.size_h_cm);
+  const mic = cleanSize(spec.micron);
+  const rp = num(reorder);
+  return (
+    <aside aria-label="סיכום המוצר החדש" className="sticky top-20 hidden rounded-m border border-line bg-paper lg:block" data-new-item-summary="">
+      <div className="grid place-items-center rounded-t-m bg-mist px-4 pt-5 pb-3">
+        <ProductIcon spec={spec} kind={kind} box={150} frameCm={120} sticker="auto" />
+      </div>
+      <div className="space-y-4 p-4">
+        <div className="min-w-0">
+          <p className={cx('text-[15px] leading-snug font-semibold', !name.trim() && 'text-ink-3')}>
+            {name.trim() ? <BidiText text={name.trim()} /> : 'המוצר החדש'}
+          </p>
+          <p className="mt-1 flex flex-wrap items-baseline gap-x-2 text-[13px] text-ink-2">
+            {sku.trim() ? <span className="ltr tnum">{sku.trim()}</span> : <span className="text-ink-3">בלי מק״ט עדיין</span>}
+            {category && (
+              <>
+                <span aria-hidden className="text-ink-3">
+                  ·
+                </span>
+                <span>{category}</span>
+              </>
+            )}
+          </p>
+        </div>
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 border-t border-line pt-3 text-[13px]">
+          <dt className="text-ink-2">מידה</dt>
+          <dd className="tnum">
+            {w ? (
+              <>
+                <SpecDimension w={w} h={h} />
+                {mic && <span className="text-ink-2"> · {fmtNum(Number(mic))} מיקרון</span>}
+              </>
+            ) : mic ? (
+              `${fmtNum(Number(mic))} מיקרון`
+            ) : (
+              <span className="text-ink-3">—</span>
+            )}
+          </dd>
+          <dt className="text-ink-2">יחידות</dt>
+          <dd className="tnum">{ladder ?? unitName(display, 2)}</dd>
+          <dt className="text-ink-2">נמוך מתחת ל־</dt>
+          <dd className="tnum">{rp > 0 ? fmtQty(rp, display) : <span className="text-ink-3">עוד לא נקבע</span>}</dd>
+        </dl>
+        <div className="border-t border-line pt-3" aria-live="polite">
+          {missing.length ? (
+            <>
+              <p className="text-[13px] font-medium text-ink">כדי ליצור חסר:</p>
+              <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                {missing.map((r) => (
+                  <li key={r.key} className="rounded-s border border-line px-2 py-0.5 text-[12.5px] text-ink-2">
+                    {r.label}
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p className="flex items-center gap-1.5 text-[13px] font-medium text-bag">
+              <Check className="size-4" aria-hidden />
+              מוכן ליצירה
+            </p>
+          )}
+        </div>
+      </div>
+    </aside>
   );
 }
 

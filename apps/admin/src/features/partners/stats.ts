@@ -285,6 +285,36 @@ export function flowByItem(
     .sort((a, b) => b.docs - a.docs || b.lastAt.localeCompare(a.lastAt));
 }
 
+/**
+ * `flowByItem` for every partner at once (the lists' "main product" and "to reorder" columns):
+ * each partner's posted documents of `docs`, against one shared list of moves.
+ */
+export function flowsByPartner(
+  docs: readonly DocSummary[],
+  moves: readonly Move[],
+  internal: ReadonlySet<string>,
+  direction: 'in' | 'out',
+): Map<string, ItemFlow[]> {
+  const partnerOf = new Map<string, string>();
+  const docsOf = new Map<string, Set<string>>();
+  for (const d of docs) {
+    if (!d.partner_id || d.status !== 'posted') continue;
+    partnerOf.set(d.id, d.partner_id);
+    docsOf.set(d.partner_id, (docsOf.get(d.partner_id) ?? new Set()).add(d.id));
+  }
+  const movesOf = new Map<string, Move[]>();
+  for (const m of moves) {
+    const p = partnerOf.get(m.document_id);
+    if (p) movesOf.set(p, [...(movesOf.get(p) ?? []), m]);
+  }
+  const out = new Map<string, ItemFlow[]>();
+  for (const [p, ms] of movesOf) {
+    const f = flowByItem(ms, docsOf.get(p)!, internal, direction);
+    if (f.length) out.set(p, f);
+  }
+  return out;
+}
+
 /** Totals per unit over all items: [["carton", "6"], ["roll", "25"]], biggest count of lines first. */
 export function totalsByUnit(flows: readonly ItemFlow[]): [string, string][] {
   const t = new Map<string, { qty: string; n: number }>();
