@@ -16,7 +16,7 @@ lock:
 	@echo "uv.lock must be resolved against public PyPI, off the private network."
 	@echo "Option A: GitHub Actions -> 'lock' workflow -> download artifact 'uv-lock' -> copy to backend/uv.lock -> commit."
 	@echo "Option B: UV_NO_CONFIG=1 uv lock --default-index https://pypi.org/simple   (PowerShell: \$$env:UV_NO_CONFIG=1 first)"
-	@echo "See README.md, section 'Regenerating uv.lock'."
+	@echo "See backend/README.md, section 'Regenerating uv.lock'."
 
 dev:
 	uv run uvicorn app.main:app --reload --port 8005
