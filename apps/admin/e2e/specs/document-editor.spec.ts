@@ -2,7 +2,9 @@ import { expect, ID, problem, test, type App } from '../fixtures';
 
 const partner = (app: App) => app.page.getByRole('combobox', { name: /^(ספק|לקוח)/ });
 const reason = (app: App) => app.page.getByRole('combobox', { name: /^סיבה/ });
-const picker = (app: App, n = 1) => app.page.locator('table tbody tr').nth(n - 1).getByRole('button', { name: /מוצר/ });
+// The line's item picker: "בחר מוצר" while empty, "מוצר: <name>" once chosen (not the row's "ערוך פריסת מוצר" button).
+const picker = (app: App, n = 1) =>
+  app.page.locator('table tbody tr').nth(n - 1).getByRole('button', { name: /^(בחר מוצר$|מוצר:)/ });
 const qty = (app: App, n = 1) => app.page.getByLabel(`כמות בשורה ${n}`, { exact: true });
 const unit = (app: App, n = 1) => app.page.getByLabel(`יחידה בשורה ${n}`, { exact: true });
 const summary = (app: App) => app.page.getByRole('complementary', { name: 'סיכום המסמך' });
@@ -10,10 +12,27 @@ const footer = (app: App) => app.page.getByRole('region', { name: 'פעולות 
 const expected = (app: App, n = 1) => app.page.getByLabel(`כמות צפויה בשורה ${n}`);
 /** Shows the "צפוי" column (hidden unless the document compares against an order, EDT-3). */
 const showExpected = (app: App) => app.page.getByRole('button', { name: 'השווה לכמות צפויה' }).click();
-/** Types like a hardware scanner: the whole code within milliseconds, then Enter. */
+/**
+ * Types like a hardware scanner: the whole code within milliseconds, then Enter. The burst runs
+ * inside the page, because keyboard.type sends one round trip per key and under a loaded machine
+ * the gaps outgrow the detector's 50 ms, so the "scan" reads as human typing. Each key is a keydown
+ * on the focused element; a printable key the page does not cancel lands in a focused field the way
+ * the browser types it (value + input event), so "the scanner typed into a field" stays covered.
+ * The detector's timing rules have their own unit tests (logic.test.ts).
+ */
 async function scan(app: App, code: string) {
-  await app.page.keyboard.type(code);
-  await app.page.keyboard.press('Enter');
+  await app.page.evaluate((keys) => {
+    for (const key of [...keys, 'Enter']) {
+      const el = document.activeElement ?? document.body;
+      const typed = el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, composed: true }));
+      if (typed && key.length === 1 && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+        const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value')!.set!;
+        set.call(el, el.value.slice(0, el.selectionStart ?? el.value.length) + key + el.value.slice(el.selectionEnd ?? el.value.length));
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      el.dispatchEvent(new KeyboardEvent('keyup', { key, bubbles: true, composed: true }));
+    }
+  }, [...code]);
 }
 
 async function confirmPost(app: App, title: string, confirm: RegExp | string) {
@@ -450,6 +469,9 @@ test.describe('existing draft', () => {
   test('version conflict: says so and reloads the draft', async ({ app, api, page }) => {
     const id = draftId(api);
     await app.goto(`/documents/${id}`);
+    // Someone else edits it only after this tab has loaded the draft (version 1).
+    await expect(partner(app)).toHaveValue(ID.plastopack);
+    await expect(footer(app)).toContainText('נשמר');
     api.db.docs.find((d) => d.id === id)!.version = 4;
     api.db.docs.find((d) => d.id === id)!.notes = 'שינוי של מישהו אחר';
     await page.getByLabel('הערות').fill('שינוי');
@@ -520,10 +542,10 @@ test.describe('posted document', () => {
     await expect(page).toHaveURL(new RegExp(`/moves\\?document=${docBy(api, 'SHP-000002')}$`));
   });
 
-  test('"התנועות בלדג׳ר" opens the ledger for this document', async ({ app, api, page }) => {
+  test('"הצג בספר התנועות" opens the ledger for this document', async ({ app, api, page }) => {
     const id = docBy(api, 'SHP-000002');
     await app.goto(`/documents/${id}`);
-    await page.getByRole('link', { name: 'התנועות בלדג׳ר' }).click();
+    await page.getByRole('link', { name: 'הצג בספר התנועות' }).click();
     await expect(page).toHaveURL(new RegExp(`/moves\\?document=${id}$`));
     await expect(app.rows()).toHaveCount(1);
   });
@@ -813,6 +835,8 @@ test.describe('editor: prefill and duplicate (ITM-4, EDT-7)', () => {
   test('printing renders the clean A4 sheet only while printing', async ({ app, api, page }) => {
     await app.goto(`/documents/${api.db.docs.find((d) => d.display_number === 'RCT-000001')!.id}`);
     await expect(page.locator('.doc-sheet')).toHaveCount(0);
+    // Print once the document is on screen: the sheet listens for beforeprint only after it has loaded.
+    await expect(app.heading()).toContainText('RCT-000001');
     await page.emulateMedia({ media: 'print' });
     await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
     const sheet = page.locator('body > .doc-sheet');
@@ -833,6 +857,8 @@ test.describe('editor: prefill and duplicate (ITM-4, EDT-7)', () => {
       localStorage.setItem('pplus.business.v1', JSON.stringify({ logo: '' })),
     );
     await app.goto(`/documents/${api.db.docs.find((d) => d.display_number === 'RCT-000001')!.id}`);
+    // Print once the document is on screen: the sheet listens for beforeprint only after it has loaded.
+    await expect(app.heading()).toContainText('RCT-000001');
     await page.emulateMedia({ media: 'print' });
     await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));
     const sheet = page.locator('body > .doc-sheet');

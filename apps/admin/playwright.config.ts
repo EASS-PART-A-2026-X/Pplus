@@ -39,6 +39,10 @@ export default defineConfig({
       name: 'mobile',
       testMatch: /specs\/mobile.*\.spec\.ts/,
       use: { ...devices['Pixel 7'], channel, defaultBrowserType: 'chromium' },
+      // Most of these drive the 3D warehouse map (WebGL) and touch gestures. A dozen of them at once
+      // starve each other's main thread until page.goto alone outlasts the test timeout, so at most
+      // four run at a time; the desktop project keeps every worker.
+      workers: 4,
     },
   ],
   webServer: {

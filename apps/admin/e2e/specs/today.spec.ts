@@ -78,9 +78,13 @@ test.describe('Today', () => {
     test('empty queue says everything is handled', async ({ app, api, page }) => {
       api.db.docs = api.db.docs.filter((d) => d.status !== 'draft');
       for (const it of api.db.items) it.reorder_point = '0';
-      api.db.items.find((i) => i.id === ID.bag100)!.on_hand = 10;
+      // In stock for well over a week at its 30-day pace (200 shipped), so not "runs out within a week" either.
+      api.db.items.find((i) => i.id === ID.bag100)!.on_hand = 1000;
       await app.goto('/today');
+      // The runway card needs the moves history: wait for it (the top movers table) before reading the queue.
+      await expect(page.getByRole('region', { name: 'מלאי: המוצרים שזזים הכי הרבה' }).locator('tbody tr')).toHaveCount(3);
       await expect(page.getByRole('region', { name: 'דורש טיפול' })).toContainText('הכול מטופל');
+      await expect(page.getByRole('region', { name: 'דורש טיפול' }).getByRole('listitem')).toHaveCount(0);
     });
 
     test('a failed load shows the error and "נסה שוב" recovers', async ({ app, api, page }) => {

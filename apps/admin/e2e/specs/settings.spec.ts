@@ -14,13 +14,13 @@ test.describe('settings', () => {
       /^בדיקת יתרות/,
       /^מדריך/,
     ]);
-    await expect(page.getByRole('heading', { name: 'פרופיל' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'יכולות' })).toBeVisible();
     for (const [label, path, marker] of [
       ['פרטי העסק', 'business', 'הלוגו נשמר בדפדפן הזה בלבד'],
       ['כללים', 'rules', 'מלאי שלילי'],
       ['קטגוריות ויחידות', 'catalog', 'יחידות מידה'],
       ['סיבות התאמה', 'reasons', 'סיבה חדשה'],
-      ['בדיקת יתרות', 'ledger', 'בדיקת יתרות מול הלדג׳ר'],
+      ['בדיקת יתרות', 'ledger', 'בדיקת יתרות מול התנועות'],
       ['פרופיל ויכולות', 'profile', 'יכולות'],
     ] as const) {
       await nav.getByRole('link', { name: label }).click();
@@ -32,7 +32,8 @@ test.describe('settings', () => {
   test.describe('profile and capabilities', () => {
     test('names the active profile and lists every capability, grouped', async ({ app, page }) => {
       await app.goto('/settings/profile');
-      await expect(page.getByRole('heading', { name: /^פרופיל:/ })).toContainText('עסקי');
+      // The profile is a note, not a heading: it is only where the business started (not switchable here).
+      await expect(page.locator('#profile')).toContainText('פרופיל עסקי');
       await expect(page.getByRole('group', { name: 'מלאי ומחסן' })).toBeVisible();
       // 12 capabilities + the per-device forklift animation switch.
       await expect(page.getByRole('switch')).toHaveCount(13);
@@ -53,7 +54,8 @@ test.describe('settings', () => {
       await app.goto('/settings/profile');
       const lots = page.getByRole('switch', { name: 'אצוות ותוקף' });
       await expect(lots).toBeDisabled();
-      await expect(page.locator('li').filter({ hasText: 'אצוות ותוקף' })).toContainText('דורש: מיקומים במחסן');
+      // Its own row (the locations row also names it, as a dependent).
+      await expect(page.locator('li').filter({ has: lots })).toContainText('דורש: מיקומים במחסן');
       await page.getByRole('switch', { name: 'מיקומים במחסן' }).click();
       await expect(app.toast('היכולת הופעלה')).toBeVisible();
       expect(api.callsTo('PATCH', '/tenant/capabilities')[0]!.body).toEqual({ on: ['locations'] });
@@ -217,7 +219,7 @@ test.describe('settings', () => {
     test('a clean run', async ({ app, page }) => {
       await app.goto('/settings/ledger');
       await page.getByRole('button', { name: 'הרץ בדיקה' }).click();
-      await expect(app.toast('היתרות תואמות את הלדג׳ר במלואן')).toBeVisible();
+      await expect(app.toast('היתרות תואמות את התנועות במלואן')).toBeVisible();
       await expect(page.locator('main ol li')).toHaveCount(1);
       await expect(page.locator('main ol li')).toContainText('תואם');
     });
@@ -226,7 +228,7 @@ test.describe('settings', () => {
       api.db.nextDrift = [{ item_id: ID.bag5060, ledger_on_hand: '1000', balance_on_hand: '980', location_id: 'loc-main', lot_id: '' }];
       await app.goto('/settings/ledger');
       await page.getByRole('button', { name: 'הרץ בדיקה' }).click();
-      await expect(app.toast('נמצאו 1 פערים בין היתרות ללדג׳ר')).toBeVisible();
+      await expect(app.toast('נמצאו 1 פערים בין היתרות לתנועות')).toBeVisible();
       const run = page.locator('main ol > li').first();
       await expect(run).toContainText('1 פערים');
       await expect(run.locator('tbody tr')).toContainText(['שקית אשפה 50×60 ס״מ']);

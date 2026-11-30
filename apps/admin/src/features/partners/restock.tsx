@@ -158,10 +158,11 @@ export function RestockLane({
                 variant="primary"
                 className="justify-self-start"
                 icon={<ArrowDownToLine className="size-4" />}
-                aria-label={`פתח קבלה מ${s.name}`}
                 onClick={() => onOpen(restockHref(s.id, rows))}
               >
+                {/* The visible words start the accessible name; the supplier is added for screen readers (WCAG 2.5.3). */}
                 {rows.length === 1 ? 'פתח קבלה למוצר' : `פתח קבלה ל-${rows.length} המוצרים`}
+                <span className="sr-only"> מ{s.name}</span>
               </Button>
             </li>
           );

@@ -6,9 +6,12 @@ const preview = (app: App) => app.page.getByRole('article', { name: 'תצוגה 
 const row = (app: App, text: string) => app.rows().filter({ hasText: text }).first();
 
 test.describe('items list', () => {
-  test('header counts items and low stock', async ({ app, page }) => {
+  test('header counts items; the stock bar counts what needs ordering', async ({ app, page }) => {
     await app.goto('/items');
-    await expect(page.locator('main header').first()).toContainText('12 מוצרים, 2 מתחת לנקודת הזמנה');
+    await expect(page.locator('main header').first()).toContainText('12 מוצרים');
+    // Out of stock (1) plus below the reorder point (1).
+    const health = page.getByRole('region', { name: 'מצב המלאי' });
+    await expect(health.getByRole('button', { name: /^צריך להזמין\s*2$/ })).toBeVisible();
     await expect(app.rows()).toHaveCount(12);
   });
 

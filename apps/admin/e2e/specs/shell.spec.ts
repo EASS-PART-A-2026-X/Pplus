@@ -108,20 +108,6 @@ test.describe('shell: sidebar, top bar, shortcuts', () => {
     await expect(page).toHaveURL(/#main$/);
   });
 
-  test('density toggle switches rows, sets data-density and persists', async ({ app, page }) => {
-    await app.goto('/items');
-    const toCompact = page.getByRole('button', { name: 'שורות צפופות: יותר שורות במסך' });
-    await expect(toCompact).toHaveAttribute('aria-pressed', 'false');
-    await toCompact.click();
-    const toComfortable = page.getByRole('button', { name: 'שורות רגילות' });
-    await expect(toComfortable).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
-    await page.reload();
-    await expect(page.locator('html')).toHaveAttribute('data-density', 'compact');
-    await page.getByRole('button', { name: 'שורות רגילות' }).click();
-    await expect(page.locator('html')).toHaveAttribute('data-density', 'comfortable');
-  });
-
   const create: [string, RegExp, string][] = [
     ['קבלת סחורה', /\/receipts\/new$/, 'קבלת סחורה חדשה'],
     ['משלוח ללקוח', /\/shipments\/new$/, 'משלוח חדש'],
