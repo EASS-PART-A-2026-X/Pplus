@@ -1,5 +1,9 @@
 # EX1 backlog
 
+## EX2 submission status (2026-11-30)
+
+Submitted for EX2: the warehouse UI (`apps/admin`) and the landing page (`apps/web`), with the backend additions they needed (B1, warehouse layouts, transfers, fleet and docks, receipt scan; sections below). Still open from R2 and carried forward: B2 sessions, B3 TOTP and recovery, B4 users and roles (the admin runs on `AUTH_MODE=dev` until then), the public leads endpoint for the landing page (the quote form falls back to WhatsApp or email), and sales orders, reservations, quotes and files. D6 therefore still holds: no role checks yet. The root `README.md` has the same list under *EX2 status*.
+
 ## Out of scope for EX1
 
 Counts, purchase orders, sales orders, quotes, reservations/scheduled demand, customer prices, leads, files/object store, PDF rendering, AI service (separate `ai-service` application from EX3, per `03 §8` v2.1; `app/ai_client` exists as an empty package with a README), tenders, worker process / outbox relay / scheduler / job queue, SSE, webhooks, login/TOTP/sessions/CSRF, rate limiting, public endpoints, accounting adapter, OpenTelemetry/Sentry/Prometheus, backups. Lots and locations capabilities: schema columns exist (`lot_id`, `location_from/to`) but only the default location is used and `lots`/`locations` capabilities return `404 capability.off`.
