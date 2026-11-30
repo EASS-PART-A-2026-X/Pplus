@@ -4,6 +4,7 @@ idempotency (§6.7, §7.5)."""
 
 from __future__ import annotations
 
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated, Any, Final
 from uuid import UUID
@@ -15,6 +16,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.ai_client.receipt_scan import ReceiptScanner
 from app.modules.idempotency.service import IdempotencyService, request_hash
 from app.modules.identity.schemas import Actor, Principal
 from app.modules.identity.service import IdentityService
@@ -41,6 +43,9 @@ def get_settings_dep(request: Request) -> Settings:
     return settings
 
 
+SettingsDep = Annotated[Settings, Depends(get_settings_dep)]
+
+
 def _sessions(request: Request) -> async_sessionmaker[AsyncSession]:
     sessions: async_sessionmaker[AsyncSession] = request.app.state.sessions
     return sessions
@@ -55,6 +60,11 @@ async def get_principal(
         return cached
     if settings.auth_mode == "session":
         raise NotImplementedYet("auth.not_implemented")
+    ttl = settings.principal_cache_ttl_seconds
+    memo: tuple[int, Principal] | None = getattr(request.app.state, "principal_memo", None)
+    if memo is not None and ttl > 0 and time.monotonic_ns() - memo[0] < ttl * 1_000_000_000:
+        request.state.principal = memo[1]
+        return memo[1]
     sessions = _sessions(request)
     async with UnitOfWork(sessions, None) as uow:
         tenant_id = await TenantService.id_by_slug(uow, settings.dev_tenant_slug)
@@ -66,6 +76,8 @@ async def get_principal(
         # The seed has not run (or names another tenant/user): not ready to serve.
         raise ServiceUnavailable("not_ready", check="dev_principal")
     request.state.principal = principal
+    if ttl > 0:
+        request.app.state.principal_memo = (time.monotonic_ns(), principal)
     return principal
 
 
@@ -93,6 +105,14 @@ async def get_tenant_ctx(request: Request, uow: UowDep) -> TenantContext:
 
 TenantCtxDep = Annotated[TenantContext, Depends(get_tenant_ctx)]
 PrincipalDep = Annotated[Principal, Depends(get_principal)]
+
+
+def get_receipt_scanner(request: Request) -> ReceiptScanner:
+    scanner: ReceiptScanner = request.app.state.receipt_scanner
+    return scanner
+
+
+ReceiptScannerDep = Annotated[ReceiptScanner, Depends(get_receipt_scanner)]
 
 
 def require_capability(cap: Capability) -> Callable[..., Awaitable[None]]:

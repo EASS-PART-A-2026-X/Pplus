@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from sqlalchemy import Integer, Text, Uuid, and_, cast, column, func, or_, select, table
+from sqlalchemy.dialects.postgresql import ENUM
 
 from app.modules.ledger.models import Location, StockBalance, StockMove
 from app.modules.ledger.schemas import MoveFilters, StockMoveOut
@@ -19,6 +20,10 @@ if TYPE_CHECKING:
 
     from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
+
+# The PG enum by name only: casting the bound value to it (not the column to text) keeps the
+# index on `kind` usable.
+_DOCUMENT_KIND = ENUM(name="document_kind", create_type=False)
 
 # Core stub: the ledger must not import the documents module (D10).
 _document = table(
@@ -59,7 +64,7 @@ class MoveQueries:
         if filters.document_id is not None:
             stmt = stmt.where(StockMove.document_id == filters.document_id)
         if filters.document_kind is not None:
-            stmt = stmt.where(cast(_document.c.kind, Text) == filters.document_kind)  # PG enum
+            stmt = stmt.where(_document.c.kind == cast(filters.document_kind, _DOCUMENT_KIND))
         if filters.user_id is not None:
             stmt = stmt.where(StockMove.user_id == filters.user_id)
         if filters.location_id is not None:

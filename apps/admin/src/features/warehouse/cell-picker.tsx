@@ -157,7 +157,7 @@ export function CellPicker({
         )}
       </div>
       <div className={cx('overflow-x-auto', mode && 'touch-none')} dir="ltr">
-        <table className="border-separate border-spacing-1 select-none" aria-label={`תאי המדף ${rack.code}`} aria-multiselectable>
+        <table className="w-full border-separate border-spacing-1 select-none" aria-label={`תאי המדף ${rack.code}`}>
           <tbody>
             {levels.map((level) => (
               <tr key={level}>
@@ -191,7 +191,7 @@ export function CellPicker({
                         aria-label={`תא ${slotCode(rack, level, bay)}: ${state}`}
                         aria-pressed={Boolean(isSel) || isPicked}
                         className={cx(
-                          'tnum relative flex h-9 w-9 items-end justify-center overflow-hidden rounded-s border text-[11px] font-medium transition-colors',
+                          'tnum relative flex h-9 w-full min-w-7 items-end justify-center overflow-hidden rounded-s border text-[11px] font-medium transition-colors',
                           isPicked
                             ? 'border-focus bg-focus/10 ring-2 ring-focus'
                             : isSel
@@ -205,11 +205,11 @@ export function CellPicker({
                         {st && (
                           <span
                             className="absolute inset-x-0 bottom-0 bg-bag"
-                            style={{ height: `${Math.max(12, ratio * 100)}%`, opacity: 0.25 + ratio * 0.6 }}
+                            style={{ height: `${Math.max(12, ratio * 100)}%`, opacity: 0.2 + ratio * 0.25 }}
                             aria-hidden
                           />
                         )}
-                        {st && <span className={cx('relative pb-0.5', ratio > 0.55 ? 'text-on-accent' : 'text-ink')}>{fmtNum(st.qty)}</span>}
+                        {st && <span className="relative pb-0.5 text-ink">{fmtNum(st.qty)}</span>}
                         {isPicked && (
                           <span className="absolute top-0.5 right-0.5 flex size-3.5 items-center justify-center rounded-full bg-focus text-on-accent" aria-hidden>
                             <Check className="size-2.5" strokeWidth={3} />

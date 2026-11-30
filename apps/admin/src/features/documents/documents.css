@@ -150,3 +150,23 @@
     color: #777;
   }
 }
+
+/* Lines grid (ADM-P0-2): scrolls inside its card instead of clipping; roomy cells; stacked cards on a phone (see .dt-stack). */
+.doc-lines tbody td,
+.doc-lines thead th {
+  padding-inline: 12px;
+}
+.doc-lines th:last-child,
+.doc-lines td:last-child {
+  min-width: 96px;
+}
+.doc-lines td:empty::before {
+  content: '—';
+  color: var(--color-ink-3);
+}
+@media (max-width: 767px) {
+  .doc-lines th:last-child,
+  .doc-lines td:last-child {
+    min-width: 0;
+  }
+}

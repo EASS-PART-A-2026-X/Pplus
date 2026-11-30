@@ -24,6 +24,7 @@ from app.platform.ids import uuid7
 from tests.conftest import ClientFactory, key
 from tests.factories import (
     HIER_CARTON,
+    HIER_PALLET,
     ensure_uoms,
     lines_json,
     make_adjustment,
@@ -33,6 +34,7 @@ from tests.factories import (
     make_shipment,
     make_supplier,
     make_uom,
+    make_vehicle,
     post_doc,
     stock_in,
 )
@@ -471,3 +473,102 @@ async def test_location_not_warehouse(client: httpx.AsyncClient) -> None:
     area = await _new_location(client, name="אזור", parent_id=wh)
     r = await client.get(f"/api/v1/warehouses/{area}/layout")
     assert assert_problem(r, 422, "location.not_warehouse")["detail"] == area
+
+
+# ---- fleet (backlog F1-F5) ------------------------------------------------------------
+
+
+async def _pallet_shipment(
+    client: httpx.AsyncClient, pallets: str, **vehicle: Any
+) -> tuple[DocumentOutT, dict[str, Any]]:
+    """A draft shipment of `pallets` pallets (1 pallet = 1,000 units of 40 g) on one truck."""
+    item = await make_item(client, units=HIER_PALLET, spec={"net_weight_g": "40"})
+    cus = await make_customer(client)
+    truck = await make_vehicle(client, **vehicle)
+    return await make_shipment(client, cus.id, [(item.id, pallets, "pallet")]), truck
+
+
+async def test_vehicle_in_use(client: httpx.AsyncClient) -> None:
+    _, truck = await _pallet_shipment(client, "1")
+    r = await client.delete(f"/api/v1/vehicles/{truck['id']}")
+    assert_problem(r, 409, "vehicle.in_use")
+
+
+async def test_vehicle_inactive(client: httpx.AsyncClient) -> None:
+    truck = await make_vehicle(client, is_active=False)
+    item = await make_item(client)
+    cus = await make_customer(client)
+    line = {"item_id": str(item.id), "qty": "1", "uom_code": "carton", "vehicle_id": truck["id"]}
+    r = await client.post(
+        "/api/v1/shipments", json={"customer_id": str(cus.id), "lines": [line]}, headers=key()
+    )
+    assert assert_problem(r, 422, "vehicle.inactive")["detail"] == truck["id"]
+
+
+async def test_shipment_overweight(client: httpx.AsyncClient) -> None:
+    shp, truck = await _pallet_shipment(client, "3", payload_kg="100")  # 120 kg
+    body = assert_problem(await post_doc(client, shp), 422, "shipment.overweight")
+    assert (body["vehicle_id"], body["weight_kg"], body["payload_kg"]) == (
+        truck["id"],
+        "120.0",
+        "100.0",
+    )
+
+
+async def test_shipment_over_capacity(client: httpx.AsyncClient) -> None:
+    shp, truck = await _pallet_shipment(
+        client, "2", cargo_length_m="1.50", cargo_width_m="1.20"
+    )  # one pallet spot
+    body = assert_problem(await post_doc(client, shp), 422, "shipment.over_capacity")
+    assert (body["vehicle_id"], body["pallets"], body["pallet_spots"]) == (truck["id"], 2, 1)
+
+
+# ---- docks (backlog L1-L2) --------------------------------------------------------------
+
+
+async def _dock_put(
+    client: httpx.AsyncClient, doc: Any, truck: dict[str, Any], dock_id: str
+) -> httpx.Response:
+    rows = (await client.get("/api/v1/locations")).json()["items"]
+    wh = next(r["id"] for r in rows if r["is_default"])
+    return await client.put(
+        f"/api/v1/documents/{doc.id}/trucks/{truck['id']}/dock",
+        json={"location_id": wh, "dock_id": dock_id, "candidates": []},
+        headers=key(),
+    )
+
+
+async def test_dock_taken(client: httpx.AsyncClient) -> None:
+    truck = await make_vehicle(client)
+    item = await make_item(client)
+    cus = await make_customer(client)
+    a = await make_shipment(client, cus.id, [(item.id, "1", "carton")])
+    b = await make_shipment(client, cus.id, [(item.id, "1", "carton")])
+    assert (await _dock_put(client, a, truck, "d1")).status_code == 200
+    body = assert_problem(await _dock_put(client, b, truck, "d1"), 409, "dock.taken")
+    assert body["dock_id"] == "d1"
+    assert UUID(body["location_id"])
+
+
+async def test_dock_unknown(client: httpx.AsyncClient) -> None:
+    assert (await client.patch(CAPS, json={"on": ["locations"]}, headers=key())).status_code == 200
+    rows = (await client.get("/api/v1/locations")).json()["items"]
+    wh = next(r["id"] for r in rows if r["is_default"])
+    layout = {"width": "40", "depth": "24", "docks": [{"id": "d1", "label": "1", "x": "6"}]}
+    r = await client.put(
+        f"/api/v1/warehouses/{wh}/layout", json={"version": 0, "plan": layout}, headers=key()
+    )
+    assert r.status_code == 200, r.text
+    truck = await make_vehicle(client)
+    item = await make_item(client)
+    cus = await make_customer(client)
+    doc = await make_shipment(client, cus.id, [(item.id, "1", "carton")])
+    body = assert_problem(await _dock_put(client, doc, truck, "d9"), 422, "dock.unknown")
+    assert body["detail"] == "d9"
+
+
+async def test_document_kind_mismatch(client: httpx.AsyncClient) -> None:
+    truck = await make_vehicle(client)
+    _, receipt = await _draft(client)
+    r = await _dock_put(client, receipt, truck, "d1")
+    assert assert_problem(r, 422, "document.kind_mismatch")["detail"] == "receipt"

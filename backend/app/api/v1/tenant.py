@@ -8,7 +8,13 @@ from fastapi.responses import Response
 from app.api.deps import ActorDep, IdempotencyDep, TenantCtxDep, UowDep
 from app.api.v1.docs import KEYED, problems
 from app.modules.tenant.rules import Rules, RulesPatch
-from app.modules.tenant.schemas import CapabilitiesOut, CapabilitiesPatch, TenantShapeOut
+from app.modules.tenant.schemas import (
+    CapabilitiesOut,
+    CapabilitiesPatch,
+    TenantProfileOut,
+    TenantProfilePatch,
+    TenantShapeOut,
+)
 from app.modules.tenant.service import TenantService
 
 router = APIRouter(prefix="/tenant", tags=["tenant"])
@@ -86,4 +92,34 @@ async def patch_rules(
     body: RulesPatch, idem: IdempotencyDep, uow: UowDep, actor: ActorDep
 ) -> Response:
     out = await TenantService.patch_rules(uow, actor, body)
+    return await idem.respond(uow, out, status_code=200)
+
+
+@router.get(
+    "/profile",
+    response_model=TenantProfileOut,
+    status_code=200,
+    summary="Get the business profile",
+    description="Business name, company number and address, as printed on documents.",
+    responses=problems(404),
+)
+async def get_profile(uow: UowDep) -> TenantProfileOut:
+    return await TenantService.get_profile(uow)
+
+
+@router.patch(
+    "/profile",
+    response_model=TenantProfileOut,
+    status_code=200,
+    summary="Change the business profile",
+    description=(
+        "Partial update; `tax_id` is checked with the Israeli check digit; null clears"
+        " `name_en`, `tax_id` or `address` (not `name_he`). Requires `Idempotency-Key`."
+    ),
+    responses=problems(*KEYED),
+)
+async def patch_profile(
+    body: TenantProfilePatch, idem: IdempotencyDep, uow: UowDep, actor: ActorDep
+) -> Response:
+    out = await TenantService.patch_profile(uow, actor, body)
     return await idem.respond(uow, out, status_code=200)

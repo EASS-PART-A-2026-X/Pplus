@@ -81,10 +81,15 @@ import {
   type SlotRef,
   type StockMap,
 } from '@/features/warehouse/model';
-import { WarehouseScene, type ColorMode, type HoverInfo, type Selection, type ViewMode } from '@/features/warehouse/scene';
+import { useHostedScene } from '@/features/warehouse/scene-host';
+import { LoadingView, useOpenShipment } from '@/features/shipping/loading-view';
+import { useYardData, yardFill } from '@/features/shipping/yard-trucks';
+import { ShipmentsList } from '@/features/warehouse/shipments-overlay';
+import type { WarehouseScene, ColorMode, HoverInfo, Selection, ViewMode } from '@/features/warehouse/scene';
 import { defaultLayout } from '@/features/warehouse/template';
 import { LookEditor } from '@/features/warehouse/look-editor';
-import { defaultPack, useLooks, type Looks } from '@/features/warehouse/looks';
+import { useLooks } from '@/features/warehouse/looks';
+import { toModel } from '@/features/warehouse/use-world';
 import '@/features/warehouse/warehouse.css';
 import { ReservePanel } from '@/features/warehouse/reserve-panel';
 import { SiteBar } from '@/features/warehouse/site-bar';
@@ -141,20 +146,8 @@ import { useBuildBar } from '@/features/warehouse/build/build-bar';
 import { useFurniture } from '@/features/warehouse/build/furniture';
 import { resetTool } from '@/features/warehouse/build/tool';
 import { cx } from '@/lib/cx';
-import { fmtNum, fmtQty, num } from '@/lib/format';
-import { stockState } from '@/lib/stock';
+import { fmtCells, fmtNum, fmtQty } from '@/lib/format';
 
-/** The map's view of an item, with its on-device look (colour, packaging) merged in. */
-const toModel = (it: ApiItem, looks: Looks): Item => ({
-  id: it.id,
-  sku: it.sku,
-  name: it.name_he,
-  unit: it.display_uom_code,
-  onHand: num(it.stat.on_hand_display),
-  low: stockState(it) !== 'ok',
-  color: looks[it.id]?.color,
-  pack: looks[it.id]?.pack ?? defaultPack(it.display_uom_code),
-});
 
 
 /**
@@ -168,6 +161,9 @@ export function WarehousePage() {
   const locations = useLocations().data;
   const [params, setParams] = useSearchParams();
   const highlightId = params.get('item');
+  // Loading a truck: `?load=<shipment>&truck=<vehicle>`. Where you are is in the URL, so back, refresh and share land in the truck.
+  const loadId = params.get('load');
+  const loadTruck = params.get('truck');
 
   const apiItems = useMemo(() => (itemsQ.data ?? []).filter((i) => i.is_active), [itemsQ.data]);
   const apiById = useMemo(() => new Map(apiItems.map((i) => [i.id, i])), [apiItems]);
@@ -309,6 +305,12 @@ export function WarehousePage() {
     () => (showAll ? combineStock(perSite) : (perSite.get(activeId) ?? {})),
     [showAll, perSite, activeId],
   );
+  // Which warehouse the trucks load at: the plan on screen (server mode), else the tenant's default.
+  const loadLocation = server ? activeId : (locations?.find((l) => l.is_default)?.id ?? '');
+  // Without server-side plans every warehouse here shares the tenant's one default location, so its trucks belong to the first one only.
+  const ownsLocation = server || activeId === siteList[0]?.id;
+  const canLoad = planReady && !!layout && !!loadLocation && ownsLocation && !showAll && !editing;
+  const inTruck = canLoad && !!loadId && !!loadTruck;
   const plc = useMemo(() => (layout ? placements(layout, items) : []), [layout, items]);
   const lowIds = useMemo(() => new Set(items.filter((i) => i.low).map((i) => i.id)), [items]);
 
@@ -424,28 +426,22 @@ export function WarehousePage() {
     },
   };
 
+  const hosted = useHostedScene(
+    hostRef,
+    {
+      onPick: (sel) => handlers.current.pick(sel),
+      onHover: setHover,
+      onDragState: setDragState,
+      validate: (id, x, z) => handlers.current.validate(id, x, z),
+      onDragEnd: (id, x, z) => handlers.current.dragEnd(id, x, z),
+    },
+    () => setGlError(true), // no WebGL: the side panel and rack elevations still work
+  );
   useEffect(() => {
-    const host = hostRef.current;
-    if (!host) return;
-    try {
-      sceneRef.current = new WarehouseScene(host, {
-        onPick: (sel) => handlers.current.pick(sel),
-        onHover: setHover,
-        onDragState: setDragState,
-        validate: (id, x, z) => handlers.current.validate(id, x, z),
-        onDragEnd: (id, x, z) => handlers.current.dragEnd(id, x, z),
-      });
-      setSceneObj(sceneRef.current);
-      setReady(true);
-    } catch {
-      setGlError(true); // no WebGL: the side panel and rack elevations still work
-    }
-    return () => {
-      sceneRef.current?.dispose();
-      sceneRef.current = null;
-      setSceneObj(null);
-    };
-  }, []);
+    sceneRef.current = hosted;
+    setSceneObj(hosted);
+    setReady(!!hosted);
+  }, [hosted]);
 
   // Switching warehouse (or to all of them) re-frames the camera once the new floor is in.
   const framed = useRef('');
@@ -457,6 +453,7 @@ export function WarehousePage() {
     framed.current = key;
   }, [ready, layout, stock, items, lowIds, showAll, activeId]);
   useEffect(() => sceneRef.current?.setColorMode(colorMode), [ready, colorMode]);
+  useEffect(() => sceneRef.current?.setTurn(phoneFull), [ready, phoneFull]);
   useEffect(() => sceneRef.current?.setView(view), [ready, view]);
   useEffect(() => sceneRef.current?.setEditing(editing), [ready, editing]);
   useEffect(() => sceneRef.current?.setSelection(selection), [ready, selection, layout]);
@@ -480,7 +477,8 @@ export function WarehousePage() {
         // Layout offsets, not rects: the bar sliding away (a transform) must not move the camera.
         const t = topRef.current;
         const peek = sheetGeo?.peek ?? 0;
-        const camTop = t ? Math.round(t.offsetTop + t.offsetHeight) : 0;
+        // Padding above the floor: the bar and chips, and never less than ~120 px.
+        const camTop = Math.max(PHONE_TOP_PAD, t ? Math.round(t.offsetTop + t.offsetHeight) : 0);
         setInset({ top: 0, end: 0, bottom: peek, left: 0, right: 0, camTop, camBottom: peek });
         return;
       }
@@ -514,7 +512,7 @@ export function WarehousePage() {
       obs.disconnect();
       window.removeEventListener('resize', measure);
     };
-  }, [full, phoneFull, sheetGeo, panelOpen, toolsOpen, hasLayout]);
+  }, [full, phoneFull, sheetGeo, panelOpen, toolsOpen, hasLayout, inTruck]);
   // The camera centres the floor in the part of the window the widgets leave uncovered.
   useEffect(() => {
     // From above, the back wall must clear the search and switches; in 3D only the floating toolbar
@@ -522,9 +520,10 @@ export function WarehousePage() {
     // A bottom sheet (phone) covers the map without moving it, as in map apps: re-centring the
     // camera whenever the sheet opens would slide the floor out from under the finger. Only its
     // peek height, which is always there, is kept clear (and the bar and chips at the top).
+    if (inTruck) return; // the loading view clears room for its panel
     const top = phoneFull || view === 'top' ? inset.camTop : inset.top;
     sceneRef.current?.setInsets({ left: inset.left, right: inset.right, top, bottom: inset.camBottom });
-  }, [ready, inset, view, phoneFull]);
+  }, [ready, inset, view, phoneFull, inTruck]);
 
   // Phone: panning or zooming the map folds the sheet to peek and slides the bar away; it comes
   // back on a tap, or a moment after the map is let go.
@@ -588,6 +587,8 @@ export function WarehousePage() {
     if (id) next.set('item', id);
     else next.delete('item');
     if (!id) flownTo.current = null;
+    // Searching for another product leaves no panel open about a different one.
+    if (id && selection?.kind === 'slot' && layout?.assign[slotKey(selection.ref)] !== id) setSelection(null);
     // On a phone the found cells are a list in the bottom sheet (WH-6).
     if (id && phone) {
       setPanelOpen(true);
@@ -595,6 +596,35 @@ export function WarehousePage() {
     }
     setParams(next, { replace: true });
   };
+
+  const goLoad = useCallback(
+    (documentId: string | null, vehicleId?: string | null) => {
+      const next = new URLSearchParams(params);
+      if (documentId && vehicleId) {
+        next.set('load', documentId);
+        next.set('truck', vehicleId);
+      } else {
+        next.delete('load');
+        next.delete('truck');
+      }
+      setParams(next);
+    },
+    [params, setParams],
+  );
+
+  const yard = useYardData(canLoad ? loadLocation : undefined);
+  const openShipment = useOpenShipment(layout, loadLocation, goLoad);
+  const shipments = canLoad && (
+    <ShipmentsList
+      open={yard.open}
+      rows={yard.rows}
+      vehicles={yard.vehicles}
+      fillOf={(id) => yardFill(yard, id)}
+      loading={yard.loading}
+      iconOnly={phone}
+      onPick={(id) => void openShipment(id)}
+    />
+  );
 
   const selectSlot = (ref: SlotRef, fly = true) => {
     setSelection({ kind: 'slot', ref });
@@ -913,6 +943,7 @@ export function WarehousePage() {
     if ((e.target as HTMLElement).closest?.('[role=menu],[role=dialog]')) return;
     if (outs.some((o) => o.onKey?.(e))) return;
     if (e.key === 'Escape') {
+      if (inTruck) return; // the loading view takes Esc: back to the overview
       if (selection) setSelection(null);
       else if (highlightId) setHighlight(null);
       else if (full) setFull(false);
@@ -947,17 +978,13 @@ export function WarehousePage() {
   };
 
   /* ── First visit: "build your warehouse in 3 steps" (WH-3) ─────────────── */
-  const [onboardHidden, setOnboardHidden] = useState(() => {
-    try {
-      return localStorage.getItem(ONBOARD_KEY) === 'hidden';
-    } catch {
-      return false;
-    }
-  });
+  // Remembered per warehouse (the old single flag still counts as "hidden everywhere").
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  const onboardHidden = dismissed.includes(activeId) || onboardingDismissed(activeId);
   const hideOnboarding = () => {
-    setOnboardHidden(true);
+    setDismissed((d) => [...d, activeId]);
     try {
-      localStorage.setItem(ONBOARD_KEY, 'hidden');
+      localStorage.setItem(`${ONBOARD_KEY}:${activeId}`, 'hidden');
     } catch {
       /* private window */
     }
@@ -1146,7 +1173,7 @@ export function WarehousePage() {
   );
   const undoRedo = (
     <>
-      <Button variant="quiet" icon={<Undo2 className="size-4" />} onClick={undoOne} disabled={!undo.length}>
+      <Button variant="quiet" icon={<Undo2 className="size-4" />} onClick={undoOne} disabled={!undo.length} title="בטל פעולה (Ctrl+Z)" aria-keyshortcuts="Control+Z">
         בטל פעולה
       </Button>
       <IconButton label="בצע שוב (Ctrl+Shift+Z)" onClick={redoOne} disabled={!redo.length}>
@@ -1181,6 +1208,7 @@ export function WarehousePage() {
   );
   const actions = (
     <>
+      {shipments}
       <LabsPanel labs={labs} />
       {editing ? (
         <>
@@ -1200,8 +1228,11 @@ export function WarehousePage() {
       {editing ? addTools : startButton}
     </>
   );
-  const siteBar = planReady && sites && (
+  const renderSiteBar = (flush: boolean) =>
+    planReady &&
+    sites && (
     <SiteBar
+      flush={flush}
       sites={sites.sites.map((s) => ({ id: s.id, name: s.name }))}
       active={activeId}
       all={showAll}
@@ -1215,7 +1246,8 @@ export function WarehousePage() {
       onRename={renameWarehouse}
       onRemove={removeWarehouse}
     />
-  );
+    );
+  const siteBar = renderSiteBar(false);
   // The tabs stay on top; under them, what was chosen on the map, or the current tab's topic.
   const asideContent = layout ? (
     <>
@@ -1259,7 +1291,7 @@ export function WarehousePage() {
     : found && found.cells.length > 0
       ? `${found.item.name} · ${foundSummary(found.cells.length, foundQty, found.item.unit)}`
       : total
-        ? `${fmtNum(total.occupied)} מתוך ${fmtNum(total.slots)} תאים תפוסים`
+        ? `תפוסה ${Math.round(total.ratio * 100)}% · ${fmtNum(total.occupied)} מתוך ${fmtNum(total.slots)} תאים`
         : null;
   const mapControls = outs.map((o) => o.mapControl).filter((c): c is NonNullable<typeof c> => !!c);
   const legend = layout
@@ -1267,6 +1299,28 @@ export function WarehousePage() {
         <Legend mode={colorMode} layout={layout} editing={editing} drag={dragState && { ...dragState, note: first('dragNote') ?? null }} />
       )
     : null;
+  // First run on a phone: the round buttons say their names for a few seconds, then never again.
+  const [fabHint, setFabHint] = useState(() => {
+    try {
+      return localStorage.getItem(FAB_HINT_KEY) !== 'seen';
+    } catch {
+      return false;
+    }
+  });
+  const hintShown = fabHint && phoneFull && !!layout && !bare;
+  const endFabHint = () => {
+    setFabHint(false);
+    try {
+      localStorage.setItem(FAB_HINT_KEY, 'seen');
+    } catch {
+      /* private window */
+    }
+  };
+  useEffect(() => {
+    if (!hintShown) return;
+    const t = setTimeout(endFabHint, 6000);
+    return () => clearTimeout(t);
+  }, [hintShown]);
   const toggleBare = () => {
     setBare((b) => !b);
     setMenuOpen(false);
@@ -1329,7 +1383,8 @@ export function WarehousePage() {
           </button>
         </div>
       )}
-      {layout && (
+      {/* In a truck the view and colour switches do nothing: the loading view owns the camera. */}
+      {layout && !inTruck && (
         <div className="wh-m-chips" aria-label="תצוגה וצביעה" role="group">
           <ChipRadios
             label="זווית מבט"
@@ -1359,7 +1414,7 @@ export function WarehousePage() {
   // At most four round buttons; more map controls (labs) fold under "⋯".
   const phoneBottom = (
     <div className="wh-m-bottom">
-      <div className="wh-fab" role="toolbar" aria-label="כלי המפה">
+      <div className={cx('wh-fab', hintShown && 'is-hint')} role="toolbar" aria-label="כלי המפה" onPointerDown={hintShown ? endFabHint : undefined}>
         {/* With every overlay hidden, this is the one button left: it brings them back. */}
         {bare && (
           <IconButton label="הצג את הפקדים" className="is-keep" onClick={toggleBare}>
@@ -1369,6 +1424,7 @@ export function WarehousePage() {
         <IconButton label="הצג את כל המחסן" onClick={() => sceneRef.current?.home()}>
           <Scan className="size-5" />
         </IconButton>
+        {shipments}
         {mapControls[0] && <span className="contents">{mapControls[0]}</span>}
         {mapControls.length > 1 && (
           <IconButton label="עוד פעולות במפה" aria-expanded={moreOpen} onClick={() => setMoreOpen((o) => !o)}>
@@ -1400,31 +1456,27 @@ export function WarehousePage() {
   return (
     <div className="page wh-page">
       {!full && (
-        <header className="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
-          <div className="min-w-0">
-            <h1 className="text-title-l font-semibold text-ink">מפת המחסן</h1>
-            <p className="mt-1 text-[14px] text-ink-2">
-              {subtitle}
-              {' · '}
-              {server ? (
-                <span title="תוכנית המחסן נשמרת בשרת ומשותפת לכל המשתמשים. הכמויות מגיעות מהמלאי בזמן אמת.">הפריסה נשמרת בשרת</span>
-              ) : (
-                <span title="יכולת 'מיקומים' כבויה, ולכן מיקום המדפים והשיבוץ נשמרים בדפדפן הזה. הפעלתה בהגדרות תשמור את הפריסה בשרת, לכל המשתמשים.">
-                  הפריסה נשמרת במכשיר הזה
-                </span>
-              )}
-            </p>
+        <header className="mb-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
+            <div className="min-w-0">
+              <h1 className="text-title-l font-semibold text-ink">מפת המחסן</h1>
+              <p className="mt-0.5 text-[14px] text-ink-2">
+                {subtitle}
+                {' · '}
+                {server ? (
+                  <span title="תוכנית המחסן נשמרת בשרת ומשותפת לכל המשתמשים. הכמויות מגיעות מהמלאי בזמן אמת.">הפריסה נשמרת בשרת</span>
+                ) : (
+                  <span title="יכולת 'מיקומים' כבויה, ולכן מיקום המדפים והשיבוץ נשמרים בדפדפן הזה. הפעלתה בהגדרות תשמור את הפריסה בשרת, לכל המשתמשים.">
+                    הפריסה נשמרת במכשיר הזה
+                  </span>
+                )}
+              </p>
+            </div>
+            {renderSiteBar(true)}
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {actions}
-            <Button variant="quiet" icon={<Maximize2 className="size-4" />} onClick={toggleFull}>
-              מסך מלא
-            </Button>
-          </div>
+          <div className="flex flex-wrap items-center gap-2">{actions}</div>
         </header>
       )}
-
-      {!full && siteBar}
 
       {!full && isProposal && !editing && canEdit && !onboardHidden && (
         <Onboarding
@@ -1449,7 +1501,8 @@ export function WarehousePage() {
         style={stageVars}
       >
         {full && phoneFull && phoneTop}
-        {full && !phoneFull && (
+        {/* In a truck the loading view owns the stage: the map's own floating chrome steps aside, as the phone sheet does. */}
+        {full && !phoneFull && !inTruck && (
           <div ref={topRef} className={cx('wh-widget-top', toolsOpen && 'is-open')}>
             <div className="wh-float flex max-w-full min-w-0 flex-wrap items-center gap-2 p-1.5">
               <div className="min-w-0 px-2">
@@ -1470,13 +1523,14 @@ export function WarehousePage() {
           </div>
         )}
         <div
-          className={cx('wh-stage', !full && 'h-[70dvh] min-h-[460px] lg:h-full lg:min-h-0')}
+          className={cx('wh-stage', inTruck && 'wh-loading', !full && 'h-[70dvh] min-h-[460px] lg:h-full lg:min-h-0')}
           role="application"
           aria-label="מפת המחסן בתלת־ממד. לבחירה במקלדת השתמשו בחיפוש וברשימות שבלוח הצד."
           tabIndex={0}
           onKeyDown={onKeyDown}
         >
-          <div ref={hostRef} className="wh-host" />
+          {/* The loading panel drops a dragged product on whatever carries this mark. */}
+          <div ref={hostRef} className="wh-host" data-loading-stage={inTruck ? '' : undefined} />
 
           {!layout && !glError && <Skeleton className="absolute inset-0 !rounded-none" />}
           {glError && (
@@ -1520,7 +1574,7 @@ export function WarehousePage() {
               {phoneFull ? phoneBottom : (
               <div className="wh-ov-bottom pointer-events-none flex flex-wrap items-end justify-between gap-2">
                 {legend}
-                <div className="wh-float pointer-events-auto flex flex-col p-1">
+                <div role="toolbar" aria-label={full ? 'ניווט במפה' : 'כלי המפה'} className="wh-float pointer-events-auto flex flex-col p-1">
                   {/* Zoom buttons are for mouse and keyboard; on a phone fingers pinch and double tap. */}
                   {/* Looking needs only "show all" (wheel and pinch zoom); the steps are for building. */}
                   {editing && (
@@ -1539,7 +1593,7 @@ export function WarehousePage() {
                   {outs.map((o, i) => o.mapControl && <span key={i} className="contents">{o.mapControl}</span>)}
                   {/* In full-window mode the floating toolbar has the way out. */}
                   {!full && (
-                    <IconButton label="הצג את המפה על כל החלון" onClick={toggleFull} data-guide="wh-full">
+                    <IconButton label="מסך מלא" onClick={toggleFull} data-guide="wh-full">
                       <Maximize2 className="size-[18px]" />
                     </IconButton>
                   )}
@@ -1548,6 +1602,21 @@ export function WarehousePage() {
               )}
 
               {outs.map((o, i) => o.overlay && <div key={i} className="contents">{o.overlay}</div>)}
+
+              {canLoad && sceneObj && (
+                <LoadingView
+                  scene={sceneObj}
+                  documentId={inTruck ? loadId : null}
+                  vehicleId={inTruck ? loadTruck : null}
+                  layout={layout}
+                  locationId={loadLocation}
+                  stock={stock}
+                  mode="warehouse"
+                  compact={phone}
+                  onLeave={() => goLoad(null)}
+                  onOpen={(d, v) => goLoad(d, v)}
+                />
+              )}
 
               {hover && !dragState && (
                 <HoverCard hover={hover} layout={layout} stock={stock} items={itemById} editing={editing} />
@@ -1560,7 +1629,7 @@ export function WarehousePage() {
           <MapSheet
             snap={snap}
             onSnap={setSnap}
-            hidden={bare}
+            hidden={bare || inTruck}
             label="פרטים"
             title={sheetTitle}
             count={sheetCount}
@@ -1570,24 +1639,26 @@ export function WarehousePage() {
             {asideContent}
           </MapSheet>
         ) : full ? (
-          <aside
-            ref={panelRef}
-            aria-label="פרטים"
-            className={cx('wh-widget-panel wh-float', !panelOpen && 'is-collapsed')}
-          >
-            <div className="flex shrink-0 items-center justify-between gap-2 py-1.5 ps-3 pe-1.5">
-              <span className="text-[13px] font-semibold text-ink-2">פרטים</span>
-              <IconButton
-                size="s"
-                label={panelOpen ? 'מזער את לוח הפרטים' : 'פתח את לוח הפרטים'}
-                aria-expanded={panelOpen}
-                onClick={() => setPanelOpen((o) => !o)}
-              >
-                {panelOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
-              </IconButton>
-            </div>
-            {panelOpen && <div className="wh-widget-body">{asideContent}</div>}
-          </aside>
+          !inTruck && (
+            <aside
+              ref={panelRef}
+              aria-label="פרטים"
+              className={cx('wh-widget-panel wh-float', !panelOpen && 'is-collapsed')}
+            >
+              <div className="flex shrink-0 items-center justify-between gap-2 py-1.5 ps-3 pe-1.5">
+                <span className="text-[13px] font-semibold text-ink-2">פרטים</span>
+                <IconButton
+                  size="s"
+                  label={panelOpen ? 'מזער את לוח הפרטים' : 'פתח את לוח הפרטים'}
+                  aria-expanded={panelOpen}
+                  onClick={() => setPanelOpen((o) => !o)}
+                >
+                  {panelOpen ? <PanelLeftClose className="size-4" /> : <PanelLeftOpen className="size-4" />}
+                </IconButton>
+              </div>
+              {panelOpen && <div className="wh-widget-body">{asideContent}</div>}
+            </aside>
+          )
         ) : (
           <aside aria-label="פרטים" className="min-w-0 lg:min-h-0 lg:overflow-y-auto">
             {asideContent}
@@ -1608,8 +1679,20 @@ export function WarehousePage() {
   );
 }
 
+/** A cell with no quantity: the product is sold out only if the whole warehouse is; otherwise its stock sits in its other cells. */
+const emptyCellText = (onHand: number) => (onHand > 0 ? 'ריק · המלאי בתאים אחרים' : 'אזל מהמלאי');
+/** Space kept clear above the floor on a phone: the search bar and chips. */
+const PHONE_TOP_PAD = 120;
+const FAB_HINT_KEY = 'pplus.warehouse.fabhint.v1';
 const VIEW_KEY = 'pplus.warehouse.view.v1';
 const ONBOARD_KEY = 'pplus.warehouse.onboarding.v1';
+function onboardingDismissed(siteId: string) {
+  try {
+    return localStorage.getItem(`${ONBOARD_KEY}:${siteId}`) === 'hidden' || localStorage.getItem(ONBOARD_KEY) === 'hidden';
+  } catch {
+    return false;
+  }
+}
 function loadView(): ViewMode {
   try {
     return localStorage.getItem(VIEW_KEY) === '3d' ? '3d' : 'top';
@@ -1711,7 +1794,7 @@ function MapSearch({
           </button>
         ) : (
           <span className="tnum shrink-0 text-[13px] font-medium text-ink-2">
-            {summary ?? (slotCount.get(highlighted.id) ? `${slotCount.get(highlighted.id)} תאים` : 'לא משובץ במפה')}
+            {summary ?? (slotCount.get(highlighted.id) ? fmtCells(slotCount.get(highlighted.id)!) : 'לא משובץ במפה')}
           </span>
         )}
         <IconButton label="נקה סימון" size="s" onClick={() => onPick(null)}>
@@ -1782,7 +1865,7 @@ function MapSearch({
                 <span className="ltr block text-start text-[12.5px] text-ink-2">{it.sku}</span>
               </span>
               <span className="tnum shrink-0 text-[13px] text-ink-2">
-                {slotCount.get(it.id) ? `${slotCount.get(it.id)} תאים` : 'לא משובץ'}
+                {slotCount.get(it.id) ? fmtCells(slotCount.get(it.id)!) : 'לא משובץ'}
               </span>
             </li>
           ))}
@@ -1903,7 +1986,7 @@ function HoverCard({
             <div className="truncate text-[13px] text-ink">
               <BidiText text={item.name} />
             </div>
-            <div className="tnum text-[13px] text-ink-2">{st ? `≈ ${fmtQty(st.qty, item.unit, true)}` : 'אזל מהמלאי'}</div>
+            <div className="tnum text-[13px] text-ink-2">{st ? `≈ ${fmtQty(st.qty, item.unit, true)}` : emptyCellText(item.onHand)}</div>
           </>
         ) : (
           <div className="text-[13px] text-ink-2">תא פנוי</div>
@@ -2158,7 +2241,7 @@ function SlotPanel({
             <dl className="mt-3 grid grid-cols-3 gap-3">
               <div>
                 <dt className="text-[13px] text-ink-2">בתא הזה</dt>
-                <dd className="tnum text-[15px] font-semibold">{st ? `≈ ${fmtQty(st.qty, item.unit, true)}` : 'אזל'}</dd>
+                <dd className="tnum text-[15px] font-semibold">{st ? `≈ ${fmtQty(st.qty, item.unit, true)}` : emptyCellText(item.onHand)}</dd>
               </div>
               <div>
                 <dt className="text-[13px] text-ink-2">במלאי</dt>
@@ -2414,7 +2497,7 @@ function RackPanel({
                     <span className="min-w-0 flex-1 truncate text-[14px]">
                       <BidiText text={item!.name} />
                     </span>
-                    <span className="tnum shrink-0 text-[13px] text-ink-2">{n} תאים</span>
+                    <span className="tnum shrink-0 text-[13px] text-ink-2">{fmtCells(n)}</span>
                   </button>
                 </li>
               ))}

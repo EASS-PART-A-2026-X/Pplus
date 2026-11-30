@@ -82,6 +82,7 @@ export function ProductThumb({
   name,
   size = 32,
   frameCm = 120,
+  tag = true,
   className,
 }: {
   spec: Spec;
@@ -89,16 +90,22 @@ export function ProductThumb({
   name?: string | null;
   size?: number;
   frameCm?: number;
+  /** Show the size tag ("50×60") under the tile. Off in a list that already prints the size in the row. */
+  tag?: boolean;
   className?: string;
 }) {
   const kind = iconFor(spec, categorySlug, name);
   const label = dimsFor(spec, kind).label;
   return (
-    <span className={`inline-flex w-12 shrink-0 flex-col items-center gap-0.5 ${className ?? ''}`} data-thumb={kind}>
-      <span className="grid place-items-end rounded-s bg-mist" style={{ width: size, height: size }}>
+    <span
+      className={`inline-flex shrink-0 flex-col items-center gap-0.5 ${tag ? 'w-12' : ''} ${className ?? ''}`}
+      style={tag ? undefined : { width: size }}
+      data-thumb={kind}
+    >
+      <span className="grid place-items-end overflow-hidden rounded-s bg-mist" style={{ width: size, height: size }}>
         <ProductIcon spec={spec} kind={kind} box={size} frameCm={frameCm} sticker="none" crop={false} />
       </span>
-      {label && (
+      {tag && label && (
         <span dir="ltr" className="tnum max-w-full truncate text-[10px] leading-none tracking-tight font-medium text-ink-2" data-size-tag="">
           {label}
         </span>

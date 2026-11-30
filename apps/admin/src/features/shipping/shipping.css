@@ -1,0 +1,19 @@
+/* Frosted panels floating over the 3D yard. */
+.glass {
+  background: color-mix(in srgb, var(--color-paper) 80%, transparent);
+  border: 1px solid color-mix(in srgb, var(--color-line) 70%, transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.4);
+  backdrop-filter: blur(16px) saturate(1.4);
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass {
+    background: var(--color-paper);
+  }
+}
+/* Overlays positioned by transform from the top-left corner of the stage, whatever the direction. */
+.yard-anchor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: auto;
+}

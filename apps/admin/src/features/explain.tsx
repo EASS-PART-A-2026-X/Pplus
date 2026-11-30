@@ -144,7 +144,7 @@ function ExplainDrawer({ target, onClose }: { target: Target; onClose: () => voi
             icon={<Wrench className="size-4" />}
             onClick={() => {
               onClose();
-              navigate(`/adjustments/new?item=${target.itemId}`);
+              navigate(`/adjustments/new?items=${target.itemId}`);
             }}
           >
             תקן יתרה

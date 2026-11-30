@@ -469,15 +469,31 @@
   background: var(--color-signal-tint);
   color: var(--color-signal);
 }
-.wh-kpi {
-  display: block;
-  min-width: 0;
-  padding: 10px 10px 8px;
+.wh-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  height: 56px;
+  overflow: hidden;
   border: 1px solid var(--color-line);
   border-radius: var(--radius-m);
   background: var(--color-paper);
+}
+.wh-kpi {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 8px;
   text-align: start;
-  transition: border-color 120ms var(--ease-std);
+  transition: background-color 120ms var(--ease-std);
+}
+.wh-kpi .wh-ico-chip {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+}
+.wh-kpi + .wh-kpi {
+  border-inline-start: 1px solid var(--color-line);
 }
 
 /* Zone colour: the swatch is the colour picker. */
@@ -780,6 +796,27 @@
   background: var(--color-ink);
   color: var(--color-paper);
 }
+.wh-fab.is-hint button {
+  position: relative;
+}
+/* First run: each round button prints its own name beside it (its accessible name, same text). */
+.wh-fab.is-hint button::after {
+  content: attr(aria-label);
+  position: absolute;
+  top: 50%;
+  inset-inline-start: calc(100% + 8px);
+  transform: translateY(-50%);
+  padding: 4px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: nowrap;
+  box-shadow: var(--shadow-float);
+  pointer-events: none;
+}
 .wh-fab-more {
   position: absolute;
   bottom: 0;
@@ -913,6 +950,21 @@
   .wh-m-top,
   .wh-m-bottom,
   .wh-full.is-phone .wh-ms-chip {
+    transition: none;
+  }
+}
+
+/* Inside a truck (the loading view): the map's own search, switches and legend step aside so the
+   truck and its panel have the stage; they come back when the camera flies out. */
+.wh-stage.wh-loading .wh-ov-top,
+.wh-stage.wh-loading .wh-ov-bottom {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wh-stage.wh-loading .wh-ov-top,
+  .wh-stage.wh-loading .wh-ov-bottom {
     transition: none;
   }
 }

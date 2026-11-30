@@ -14,8 +14,19 @@ from sqlalchemy.ext.asyncio import (
 )
 
 
-def make_engine(url: str, pool_size: int) -> AsyncEngine:
-    return create_async_engine(url, pool_size=pool_size, pool_pre_ping=True, hide_parameters=True)
+def make_engine(
+    url: str, pool_size: int, max_overflow: int = 10, pool_recycle: int = 1800
+) -> AsyncEngine:
+    """Lazy engine. `max_overflow` absorbs bursts (a request may hold a claim and a unit-of-work
+    connection at once); `pool_recycle` retires connections before a proxy drops them."""
+    return create_async_engine(
+        url,
+        pool_size=pool_size,
+        max_overflow=max_overflow,
+        pool_recycle=pool_recycle,
+        pool_pre_ping=True,
+        hide_parameters=True,
+    )
 
 
 class UnitOfWork:

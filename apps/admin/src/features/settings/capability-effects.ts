@@ -22,7 +22,11 @@ export function capabilityEffect(c: Capability, on: boolean): string {
   return on ? `מעכשיו: ${CAPABILITY[c].text}` : `"${CAPABILITY[c].name}" תוסתר מהמסכים עד שמדליקים שוב.`;
 }
 
+/** Capabilities that need `c`, whether they are on or not. */
+export const neededBy = (c: Capability): Capability[] =>
+  (Object.keys(CAPABILITY) as Capability[]).filter((d) => CAPABILITY[d].needs?.includes(c));
+
 /** Capabilities that need `c` and are on: turning `c` off leaves them without their base. */
 export function dependents(c: Capability, active: ReadonlySet<Capability>): Capability[] {
-  return (Object.keys(CAPABILITY) as Capability[]).filter((d) => active.has(d) && CAPABILITY[d].needs?.includes(c));
+  return neededBy(c).filter((d) => active.has(d));
 }

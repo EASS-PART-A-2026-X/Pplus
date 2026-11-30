@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
@@ -203,3 +203,26 @@ class SupplierFilters(BaseModel):
 
     q: str | None = None
     is_active: bool | None = None
+
+
+PartnerKind = Literal["customer", "supplier"]
+
+
+class NoteIn(BaseModel):
+    """A note on a customer or supplier (backlog D2)."""
+
+    model_config = ConfigDict(
+        extra="forbid", str_strip_whitespace=True, json_schema_extra=examples_for("NoteIn")
+    )
+
+    body: str = Field(min_length=1, max_length=2000)
+
+
+class NoteOut(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    body: str
+    author_user_id: UUID
+    author_name: str | None
+    created_at: datetime

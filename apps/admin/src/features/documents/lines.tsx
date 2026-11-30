@@ -7,7 +7,9 @@ import { BidiText } from '@/components/bidi';
 import { ItemPicker } from '@/components/item-picker';
 import { IconButton, Input, Select, Skeleton } from '@/components/ui';
 import { Qty } from '@/features/explain';
+import { UnitFactorsButton } from '@/features/unit-factors';
 import { cx } from '@/lib/cx';
+import { incQty } from './logic';
 import { fmtNum, fmtQty, fmtSigned, num, unitName } from '@/lib/format';
 
 export type Line = {
@@ -19,7 +21,19 @@ export type Line = {
   /** Expected quantity in the line's unit (receipts, EDT-3). */
   expected: string;
   note: string;
+  /** The truck a shipment line travels on (backlog F2); null elsewhere or not yet planned. */
+  vehicle_id: string | null;
+  /**
+   * Transfers: this line's own route, when it came from a saved document. Empty means "the header's
+   * route". Kept so a transfer with different routes per line is not rewritten by an autosave; choosing
+   * a new route on the header clears them (the person asked for one route for all lines).
+   */
+  from?: string;
+  to?: string;
 };
+
+/** A truck as the lines table lists it. */
+export type TruckOption = { id: string; name: string; plate: string };
 
 /** What a line does to its item's balance; reported up for the summary panel and the post dialog. */
 export type LineEffect = {
@@ -42,8 +56,29 @@ export const newLine = (p: Partial<Line> = {}): Line => ({
   sign: 1,
   expected: '',
   note: '',
+  vehicle_id: null,
   ...p,
 });
+
+/** Adds one `uom` of an item on a truck: +1 on the same item and truck, else a new line. */
+export function addPlannerLine(ls: Line[], itemId: string, vehicleId: string, uom = 'pallet', key?: string): Line[] {
+  const hit = ls.find((l) => l.item_id === itemId && l.vehicle_id === vehicleId);
+  if (hit) return ls.map((l) => (l === hit ? { ...l, qty: incQty(l.qty || '0') } : l));
+  const fresh = newLine({ ...(key ? { key } : {}), item_id: itemId, uom_code: uom, qty: '1', sign: 1, vehicle_id: vehicleId });
+  return [...ls.filter((l) => l.item_id), fresh];
+}
+
+/** Removes a line. The editor never shows an empty table (`keepBlank`: its last line becomes a blank row); the map may end up with none. */
+export function removePlannerLine(ls: Line[], key: string, keepBlank = true): Line[] {
+  return keepBlank && ls.length <= 1 ? [newLine({ sign: 1 })] : ls.filter((x) => x.key !== key);
+}
+
+export type PlannerLineInput = { item_id: string; qty: string; uom_code: string; vehicle_id: string };
+
+export function replacePlannerLines(next: PlannerLineInput[], keepBlank = true): Line[] {
+  return next.length || !keepBlank ? next.map((n) => newLine({ ...n, sign: 1 })) : [newLine({ sign: 1 })];
+}
+
 
 export const pickerId = (key: string) => `pick-${key}`;
 export const qtyId = (key: string) => `qty-${key}`;
@@ -62,6 +97,8 @@ export function LineRow({
   onRemove,
   onEffect,
   onQtyEnter,
+  trucks,
+  defaultUom,
 }: {
   n: number;
   kind: DocKind;
@@ -74,12 +111,17 @@ export function LineRow({
   onRemove?: () => void;
   onEffect: (e: LineEffect) => void;
   onQtyEnter: () => void;
+  /** Shipments: the trucks this line may travel on (a column appears when there are any). */
+  trucks?: TruckOption[];
+  /** The unit a newly picked item starts in (shipments: `pallet`); missing units fall back to display. */
+  defaultUom?: string;
 }) {
   const { data: item } = useItem(line.item_id ?? undefined);
   const units = item?.units ?? [];
   const factor = num(units.find((u) => u.uom_code === line.uom_code)?.factor_to_base ?? 0);
   const dispFactor = num(units.find((u) => u.uom_code === item?.display_uom_code)?.factor_to_base ?? 1) || 1;
-  const sign = kind === 'shipment' ? -1 : kind === 'adjustment' ? line.sign : 1;
+  // A transfer moves stock between locations: the item's total stays the same.
+  const sign = kind === 'shipment' ? -1 : kind === 'adjustment' ? line.sign : kind === 'transfer' ? 0 : 1;
   const deltaBase = num(line.qty) * factor * sign;
   const afterBase = item ? num(item.stat.on_hand) + deltaBase : 0;
   const afterDisp = afterBase / dispFactor;
@@ -122,7 +164,7 @@ export function LineRow({
           id={pickerId(line.key)}
           value={line.item_id}
           exclude={exclude}
-          onChange={(it) => onChange({ item_id: it.id, uom_code: it.display_uom_code })}
+          onChange={(it) => onChange({ item_id: it.id, uom_code: defaultUom ?? it.display_uom_code })}
         />
         {negative && (
           <p className="mt-1 text-[12.5px] text-danger" role="alert">
@@ -184,7 +226,12 @@ export function LineRow({
         />
       </td>
       <td data-label="יחידה">
-        <UnitSelect item={item} value={line.uom_code} onChange={(v) => onChange({ uom_code: v })} disabled={!item} n={n} />
+        <div className="flex items-center gap-1">
+          <div className="min-w-0 flex-1">
+            <UnitSelect item={item} value={line.uom_code} onChange={(v) => onChange({ uom_code: v })} disabled={!item} n={n} />
+          </div>
+          {(kind === 'receipt' || kind === 'shipment') && item && <UnitFactorsButton item={item} n={n} />}
+        </div>
       </td>
       {showExpected && (
         <td data-label="צפוי">
@@ -198,10 +245,22 @@ export function LineRow({
           />
         </td>
       )}
+      {trucks && trucks.length > 0 && (
+        <td data-label="משאית">
+          <Select aria-label={`משאית בשורה ${n}`} value={line.vehicle_id ?? ''} onChange={(e) => onChange({ vehicle_id: e.target.value || null })} disabled={!line.item_id}>
+            <option value="">לא שובץ</option>
+            {trucks.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name} · {t.plate}
+              </option>
+            ))}
+          </Select>
+        </td>
+      )}
       <td data-label="במלאי כעת" className="num">
         {item ? <Qty item={item} figure="on_hand" /> : <span className="text-ink-3">—</span>}
       </td>
-      <td data-label="אחרי" className={cx('num font-medium', negative ? 'text-danger' : deltaBase > 0 ? 'text-bag' : 'text-ink')}>
+      <td data-label="מלאי אחרי" className={cx('num font-medium', negative ? 'text-danger' : deltaBase > 0 ? 'text-bag' : 'text-ink')}>
         {item && num(line.qty) > 0 ? afterNode : <span className="font-normal text-ink-3">—</span>}
       </td>
       <td data-remove>
@@ -217,7 +276,7 @@ export function LineRow({
 
 /* ── A posted line (read-only): the item links to its page (EDT-7) ── */
 
-export function PostedRow({ n, kind, line }: { n: number; kind: DocKind; line: DocLine }) {
+export function PostedRow({ n, kind, line, trucks }: { n: number; kind: DocKind; line: DocLine; trucks?: TruckOption[] }) {
   const { data: item } = useItem(line.item_id);
   return (
     <tr>
@@ -239,6 +298,7 @@ export function PostedRow({ n, kind, line }: { n: number; kind: DocKind; line: D
         <span dir="ltr">{fmtNum(line.qty.replace(/^-/, ''))}</span>
       </td>
       <td data-label="יחידה">{unitName(line.uom_code, num(line.qty))}</td>
+      {trucks && trucks.length > 0 && <td data-label="משאית">{trucks.find((t) => t.id === line.vehicle_id)?.name ?? '—'}</td>}
       <td
         data-label="ביחידת בסיס"
         className="num text-ink-2"

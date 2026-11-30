@@ -54,15 +54,16 @@ test.describe('mobile navigation', () => {
   });
 
   test.describe('items list on a phone (ITM-7)', () => {
-    test('"מוצר חדש" is a FAB and CSV sits in ⋯', async ({ app, page }) => {
+    test('no page FAB covers the list (the top bar creates a product) and CSV sits in ⋯', async ({ app, page }) => {
       await app.goto('/items');
       await expect(app.rows()).toHaveCount(12);
-      await expect(page.getByRole('button', { name: 'מוצר חדש' })).toHaveCSS('position', 'fixed');
+      await expect(page.getByRole('button', { name: 'מוצר חדש' })).toHaveCount(0);
       await expect(page.getByRole('button', { name: 'ייצוא CSV' })).toHaveCount(0);
       await page.getByRole('button', { name: 'פעולות נוספות' }).click();
       await expect(page.getByRole('menuitem', { name: 'ייצוא CSV' })).toBeVisible();
       await page.keyboard.press('Escape');
-      await page.getByRole('button', { name: 'מוצר חדש' }).click();
+      await page.getByRole('button', { name: 'צור מסמך חדש' }).click();
+      await page.getByRole('menuitem', { name: /^מוצר/ }).click();
       await expect(page).toHaveURL(/\/items\/new$/);
     });
 

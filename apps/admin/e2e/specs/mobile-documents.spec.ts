@@ -82,3 +82,14 @@ test.describe('document editor on a phone', () => {
     await expect(page.getByLabel('כמות בשורה 1', { exact: true })).toHaveValue('1');
   });
 });
+
+test.describe('lines as stacked cards (ADM-P0-2)', () => {
+  test('each line is a card with labelled fields and the page does not scroll sideways', async ({ app, page }) => {
+    await app.goto('/receipts/new');
+    await expect(page.locator('table.doc-lines thead')).toBeHidden();
+    const row = page.locator('table.doc-lines tbody tr').first();
+    await expect(row.getByLabel('כמות בשורה 1', { exact: true })).toBeVisible();
+    expect(await row.locator('td[data-label="כמות"]').evaluate((e) => getComputedStyle(e, '::before').content)).toContain('כמות');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  });
+});

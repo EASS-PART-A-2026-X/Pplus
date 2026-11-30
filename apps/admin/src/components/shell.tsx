@@ -1,6 +1,7 @@
 import * as DM from '@radix-ui/react-dropdown-menu';
 import {
   ArrowDownToLine,
+  ArrowLeftRight,
   Building2,
   CalendarCheck2,
   ChevronsLeft,
@@ -9,8 +10,6 @@ import {
   Menu,
   Package,
   Plus,
-  Rows3,
-  Rows4,
   ScrollText,
   Search,
   Settings,
@@ -19,19 +18,22 @@ import {
   Warehouse,
   X,
 } from 'lucide-react';
+import { sceneHost } from '@/features/warehouse/scene-host';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
-import { useDocuments, useItems, useShape } from '@/api/hooks';
+import { useDocuments, useItems } from '@/api/hooks';
+import { usePathEnabled } from '@/lib/capability-gate';
+import { useImportLocalBusiness } from '@/lib/business';
 import { cx } from '@/lib/cx';
 import { useIsFocusMode } from '@/lib/focus-mode';
 import { pushRecent } from '@/lib/recent';
-import { useDensity } from '@/lib/use-media';
 import { GuideButton, GuideLayer } from '@/features/guide/guide';
 import { CommandPalette } from './command-palette';
 import { NotificationsBell } from './notifications';
 import { ShortcutsDialog, useGlobalShortcuts } from './shortcuts';
-import { IconButton, Kbd } from './ui';
+import { Kbd } from './ui';
 import { DevStrip, UserMenu } from './user-menu';
+import { DemoFlagsDrawer } from '@/features/demo-flags/drawer';
 
 type NavItem = {
   to: string;
@@ -50,7 +52,7 @@ type NavGroupDef = { id: string; label?: string; items: NavItem[] };
 const draftsText = (n: number) => (n === 1 ? 'טיוטה אחת פתוחה' : `${n} טיוטות פתוחות`);
 
 function useNav(): NavGroupDef[] {
-  const shape = useShape().data;
+  const enabled = usePathEnabled();
   const drafts = useDocuments({ status: 'draft' });
   const low = useItems({ below_reorder_point: true });
   const draftBy = useMemo(() => {
@@ -93,6 +95,7 @@ function useNav(): NavGroupDef[] {
         doc('/receipts', 'קבלות', <ArrowDownToLine />, draftBy.receipt),
         doc('/shipments', 'משלוחים', <Truck />, draftBy.shipment),
         doc('/adjustments', 'התאמות', <SlidersHorizontal />, draftBy.adjustment),
+        ...(enabled('/transfers') ? [doc('/transfers', 'העברות', <ArrowLeftRight />, draftBy.transfer)] : []),
       ],
     },
     {
@@ -101,9 +104,7 @@ function useNav(): NavGroupDef[] {
       items: [
         { to: '/moves', label: 'תנועות', icon: <ScrollText /> },
         { to: '/customers', label: 'לקוחות', icon: <Building2 /> },
-        ...(shape?.capabilities.includes('suppliers') !== false
-          ? [{ to: '/suppliers', label: 'ספקים', icon: <Factory /> }]
-          : []),
+        ...(enabled('/suppliers') ? [{ to: '/suppliers', label: 'ספקים', icon: <Factory /> }] : []),
       ],
     },
     { id: 'system', items: [{ to: '/settings', label: 'הגדרות', icon: <Settings /> }] },
@@ -124,6 +125,8 @@ export function Shell() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const focusMode = useIsFocusMode();
+  // Business details this browser kept before phase B1 go to the server once.
+  useImportLocalBusiness();
   const nav = useNav();
   const location = useLocation();
   const openPalette = useCallback(() => setPaletteOpen(true), []);
@@ -198,7 +201,21 @@ export function Shell() {
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
       <GuideLayer />
       <DevStrip />
+      <DemoFlagsDrawer />
+      <SceneParking />
     </div>
+  );
+}
+
+/** One hidden element, outside the routed screens, where the shared warehouse canvas waits. */
+function SceneParking() {
+  return (
+    <div
+      hidden
+      ref={(el) => {
+        if (el && !el.contains(sceneHost.parking)) el.appendChild(sceneHost.parking);
+      }}
+    />
   );
 }
 
@@ -260,7 +277,7 @@ function NavGroup({ group, first, collapsed }: { group: NavGroupDef; first: bool
 
 function TopBar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: () => void }) {
   const navigate = useNavigate();
-  const [density, setDensity] = useDensity();
+  const enabled = usePathEnabled();
   const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
   return (
     <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-line bg-paper/95 px-4 backdrop-blur sm:px-6 md:px-8 lg:px-10">
@@ -270,11 +287,13 @@ function TopBar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: 
       <button
         type="button"
         onClick={onSearch}
-        className="group flex h-10 min-w-0 flex-1 items-center gap-2.5 rounded-s border border-control bg-paper px-3 text-start text-[14px] text-ink-2 transition-colors hover:border-ink-2 md:max-w-[460px]"
+        className="group flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-s border border-control bg-paper px-3 text-start text-[14px] text-ink-2 transition-colors hover:border-ink-2 sm:h-10 md:max-w-[460px]"
       >
         <Search className="size-4 shrink-0 text-ink-2" aria-hidden />
-        <span className="flex-1 truncate">חיפוש מוצר, מק״ט, מסמך או פעולה</span>
-        <span dir="ltr" className="hidden items-center gap-1 sm:flex">
+        <span className="hidden flex-1 min-[400px]:max-sm:block">חיפוש מוצר או מק״ט</span>
+        <span className="flex-1 min-[400px]:hidden">חיפוש מוצר</span>
+        <span className="hidden flex-1 truncate sm:block">חיפוש מוצר, מק״ט, מסמך או פעולה</span>
+        <span dir="ltr" aria-hidden className="hidden items-center gap-1 sm:flex">
           <Kbd>{isMac ? '⌘' : 'Ctrl'}</Kbd>
           <Kbd>K</Kbd>
         </span>
@@ -282,15 +301,6 @@ function TopBar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: 
       <div className="ms-auto flex items-center gap-1 sm:gap-2">
         <GuideButton />
         <NotificationsBell />
-        <span className="hidden lg:block">
-          <IconButton
-            label={density === 'compact' ? 'שורות רגילות' : 'שורות צפופות: יותר שורות במסך'}
-            aria-pressed={density === 'compact'}
-            onClick={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')}
-          >
-            {density === 'compact' ? <Rows4 className="size-[18px]" /> : <Rows3 className="size-[18px]" />}
-          </IconButton>
-        </span>
         <DM.Root>
           <DM.Trigger asChild>
             <button
@@ -312,8 +322,9 @@ function TopBar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: 
                 ['קבלת סחורה', '/receipts/new', 'R', <ArrowDownToLine key="r" />],
                 ['משלוח ללקוח', '/shipments/new', 'S', <Truck key="s" />],
                 ['התאמת מלאי', '/adjustments/new', 'A', <SlidersHorizontal key="a" />],
+                ['העברה בין מיקומים', '/transfers/new', 'T', <ArrowLeftRight key="t" />],
                 ['מוצר', '/items/new', 'I', <Package key="i" />],
-              ].map(([label, to, key, icon]) => (
+              ].filter(([, to]) => enabled(to as string)).map(([label, to, key, icon]) => (
                 <DM.Item
                   key={to as string}
                   onSelect={() => navigate(to as string)}

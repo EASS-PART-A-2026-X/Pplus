@@ -44,6 +44,9 @@ from app.modules.documents.schemas import (
     VersionIn,
 )
 from app.modules.documents.types import PlanDocument, PlanLine, PostableDoc
+from app.modules.fleet.dock_service import DockService
+from app.modules.fleet.loading import LoadLine, loads
+from app.modules.fleet.service import VehicleService
 from app.modules.ledger.service import LedgerService, LocationService
 from app.modules.outbox.events import DocumentPosted, DocumentReversed
 from app.modules.outbox.service import OutboxService
@@ -199,6 +202,7 @@ class _NewLine:
     note: str | None
     location_from_id: UUID | None
     location_to_id: UUID | None
+    vehicle_id: UUID | None = None
 
 
 def _error(loc: list[str | int], code: str, message_en: str) -> ErrorItem:
@@ -238,6 +242,8 @@ def _shape_errors(kind: str, i: int, line: AnyLineIn) -> list[ErrorItem]:
         for f in _LINE_LOCATIONS_FORBIDDEN[kind]
         if getattr(line, f, None) is not None
     ]
+    if kind != "shipment" and getattr(line, "vehicle_id", None) is not None:
+        errors.append(_error([*loc, "vehicle_id"], "extra_forbidden", f"not valid on a {kind}"))
     if kind == "transfer":
         frm = getattr(line, "location_from_id", None)
         to = getattr(line, "location_to_id", None)
@@ -316,6 +322,7 @@ def _line_out(line: DocumentLine, moves: list[StockMoveOut]) -> LineOut:
             "note": line.note,
             "location_from_id": line.location_from_id,
             "location_to_id": line.location_to_id,
+            "vehicle_id": line.vehicle_id,
             "moves": moves,
         }
     )
@@ -409,6 +416,11 @@ class DocumentService:
         uoms = await ItemService.uom_info(uow, {ln.uom_code for ln in lines})
         # Slots / warehouses named on lines (backlog W4); re-checked under lock at post.
         await LocationService.check_usable(uow, _line_locations(lines))
+        # Trucks (backlog F2): named ones must be active; with one active truck in the fleet,
+        # a shipment line without one travels on it.
+        named = {v for ln in lines if (v := getattr(ln, "vehicle_id", None)) is not None}
+        await VehicleService.check_usable(uow, named)
+        sole = await VehicleService.sole_active(uow) if kind == "shipment" else None
 
         built: list[_NewLine] = []
         precision_errors: list[ErrorItem] = []
@@ -442,6 +454,7 @@ class DocumentService:
                     note=ln.note,
                     location_from_id=getattr(ln, "location_from_id", None),
                     location_to_id=getattr(ln, "location_to_id", None),
+                    vehicle_id=getattr(ln, "vehicle_id", None) or sole,
                 )
             )
         if precision_errors:
@@ -513,6 +526,7 @@ class DocumentService:
                 note=ln.note,
                 location_from_id=ln.location_from_id,
                 location_to_id=ln.location_to_id,
+                vehicle_id=ln.vehicle_id,
             )
             for n, ln in enumerate(lines, start=1)
         ]
@@ -739,6 +753,7 @@ class DocumentService:
         if doc.status != "draft":
             raise Conflict("document.immutable")
         before = {"kind": doc.kind, **_header(doc)}
+        await DockService.release(uow, document_id)
         await uow.session.delete(doc)
         await uow.session.flush()
         await AuditService.record(
@@ -758,6 +773,7 @@ class DocumentService:
         await LedgerService.post_document(
             uow, ctx, actor, document_id, version=data.version, port=DocumentPostingPort()
         )
+        await DockService.release(uow, document_id)
         return await DocumentService.get(uow, document_id)
 
     @staticmethod
@@ -802,6 +818,7 @@ class DocumentService:
         doc.cancelled_by = actor.principal.user_id
         doc.version += 1
         await uow.session.flush()
+        await DockService.release(uow, doc.id)
         await AuditService.record(
             uow,
             entity=AuditEntity.document,
@@ -975,6 +992,55 @@ async def _reversal_snapshot(uow: UnitOfWork, doc: PostingDoc) -> PlanDocument:
     )
 
 
+async def _check_loads(
+    uow: UnitOfWork,
+    lines: Sequence[DocumentLine],
+    factors: Mapping[tuple[UUID, str], Decimal],
+) -> None:
+    """Each truck stays within its payload and pallet spots (backlog F4), else 422
+    `shipment.overweight` / `shipment.over_capacity` naming the first truck over. Lines
+    without a truck are not checked; an item without a net weight adds no weight."""
+    carried = [ln for ln in lines if ln.vehicle_id is not None]
+    if not carried:
+        return
+    vehicles = await VehicleService.by_ids(uow, {ln.vehicle_id for ln in carried if ln.vehicle_id})
+    weights = await ItemService.net_weights(uow, {ln.item_id for ln in carried})
+    per_vehicle = loads(
+        LoadLine(
+            vehicle_id=ln.vehicle_id,
+            item_id=ln.item_id,
+            qty_base=to_base(ln.qty, factors[(ln.item_id, ln.uom_code)]),
+            net_weight_g=weights.get(ln.item_id),
+            pallet_factor=factors.get((ln.item_id, "pallet")),
+        )
+        for ln in carried
+        if ln.vehicle_id is not None
+    )
+    for vehicle_id in sorted(per_vehicle):
+        load, vehicle = per_vehicle[vehicle_id], vehicles[vehicle_id]
+        if not vehicle.is_active:
+            raise Unprocessable("vehicle.inactive", detail=str(vehicle_id))
+        payload = Decimal(vehicle.payload_kg)
+        if load.weight_kg > payload:
+            raise Unprocessable(
+                "shipment.overweight",
+                extra={
+                    "vehicle_id": str(vehicle_id),
+                    "weight_kg": str(load.weight_kg.quantize(Decimal("0.1"))),
+                    "payload_kg": str(payload),
+                },
+            )
+        if load.pallets > vehicle.pallet_spots:
+            raise Unprocessable(
+                "shipment.over_capacity",
+                extra={
+                    "vehicle_id": str(vehicle_id),
+                    "pallets": load.pallets,
+                    "pallet_spots": vehicle.pallet_spots,
+                },
+            )
+
+
 class DocumentPostingPort:
     """Implements `app.modules.ledger.ports.PostingPort[TenantContext, PostingDoc,
     PlanDocument]`; `LedgerService.post_document` calls these in spec 7.3 order."""
@@ -1036,6 +1102,8 @@ class DocumentPostingPort:
                 )
             )
         row = doc.row
+        if row.kind == "shipment":
+            await _check_loads(uow, doc.lines, factors)
         if row.kind == "receipt" and row.partner_id is not None and row.external_ref is not None:
             dup = await DocumentService._duplicate_ref(
                 uow, row.partner_id, row.external_ref, row.id

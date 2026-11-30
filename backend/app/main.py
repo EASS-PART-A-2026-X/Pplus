@@ -6,9 +6,11 @@ from typing import Any
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 import app.modules.registry as _model_registry  # noqa: F401  # registers every model
+from app.ai_client.receipt_scan import OllamaReceiptScanner
 from app.api.errors import install_error_handlers
 from app.api.middleware import (
     REQUEST_ID_HEADER,
@@ -45,9 +47,20 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     # Creating the engine opens no connection; the pool connects on first use (as pplus_app).
-    app.state.engine = make_engine(settings.database_url.get_secret_value(), settings.db_pool_size)
+    app.state.engine = make_engine(
+        settings.database_url.get_secret_value(),
+        settings.db_pool_size,
+        settings.db_max_overflow,
+        settings.db_pool_recycle_seconds,
+    )
     app.state.sessions = async_sessionmaker(app.state.engine, expire_on_commit=False)
+    # A local vision model; tests replace `app.state.receipt_scanner` with a fake (no AI calls).
+    app.state.receipt_scanner = OllamaReceiptScanner(
+        settings.scan_ollama_url, settings.scan_model, settings.scan_timeout_seconds
+    )
 
+    # Compress JSON bodies (item/move pages are large and repetitive); tiny responses skip it.
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     # Innermost (added first): unexpected errors become a problem+json 500 inside the CORS layer.
     app.add_middleware(UnhandledErrorMiddleware)
     app.add_middleware(

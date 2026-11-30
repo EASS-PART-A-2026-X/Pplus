@@ -508,6 +508,20 @@ export function dockPoint(layout: Layout, dockId?: string) {
   return { x: d?.x ?? layout.width / 2, z: layout.depth - 0.75 };
 }
 
+/** A walker over the aisles: the corner points from a to b (both exact) and their length in metres, never through racks. */
+export function aisleWalker(layout: Layout) {
+  const g = floorGrid(layout);
+  return (a: { x: number; z: number }, b: { x: number; z: number }): { path: [number, number][]; metres: number } => {
+    const cells = astar(g, cellOf(g, a.x, a.z), cellOf(g, b.x, b.z));
+    const mid = cells ? cellsToPath(g, cells).slice(1, -1) : [];
+    const raw: [number, number][] = [[a.x, a.z], ...mid, [b.x, b.z]];
+    const path = raw.filter((p, i) => i === 0 || p[0] !== raw[i - 1]![0] || p[1] !== raw[i - 1]![1]);
+    let metres = 0;
+    for (let i = 1; i < path.length; i++) metres += Math.hypot(path[i]![0] - path[i - 1]![0], path[i]![1] - path[i - 1]![1]);
+    return { path, metres };
+  };
+}
+
 /* ── Lenses fed by movement history ────────────────────────────────────── */
 
 export interface MoveLite {

@@ -17,7 +17,14 @@ const EVENT = 'pplus:theme';
 const media = () =>
   typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
+/*
+ * A choice that could not be written to storage (blocked or full) still applies to this tab:
+ * it is kept here until a write succeeds. Without it the choice would silently do nothing.
+ */
+let unsavedPref: ThemePref | null = null;
+
 export function readThemePref(): ThemePref {
+  if (unsavedPref) return unsavedPref;
   try {
     const v = localStorage.getItem(THEME_KEY);
     return v === 'light' || v === 'dark' ? v : 'system';
@@ -51,8 +58,9 @@ export function setThemePref(pref: ThemePref) {
   try {
     if (pref === 'system') localStorage.removeItem(THEME_KEY);
     else localStorage.setItem(THEME_KEY, pref);
+    unsavedPref = null;
   } catch {
-    /* per-device convenience only */
+    unsavedPref = pref;
   }
   apply();
   // Same-tab subscribers that care about the preference (not only the resolved theme).

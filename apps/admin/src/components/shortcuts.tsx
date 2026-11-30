@@ -1,3 +1,4 @@
+import { usePathEnabled } from '@/lib/capability-gate';
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { Modal } from './overlay';
@@ -20,6 +21,7 @@ export const GO: Seq[] = [
   { prefix: 'g', key: 'r', to: '/receipts', label: 'קבלות' },
   { prefix: 'g', key: 's', to: '/shipments', label: 'משלוחים' },
   { prefix: 'g', key: 'a', to: '/adjustments', label: 'התאמות' },
+  { prefix: 'g', key: 'x', to: '/transfers', label: 'העברות' },
   { prefix: 'g', key: 'm', to: '/moves', label: 'תנועות מלאי' },
   { prefix: 'g', key: 'c', to: '/customers', label: 'לקוחות' },
   { prefix: 'g', key: 'p', to: '/suppliers', label: 'ספקים' },
@@ -30,6 +32,7 @@ export const NEW: Seq[] = [
   { prefix: 'n', key: 'r', to: '/receipts/new', label: 'קבלת סחורה חדשה' },
   { prefix: 'n', key: 's', to: '/shipments/new', label: 'משלוח חדש' },
   { prefix: 'n', key: 'a', to: '/adjustments/new', label: 'התאמת מלאי חדשה' },
+  { prefix: 'n', key: 't', to: '/transfers/new', label: 'העברה חדשה' },
   { prefix: 'n', key: 'i', to: '/items/new', label: 'מוצר חדש' },
 ];
 
@@ -42,7 +45,7 @@ export function keysFor(to: string): string[] | undefined {
 const isMac = () => typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
 
 type Row = [keys: string[][], text: string];
-function sheet(): { title: string; rows: Row[] }[] {
+function sheet(enabled: (to: string) => boolean): { title: string; rows: Row[] }[] {
   const mod = isMac() ? '⌘' : 'Ctrl';
   return [
     {
@@ -54,8 +57,8 @@ function sheet(): { title: string; rows: Row[] }[] {
         [[['Esc']], 'סגירת חלון או תפריט'],
       ],
     },
-    { title: 'מעבר למסך', rows: GO.map((s) => [[['G'], [s.key.toUpperCase()]], s.label]) },
-    { title: 'יצירה', rows: NEW.map((s) => [[['N'], [s.key.toUpperCase()]], s.label]) },
+    { title: 'מעבר למסך', rows: GO.filter((s) => enabled(s.to)).map((s) => [[['G'], [s.key.toUpperCase()]], s.label]) },
+    { title: 'יצירה', rows: NEW.filter((s) => enabled(s.to)).map((s) => [[['N'], [s.key.toUpperCase()]], s.label]) },
     {
       title: 'ברשימות',
       rows: [
@@ -89,13 +92,14 @@ export function KeyCombo({ keys, compact }: { keys: string[][]; compact?: boolea
 }
 
 export function ShortcutsDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
+  const enabled = usePathEnabled();
   return (
     <Modal open={open} onOpenChange={onOpenChange} title="קיצורי מקלדת" width={640}>
       <p className="-mt-1 mb-4 text-[13.5px] text-ink-2">
         מקשים ברצף (G ואז I) נלחצים אחד אחרי השני, לא יחד. הקיצורים לא פועלים בזמן הקלדה בשדה.
       </p>
       <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
-        {sheet().map((g) => (
+        {sheet(enabled).map((g) => (
           <section key={g.title} aria-label={g.title}>
             <h3 className="mb-1.5 text-[12.5px] font-medium text-ink-2">{g.title}</h3>
             <ul className="divide-y divide-line">
@@ -123,8 +127,9 @@ const TYPING = 'input,textarea,select,[contenteditable=true],[contenteditable=""
  */
 export function useGlobalShortcuts({ openPalette, openHelp }: { openPalette: () => void; openHelp: () => void }) {
   const navigate = useNavigate();
-  const cbs = useRef({ openPalette, openHelp, navigate });
-  cbs.current = { openPalette, openHelp, navigate };
+  const enabled = usePathEnabled();
+  const cbs = useRef({ openPalette, openHelp, navigate, enabled });
+  cbs.current = { openPalette, openHelp, navigate, enabled };
   useEffect(() => {
     let pending: { prefix: 'g' | 'n'; at: number } | null = null;
     /** Run after every other listener of this event has had its turn. */
@@ -157,7 +162,7 @@ export function useGlobalShortcuts({ openPalette, openHelp }: { openPalette: () 
       if (pending && now - pending.at < 1200) {
         const p = pending.prefix;
         pending = null;
-        const hit = (p === 'g' ? GO : NEW).find((s) => s.key === k);
+        const hit = (p === 'g' ? GO : NEW).find((s) => s.key === k && cbs.current.enabled(s.to));
         if (hit) unlessHandled(e, () => cbs.current.navigate(hit.to));
         return;
       }

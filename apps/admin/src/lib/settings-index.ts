@@ -83,7 +83,7 @@ export const SETTINGS_INDEX: readonly SettingsEntry[] = [
   entry('reasons', 'reasons', 'סיבות התאמה', 'adjustment reasons סיבה'),
   entry('reasons', 'reason-new', 'סיבת התאמה חדשה', 'new adjustment reason הוספה'),
   entry('users', 'users', 'משתמשים והרשאות', 'users permissions roles invite משתמש הרשאה הזמנה תפקיד'),
-  entry('ledger', 'ledger', 'בדיקת יתרות מול הלדג׳ר', 'ledger rebuild balance check לדגר יתרות'),
+  entry('ledger', 'ledger', 'בדיקת יתרות מול התנועות', 'ledger rebuild balance check לדגר יתרות'),
   entry('guide', 'guide', 'מדריך למשתמש', 'guide help tour עזרה'),
 ];
 

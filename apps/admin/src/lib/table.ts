@@ -108,7 +108,7 @@ export function ariaSort(sort: Sort | null, key: string): 'ascending' | 'descend
 /** "מוצגות 50 מתוך 230" — the footer of a long list. */
 export function shownText(shown: number, total: number): string {
   const f = new Intl.NumberFormat('he-IL');
-  return shown >= total ? `${f.format(total)} שורות` : `מוצגות ${f.format(shown)} מתוך ${f.format(total)}`;
+  return shown >= total ? (total === 1 ? 'שורה אחת' : `${f.format(total)} שורות`) : `מוצגות ${f.format(shown)} מתוך ${f.format(total)}`;
 }
 
 /** "נבחרה אחת" / "3 נבחרו". */

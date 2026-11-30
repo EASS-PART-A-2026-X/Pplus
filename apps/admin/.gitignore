@@ -5,3 +5,7 @@ dist
 test-results
 playwright-report
 blob-report
+coverage/
+
+# TypeScript incremental build cache
+tsconfig.tsbuildinfo

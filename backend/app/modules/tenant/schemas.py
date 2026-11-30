@@ -1,10 +1,19 @@
 from __future__ import annotations
 
 from datetime import date, time
-from typing import Literal, Self
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    RootModel,
+    field_validator,
+    model_validator,
+)
 
+from app.modules.partners.tax_id import is_valid_il_tax_id
 from app.modules.tenant.capabilities import Capability, Profile
 from app.modules.tenant.rules import Requirement, Rules
 from app.platform.messages import DEFAULT_TERMINOLOGY
@@ -105,3 +114,45 @@ class CapabilitiesPatch(BaseModel):
 
     on: list[str] | None = None
     off: list[str] | None = None
+
+
+def _check_tax_id(value: str | None) -> str | None:
+    if value is not None and not is_valid_il_tax_id(value):
+        msg = "not a valid Israeli company / business number"
+        raise ValueError(msg)
+    return value
+
+
+class TenantProfileOut(BaseModel):
+    """`GET /tenant/profile`: the business details printed on documents (backlog D3)."""
+
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+    name_he: str
+    name_en: str | None
+    tax_id: str | None
+    address: str | None
+
+
+class TenantProfilePatch(BaseModel):
+    """Partial update. `name_he` cannot be cleared; the other fields accept null."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        str_strip_whitespace=True,
+        json_schema_extra=examples_for("TenantProfilePatch"),
+    )
+
+    name_he: str | None = Field(None, min_length=1, max_length=200)
+    name_en: str | None = Field(None, min_length=1, max_length=200)
+    tax_id: Annotated[str | None, AfterValidator(_check_tax_id)] = Field(
+        None, pattern=r"^[0-9]{9}$"
+    )
+    address: str | None = Field(None, min_length=1, max_length=300)
+
+    @model_validator(mode="after")
+    def _name_not_null(self) -> Self:
+        if "name_he" in self.model_fields_set and self.name_he is None:
+            msg = "name_he cannot be null"
+            raise ValueError(msg)
+        return self

@@ -21,7 +21,7 @@ test.describe('customers', () => {
     await expect(app.rows().nth(1)).toContainText('מחלקת רכש');
     await expect(app.rows().nth(1)).toContainText('03-5027777');
     await expect(app.rows().nth(1)).toContainText('לפני 10 ימים');
-    await expect(app.rows().nth(1).locator('td').last()).toHaveText('1');
+    await expect(app.rows().nth(1).locator('td.num')).toHaveText('1');
     // Default sort is the last shipment, newest first (PRT-6).
     await expect(page.getByRole('columnheader', { name: 'משלוח אחרון' })).toHaveAttribute('aria-sort', 'descending');
   });
@@ -308,11 +308,16 @@ test.describe('customers', () => {
       await expect(page).toHaveURL(new RegExp(`/documents/${id}$`));
     });
 
-    test('notes: add, kept on reload (this browser), delete with undo (PRT-5)', async ({ app, page }) => {
+    test('notes: add, kept on reload (server), delete with undo (PRT-5)', async ({ app, api, page }) => {
       await app.goto(`/customers/${ID.holon}`);
-      await expect(page.getByText('ההערות נשמרות בדפדפן הזה בלבד')).toBeVisible();
-      await page.getByLabel('הערה חדשה').fill('מעדיפים משלוח בימי ראשון');
-      await page.getByRole('button', { name: 'הוסף הערה' }).click();
+      await expect(page.getByText('ההערות משותפות לכל המשתמשים בעסק.')).toBeVisible();
+      const composer = page.getByLabel('הערה חדשה');
+      const add = page.getByRole('button', { name: 'הוסף הערה' });
+      expect((await composer.boundingBox())!.height).toBeLessThanOrEqual(44);
+      await expect(add).toBeDisabled();
+      await composer.fill('מעדיפים משלוח בימי ראשון');
+      await expect(add).toHaveClass(/bg-bag/);
+      await add.click();
       await expect(timeline(app).first()).toContainText('מעדיפים משלוח בימי ראשון');
       await expect(timeline(app)).toHaveCount(3);
       await page.reload();
@@ -323,6 +328,33 @@ test.describe('customers', () => {
       await expect(timeline(app)).toHaveCount(0);
       await app.toast('ההערה נמחקה').getByRole('button', { name: 'בטל' }).click();
       await expect(timeline(app)).toHaveCount(1);
+      expect(api.callsTo('POST', `/customers/${ID.holon}/notes`)).toHaveLength(2); // add, then undo
+      expect(api.callsTo('DELETE', new RegExp(`^/customers/${ID.holon}/notes/`))).toHaveLength(1);
+      await expect(timeline(app).first()).toContainText('Admin'); // the author
+    });
+
+    test('notes kept in this browser before B1 move to the server once', async ({ app, api, page }) => {
+      await page.addInitScript((holon) => {
+        if (sessionStorage.getItem('seeded')) return;
+        sessionStorage.setItem('seeded', '1');
+        localStorage.setItem(
+          'pplus.partner-notes.v1',
+          JSON.stringify({ [`customer:${holon}`]: [{ id: 'old-1', text: 'הערה ישנה מהדפדפן', at: '2026-10-01T10:00:00Z' }] }),
+        );
+      }, ID.holon);
+      await app.goto(`/customers/${ID.holon}`);
+      await expect(app.toast('הערה אחת שנשמרה בדפדפן הועברה לשרת')).toBeVisible();
+      // Only the notes: the timeline is ordered by time, and a document from today may come first.
+      const notesOnly = () => page.getByRole('group', { name: 'סינון ציר הזמן' }).getByRole('button', { name: /הערות/ }).click();
+      await notesOnly();
+      await expect(timeline(app)).toHaveCount(1);
+      await expect(timeline(app).first()).toContainText('הערה ישנה מהדפדפן');
+      expect(api.db.notes[`customer:${ID.holon}`]).toHaveLength(1);
+      expect(await page.evaluate(() => localStorage.getItem('pplus.partner-notes.v1'))).toBeNull();
+      await page.reload();
+      await notesOnly();
+      await expect(timeline(app).first()).toContainText('הערה ישנה מהדפדפן');
+      expect(api.callsTo('POST', `/customers/${ID.holon}/notes`)).toHaveLength(1);
     });
 
     test('"ערוך פרטים" edits through PATCH, keeps other contacts, and logs the change', async ({ app, api, page }) => {
@@ -346,9 +378,11 @@ test.describe('customers', () => {
 
     test('"משלוח ללקוח" and the back link', async ({ app, page }) => {
       await app.goto(`/customers/${ID.holon}`);
+      // Opens the quick-shipment panel for this customer (quick-shipment.spec.ts covers the panel).
       await page.getByRole('button', { name: 'משלוח ללקוח' }).click();
-      await expect(page).toHaveURL(/\/shipments\/new$/);
-      await app.goto(`/customers/${ID.holon}`);
+      await expect(app.dialog('עיריית חולון')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await expect(app.dialog()).toHaveCount(0);
       await page.locator('main').getByRole('link', { name: 'לקוחות' }).first().click();
       await expect(page).toHaveURL(/\/customers$/);
     });
@@ -427,7 +461,8 @@ test.describe('suppliers', () => {
     await expect(k).toContainText('זמן אספקה5 ימים');
     await expect(details(app)).toContainText('זמן אספקה מוצהר5 ימים');
     await page.getByRole('button', { name: 'קבלה מהספק' }).click();
-    await expect(page).toHaveURL(/\/receipts\/new$/);
+    await expect(page).toHaveURL(/\/receipts\/new\?partner=/);
+    await expect(page.getByRole('combobox', { name: /^ספק/ })).not.toHaveValue('');
   });
 
   test('back link returns to suppliers; unknown id', async ({ app, page }) => {

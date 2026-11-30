@@ -11,6 +11,8 @@ from __future__ import annotations
 import app.modules.audit.models
 import app.modules.catalog.models
 import app.modules.documents.models
+import app.modules.fleet.docks
+import app.modules.fleet.models
 import app.modules.idempotency.models
 import app.modules.identity.models
 import app.modules.ledger.models

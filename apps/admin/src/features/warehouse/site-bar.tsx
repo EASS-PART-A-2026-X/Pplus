@@ -24,6 +24,7 @@ export function SiteBar({
   onAdd,
   onRename,
   onRemove,
+  flush = false,
 }: {
   sites: { id: string; name: string }[];
   active: string;
@@ -34,6 +35,8 @@ export function SiteBar({
   onAdd: (kind: NewSiteKind) => void;
   onRename: (name: string) => boolean;
   onRemove: () => void;
+  /** No bottom margin: the bar sits in a row with other things (the page header). */
+  flush?: boolean;
 }) {
   const [renaming, setRenaming] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -44,7 +47,7 @@ export function SiteBar({
       on ? 'bg-ink text-on-accent' : 'text-ink-2 hover:bg-mist hover:text-ink',
     );
   return (
-    <nav aria-label="מחסנים" className="mb-3 flex flex-wrap items-center gap-2">
+    <nav aria-label="מחסנים" className={cx(!flush && 'mb-3', 'flex flex-wrap items-center gap-2')}>
       <div role="tablist" aria-label="בחירת מחסן" className="flex max-w-full items-center gap-0.5 overflow-x-auto rounded-m border border-line bg-paper p-1">
         {sites.map((s) => (
           <button

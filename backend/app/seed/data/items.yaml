@@ -22,7 +22,7 @@ items:
     base_uom_code: unit
     display_uom_code: carton
     barcode: "7290000000011"
-    spec: {size_w_cm: 75, size_h_cm: 90, micron: 28, material: "LDPE", color: "שחור"}
+    spec: {net_weight_g: 44, size_w_cm: 75, size_h_cm: 90, micron: 28, material: "LDPE", color: "שחור"}
     reorder_point: "5000"  # 20 cartons
     units:
       - {uom_code: unit}
@@ -38,7 +38,7 @@ items:
     base_uom_code: unit
     display_uom_code: carton
     barcode: "7290000000021"
-    spec: {size_w_cm: 75, size_h_cm: 90, micron: 40, material: "HDPE", color: "שחור"}
+    spec: {net_weight_g: 75, size_w_cm: 75, size_h_cm: 90, micron: 40, material: "HDPE", color: "שחור"}
     reorder_point: "4000"  # 20 cartons
     units:
       - {uom_code: unit}
@@ -54,7 +54,7 @@ items:
     base_uom_code: unit
     display_uom_code: carton
     barcode: "7290000000031"
-    spec: {size_w_cm: 50, size_h_cm: 60, micron: 20, material: "LDPE", color: "שקוף"}
+    spec: {net_weight_g: 10, size_w_cm: 50, size_h_cm: 60, micron: 20, material: "LDPE", color: "שקוף"}
     reorder_point: "6000"  # 10 cartons
     units:
       - {uom_code: unit}
@@ -70,7 +70,7 @@ items:
     base_uom_code: unit
     display_uom_code: carton
     barcode: "7290000000041"
-    spec: {size_w_cm: 90, size_h_cm: 110, micron: 50, material: "LDPE", color: "שחור"}
+    spec: {net_weight_g: 180, size_w_cm: 90, size_h_cm: 110, micron: 50, material: "LDPE", color: "שחור"}
     reorder_point: "2000"  # 20 cartons
     units:
       - {uom_code: unit}
@@ -86,12 +86,13 @@ items:
     base_uom_code: unit
     display_uom_code: carton
     barcode: "7290000000051"
-    spec: {size_w_cm: 100, size_h_cm: 120, micron: 60, material: "HDPE", color: "שחור"}
+    spec: {net_weight_g: 260, size_w_cm: 100, size_h_cm: 120, micron: 60, material: "HDPE", color: "שחור"}
     reorder_point: "800"  # 10 cartons
     units:
       - {uom_code: unit}
       - {uom_code: roll, parent_uom_code: unit, factor_to_parent: "10"}
       - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "8"}
+      - {uom_code: pallet, parent_uom_code: carton, factor_to_parent: "30"}
     published: false
 
   - sku: BAG-60x70-25-BLUE
@@ -101,12 +102,13 @@ items:
     base_uom_code: unit
     display_uom_code: carton
     barcode: "7290000000061"
-    spec: {size_w_cm: 60, size_h_cm: 70, micron: 25, material: "LDPE", color: "כחול"}
+    spec: {net_weight_g: 27, size_w_cm: 60, size_h_cm: 70, micron: 25, material: "LDPE", color: "כחול"}
     reorder_point: "3000"  # 10 cartons
     units:
       - {uom_code: unit}
       - {uom_code: roll, parent_uom_code: unit, factor_to_parent: "25"}
       - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "12"}
+      - {uom_code: pallet, parent_uom_code: carton, factor_to_parent: "50"}
     published: false
 
   - sku: BAG-120x140-80-LD
@@ -116,12 +118,13 @@ items:
     base_uom_code: unit
     display_uom_code: carton
     barcode: "7290000000071"
-    spec: {size_w_cm: 120, size_h_cm: 140, micron: 80, material: "LDPE", color: "שחור"}
+    spec: {net_weight_g: 400, size_w_cm: 120, size_h_cm: 140, micron: 80, material: "LDPE", color: "שחור"}
     reorder_point: "600"  # 10 cartons
     units:
       - {uom_code: unit}
       - {uom_code: roll, parent_uom_code: unit, factor_to_parent: "10"}
       - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "6"}
+      - {uom_code: pallet, parent_uom_code: carton, factor_to_parent: "24"}
     published: false
 
   - sku: DOG-20x30-15-BIO
@@ -131,12 +134,13 @@ items:
     base_uom_code: unit
     display_uom_code: carton
     barcode: "7290000000081"
-    spec: {size_w_cm: 20, size_h_cm: 30, micron: 15, material: "PLA", color: "ירוק"}
+    spec: {net_weight_g: 6, size_w_cm: 20, size_h_cm: 30, micron: 15, material: "PLA", color: "ירוק"}
     reorder_point: "8000"  # 10 cartons
     units:
       - {uom_code: unit}
       - {uom_code: roll, parent_uom_code: unit, factor_to_parent: "20"}
       - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "40"}
+      - {uom_code: pallet, parent_uom_code: carton, factor_to_parent: "60"}
     published: true
 
   - sku: DOG-22x33-18-HD
@@ -146,12 +150,13 @@ items:
     base_uom_code: unit
     display_uom_code: carton
     barcode: "7290000000091"
-    spec: {size_w_cm: 22, size_h_cm: 33, micron: 18, material: "HDPE", color: "שחור"}
+    spec: {net_weight_g: 6, size_w_cm: 22, size_h_cm: 33, micron: 18, material: "HDPE", color: "שחור"}
     reorder_point: "5000"  # 5 cartons
     units:
       - {uom_code: unit}
       - {uom_code: roll, parent_uom_code: unit, factor_to_parent: "20"}
       - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "50"}
+      - {uom_code: pallet, parent_uom_code: carton, factor_to_parent: "60"}
     published: false
 
   - sku: DOG-DISP-BOX
@@ -160,8 +165,11 @@ items:
     category_slug: dog-waste-bags
     base_uom_code: unit
     display_uom_code: unit
-    spec: {material: "PP", color: "ירוק"}
+    spec: {net_weight_g: 1400, material: "PP", color: "ירוק"}
     reorder_point: "20"
+    units:
+      - {uom_code: unit}
+      - {uom_code: pallet, parent_uom_code: unit, factor_to_parent: "120"}
     published: false
 
   - sku: NYL-200x100-100
@@ -171,8 +179,11 @@ items:
     base_uom_code: roll
     display_uom_code: roll
     barcode: "7290000000101"
-    spec: {size_w_cm: 200, size_h_cm: 100, micron: 100, material: "LDPE", color: "שקוף"}
+    spec: {net_weight_g: 42000, size_w_cm: 200, size_h_cm: 100, micron: 100, material: "LDPE", color: "שקוף"}
     reorder_point: "10"
+    units:
+      - {uom_code: roll}
+      - {uom_code: pallet, parent_uom_code: roll, factor_to_parent: "12"}
     published: true
 
   - sku: NYL-150x80-80
@@ -182,8 +193,11 @@ items:
     base_uom_code: roll
     display_uom_code: roll
     barcode: "7290000000111"
-    spec: {size_w_cm: 150, size_h_cm: 80, micron: 80, material: "LDPE", color: "שקוף"}
+    spec: {net_weight_g: 26000, size_w_cm: 150, size_h_cm: 80, micron: 80, material: "LDPE", color: "שקוף"}
     reorder_point: "10"
+    units:
+      - {uom_code: roll}
+      - {uom_code: pallet, parent_uom_code: roll, factor_to_parent: "16"}
     published: false
 
   - sku: STR-50-23
@@ -193,11 +207,12 @@ items:
     base_uom_code: roll
     display_uom_code: carton
     barcode: "7290000000121"
-    spec: {size_w_cm: 50, micron: 23, material: "LLDPE", color: "שקוף"}
+    spec: {net_weight_g: 2300, size_w_cm: 50, micron: 23, material: "LLDPE", color: "שקוף"}
     reorder_point: "60"  # 10 cartons
     units:
       - {uom_code: roll}
       - {uom_code: carton, parent_uom_code: roll, factor_to_parent: "6"}
+      - {uom_code: pallet, parent_uom_code: carton, factor_to_parent: "40"}
     published: true
 
   - sku: TIE-300-BLK
@@ -207,11 +222,12 @@ items:
     base_uom_code: unit
     display_uom_code: carton
     barcode: "7290000000131"
-    spec: {material: "PA66", color: "שחור"}
+    spec: {net_weight_g: 80, material: "PA66", color: "שחור"}
     reorder_point: "1000"  # 10 cartons
     units:
       - {uom_code: unit}
       - {uom_code: carton, parent_uom_code: unit, factor_to_parent: "100"}
+      - {uom_code: pallet, parent_uom_code: carton, factor_to_parent: "80"}
     published: false
 
 # One opening-balance adjustment (spec §10), posted once: re-running the seed skips it when a

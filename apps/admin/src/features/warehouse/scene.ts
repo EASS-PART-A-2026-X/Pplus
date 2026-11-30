@@ -82,6 +82,8 @@ interface TouchGesture {
  */
 export interface SceneExt {
   frame?(now: number): void;
+  /** True while the extension animates on its own (forklifts, a pulse, a truck driving): the idle throttle stands down. */
+  readonly busy?: boolean;
   afterBuild?(): void;
   afterPaint?(): void;
   /** Colour for a stocked slot; return undefined to leave it to the built-in colour modes. */
@@ -107,6 +109,8 @@ export interface SceneExt {
   cursor?(e: PointerEvent, pick: Pick): string | undefined;
   dispose?(): void;
 }
+
+const INPUT_EVENTS = ['pointerdown', 'pointermove', 'wheel', 'keydown'] as const;
 
 export const SCENE_COLORS = {
   focus: 0x1f5eff,
@@ -220,6 +224,9 @@ interface SlotMesh extends THREE.Mesh {
   userData: { ref: SlotRef; rackId: string; baseY: number };
 }
 
+/** Extra room, relative to aspect, a portrait screen gets so the whole floor width fits. */
+const PORTRAIT_FIT = 0.68;
+
 export class WarehouseScene {
   private renderer: THREE.WebGLRenderer;
   private labels: CSS2DRenderer;
@@ -293,6 +300,7 @@ export class WarehouseScene {
   private lowItems = new Set<string>();
 
   private exts: SceneExt[] = [];
+  private dimKeep: ((rackId: string) => boolean) | null = null;
   private dragGroupIds = new Set<string>();
   private rightDown: { x: number; y: number } | null = null;
 
@@ -303,6 +311,9 @@ export class WarehouseScene {
   private hoverPending = false;
   private lastHoverKey = '';
   private resizeObs: ResizeObserver;
+  /** Where the canvas waits while no screen shows the scene. */
+  private parked: HTMLElement;
+  private framedFor: HTMLElement | null = null;
   private offTheme: () => void = () => {};
   private reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -310,10 +321,11 @@ export class WarehouseScene {
     private host: HTMLElement,
     private cb: SceneCallbacks,
   ) {
+    this.parked = host;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    // Render above the screen's own density (supersampled on a 1× display, capped for 4K/retina):
-    // thin rack edges, labels' anchors and pallet seams stay crisp instead of shimmering.
-    this.renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio * 1.5, 2), 3));
+    // Render a little above the screen's own density (1.5× on a 1× display, never past 2×): thin rack
+    // edges and pallet seams stay crisp, at under half the fill cost of the old 2-3× supersampling.
+    this.renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -388,9 +400,69 @@ export class WarehouseScene {
 
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(host);
+    for (const t of INPUT_EVENTS) window.addEventListener(t, this.markInput, { passive: true });
     this.resize();
     this.home(false);
     this.loop();
+  }
+
+  /* ── Moving between screens ─────────────────────────────────────────── */
+
+  /** Moves the canvas and its labels into `container` and resumes drawing. */
+  attach(container: HTMLElement): void {
+    this.host = container;
+    container.append(this.renderer.domElement, this.labels.domElement);
+    this.resizeObs.disconnect();
+    this.resizeObs.observe(container);
+    this.resize();
+    // A different screen frames the map for its own container; the same one keeps its camera.
+    if (this.framedFor !== container) {
+      this.framedFor = container;
+      this.home(false);
+    }
+    if (!this.raf) this.loop();
+  }
+
+  /** Parks the canvas back where it was built and pauses drawing; the scene itself stays alive. */
+  detach(): void {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.resizeObs.disconnect();
+    this.cancelGestures();
+    this.cb.onHover(null);
+    this.host = this.parked;
+    this.parked.append(this.renderer.domElement, this.labels.domElement);
+  }
+
+  /** Drops any pointer gesture in flight, so the next screen starts from a clean slate. */
+  private cancelGestures() {
+    if (this.touch) clearTimeout(this.touch.long);
+    this.touch = null;
+    this.touchAt.clear();
+    if (this.claimed) {
+      this.claimed.ext.pointerCancel?.();
+      this.claimed = null;
+      this.controls.enabled = true;
+    }
+    if (this.drag) this.cancelDrag();
+    this.down = null;
+    this.rightDown = null;
+    this.flight = null;
+    this.fling = null;
+  }
+
+  /** Puts everything a screen may have changed back to its defaults, for the next screen. */
+  resetForNextScreen(): void {
+    this.setColorMode('real');
+    this.setView('3d');
+    this.setInsets({ left: 0, right: 0, top: 0, bottom: 0 });
+    this.setHomeYard(0);
+    this.framedFor = null;
+  }
+
+  /** Swaps who hears about picks, hovers and drags (the next screen's handlers). */
+  setCallbacks(cb: SceneCallbacks): void {
+    this.cb = cb;
   }
 
   /* ── Extensions ─────────────────────────────────────────────────────── */
@@ -448,8 +520,26 @@ export class WarehouseScene {
     const { clientWidth: w, clientHeight: h } = this.host;
     return { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, behind: v.z > 1 };
   }
-  fly(pos: THREE.Vector3, target: THREE.Vector3, ms = 700) {
-    this.flyTo(pos, target, true, ms);
+  fly(pos: THREE.Vector3, target: THREE.Vector3, ms = 700, animate = true) {
+    this.flyTo(pos, target, animate, ms);
+  }
+  /** True when a world point is inside the view (in front of the camera, within the canvas). */
+  isOnScreen(p: THREE.Vector3): boolean {
+    this.camera.updateMatrixWorld();
+    const v = p.clone().project(this.camera);
+    return v.z >= -1 && v.z <= 1 && Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1;
+  }
+  /**
+   * Focus mode: racks for which `keep` answers false are dimmed and desaturated (steel, goods and
+   * tag), so the racks that matter stay at full colour. `null` brings everything back.
+   */
+  setDim(keep: ((rackId: string) => boolean) | null): void {
+    this.dimKeep = keep;
+    this.applyDim();
+    this.paintSlots();
+  }
+  isDimmed(rackId: string): boolean {
+    return !!this.dimKeep && !this.dimKeep(rackId);
   }
   makeLabel(className: string, html: string, pos: THREE.Vector3) {
     return this.label(className, html, pos);
@@ -514,13 +604,23 @@ export class WarehouseScene {
     this.paintSlots();
   }
 
+  /** Metres in front of the building that `home()` also keeps in frame (the ramps and the trucks standing at them). */
+  private homeYard = 0;
+
+  setHomeYard(metres: number) {
+    if (metres === this.homeYard) return;
+    this.homeYard = metres;
+    if (this.atHome) this.home(true);
+  }
+
   home(animate = true) {
     if (!this.layout) {
       this.camera.position.set(8, 30, 48);
       this.controls.target.set(20, 0, 12);
       return;
     }
-    const { width: w, depth: d } = this.layout;
+    const { width: w } = this.layout;
+    const d = this.layout.depth + this.homeYard;
     const target = new THREE.Vector3(w / 2, 0, d / 2);
     const { aspect, frac } = this.frame();
     // A combined layout (several buildings in a row) gets a little margin and only a single
@@ -531,8 +631,15 @@ export class WarehouseScene {
     // A portrait screen (a phone) is framed by the floor's width, and the near edge of a 3D floor is
     // wider on screen than its middle: a little margin, and less sideways skew, keep both walls in.
     const portrait = aspect < 1;
-    const fit = combined ? 1.08 : this.view === 'top' || portrait ? 1.08 : 0.94;
-    const span = (Math.max(w / aspect, d) * fit) / frac;
+    const base = combined ? 1.08 : this.view === 'top' || portrait ? 1.08 : 0.94;
+    // The vertical field of view is what the camera distance is derived from, so on a portrait screen the
+    // width has to be divided by the (narrow) aspect again to keep both walls inside the frame.
+    const margin = portrait ? PORTRAIT_FIT / Math.max(0.35, aspect) : 1;
+    // Turned (phone, from above): the long side of the floor runs down the screen, so a wide floor
+    // fills a tall portrait view instead of floating in the middle of it. The yard in front of the
+    // building is then the sideways extent and keeps the narrow-screen margin; the floor's length does not.
+    const turned = this.isTurned(w, d, aspect);
+    const span = turned ? (Math.max((d / aspect) * margin, w) * base) / frac : (Math.max(w / aspect, d) * base * margin) / frac;
     const skew = (combined ? Math.min(w, 40) : w) * 0.24 * Math.min(1, aspect);
     // In edit mode the build bar covers the bottom of the stage: frame a little wider and look a
     // little further forward, so the front wall and its docks stay above the bar.
@@ -541,10 +648,30 @@ export class WarehouseScene {
     target.z += lift;
     const pos =
       this.view === 'top'
-        ? new THREE.Vector3(w / 2, span * k * 1.3 + 4, d / 2 + lift + 0.01)
+        ? new THREE.Vector3(w / 2, span * k * 1.3 + 4, d / 2 + lift).add(this.topEps(turned))
         : new THREE.Vector3(w / 2 - skew, span * k * 1.05, d / 2 + lift + span * k * 1.22);
+    // A narrow screen needs more distance than the usual zoom-out limit allows: widen the limit rather than crop the floor.
+    this.controls.maxDistance = Math.max(this.controls.maxDistance, pos.distanceTo(target) * 1.1);
     this.flyTo(pos, target, animate);
     this.atHome = true;
+  }
+
+  private turn = false;
+  /** Phone layout: from above, a wide floor is shown turned a quarter so it fills a portrait view. */
+  setTurn(on: boolean) {
+    if (this.turn === on) return;
+    this.turn = on;
+    if (this.atHome) this.home(true);
+  }
+  private isTurned(w: number, d: number, aspect: number) {
+    return this.turn && this.view === 'top' && !this.layout?.sites && aspect < 1 && w > d * 1.1;
+  }
+  /**
+   * The camera hangs a hair to one side of the point it looks at (a straight-down view has no
+   * "up"): the side picks which way the map is turned. Kept while turned, so a flight never spins it.
+   */
+  private topEps(turned = this.isTurned(this.layout?.width ?? 0, this.layout?.depth ?? 0, this.frame().aspect)) {
+    return turned ? new THREE.Vector3(0.01, 0, 0) : new THREE.Vector3(0, 0, 0.01);
   }
 
   /** True while the camera shows the whole floor as `home()` framed it (cleared by orbit/pan/zoom). */
@@ -588,7 +715,7 @@ export class WarehouseScene {
     const dir = rack.rot === 0 ? new THREE.Vector3(0, 0, side) : new THREE.Vector3(side, 0, 0);
     const pos =
       this.view === 'top'
-        ? new THREE.Vector3(c.x, 22, c.z + 0.01)
+        ? new THREE.Vector3(c.x, 22, c.z).add(this.topEps())
         : // Above the rack tops and a little to the side, so the neighbouring row never fills the view.
           new THREE.Vector3(c.x, 0, c.z).add(dir.multiplyScalar(9)).add(new THREE.Vector3(rack.rot === 0 ? -4 : 0, 16, rack.rot === 0 ? 0 : -4));
     this.flyTo(...this.lifted(pos, c, liftPx), true);
@@ -601,7 +728,7 @@ export class WarehouseScene {
     const len = r.bays * BAY_W;
     const pos =
       this.view === 'top'
-        ? new THREE.Vector3(r.x, len * 1.6 + 10, r.z + 0.01)
+        ? new THREE.Vector3(r.x, len * 1.6 + 10, r.z).add(this.topEps())
         : r.rot === 0
           ? new THREE.Vector3(r.x - len * 0.35, 7 + r.levels, r.z + len * 0.95 + 4)
           : new THREE.Vector3(r.x + len * 0.95 + 4, 7 + r.levels, r.z + len * 0.35);
@@ -620,7 +747,7 @@ export class WarehouseScene {
     const span = Math.max((maxX - minX) / aspect, maxZ - minZ, 4) / frac;
     const pos =
       this.view === 'top'
-        ? new THREE.Vector3(target.x, span * 1.6 + 6, target.z + 0.01)
+        ? new THREE.Vector3(target.x, span * 1.6 + 6, target.z).add(this.topEps())
         : new THREE.Vector3(target.x - span * 0.3, span * 1.1 + 4, target.z + span * 1.25);
     this.flyTo(pos, target, true);
   }
@@ -661,6 +788,7 @@ export class WarehouseScene {
   }
 
   dispose() {
+    for (const t of INPUT_EVENTS) window.removeEventListener(t, this.markInput);
     this.offTheme();
     cancelAnimationFrame(this.raf);
     for (const e of this.exts) e.dispose?.();
@@ -921,8 +1049,41 @@ export class WarehouseScene {
       this.rackGroups.set(r.id, g);
       this.racksGroup.add(g);
     }
+    this.applyDim();
     for (const e of this.exts) e.afterBuild?.();
     this.paintSlots();
+  }
+
+  /** Swaps the steel of every rack to its faded twin (or back) for the current focus; slots follow in paintSlots. */
+  private applyDim() {
+    for (const [id, g] of this.rackGroups) {
+      const off = this.isDimmed(id);
+      g.traverse((o) => {
+        if (o instanceof CSS2DObject) {
+          if (o.userData.rackTag) o.element.style.opacity = off ? '0.3' : '';
+          return;
+        }
+        if (!(o instanceof THREE.Mesh || o instanceof THREE.LineSegments) || o.userData.rackId || o.userData.film || Array.isArray(o.material)) return;
+        const full = (o.userData.fullMat as THREE.Material | undefined) ?? o.material;
+        o.userData.fullMat = full;
+        o.material = off ? this.fadedOf(full) : full;
+      });
+    }
+  }
+
+  private fadedOf(m: THREE.Material) {
+    return this.mat(`faded:${m.uuid}`, () => {
+      const c = m.clone() as THREE.Material & { color?: THREE.Color };
+      if (c.color) {
+        const hsl = { h: 0, s: 0, l: 0 };
+        c.color.getHSL(hsl);
+        c.color.setHSL(hsl.h, hsl.s * 0.15, hsl.l * 0.85 + 0.12);
+      }
+      c.transparent = true;
+      c.opacity = m.opacity * 0.35;
+      c.depthWrite = false;
+      return c;
+    });
   }
 
   /** Rack geometry is built along local +x (bays) and rotated as a whole. */
@@ -1007,7 +1168,7 @@ export class WarehouseScene {
       const maxH = rack?.kind === 'floor' ? 0.85 : LEVEL_H - 0.42;
       if (!st || !rack) {
         const reservedFor = this.layout.assign[key];
-        const dim = this.matches !== null && !this.matches.has(key);
+        const dim = (this.matches !== null && !this.matches.has(key)) || this.isDimmed(rack?.id ?? '');
         if (pallet) pallet.visible = false;
         m.castShadow = false;
         this.slotFilm(m, null);
@@ -1053,10 +1214,16 @@ export class WarehouseScene {
         color = new THREE.Color(zc).lerp(new THREE.Color(0xffffff), 0.12);
       } else color = lookColor(item);
 
-      const dim = this.matches !== null && !this.matches.has(key);
+      const faded = this.isDimmed(rack.id);
+      if (faded) {
+        const hsl = { h: 0, s: 0, l: 0 };
+        color.getHSL(hsl);
+        color = new THREE.Color().setHSL(hsl.h, hsl.s * 0.15, hsl.l * 0.85 + 0.12);
+      }
+      const dim = (this.matches !== null && !this.matches.has(key)) || faded;
       // Woven sacks are matt; nylon bags under film a little glossier than cardboard.
       const rough = pack === 'bag' ? 0.97 : pack === 'wrapped' ? 0.62 : 0.85;
-      m.material = this.std(color, { rough, opacity: dim ? 0.12 : 1 });
+      m.material = this.std(color, { rough, opacity: faded ? 0.35 : dim ? 0.12 : 1 });
       m.castShadow = !dim;
       this.slotFilm(m, pack === 'wrapped' ? (dim ? 'dim' : 'on') : null);
     }
@@ -1212,6 +1379,21 @@ export class WarehouseScene {
     if (wasHome) this.home(true);
   }
 
+  /** The pixels of each side of the stage the floating chrome covers (cards placed on the stage keep clear of them). */
+  get covered(): { left: number; right: number; top: number; bottom: number } {
+    return { ...this.insets };
+  }
+
+  /** Width over height of the part of the stage the floating chrome leaves uncovered (what a framing has to fit). */
+  get uncoveredAspect(): number {
+    return this.frame().aspect;
+  }
+
+  /** The share of the camera's vertical field of view the uncovered part gets (below 1 when a sheet or bar covers the top or bottom). */
+  get uncoveredHeightShare(): number {
+    return this.frame().frac;
+  }
+
   /** The uncovered part of the stage: its aspect, and the share of the camera's height it gets. */
   private frame() {
     const { clientWidth: w, clientHeight: h } = this.host;
@@ -1238,8 +1420,24 @@ export class WarehouseScene {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Time of the last pointer / wheel / key input; an idle map redraws at a third of the frame rate. */
+  private lastInput = performance.now();
+  private idleFrame = 0;
+  private markInput = () => {
+    this.lastInput = performance.now();
+  };
+
   private loop = () => {
     this.raf = requestAnimationFrame(this.loop);
+    if (
+      !this.flight &&
+      !this.fling &&
+      !this.exts.some((x) => x.busy) &&
+      performance.now() - this.lastInput > 3000 &&
+      ++this.idleFrame % 3 !== 0
+    ) {
+      return;
+    }
     if (this.flight) {
       const t = Math.min(1, (performance.now() - this.flight.t0) / this.flight.ms);
       const k = easeInOut(t);

@@ -1,0 +1,962 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>לקוחות ומשלוחים · הדגמה</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500;600&display=swap" rel="stylesheet" />
+<script>
+  // Same theme key as the app, so the demo opens in the theme you use.
+  (function () {
+    var t = null;
+    try { t = localStorage.getItem('pplus.theme.v1'); } catch (e) {}
+    if (t !== 'light' && t !== 'dark') t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    document.documentElement.dataset.theme = t;
+  })();
+</script>
+<style>
+  /* App tokens (src/index.css), copied as-is. No new colours. */
+  :root {
+    --ink: #16202a; --ink-2: #4a5660; --ink-3: #606c75;
+    --bag: #0f6e56; --bag-hover: #0b5a46; --bag-tint: #e3f1ec;
+    --mist: #eef2f1; --line: #c9d3cf; --line-strong: #9daaa4; --control: #6e7d77;
+    --signal: #94600a; --signal-tint: #fbf1df;
+    --danger: #a32d2d; --danger-tint: #f9e7e7;
+    --paper: #ffffff; --focus: #1f5eff; --on-accent: #ffffff;
+    --r-s: 4px; --r-m: 8px; --r-l: 16px;
+    --float: 0 8px 24px rgba(22,32,42,.12), 0 1px 2px rgba(22,32,42,.08);
+    --ease: cubic-bezier(.2,0,0,1);
+    color-scheme: light;
+  }
+  :root[data-theme='dark'] {
+    --ink: #e7edeb; --ink-2: #b4c0c1; --ink-3: #93a0a4;
+    --bag: #4cc29c; --bag-hover: #6fd2b1; --bag-tint: #15362d;
+    --mist: #1a2228; --line: #2c373e; --line-strong: #4a5961; --control: #728289;
+    --signal: #e9a94a; --signal-tint: #382a12;
+    --danger: #f28b82; --danger-tint: #3b1d1d;
+    --paper: #12181d; --focus: #7ea6ff; --on-accent: #08201a;
+    --float: 0 8px 28px rgba(0,0,0,.55), 0 0 0 1px var(--line);
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body {
+    font-family: 'IBM Plex Sans Hebrew', system-ui, sans-serif;
+    background: var(--paper); color: var(--ink);
+    font-size: 15px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-s); }
+  .tnum { font-variant-numeric: tabular-nums; }
+  .ltr { direction: ltr; unicode-bidi: isolate; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+  /* ── demo banner ─────────────────────────────────────────── */
+  .demo-bar {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding: 8px 24px; border-bottom: 1px solid var(--line);
+    font-size: 13px; color: var(--ink-2); background: var(--mist);
+  }
+  .demo-bar b { color: var(--ink); font-weight: 600; }
+  .demo-bar button { margin-inline-start: auto; background: none; border: 1px solid var(--line-strong); border-radius: var(--r-s); padding: 2px 10px; font-size: 13px; }
+
+  /* ── page ────────────────────────────────────────────────── */
+  .page { max-width: 1120px; margin: 0 auto; padding: 28px 24px 80px; }
+  .head { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 24px; }
+  .head h1 { font-size: 28px; line-height: 1.2; font-weight: 600; margin: 0; letter-spacing: -.01em; }
+  .head .meta { color: var(--ink-2); font-size: 14px; margin-top: 4px; }
+  .head .meta .warn { color: var(--signal); }
+  .head .actions { margin-inline-start: auto; display: flex; gap: 8px; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px;
+    border-radius: var(--r-m); border: 1px solid var(--line-strong); background: var(--paper);
+    font-weight: 500; font-size: 14px; white-space: nowrap;
+    transition: background .15s var(--ease), border-color .15s var(--ease);
+  }
+  .btn:hover { background: var(--mist); }
+  .btn.primary { background: var(--bag); border-color: var(--bag); color: var(--on-accent); }
+  .btn.primary:hover { background: var(--bag-hover); border-color: var(--bag-hover); }
+  .btn.primary:disabled { opacity: .45; cursor: not-allowed; }
+  .btn.quiet { border-color: transparent; background: none; color: var(--ink-2); }
+  .btn.quiet:hover { background: var(--mist); color: var(--ink); }
+  .btn.s { height: 32px; padding: 0 10px; font-size: 13.5px; }
+  .btn svg { width: 16px; height: 16px; flex: none; }
+  kbd {
+    font: 500 11.5px/1 'IBM Plex Sans Hebrew', system-ui; padding: 3px 5px; border-radius: 4px;
+    border: 1px solid var(--line-strong); color: var(--ink-2); background: var(--paper);
+  }
+  .btn.primary kbd { background: transparent; color: inherit; border-color: color-mix(in srgb, var(--on-accent) 45%, transparent); }
+
+  /* ── due lane: who needs a shipment now ──────────────────── */
+  .due { margin-bottom: 32px; }
+  .due h2, .list-head h2 { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
+  .due .sub { font-size: 13.5px; color: var(--ink-2); margin: 0 0 12px; }
+  .due-track { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+  .due-card {
+    position: relative; border: 1px solid var(--line); border-radius: var(--r-m); padding: 14px 16px 14px;
+    display: grid; gap: 10px; background: var(--paper);
+  }
+  .due-card.late { border-color: color-mix(in srgb, var(--signal) 55%, var(--line)); }
+  .due-card::before {
+    content: ''; position: absolute; inset-block: 12px; inset-inline-start: -1px; width: 3px; border-radius: 2px;
+    background: var(--bag);
+  }
+  .due-card.late::before { background: var(--signal); }
+  .due-card .when { font-size: 13px; font-weight: 500; color: var(--bag); }
+  .due-card.late .when { color: var(--signal); }
+  .due-card .name { font-weight: 600; font-size: 15.5px; line-height: 1.3; }
+  .due-card .usual { font-size: 13px; color: var(--ink-2); }
+  .due-card .btn { justify-self: start; }
+
+  /* ── customer list ───────────────────────────────────────── */
+  .list-head { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+  .search {
+    position: relative; flex: 1 1 260px; max-width: 360px;
+  }
+  .search input {
+    width: 100%; height: 38px; border: 1px solid var(--line-strong); border-radius: var(--r-m);
+    background: var(--paper); padding-inline: 36px 40px;
+  }
+  .search input::placeholder { color: var(--ink-3); }
+  .search svg { position: absolute; inset-inline-start: 11px; top: 11px; width: 16px; height: 16px; color: var(--ink-3); }
+  .search kbd { position: absolute; inset-inline-end: 9px; top: 9px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    height: 30px; padding: 0 12px; border-radius: 15px; border: 1px solid var(--line); background: var(--paper);
+    font-size: 13.5px; color: var(--ink-2);
+  }
+  .chip:hover { border-color: var(--line-strong); color: var(--ink); }
+  .chip[aria-pressed='true'] { background: var(--ink); border-color: var(--ink); color: var(--paper); }
+  .chip .n { font-size: 12px; opacity: .75; margin-inline-start: 4px; }
+
+  .rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--line); }
+  .row {
+    display: grid; align-items: center; gap: 20px;
+    grid-template-columns: minmax(200px, 1.2fr) minmax(220px, 1.4fr) 128px auto;
+    padding: 14px 8px; border-bottom: 1px solid var(--line); border-radius: 0;
+    transition: background .15s var(--ease);
+  }
+  .row:hover { background: color-mix(in srgb, var(--mist) 70%, transparent); }
+  .who { display: flex; gap: 12px; align-items: center; min-width: 0; }
+  .glyph {
+    width: 38px; height: 38px; border-radius: var(--r-m); flex: none; display: grid; place-items: center;
+    background: var(--mist); color: var(--ink-2);
+  }
+  .glyph svg { width: 19px; height: 19px; }
+  .who .name { font-weight: 600; display: block; text-decoration: none; color: inherit; }
+  .who .name:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .who .kind { font-size: 13px; color: var(--ink-2); }
+  .who .kind .ph { color: var(--ink-3); margin-inline-start: 6px; }
+
+  /* the rhythm strip — the one bold element */
+  .rhythm { display: grid; gap: 3px; }
+  .rhythm svg { width: 100%; height: 30px; overflow: visible; display: block; }
+  .rhythm .cap { font-size: 12.5px; color: var(--ink-3); display: flex; justify-content: space-between; gap: 8px; }
+  .rhythm .cap .say { color: var(--ink-2); }
+  .rhythm .cap .say.late { color: var(--signal); font-weight: 500; }
+  .r-base { stroke: var(--line); stroke-width: 1; }
+  .r-today { stroke: var(--ink-3); stroke-width: 1; stroke-dasharray: 2 2; }
+  .r-dot { fill: var(--bag); }
+  .r-dot.new { animation: land .7s var(--ease) both; transform-box: fill-box; transform-origin: center; }
+  .r-next { fill: none; stroke: var(--bag); stroke-width: 1.5; stroke-dasharray: 2.5 2; }
+  .r-next.late { stroke: var(--signal); }
+  .r-window { fill: color-mix(in srgb, var(--bag) 10%, transparent); }
+  .r-window.late { fill: color-mix(in srgb, var(--signal) 14%, transparent); }
+  @keyframes land { 0% { transform: translateY(-14px) scale(1.6); opacity: 0; } 60% { opacity: 1; } 100% { transform: none; } }
+
+  .last { font-size: 13.5px; }
+  .last .ago { font-weight: 500; }
+  .last .ago.late { color: var(--signal); }
+  .last .what { color: var(--ink-3); font-size: 12.5px; }
+  .row .go { display: flex; gap: 4px; justify-content: flex-end; }
+  .icon-btn { width: 32px; height: 32px; display: grid; place-items: center; border-radius: var(--r-m); border: 0; background: none; color: var(--ink-2); }
+  .icon-btn:hover { background: var(--mist); color: var(--ink); }
+  .icon-btn svg { width: 17px; height: 17px; }
+
+  .empty { padding: 40px 8px; text-align: center; color: var(--ink-2); }
+
+  /* ── the loading-dock panel ──────────────────────────────── */
+  .scrim { position: fixed; inset: 0; background: rgba(10,16,20,.42); opacity: 0; pointer-events: none; transition: opacity .2s var(--ease); z-index: 20; }
+  .scrim.on { opacity: 1; pointer-events: auto; }
+  .dock {
+    position: fixed; inset-block: 0; inset-inline-end: 0; width: min(620px, 100%); max-width: 100%; z-index: 21;
+    background: var(--paper); box-shadow: var(--float); border-inline-start: 1px solid var(--line);
+    display: flex; flex-direction: column;
+    transform: translateX(-104%); transition: transform .28s var(--ease); visibility: hidden;
+  }
+  .dock.on { transform: none; visibility: visible; }
+  .dock-head { padding: 18px 24px 14px; border-bottom: 1px solid var(--line); display: flex; gap: 12px; align-items: flex-start; }
+  .dock-head .t { font-size: 13px; color: var(--ink-2); }
+  .dock-head h2 { margin: 2px 0 0; font-size: 21px; font-weight: 600; line-height: 1.25; }
+  .dock-head .who-line { font-size: 13.5px; color: var(--ink-2); margin-top: 4px; display: flex; gap: 10px; flex-wrap: wrap; }
+  .dock-head .who-line button { background: none; border: 0; padding: 0; color: var(--bag); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+  .dock-head .icon-btn { margin-inline-start: auto; }
+  .dock-body { flex: 1; overflow-y: auto; padding: 20px 24px 24px; display: grid; gap: 26px; align-content: start; }
+  .sec-t { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; flex-wrap: wrap; }
+  .sec-t h3 { margin: 0; font-size: 15px; font-weight: 600; }
+  .sec-t .hint { font-size: 13px; color: var(--ink-3); }
+  .sec-t .btn { margin-inline-start: auto; }
+
+  /* customer picker (when the dock opens without a customer) */
+  .pick-list { display: grid; gap: 6px; }
+  .pick {
+    display: grid; grid-template-columns: 38px 1fr auto; gap: 12px; align-items: center; text-align: start;
+    padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r-m); background: var(--paper);
+  }
+  .pick:hover, .pick.kb { border-color: var(--bag); background: color-mix(in srgb, var(--bag-tint) 55%, var(--paper)); }
+  .pick .n { font-weight: 600; }
+  .pick .k { font-size: 13px; color: var(--ink-2); }
+  .pick .tag { font-size: 12.5px; color: var(--bag); font-weight: 500; }
+  .pick .tag.late { color: var(--signal); }
+
+  /* usual products: tap to add */
+  .usual-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+  .tile {
+    position: relative; text-align: start; padding: 10px 12px 10px; border-radius: var(--r-m);
+    border: 1px dashed var(--line-strong); background: var(--paper); display: grid; gap: 3px;
+    transition: border-color .15s var(--ease), background .15s var(--ease);
+  }
+  .tile:hover { border-color: var(--bag); border-style: solid; }
+  .tile .nm { font-size: 13.5px; font-weight: 500; line-height: 1.3; }
+  .tile .lq { font-size: 12.5px; color: var(--ink-3); }
+  .tile .plus { position: absolute; inset-inline-end: 8px; top: 8px; width: 18px; height: 18px; color: var(--bag); }
+  .tile.in { border-style: solid; border-color: var(--bag); background: var(--bag-tint); }
+  .tile.in .plus { display: none; }
+  .tile.in .lq { color: var(--bag); font-weight: 500; }
+
+  /* add-product search */
+  .finder { position: relative; }
+  .finder input {
+    width: 100%; height: 44px; border: 1px solid var(--line-strong); border-radius: var(--r-m);
+    background: var(--paper); padding-inline: 40px 12px; font-size: 15px;
+  }
+  .finder > svg { position: absolute; inset-inline-start: 13px; top: 14px; width: 17px; height: 17px; color: var(--ink-3); }
+  .results {
+    position: absolute; inset-inline: 0; top: calc(100% + 4px); z-index: 5; list-style: none; margin: 0; padding: 4px;
+    background: var(--paper); border: 1px solid var(--line); border-radius: var(--r-m); box-shadow: var(--float);
+    max-height: 290px; overflow-y: auto;
+  }
+  .results li { padding: 8px 10px; border-radius: var(--r-s); display: flex; gap: 10px; align-items: baseline; cursor: pointer; }
+  .results li[aria-selected='true'] { background: var(--mist); }
+  .results .sku { font-size: 12px; color: var(--ink-3); }
+  .results .st { margin-inline-start: auto; font-size: 12.5px; color: var(--ink-2); white-space: nowrap; }
+  .results .st.zero { color: var(--danger); }
+
+  /* lines */
+  .lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .line {
+    border: 1px solid var(--line); border-radius: var(--r-m); padding: 12px 14px; display: grid; gap: 10px;
+    grid-template-columns: 1fr auto;
+  }
+  .line.added { animation: settle .45s var(--ease); }
+  @keyframes settle { from { background: var(--bag-tint); } to { background: transparent; } }
+  .line .nm { font-weight: 500; font-size: 14.5px; line-height: 1.3; }
+  .line .sku { font-size: 12px; color: var(--ink-3); }
+  .qty { display: flex; align-items: center; gap: 8px; }
+  .stepper { display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: var(--r-m); height: 36px; }
+  .stepper button { width: 34px; height: 100%; border: 0; background: none; color: var(--ink-2); font-size: 18px; line-height: 1; }
+  .stepper button:hover { color: var(--ink); background: var(--mist); }
+  .stepper input { width: 54px; height: 100%; border: 0; border-inline: 1px solid var(--line); text-align: center; background: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .units { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-m); padding: 2px; height: 36px; }
+  .units button { border: 0; background: none; border-radius: 6px; padding: 0 10px; font-size: 13px; color: var(--ink-2); }
+  .units button[aria-pressed='true'] { background: var(--mist); color: var(--ink); font-weight: 600; }
+  .line .rm { align-self: start; }
+  .stock { grid-column: 1 / -1; display: grid; gap: 4px; }
+  .bar { height: 6px; border-radius: 3px; background: var(--mist); position: relative; overflow: hidden; }
+  .bar i { position: absolute; inset-block: 0; inset-inline-start: 0; background: var(--line-strong); border-radius: 3px; }
+  .bar b { position: absolute; inset-block: 0; background: var(--bag); border-radius: 3px; transition: inset-inline-start .25s var(--ease), width .25s var(--ease); }
+  .bar .rp { position: absolute; inset-block: -2px; width: 2px; background: var(--ink-3); }
+  .stock .say { font-size: 12.5px; color: var(--ink-2); }
+  .stock.low b { background: var(--signal); }
+  .stock.low .say { color: var(--signal); }
+  .stock.short b { background: var(--danger); }
+  .stock.short .say { color: var(--danger); font-weight: 500; }
+
+  .nolines {
+    border: 1px dashed var(--line-strong); border-radius: var(--r-m); padding: 22px; text-align: center; color: var(--ink-2); font-size: 14px;
+  }
+
+  /* details */
+  .details summary { cursor: pointer; font-weight: 600; font-size: 15px; list-style: none; display: flex; gap: 8px; align-items: center; }
+  .details summary::-webkit-details-marker { display: none; }
+  .details summary .hint { font-weight: 400; font-size: 13px; color: var(--ink-3); }
+  .details summary svg { width: 16px; height: 16px; color: var(--ink-3); transition: transform .2s var(--ease); }
+  .details[open] summary svg { transform: rotate(90deg); }
+  .fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+  .fields label { display: grid; gap: 4px; font-size: 13px; color: var(--ink-2); font-weight: 500; }
+  .fields .full { grid-column: 1 / -1; }
+  .fields input, .fields textarea {
+    height: 38px; border: 1px solid var(--line-strong); border-radius: var(--r-m); background: var(--paper); padding: 0 10px; font-size: 14.5px; color: var(--ink);
+  }
+  .fields textarea { height: 64px; padding: 8px 10px; resize: vertical; }
+
+  .dock-foot {
+    border-top: 1px solid var(--line); padding: 14px 24px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+    background: var(--paper);
+  }
+  .dock-foot .sum { font-size: 13.5px; color: var(--ink-2); line-height: 1.4; }
+  .dock-foot .sum strong { color: var(--ink); font-weight: 600; }
+  .dock-foot .sum .bad { color: var(--danger); }
+  .dock-foot .btn.primary { margin-inline-start: auto; height: 42px; padding: 0 18px; font-size: 15px; }
+
+  /* posted state */
+  .done { display: grid; gap: 18px; justify-items: start; padding-top: 8px; }
+  .done .mark { width: 52px; height: 52px; border-radius: 50%; background: var(--bag); color: var(--on-accent); display: grid; place-items: center; animation: pop .45s var(--ease) both; }
+  .done .mark svg { width: 26px; height: 26px; }
+  @keyframes pop { from { transform: scale(.4); opacity: 0; } to { transform: none; opacity: 1; } }
+  .done h3 { margin: 0; font-size: 22px; font-weight: 600; }
+  .done p { margin: 0; color: var(--ink-2); max-width: 46ch; }
+  .slip { width: 100%; border: 1px solid var(--line); border-radius: var(--r-m); }
+  .slip div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 14px; border-bottom: 1px solid var(--line); font-size: 14px; }
+  .slip div:last-child { border-bottom: 0; }
+  .slip span:last-child { color: var(--ink-2); }
+  .done .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  .toast {
+    position: fixed; inset-inline-start: 50%; bottom: 24px; transform: translate(50%, 20px); opacity: 0; z-index: 40;
+    background: var(--ink); color: var(--paper); padding: 10px 16px; border-radius: var(--r-m); font-size: 14px;
+    transition: opacity .2s var(--ease), transform .2s var(--ease); pointer-events: none;
+  }
+  [dir='rtl'] .toast { transform: translate(50%, 20px); }
+  .toast.on { opacity: 1; transform: translate(50%, 0); }
+
+  /* ── narrow screens ──────────────────────────────────────── */
+  @media (max-width: 820px) {
+    .row { grid-template-columns: 1fr auto; grid-template-areas: 'who go' 'rhythm rhythm' 'last last'; gap: 10px 12px; }
+    .row .who { grid-area: who; } .row .rhythm { grid-area: rhythm; } .row .last { grid-area: last; } .row .go { grid-area: go; }
+    .row .last { display: flex; gap: 8px; align-items: baseline; }
+  }
+  @media (max-width: 560px) {
+    .page { padding: 20px 16px 72px; }
+    .demo-bar { padding: 8px 16px; }
+    .head h1 { font-size: 24px; }
+    .head .actions { width: 100%; }
+    .head .actions .btn { flex: 1; justify-content: center; }
+    .head .actions kbd { display: none; }
+    .search { max-width: none; }
+    .due-track { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; margin-inline: -16px; padding: 2px 16px 6px; }
+    .due-card { flex: 0 0 78%; scroll-snap-align: start; }
+    .due .sub { display: none; }
+    .dock-head, .dock-body, .dock-foot { padding-inline: 16px; }
+    .fields { grid-template-columns: 1fr; }
+    .line { grid-template-columns: 1fr auto; }
+    .row .go .lbl { display: none; }
+    .dock-foot kbd, .dock-foot .ltr { display: none; }
+    .sec-t .btn { margin-inline-start: 0; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  }
+  @media (forced-colors: active) {
+    .r-dot, .bar b { fill: CanvasText; background: CanvasText; }
+  }
+</style>
+</head>
+<body>
+
+<div class="demo-bar" role="note">
+  <span><b>הדגמה</b>, לא מחוברת לשרת. חלק מהלקוחות והמספרים לדוגמה בלבד.</span>
+  <button type="button" id="themeBtn">החלף ערכת צבע</button>
+</div>
+
+<main class="page">
+  <header class="head">
+    <div>
+      <h1>לקוחות</h1>
+      <div class="meta" id="meta"></div>
+    </div>
+    <div class="actions">
+      <button class="btn" type="button" id="newCustomer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+        לקוח חדש
+      </button>
+      <button class="btn primary" type="button" id="newShipment">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/></svg>
+        משלוח חדש <kbd>N</kbd>
+      </button>
+    </div>
+  </header>
+
+  <section class="due" aria-labelledby="dueT" id="dueSec">
+    <h2 id="dueT">מי צריך משלוח עכשיו</h2>
+    <p class="sub">לפי קצב ההזמנות של כל לקוח: מי שאיחר, ומי שצפוי להזמין בשבוע הקרוב.</p>
+    <div class="due-track" id="due"></div>
+  </section>
+
+  <section aria-labelledby="listT">
+    <div class="list-head">
+      <h2 id="listT" class="sr">כל הלקוחות</h2>
+      <div class="search">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input id="q" type="search" placeholder="שם לקוח, איש קשר או טלפון" aria-label="חיפוש לקוח" />
+        <kbd>/</kbd>
+      </div>
+      <div class="chips" role="group" aria-label="סינון לפי סוג" id="chips"></div>
+    </div>
+    <ul class="rows" id="rows" aria-label="לקוחות"></ul>
+  </section>
+</main>
+
+<div class="scrim" id="scrim"></div>
+<aside class="dock" id="dock" role="dialog" aria-modal="true" aria-labelledby="dockTitle">
+  <div class="dock-head" id="dockHead"></div>
+  <div class="dock-body" id="dockBody"></div>
+  <div class="dock-foot" id="dockFoot"></div>
+</aside>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+/* ═══ data ═══════════════════════════════════════════════════════════
+   Products are the real catalogue (SKUs from the dev database). Stock,
+   customers beyond the first two, and shipment history are sample data. */
+const ITEMS = [
+  { id: 'a', sku: 'BAG-75x90-28-LD',   name: 'שקית אשפה 75×90, 28 מיקרון, שחורה',   units: [['קרטון', 20], ['גליל', 1]], stock: 1460, rp: 400 },
+  { id: 'b', sku: 'BAG-75x90-40-HD',   name: 'שקית אשפה 75×90, 40 מיקרון, HD',      units: [['קרטון', 20], ['גליל', 1]], stock: 520,  rp: 300 },
+  { id: 'c', sku: 'BAG-50x60-20-LD',   name: 'שקית אשפה 50×60, 20 מיקרון, שקופה',   units: [['קרטון', 40], ['גליל', 1]], stock: 2200, rp: 600 },
+  { id: 'd', sku: 'BAG-90x110-50-LD',  name: 'שקית אשפה 90×110, 50 מיקרון, שחורה',  units: [['קרטון', 15], ['גליל', 1]], stock: 210,  rp: 180 },
+  { id: 'e', sku: 'BAG-100x120-60-HD', name: 'שקית אשפה 100×120, 60 מיקרון, HD',    units: [['קרטון', 10], ['גליל', 1]], stock: 640,  rp: 200 },
+  { id: 'f', sku: 'BAG-60x70-25-BLUE', name: 'שקית אשפה 60×70, 25 מיקרון, כחולה',   units: [['קרטון', 30], ['גליל', 1]], stock: 900,  rp: 300 },
+  { id: 'g', sku: 'BAG-120x140-80-LD', name: 'שקית אשפה 120×140, 80 מיקרון',        units: [['קרטון', 10], ['גליל', 1]], stock: 0,    rp: 100 },
+  { id: 'h', sku: 'DOG-20x30-15-BIO',  name: 'שקית לצואת כלבים, מתכלה',             units: [['קרטון', 50], ['גליל', 1]], stock: 3100, rp: 1000 },
+  { id: 'i', sku: 'DOG-22x33-18-HD',   name: 'שקית לצואת כלבים 22×33, HD',          units: [['קרטון', 50], ['גליל', 1]], stock: 1200, rp: 800 },
+  { id: 'j', sku: 'DOG-DISP-BOX',      name: 'מתקן לשקיות לצואת כלבים',              units: [['יחידה', 1]], stock: 64, rp: 20 },
+  { id: 'k', sku: 'NYL-200x100-100',   name: 'גליל ניילון 200×100, 100 מיקרון',     units: [['גליל', 1]], stock: 38, rp: 15 },
+  { id: 'l', sku: 'NYL-150x80-80',     name: 'גליל ניילון 150×80, 80 מיקרון',       units: [['גליל', 1]], stock: 52, rp: 15 },
+  { id: 'm', sku: 'STR-50-23',         name: 'ניילון מתיחה 50 ס״מ, 23 מיקרון',      units: [['קרטון', 6], ['גליל', 1]], stock: 300, rp: 60 },
+  { id: 'n', sku: 'TIE-300-BLK',       name: 'קשירות ניילון 300 מ״מ, שחור',          units: [['שקית', 1]], stock: 410, rp: 100 },
+];
+const ITEM = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
+
+const KIND = { municipality: 'רשות מקומית', healthcare: 'בריאות', landscaping: 'גינון ונוף', institution: 'מוסד', other: 'אחר' };
+const TERMS = { immediate: 'מיידי', net30: 'שוטף+30', net60: 'שוטף+60', net90: 'שוטף+90' };
+
+// ships: days ago. last: lines of the last shipment [item, qty, unitIndex].
+const CUSTOMERS = [
+  { id: 'c1', name: 'עיריית חולון', kind: 'municipality', terms: 'net60', contact: 'אגף תברואה', phone: '03-502-7711',
+    ships: [4, 18, 31, 45, 60, 74, 88], last: [['a', 24, 0], ['h', 10, 0], ['k', 6, 0]] },
+  { id: 'c2', name: 'בית חולים וולפסון', kind: 'healthcare', terms: 'net30', contact: 'מחלקת רכש', phone: '03-502-8300',
+    ships: [9, 16, 23, 30, 38, 44, 52, 58, 66, 72, 80, 87], last: [['b', 8, 0], ['f', 6, 0], ['c', 4, 0]] },
+  { id: 'c3', name: 'עיריית בת ים', kind: 'municipality', terms: 'net60', contact: 'מנהל הרכש', phone: '03-555-6000',
+    ships: [27, 49, 70], last: [['a', 30, 0], ['d', 12, 0], ['i', 8, 0]] },
+  { id: 'c4', name: 'גני הדר, גינון ונוף', kind: 'landscaping', terms: 'immediate', contact: 'אבי', phone: '052-441-9930',
+    ships: [12, 33, 55, 76], last: [['e', 5, 0], ['l', 4, 0], ['n', 20, 0]] },
+  { id: 'c5', name: 'המרכז הרפואי שמיר', kind: 'healthcare', terms: 'net30', contact: 'לוגיסטיקה', phone: '08-977-9999',
+    ships: [6, 20, 34, 48, 62, 76, 90], last: [['f', 10, 0], ['b', 6, 0]] },
+  { id: 'c6', name: 'מכללת אפקה', kind: 'institution', terms: 'net30', contact: 'משק וביטחון', phone: '03-768-8600',
+    ships: [], last: [] },
+  { id: 'c7', name: 'מועצה אזורית גן רווה', kind: 'municipality', terms: 'net90', contact: 'יחידת שפ״ע', phone: '08-940-2222',
+    ships: [71, 84], last: [['a', 16, 0], ['j', 12, 0]] },
+];
+
+/* ═══ helpers ═══════════════════════════════════════════════════════ */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const daysText = (n) => (n === 1 ? 'יום' : n === 2 ? 'יומיים' : `${n} ימים`);
+const agoText = (n) => (n <= 0 ? 'היום' : n === 1 ? 'אתמול' : n === 2 ? 'לפני יומיים' : n < 14 ? `לפני ${n} ימים` : n < 60 ? `לפני ${Math.round(n / 7) === 2 ? 'שבועיים' : Math.round(n / 7) + ' שבועות'}` : `לפני ${Math.round(n / 30) === 2 ? 'חודשיים' : Math.round(n / 30) + ' חודשים'}`);
+const unitQty = (q, label) => {
+  const plural = { 'קרטון': 'קרטונים', 'גליל': 'גלילים', 'יחידה': 'יחידות', 'שקית': 'שקיות' };
+  return q === 1 ? `${label} אחד` : `${q} ${plural[label] ?? label}`;
+};
+const fmtDate = (d) => d.toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric', year: 'numeric' });
+
+/** Median gap between shipments; expected next = last + gap (needs two shipments). */
+function rhythm(c) {
+  const s = c.ships.slice().sort((a, b) => a - b);
+  if (s.length < 2) return { last: s[0] ?? null, every: null, next: null };
+  const gaps = s.slice(1).map((v, i) => v - s[i]).sort((a, b) => a - b);
+  const every = gaps[Math.floor(gaps.length / 2)];
+  return { last: s[0], every, next: every - s[0] }; // next: days from today (negative = late)
+}
+const dueState = (r) => (r.next === null ? null : r.next < 0 ? 'late' : r.next <= 7 ? 'soon' : null);
+// Far past the usual gap, "late by 58 days" stops meaning anything: say how long it has been instead.
+const dueText = (r) =>
+  r.next === null ? null
+  : -r.next > r.every * 2 ? `לא הזמינו ${daysText(r.last)}`
+  : r.next < 0 ? `באיחור של ${daysText(-r.next)}`
+  : r.next === 0 ? 'צפוי להזמין היום' : `צפוי בעוד ${daysText(r.next)}`;
+const lastText = (c) => (c.last.length ? c.last.slice(0, 2).map(([i, q, u]) => `${unitQty(q, ITEM[i].units[u][0])} ${shortName(ITEM[i])}`).join(', ') + (c.last.length > 2 ? ` ועוד ${c.last.length - 2}` : '') : '');
+const shortName = (it) => it.name.split(',')[0].replace('שקית אשפה', 'שקיות').replace('שקית לצואת כלבים', 'שקיות לכלבים');
+
+const ICON = {
+  municipality: '<path d="M3 21h18M5 21V10l7-5 7 5v11M9 21v-6h6v6"/>',
+  healthcare: '<path d="M12 5v14M5 12h14"/><rect x="3" y="3" width="18" height="18" rx="3"/>',
+  landscaping: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>',
+  institution: '<path d="M22 10 12 5 2 10l10 5 10-5Z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/>',
+  other: '<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
+};
+const svgI = (p, w = 2) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const TRUCK = '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.62l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>';
+
+/* ═══ rhythm strip ══════════════════════════════════════════════════
+   90 days back on the right, 21 days ahead on the left (RTL reading order:
+   past → today → future). Dots are shipments; the dashed ring is the next
+   expected order, with a soft band for ±20% of the usual gap. */
+function strip(c, fresh) {
+  const W = 300, H = 30, back = 90, ahead = 21, span = back + ahead;
+  const x = (daysAgo) => ((daysAgo + ahead) / span) * W; // 0 days ago → near the left
+  const r = rhythm(c);
+  const st = dueState(r);
+  let s = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(stripLabel(c, r))}">`;
+  s += `<line class="r-base" x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}"/>`;
+  if (r.next !== null && r.next > -ahead && r.next < ahead) {
+    const band = Math.max(2, Math.round(r.every * 0.2));
+    const x1 = x(-(r.next + band)), x2 = x(-(r.next - band));
+    s += `<rect class="r-window ${st === 'late' ? 'late' : ''}" x="${Math.max(0, Math.min(x1, x2))}" y="5" width="${Math.abs(x2 - x1)}" height="${H - 10}" rx="3"/>`;
+  }
+  s += `<line class="r-today" x1="${x(0)}" x2="${x(0)}" y1="1" y2="${H - 1}"/>`;
+  c.ships.forEach((d, i) => {
+    if (d > back) return;
+    s += `<circle class="r-dot ${fresh && i === 0 && d === 0 ? 'new' : ''}" cx="${x(d)}" cy="${H / 2}" r="4.5"/>`;
+  });
+  if (r.next !== null) {
+    const nx = x(-Math.max(-ahead + 1, Math.min(r.next, ahead - 1)));
+    s += `<circle class="r-next ${st === 'late' ? 'late' : ''}" cx="${nx}" cy="${H / 2}" r="6"/>`;
+  }
+  return s + '</svg>';
+}
+function stripLabel(c, r) {
+  if (!c.ships.length) return 'עוד לא נשלחה סחורה ללקוח';
+  return `${c.ships.filter((d) => d <= 90).length} משלוחים ב-90 יום` + (r.every ? `, בערך כל ${daysText(r.every)}. ${dueText(r)}` : '');
+}
+
+/* ═══ list ══════════════════════════════════════════════════════════ */
+const state = { q: '', kind: null, fresh: null };
+
+function renderMeta() {
+  const late = CUSTOMERS.filter((c) => dueState(rhythm(c)) === 'late').length;
+  $('#meta').innerHTML = `${CUSTOMERS.length} לקוחות` + (late ? `<span class="warn">, ${late} באיחור לפי הקצב שלהם</span>` : '');
+}
+
+function renderDue() {
+  const due = CUSTOMERS.map((c) => ({ c, r: rhythm(c) }))
+    .filter(({ r }) => dueState(r))
+    .sort((a, b) => a.r.next - b.r.next);
+  $('#dueSec').hidden = !due.length;
+  $('#due').innerHTML = due
+    .map(({ c, r }) => `
+      <article class="due-card ${dueState(r) === 'late' ? 'late' : ''}">
+        <div class="when">${esc(dueText(r))}</div>
+        <div>
+          <div class="name">${esc(c.name)}</div>
+          <div class="usual">${c.last.length ? 'בדרך כלל: ' + esc(lastText(c)) : ''}</div>
+        </div>
+        <button class="btn s primary" type="button" data-ship="${c.id}">${svgI(TRUCK)} הכן משלוח</button>
+      </article>`)
+    .join('');
+}
+
+function renderChips() {
+  const kinds = [[null, 'הכול', CUSTOMERS.length], ...Object.entries(KIND).map(([k, v]) => [k, v, CUSTOMERS.filter((c) => c.kind === k).length])].filter((x) => x[2] > 0);
+  $('#chips').innerHTML = kinds
+    .map(([k, v, n]) => `<button type="button" class="chip" aria-pressed="${state.kind === k}" data-kind="${k ?? ''}">${esc(v)}${k ? `<span class="n tnum">${n}</span>` : ''}</button>`)
+    .join('');
+}
+
+function renderRows() {
+  const q = state.q.trim();
+  const list = CUSTOMERS.filter((c) => (!state.kind || c.kind === state.kind) && (!q || [c.name, c.contact, c.phone].join(' ').includes(q)));
+  if (!list.length) {
+    $('#rows').innerHTML = `<li class="empty">אין לקוח בשם „${esc(q)}”. <button class="btn s" type="button" style="margin-inline-start:8px">הוסף את „${esc(q)}” כלקוח</button></li>`;
+    return;
+  }
+  $('#rows').innerHTML = list
+    .map((c) => {
+      const r = rhythm(c);
+      const st = dueState(r);
+      return `
+      <li class="row">
+        <div class="who">
+          <span class="glyph">${svgI(ICON[c.kind])}</span>
+          <div style="min-width:0">
+            <a class="name" href="#" onclick="return false">${esc(c.name)}</a>
+            <span class="kind">${esc(KIND[c.kind])}<span class="ph ltr tnum">${esc(c.phone)}</span></span>
+          </div>
+        </div>
+        <div class="rhythm">
+          ${strip(c, state.fresh === c.id)}
+          <div class="cap">
+            <span>90 יום אחורה</span>
+            <span class="say ${st === 'late' ? 'late' : ''}">${r.every ? `כל ~${daysText(r.every)}, ${esc(dueText(r))}` : c.ships.length ? 'משלוח אחד, אין עדיין קצב' : 'עוד לא נשלחה סחורה'}</span>
+          </div>
+        </div>
+        <div class="last">
+          ${c.ships.length ? `<div class="ago ${st === 'late' ? 'late' : ''}">${agoText(r.last ?? c.ships[0])}</div><div class="what">${c.ships.filter((d) => d <= 90).length} משלוחים ב-90 יום</div>` : '<div class="what">אין משלוחים</div>'}
+        </div>
+        <div class="go">
+          <button class="btn s" type="button" data-ship="${c.id}" aria-label="משלוח ל${esc(c.name)}">${svgI(TRUCK)}<span class="lbl">משלוח</span></button>
+          <button class="icon-btn" type="button" aria-label="עוד פעולות">${svgI('<circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/>', 2.5)}</button>
+        </div>
+      </li>`;
+    })
+    .join('');
+}
+
+function renderAll() { renderMeta(); renderDue(); renderChips(); renderRows(); }
+
+/* ═══ the dock: build a shipment ════════════════════════════════════ */
+const ship = { open: false, customer: null, lines: [], posted: null, find: '', sel: 0, pickSel: 0, ref: '', date: '', notes: '', lastAdded: null };
+let returnFocus = null;
+
+function openDock(customerId) {
+  returnFocus = document.activeElement;
+  Object.assign(ship, { open: true, customer: customerId ? CUSTOMERS.find((c) => c.id === customerId) : null, lines: [], posted: null, find: '', sel: 0, pickSel: 0, ref: '', notes: '', date: new Date().toISOString().slice(0, 10), lastAdded: null });
+  $('#dock').classList.add('on');
+  $('#scrim').classList.add('on');
+  document.body.style.overflow = 'hidden';
+  renderDock();
+  setTimeout(() => (ship.customer ? $('#finder') : $('#pickQ'))?.focus(), 60);
+}
+function closeDock() {
+  if (ship.lines.length && !ship.posted && !confirm('לסגור? השורות נשמרות כטיוטה ותוכל להמשיך מאותה נקודה.')) return;
+  ship.open = false;
+  $('#dock').classList.remove('on');
+  $('#scrim').classList.remove('on');
+  document.body.style.overflow = '';
+  returnFocus?.focus?.();
+}
+
+const lineOf = (id) => ship.lines.find((l) => l.item === id);
+const baseQty = (l) => l.qty * ITEM[l.item].units[l.u][1];
+
+function addLine(id, qty = 1, u = 0) {
+  const ex = lineOf(id);
+  if (ex) ex.qty += qty;
+  else ship.lines.push({ item: id, qty, u });
+  ship.lastAdded = id;
+  renderDock();
+}
+
+function renderDock() {
+  const c = ship.customer;
+  if (ship.posted) return renderPosted();
+  if (!c) return renderPicker();
+  const r = rhythm(c);
+
+  $('#dockHead').innerHTML = `
+    <div>
+      <div class="t">משלוח חדש</div>
+      <h2 id="dockTitle">${esc(c.name)}</h2>
+      <div class="who-line">
+        <span>${esc(KIND[c.kind])}, ${esc(TERMS[c.terms])}</span>
+        <span>${esc(c.contact)} <span class="ltr tnum">${esc(c.phone)}</span></span>
+        <button type="button" id="changeC">החלף לקוח</button>
+      </div>
+    </div>
+    <button class="icon-btn" type="button" id="closeDock" aria-label="סגור">${svgI('<path d="M18 6 6 18M6 6l12 12"/>')}</button>`;
+
+  const usual = c.last.map(([i, q, u]) => ({ i, q, u }));
+  const usualHtml = usual.length
+    ? `<section>
+        <div class="sec-t"><h3>מה שהם לוקחים בדרך כלל</h3>
+          <button class="btn s" type="button" id="repeat">${svgI('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>')} כמו המשלוח הקודם</button>
+        </div>
+        <div class="usual-grid">
+          ${usual.map(({ i, q, u }) => {
+            const l = lineOf(i), it = ITEM[i];
+            return `<button type="button" class="tile ${l ? 'in' : ''}" data-usual="${i}" data-q="${q}" data-u="${u}" aria-pressed="${!!l}">
+              ${svgI('<path d="M12 5v14M5 12h14"/>', 2.2).replace('<svg', '<svg class="plus"')}
+              <span class="nm">${esc(shortName(it))}${it.name.split(',')[1] ? `<span style="color:var(--ink-3);font-weight:400">,${esc(it.name.split(',')[1])}</span>` : ''}</span>
+              <span class="lq">${l ? 'בתעודה: ' + unitQty(l.qty, it.units[l.u][0]) : 'בפעם הקודמת: ' + unitQty(q, it.units[u][0])}</span>
+            </button>`;
+          }).join('')}
+        </div>
+      </section>`
+    : `<section><div class="sec-t"><h3>משלוח ראשון ל${esc(c.name)}</h3></div><p style="margin:0;color:var(--ink-2);font-size:14px">אין עדיין היסטוריה. חפש מוצר או סרוק ברקוד כדי להתחיל.</p></section>`;
+
+  const linesHtml = ship.lines.length
+    ? `<ul class="lines">${ship.lines.map(lineHtml).join('')}</ul>`
+    : `<div class="nolines">התעודה ריקה. בחר מהמוצרים הרגילים למעלה, או חפש מוצר.</div>`;
+
+  $('#dockBody').innerHTML = `
+    ${usualHtml}
+    <section>
+      <div class="sec-t"><h3>מוצרים במשלוח</h3><span class="hint tnum">${ship.lines.length ? ship.lines.length + ' שורות' : ''}</span></div>
+      <div class="finder" style="margin-bottom:10px">
+        ${svgI('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>')}
+        <input id="finder" type="text" autocomplete="off" placeholder="הוסף מוצר: שם, מק״ט או ברקוד" aria-label="הוסף מוצר" role="combobox" aria-expanded="false" aria-controls="results" value="${esc(ship.find)}" />
+        <ul class="results" id="results" role="listbox" hidden></ul>
+      </div>
+      ${linesHtml}
+    </section>
+    <details class="details" ${ship.ref || ship.notes ? 'open' : ''}>
+      <summary>${svgI('<path d="m9 18 6-6-6-6"/>')}פרטי התעודה <span class="hint">תאריך, מס׳ הזמנה, הערות</span></summary>
+      <div class="fields">
+        <label>תאריך<input type="date" id="fDate" value="${ship.date}" /></label>
+        <label>מס׳ הזמנת הלקוח<input id="fRef" dir="ltr" style="text-align:end" value="${esc(ship.ref)}" placeholder="לא חובה" /></label>
+        <label class="full">הערות לנהג או למחסן<textarea id="fNotes" placeholder="למשל: פריקה ברציף 2, עד 12:00">${esc(ship.notes)}</textarea></label>
+      </div>
+    </details>`;
+
+  renderFoot();
+  ship.lastAdded = null;
+}
+
+function stockOf(l) {
+  const it = ITEM[l.item];
+  const [label, f] = it.units[l.u];
+  const want = baseQty(l), after = it.stock - want;
+  const inU = (b) => Math.floor(b / f);
+  if (after < 0) return { cls: 'short', text: `חסרים ${unitQty(Math.ceil(-after / f), label)}. במלאי ${unitQty(inU(it.stock), label)} בלבד.`, after };
+  if (after < it.rp) return { cls: 'low', text: `אחרי המשלוח יישארו ${unitQty(inU(after), label)}, מתחת לנקודת ההזמנה.`, after };
+  return { cls: '', text: `אחרי המשלוח יישארו ${unitQty(inU(after), label)} במלאי.`, after };
+}
+
+function lineHtml(l) {
+  const it = ITEM[l.item];
+  const s = stockOf(l);
+  const max = Math.max(it.stock, baseQty(l), 1);
+  const keep = Math.max(0, it.stock - baseQty(l));
+  return `
+  <li class="line ${ship.lastAdded === l.item ? 'added' : ''}" data-line="${l.item}">
+    <div>
+      <div class="nm">${esc(it.name)}</div>
+      <div class="sku ltr">${esc(it.sku)}</div>
+    </div>
+    <button class="icon-btn rm" type="button" data-rm="${l.item}" aria-label="הסר ${esc(it.name)}">${svgI('<path d="M18 6 6 18M6 6l12 12"/>')}</button>
+    <div class="qty">
+      <div class="stepper">
+        <button type="button" data-step="${l.item}" data-d="1" aria-label="הוסף אחד">+</button>
+        <input class="tnum" inputmode="numeric" data-qty="${l.item}" value="${l.qty}" aria-label="כמות" />
+        <button type="button" data-step="${l.item}" data-d="-1" aria-label="הורד אחד">−</button>
+      </div>
+      ${it.units.length > 1 ? `<div class="units" role="group" aria-label="יחידה">${it.units.map(([lb, f], i) => `<button type="button" data-unit="${l.item}" data-i="${i}" aria-pressed="${l.u === i}" title="${f > 1 ? `${f} גלילים` : ''}">${lb}</button>`).join('')}</div>` : `<span style="font-size:13.5px;color:var(--ink-2)">${it.units[0][0]}</span>`}
+    </div>
+    <div class="stock ${s.cls}">
+      <div class="bar" aria-hidden="true">
+        <i style="width:${(keep / max) * 100}%"></i>
+        <b style="inset-inline-start:${(keep / max) * 100}%;width:${(Math.min(baseQty(l), it.stock || baseQty(l)) / max) * 100}%"></b>
+        <span class="rp" style="inset-inline-start:${Math.min(100, (it.rp / max) * 100)}%"></span>
+      </div>
+      <span class="say">${s.text}</span>
+    </div>
+  </li>`;
+}
+
+function renderFoot() {
+  const n = ship.lines.length;
+  const byUnit = {};
+  ship.lines.forEach((l) => { const lb = ITEM[l.item].units[l.u][0]; byUnit[lb] = (byUnit[lb] ?? 0) + l.qty; });
+  const total = Object.entries(byUnit).map(([lb, q]) => unitQty(q, lb)).join(', ');
+  const short = ship.lines.filter((l) => stockOf(l).cls === 'short').length;
+  $('#dockFoot').innerHTML = `
+    <div class="sum" aria-live="polite">
+      ${n ? `<strong>${n === 1 ? 'מוצר אחד' : n + ' מוצרים'}</strong>, ${esc(total)}` : 'עוד לא נבחרו מוצרים'}
+      ${short ? `<div class="bad">${short === 1 ? 'בשורה אחת' : `ב-${short} שורות`} אין מספיק מלאי</div>` : n ? '<div>הטיוטה נשמרת תוך כדי</div>' : ''}
+    </div>
+    <button class="btn primary" type="button" id="post" ${n && !short ? '' : 'disabled'}>רשום משלוח <span class="ltr"><kbd>Ctrl</kbd> <kbd>Enter</kbd></span></button>`;
+}
+
+/* customer picker */
+function pickList() {
+  const q = ($('#pickQ')?.value ?? '').trim();
+  return CUSTOMERS.map((c) => ({ c, r: rhythm(c) }))
+    .filter(({ c }) => !q || c.name.includes(q))
+    .sort((a, b) => (a.r.next ?? 999) - (b.r.next ?? 999));
+}
+function renderPicker() {
+  $('#dockHead').innerHTML = `
+    <div><div class="t">משלוח חדש</div><h2 id="dockTitle">למי שולחים?</h2></div>
+    <button class="icon-btn" type="button" id="closeDock" aria-label="סגור">${svgI('<path d="M18 6 6 18M6 6l12 12"/>')}</button>`;
+  $('#dockBody').innerHTML = `
+    <div class="finder">
+      ${svgI('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>')}
+      <input id="pickQ" type="text" autocomplete="off" placeholder="שם הלקוח" aria-label="חיפוש לקוח" />
+    </div>
+    <div class="pick-list" id="pickList" role="listbox" aria-label="לקוחות"></div>`;
+  $('#dockFoot').innerHTML = `<div class="sum">הלקוחות שצפויים להזמין מופיעים ראשונים. <kbd>↑</kbd> <kbd>↓</kbd> ו-<kbd>Enter</kbd> לבחירה.</div>`;
+  renderPickList();
+}
+function renderPickList() {
+  const list = pickList();
+  ship.pickSel = Math.min(ship.pickSel, Math.max(0, list.length - 1));
+  $('#pickList').innerHTML = list.length
+    ? list.map(({ c, r }, i) => {
+        const st = dueState(r);
+        return `<button type="button" role="option" class="pick ${i === ship.pickSel ? 'kb' : ''}" aria-selected="${i === ship.pickSel}" data-pick="${c.id}">
+          <span class="glyph">${svgI(ICON[c.kind])}</span>
+          <span><span class="n">${esc(c.name)}</span><br><span class="k">${c.ships.length ? 'משלוח אחרון ' + agoText(r.last) : 'עוד לא נשלחה סחורה'}</span></span>
+          <span class="tag ${st === 'late' ? 'late' : ''}">${st ? esc(dueText(r)) : ''}</span>
+        </button>`;
+      }).join('')
+    : `<div class="nolines">אין לקוח בשם הזה.</div>`;
+}
+
+/* product finder */
+function finderResults() {
+  const q = ship.find.trim().toLowerCase();
+  if (!q) return [];
+  return ITEMS.filter((i) => (i.name + ' ' + i.sku).toLowerCase().includes(q)).slice(0, 8);
+}
+function renderResults() {
+  const res = finderResults();
+  const ul = $('#results'), inp = $('#finder');
+  if (!ul) return;
+  ul.hidden = !res.length && !ship.find.trim();
+  inp.setAttribute('aria-expanded', String(!ul.hidden));
+  ship.sel = Math.min(ship.sel, Math.max(0, res.length - 1));
+  ul.innerHTML = res.length
+    ? res.map((it, i) => {
+        const [lb, f] = it.units[0];
+        return `<li role="option" id="opt-${it.id}" aria-selected="${i === ship.sel}" data-pickitem="${it.id}">
+          <span>${esc(it.name)}<br><span class="sku ltr">${esc(it.sku)}</span></span>
+          <span class="st ${it.stock ? '' : 'zero'}">${it.stock ? 'במלאי ' + unitQty(Math.floor(it.stock / f), lb) : 'אזל מהמלאי'}</span>
+        </li>`;
+      }).join('')
+    : `<li aria-disabled="true" style="color:var(--ink-2)">לא נמצא מוצר. נסה מק״ט או חלק מהשם.</li>`;
+  if (res[ship.sel]) inp.setAttribute('aria-activedescendant', 'opt-' + res[ship.sel].id);
+}
+
+/* posting */
+let seq = 1043;
+function post() {
+  if (!ship.lines.length || ship.lines.some((l) => stockOf(l).cls === 'short')) return;
+  const c = ship.customer;
+  ship.lines.forEach((l) => (ITEM[l.item].stock -= baseQty(l)));
+  c.ships = [0, ...c.ships.filter((d) => d !== 0)];
+  c.last = ship.lines.map((l) => [l.item, l.qty, l.u]);
+  ship.posted = { no: `S-${seq++}`, lines: ship.lines.slice(), date: ship.date };
+  state.fresh = c.id;
+  renderAll();
+  renderDock();
+}
+function renderPosted() {
+  const c = ship.customer, p = ship.posted;
+  $('#dockHead').innerHTML = `
+    <div><div class="t">משלוח <span class="ltr tnum">${p.no}</span></div><h2 id="dockTitle">${esc(c.name)}</h2></div>
+    <button class="icon-btn" type="button" id="closeDock" aria-label="סגור">${svgI('<path d="M18 6 6 18M6 6l12 12"/>')}</button>`;
+  $('#dockBody').innerHTML = `
+    <div class="done">
+      <div class="mark">${svgI('<path d="M20 6 9 17l-5-5"/>', 2.6)}</div>
+      <h3>המשלוח נרשם</h3>
+      <p>${p.lines.length === 1 ? 'תנועת יציאה אחת נרשמה' : p.lines.length + ' תנועות יציאה נרשמו'} והמלאי עודכן. המשלוח נוסף לקצב של ${esc(c.name)} ברשימה.</p>
+      <div class="slip">
+        ${p.lines.map((l) => `<div><span>${esc(ITEM[l.item].name)}</span><span class="tnum">${unitQty(l.qty, ITEM[l.item].units[l.u][0])}</span></div>`).join('')}
+      </div>
+      <div class="acts">
+        <button class="btn primary" type="button" id="print">${svgI('<path d="M6 9V2h12v7"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/>')} הדפס תעודת משלוח</button>
+        <button class="btn" type="button" id="another">משלוח ללקוח אחר</button>
+        <button class="btn quiet" type="button" id="closeDone">סגור</button>
+      </div>
+    </div>`;
+  $('#dockFoot').innerHTML = '';
+  setTimeout(() => $('#print')?.focus(), 50);
+}
+
+/* ═══ events ════════════════════════════════════════════════════════ */
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('on');
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => t.classList.remove('on'), 2200);
+}
+
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button, li[data-pickitem], #scrim');
+  if (!t) return;
+  const d = t.dataset;
+  if (t.id === 'scrim' || t.id === 'closeDock' || t.id === 'closeDone') return closeDock();
+  if (t.id === 'newShipment') return openDock(null);
+  if (t.id === 'newCustomer') return toast('בהדגמה: נפתח טופס לקוח חדש');
+  if (t.id === 'themeBtn') {
+    const n = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = n;
+    return;
+  }
+  if (d.ship) return openDock(d.ship);
+  if (d.kind !== undefined && t.classList.contains('chip')) { state.kind = d.kind || null; renderChips(); renderRows(); return; }
+  if (d.pick) { ship.customer = CUSTOMERS.find((c) => c.id === d.pick); renderDock(); $('#finder')?.focus(); return; }
+  if (t.id === 'changeC') { ship.customer = null; ship.lines = []; renderDock(); $('#pickQ')?.focus(); return; }
+  if (d.usual) {
+    const ex = lineOf(d.usual);
+    if (ex) { ship.lines = ship.lines.filter((l) => l !== ex); renderDock(); }
+    else addLine(d.usual, +d.q, +d.u);
+    return;
+  }
+  if (t.id === 'repeat') {
+    ship.customer.last.forEach(([i, q, u]) => { if (!lineOf(i)) ship.lines.push({ item: i, qty: q, u }); });
+    renderDock();
+    toast('השורות מהמשלוח הקודם נוספו. אפשר לשנות כמויות.');
+    return;
+  }
+  if (d.pickitem) { addLine(d.pickitem); ship.find = ''; renderDock(); $('#finder')?.focus(); return; }
+  if (d.step) { const l = lineOf(d.step); l.qty = Math.max(1, l.qty + +d.d); refreshLine(l); return; }
+  if (d.unit) { const l = lineOf(d.unit); l.u = +d.i; renderDock(); return; }
+  if (d.rm) {
+    const idx = ship.lines.findIndex((l) => l.item === d.rm), removed = ship.lines[idx];
+    ship.lines.splice(idx, 1);
+    renderDock();
+    toast(`${shortName(ITEM[removed.item])} הוסר מהתעודה`);
+    return;
+  }
+  if (t.id === 'post') return post();
+  if (t.id === 'print') return toast('בהדגמה: נפתחת תעודת משלוח להדפסה');
+  if (t.id === 'another') { ship.posted = null; ship.customer = null; ship.lines = []; renderDock(); $('#pickQ')?.focus(); return; }
+});
+
+/** Update one line in place, so the stepper keeps focus while you click it. */
+function refreshLine(l) {
+  const li = document.querySelector(`[data-line="${l.item}"]`);
+  const tmp = document.createElement('div');
+  tmp.innerHTML = lineHtml(l);
+  li.querySelector('.stock').replaceWith(tmp.querySelector('.stock'));
+  li.querySelector('[data-qty]').value = l.qty;
+  document.querySelectorAll(`[data-usual="${l.item}"] .lq`).forEach((x) => (x.textContent = 'בתעודה: ' + unitQty(l.qty, ITEM[l.item].units[l.u][0])));
+  renderFoot();
+}
+
+document.addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.id === 'q') { state.q = t.value; renderRows(); }
+  if (t.id === 'pickQ') { ship.pickSel = 0; renderPickList(); }
+  if (t.id === 'finder') { ship.find = t.value; ship.sel = 0; renderResults(); }
+  if (t.dataset.qty) { const l = lineOf(t.dataset.qty); const v = parseInt(t.value.replace(/\D/g, ''), 10); if (v > 0) { l.qty = v; refreshLine(l); } }
+  if (t.id === 'fRef') ship.ref = t.value;
+  if (t.id === 'fNotes') ship.notes = t.value;
+  if (t.id === 'fDate') ship.date = t.value;
+});
+
+document.addEventListener('keydown', (e) => {
+  const inField = /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName ?? '');
+  if (ship.open) {
+    if (e.key === 'Escape') { const r = $('#results'); if (r && !r.hidden) { ship.find = ''; $('#finder').value = ''; renderResults(); } else closeDock(); return; }
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); return post(); }
+    if (e.target.id === 'finder') {
+      const res = finderResults();
+      if (e.key === 'ArrowDown') { e.preventDefault(); ship.sel = Math.min(res.length - 1, ship.sel + 1); renderResults(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); ship.sel = Math.max(0, ship.sel - 1); renderResults(); }
+      if (e.key === 'Enter' && res[ship.sel]) { e.preventDefault(); addLine(res[ship.sel].id); ship.find = ''; renderDock(); $('#finder').focus(); }
+    }
+    if (e.target.id === 'pickQ') {
+      const list = pickList();
+      if (e.key === 'ArrowDown') { e.preventDefault(); ship.pickSel = Math.min(list.length - 1, ship.pickSel + 1); renderPickList(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); ship.pickSel = Math.max(0, ship.pickSel - 1); renderPickList(); }
+      if (e.key === 'Enter' && list[ship.pickSel]) { e.preventDefault(); ship.customer = list[ship.pickSel].c; renderDock(); $('#finder').focus(); }
+    }
+    if (e.target.dataset?.qty && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      const l = lineOf(e.target.dataset.qty); l.qty = Math.max(1, l.qty + (e.key === 'ArrowUp' ? 1 : -1)); refreshLine(l);
+    }
+    if (e.key === 'Tab') { // keep focus inside the panel
+      const f = [...$('#dock').querySelectorAll('button:not([disabled]), input, textarea, summary, [tabindex]')].filter((x) => x.offsetParent);
+      if (!f.length) return;
+      if (e.shiftKey && document.activeElement === f[0]) { e.preventDefault(); f.at(-1).focus(); }
+      else if (!e.shiftKey && document.activeElement === f.at(-1)) { e.preventDefault(); f[0].focus(); }
+    }
+    return;
+  }
+  if (inField) return;
+  if (e.key === '/') { e.preventDefault(); $('#q').focus(); }
+  if (e.key.toLowerCase() === 'n' || e.key === 'מ') { e.preventDefault(); openDock(null); }
+});
+
+renderAll();
+</script>
+</body>
+</html>

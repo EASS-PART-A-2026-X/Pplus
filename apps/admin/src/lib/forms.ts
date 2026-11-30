@@ -15,6 +15,12 @@ export type AutosaveOptions<T> = {
   /** Off while the form cannot be saved (posted document, missing required field). */
   enabled?: boolean;
   isEqual?: (a: T, b: T) => boolean;
+  /**
+   * Burst mode (the warehouse map's drafts): edits made while a save runs wait this long after it
+   * finishes, then go out together in one save. Also the pause before the first save unless `delay`
+   * is given. Unset: the follow-up save starts at once.
+   */
+  coalesceMs?: number;
 };
 
 export type Autosave<T = never> = {
@@ -44,7 +50,10 @@ const jsonEqual = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringi
  *   <AutosaveStatusText auto={auto} />
  */
 export function useAutosave<T>(opts: AutosaveOptions<T>): Autosave<T> {
-  const { value, delay = 1500, enabled = true } = opts;
+  const { value, coalesceMs, enabled = true } = opts;
+  const delay = opts.delay ?? coalesceMs ?? 1500;
+  const coalesceRef = useRef(coalesceMs);
+  coalesceRef.current = coalesceMs;
   const eq = opts.isEqual ?? jsonEqual;
   const saveRef = useRef(opts.save);
   saveRef.current = opts.save;
@@ -90,7 +99,11 @@ export function useAutosave<T>(opts: AutosaveOptions<T>): Autosave<T> {
     inflight.current = p;
     const ok = await p;
     // Edits made while saving go next (unless this one failed).
-    if (ok && !eqRef.current(latest.current, saved.current)) return run();
+    if (ok && !eqRef.current(latest.current, saved.current)) {
+      if (coalesceRef.current === undefined) return run();
+      // Burst mode: let further edits join this follow-up save.
+      setTimeout(() => void run(), coalesceRef.current);
+    }
     return ok;
   }, []);
 

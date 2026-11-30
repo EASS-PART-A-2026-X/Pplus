@@ -79,7 +79,11 @@ def test_request_body_examples_are_in_the_openapi_document(spec: dict[str, Any])
     for path, method, op in _operations(spec):
         if "requestBody" not in op:
             continue
-        ref = op["requestBody"]["content"]["application/json"]["schema"]["$ref"]
+        content = op["requestBody"]["content"]
+        if "application/json" not in content:  # raw image upload (POST /receipts/scan)
+            assert set(content) == {"image/jpeg", "image/png", "image/webp"}, (method, path)
+            continue
+        ref = content["application/json"]["schema"]["$ref"]
         assert spec["components"]["schemas"][ref.split("/")[-1]].get("examples"), (method, path)
 
 

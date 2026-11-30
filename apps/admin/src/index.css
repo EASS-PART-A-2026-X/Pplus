@@ -216,17 +216,6 @@
   .dt.dense tbody td {
     height: 38px;
   }
-  /* Compact density (desktop toggle): 36 px rows, tighter cells (00 §7 DataTable "dense"). */
-  [data-density='compact'] .dt tbody td {
-    height: 36px;
-    padding-inline: 10px;
-  }
-  [data-density='compact'] .dt thead th {
-    padding: 7px 10px;
-  }
-  [data-density='compact'] .dt .cell-sub {
-    display: none !important; /* beats the utility layer's flex/block on the same element */
-  }
   .dt tbody tr {
     transition: background-color 150ms var(--ease-std);
   }
@@ -374,6 +363,25 @@
   }
 }
 
+/* A shipment just posted lands on the customer's rhythm strip (customers list). */
+@keyframes rhythm-land {
+  0% {
+    opacity: 0;
+    translate: -50% -180%;
+    scale: 1.6;
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    translate: -50% -50%;
+    scale: 1;
+  }
+}
+.rhythm-land {
+  animation: rhythm-land 0.7s var(--ease-std) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -440,4 +448,10 @@
   .dt-stack tbody tr:has(td[data-remove] button) td:nth-child(2) {
     margin-inline-end: 44px;
   }
+}
+
+/* Demo flags drawer (src/features/demo-flags): slides in from the left edge. */
+@keyframes demo-in {
+  from { transform: translateX(-16px); opacity: 0; }
+  to { transform: none; opacity: 1; }
 }

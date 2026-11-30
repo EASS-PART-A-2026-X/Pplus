@@ -21,10 +21,17 @@ class Settings(BaseSettings):
     database_url: SecretStr
     migration_database_url: SecretStr
     db_pool_size: int = 5
+    db_max_overflow: int = 10
+    db_pool_recycle_seconds: int = 1800
+    principal_cache_ttl_seconds: int = 30
     log_level: str = "INFO"
     log_format: Literal["console", "json"] = "console"
     cors_origins: list[str] = ["http://localhost:3000"]
     idempotency_ttl_hours: int = 48
+    scan_ollama_url: str = "http://localhost:11434"
+    scan_model: str = "qwen2.5vl:7b"
+    scan_timeout_seconds: int = 120
+    scan_max_image_bytes: int = 8_000_000
 
     @model_validator(mode="after")
     def _refuse_dev_auth_in_production(self) -> Self:

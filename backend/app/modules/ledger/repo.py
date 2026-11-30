@@ -8,10 +8,21 @@ from datetime import datetime
 from typing import TYPE_CHECKING, NamedTuple
 from uuid import UUID
 
-from sqlalchemy import Integer, Uuid, bindparam, case, column, func, select, table, text, update
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy import (
+    DateTime,
+    Integer,
+    Uuid,
+    bindparam,
+    case,
+    column,
+    func,
+    select,
+    table,
+    text,
+)
+from sqlalchemy.dialects.postgresql import ARRAY, insert
 
-from app.modules.ledger.models import ItemStat, Location, StockBalance, StockMove
+from app.modules.ledger.models import Location, StockBalance, StockMove
 from app.modules.ledger.types import BalanceRow, OriginalMove, StatRow
 from app.platform.clock import utcnow
 from app.platform.ids import uuid7
@@ -42,12 +53,38 @@ _REFRESH_STATS = text(
 ).bindparams(bindparam("ids", expanding=True))
 
 
+_SET_LOW_SINCE = text(
+    """
+    UPDATE item_stat s SET low_since = u.since
+      FROM unnest(:ids, :since) AS u(item_id, since)
+     WHERE s.tenant_id = :tenant_id AND s.item_id = u.item_id
+    """
+).bindparams(
+    bindparam("tenant_id", type_=Uuid),
+    bindparam("ids", type_=ARRAY(Uuid)),
+    bindparam("since", type_=ARRAY(DateTime(timezone=True))),
+)
+
 # Core stub for the documents module's `document_line` (read-only: the line order of a
 # document's moves); the ledger imports no other module (D10).
 _document_line = table("document_line", column("id", Uuid), column("line_no", Integer))
 
 
+class LocationKindRow(NamedTuple):
+    id: UUID
+    kind: str
+    is_default: bool
+    is_system: bool
+
+
 class LocationRepo:
+    @staticmethod
+    async def kinds(session: AsyncSession) -> list[LocationKindRow]:
+        """`(id, kind, is_default, is_system)` of every location, without hydrating entities
+        (a posting needs only these four columns, and a warehouse has one row per slot)."""
+        stmt = select(Location.id, Location.kind, Location.is_default, Location.is_system)
+        return [LocationKindRow(*r) for r in (await session.execute(stmt)).all()]
+
     @staticmethod
     async def list(session: AsyncSession) -> list[Location]:
         """Default location first, then by kind (`name`, `id` break ties)."""
@@ -220,41 +257,46 @@ class LocationQueries:
 
 class LedgerRepo:
     @staticmethod
-    async def insert_move(
+    async def insert_moves(
         session: AsyncSession,
-        m: MovePlan,
+        moves: Sequence[MovePlan],
         *,
         tenant_id: UUID,
         document_id: UUID,
         user_id: UUID,
         occurred_at: datetime,
-        idempotency_key: str,
-    ) -> UUID:
-        """Append one `stock_move` (the table is insert-only) and return its id."""
-        move_id = uuid7()
-        await session.execute(
-            insert(StockMove).values(
-                id=move_id,
-                tenant_id=tenant_id,
-                item_id=m.item_id,
-                qty_base=m.qty_base,
-                uom_code=m.uom_code,
-                uom_factor_snapshot=m.uom_factor_snapshot,
-                qty_display=m.qty_display,
-                location_from_id=m.location_from_id,
-                location_to_id=m.location_to_id,
-                lot_id=m.lot_id,
-                reason_code=m.reason_code,
-                document_id=document_id,
-                line_id=m.line_id,
-                user_id=user_id,
-                occurred_at=occurred_at,
-                idempotency_key=idempotency_key,
-                reverses_move_id=m.reverses_move_id,
-                created_at=utcnow(),
-            )
-        )
-        return move_id
+    ) -> list[UUID]:
+        """Append the `stock_move` rows (the table is insert-only) in one multi-row INSERT and
+        return their ids in the order of `moves`."""
+        if not moves:
+            return []
+        now = utcnow()
+        ids = [uuid7() for _ in moves]
+        rows = [
+            {
+                "id": move_id,
+                "tenant_id": tenant_id,
+                "item_id": m.item_id,
+                "qty_base": m.qty_base,
+                "uom_code": m.uom_code,
+                "uom_factor_snapshot": m.uom_factor_snapshot,
+                "qty_display": m.qty_display,
+                "location_from_id": m.location_from_id,
+                "location_to_id": m.location_to_id,
+                "lot_id": m.lot_id,
+                "reason_code": m.reason_code,
+                "document_id": document_id,
+                "line_id": m.line_id,
+                "user_id": user_id,
+                "occurred_at": occurred_at,
+                "idempotency_key": f"{document_id}:{m.line_id}",
+                "reverses_move_id": m.reverses_move_id,
+                "created_at": now,
+            }
+            for move_id, m in zip(ids, moves, strict=True)
+        ]
+        await session.execute(insert(StockMove).values(rows))
+        return ids
 
     @staticmethod
     async def refresh_stats(
@@ -273,13 +315,15 @@ class LedgerRepo:
     async def set_low_since(
         session: AsyncSession, tenant_id: UUID, changes: Mapping[UUID, datetime | None]
     ) -> None:
-        for item_id in sorted(changes):
-            await session.execute(
-                update(ItemStat)
-                .where(ItemStat.tenant_id == tenant_id, ItemStat.item_id == item_id)
-                .values(low_since=changes[item_id])
-                .execution_options(synchronize_session=False)
-            )
+        """One `UPDATE ... FROM unnest(...)` for every changed item (typed arrays, so a NULL
+        `low_since` needs no cast)."""
+        if not changes:
+            return
+        order = sorted(changes)
+        await session.execute(
+            _SET_LOW_SINCE,
+            {"tenant_id": tenant_id, "ids": order, "since": [changes[i] for i in order]},
+        )
 
     @staticmethod
     async def moves_for_document(session: AsyncSession, document_id: UUID) -> list[OriginalMove]:

@@ -674,8 +674,14 @@ import-linter contracts: `layers` (`app.api` → `app.modules` → `app.platform
 | 409 | `item.in_use` · `item.sku_locked` · `category.in_use` · `uom.in_use` · `customer.in_use` · `supplier.in_use` · `adjustment_reason.in_use` | referential protection |
 | 409 | `location.not_empty` | retiring a location (or a slot removed from a layout) that still holds stock; `{location_id, item_ids}` |
 | 409 | `location.protected` | changing/retiring a default or system location, or a rack slot outside its layout |
+| 409 | `dock.taken` | another truck holds the dock in that warehouse; `{location_id, dock_id}` |
+| 409 | `vehicle.in_use` | deleting a vehicle that a shipment line names (retire it with `is_active: false`) |
 | 422 | `validation.failed` | Pydantic request validation (`errors[]` populated) |
 | 422 | `location.not_internal` · `location.inactive` · `location.not_warehouse` | location rules (lines, transfers, layouts; `detail` = location id) |
+| 422 | `dock.unknown` | the dock id is not in the warehouse's saved plan (`detail` = dock id; checked only when the warehouse has a plan) |
+| 422 | `document.kind_mismatch` | the document is not a shipment (`detail` = its kind) |
+| 422 | `vehicle.inactive` | a shipment line names a retired vehicle (`detail` = vehicle id) |
+| 422 | `shipment.overweight` · `shipment.over_capacity` | posting would put a vehicle over its payload or pallet spots; `{vehicle_id, weight_kg, payload_kg}` / `{vehicle_id, pallets, pallet_spots}` |
 | 422 | `stock.negative` | would make an internal balance negative; `{item_id, location_id, resulting_on_hand}` |
 | 422 | `uom.not_defined_for_item` · `uom.cycle` · `uom.parent_missing` · `uom.base_missing` · `uom.weight_not_countable` · `uom.factor_invalid` | unit hierarchy |
 | 422 | `document.no_lines` · `document.item_inactive` · `document.partner_mismatch` · `adjustment.reason_note_required` · `adjustment.reason_unknown` · `document.approval_required` | posting guards |

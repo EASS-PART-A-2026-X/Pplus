@@ -106,8 +106,10 @@ export function GuideProvider({ children }: { children: ReactNode }) {
 
 export function GuideLayer() {
   const { state } = useGuide();
+  const { pathname } = useLocation();
   if (state.hidden) return null;
-  if (state.status === 'new') return <Invitation />;
+  // The warehouse map is a full-bleed workspace with its own panels: the first-run card would sit on the inspector, so it waits as the pill.
+  if (state.status === 'new') return pathname.startsWith('/warehouse') ? <ResumePill /> : <Invitation />;
   if (state.status === 'running') return <GuideCard />;
   if (state.status === 'paused') return <ResumePill />;
   return null;
@@ -160,13 +162,15 @@ function Invitation() {
 
 function ResumePill() {
   const { state, act, step } = useGuide();
+  // On a phone a truck being loaded (`?load=`) needs the bottom of the screen for its sheet: the pill waits.
+  const loading = new URLSearchParams(useLocation().search).has('load');
   const at = state.stepId ? ORDER.indexOf(state.stepId) + 1 : 1;
   const started = state.seen.length > 0;
   return (
     <div
       role="region"
       aria-label="מדריך למשתמש בהשהיה"
-      className={cx(dock, 'anim-pop flex items-center gap-1 rounded-full border border-line bg-paper p-1 shadow-float')}
+      className={cx(dock, 'anim-pop flex items-center gap-1 rounded-full border border-line bg-paper p-1 shadow-float', loading && 'max-md:hidden')}
     >
       <button
         type="button"

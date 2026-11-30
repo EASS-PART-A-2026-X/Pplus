@@ -12,7 +12,7 @@ from decimal import Decimal
 from typing import TYPE_CHECKING
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, select, update
+from sqlalchemy import ColumnElement, Uuid, and_, column, select, tuple_, update, values
 from sqlalchemy.dialects.postgresql import insert
 
 from app.modules.ledger.models import StockBalance
@@ -97,20 +97,44 @@ async def ensure_rows(session: AsyncSession, keys: Sequence[BalanceKey], now: da
 
 
 async def lock(session: AsyncSession, keys: Sequence[BalanceKey]) -> dict[BalanceKey, Decimal]:
-    """`SELECT on_hand ... FOR UPDATE NOWAIT`, one statement per key in sorted order.
+    """`SELECT on_hand ... FOR UPDATE NOWAIT` of every key in one statement, ordered by key.
 
-    A row locked by another transaction raises SQLSTATE 55P03 at once (no waiting); the
-    caller maps it to `409 stock.busy`.
+    `FOR UPDATE` locks rows after the sort (the LockRows node sits above Sort), so the locks
+    are taken in the same sorted order as before. A row locked by another transaction raises
+    SQLSTATE 55P03 at once (no waiting); the caller maps it to `409 stock.busy`.
     """
-    found: dict[BalanceKey, Decimal] = {}
-    for key in sorted(keys):
-        on_hand = await session.scalar(
-            select(StockBalance.on_hand).where(_is(key)).with_for_update(nowait=True)
+    if not keys:
+        return {}
+    wanted = sorted(keys)
+    stmt = (
+        select(
+            StockBalance.tenant_id,
+            StockBalance.item_id,
+            StockBalance.location_id,
+            StockBalance.lot_id,
+            StockBalance.on_hand,
         )
-        if on_hand is None:  # pragma: no cover - ensure_rows created it in this transaction
-            msg = f"stock_balance row missing for {key}"
-            raise RuntimeError(msg)
-        found[key] = on_hand
+        .where(
+            tuple_(
+                StockBalance.tenant_id,
+                StockBalance.item_id,
+                StockBalance.location_id,
+                StockBalance.lot_id,
+            ).in_(wanted)
+        )
+        .order_by(
+            StockBalance.tenant_id,
+            StockBalance.item_id,
+            StockBalance.location_id,
+            StockBalance.lot_id,
+        )
+        .with_for_update(nowait=True)
+    )
+    found = {BalanceKey(r[0], r[1], r[2], r[3]): r[4] for r in await session.execute(stmt)}
+    missing = [k for k in wanted if k not in found]
+    if missing:  # pragma: no cover - ensure_rows created them in this transaction
+        msg = f"stock_balance row missing for {missing[0]}"
+        raise RuntimeError(msg)
     return found
 
 
@@ -121,6 +145,38 @@ async def apply(session: AsyncSession, key: BalanceKey, delta: Decimal, now: dat
         .where(_is(key))
         .values(
             on_hand=StockBalance.on_hand + delta,
+            version=StockBalance.version + 1,
+            updated_at=now,
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+
+async def apply_many(
+    session: AsyncSession, deltas: Mapping[BalanceKey, Decimal], now: datetime
+) -> None:
+    """`apply` for every key in one `UPDATE ... FROM (VALUES ...)` on rows this transaction
+    has locked (one round trip instead of one per key)."""
+    if not deltas:
+        return
+    v = values(
+        column("tenant_id", Uuid),
+        column("item_id", Uuid),
+        column("location_id", Uuid),
+        column("lot_id", Uuid),
+        column("delta", StockBalance.on_hand.type),
+        name="v",
+    ).data([(k.tenant_id, k.item_id, k.location_id, k.lot_id, d) for k, d in deltas.items()])
+    await session.execute(
+        update(StockBalance)
+        .where(
+            StockBalance.tenant_id == v.c.tenant_id,
+            StockBalance.item_id == v.c.item_id,
+            StockBalance.location_id == v.c.location_id,
+            StockBalance.lot_id == v.c.lot_id,
+        )
+        .values(
+            on_hand=StockBalance.on_hand + v.c.delta,
             version=StockBalance.version + 1,
             updated_at=now,
         )

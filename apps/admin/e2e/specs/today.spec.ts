@@ -29,7 +29,7 @@ test.describe('Today', () => {
     test('"רשום קבלה" opens a receipt prefilled with the out-of-stock items', async ({ app, page }) => {
       await app.goto('/today');
       await page.getByRole('button', { name: 'רשום קבלה' }).click();
-      await expect(page).toHaveURL(new RegExp(`/receipts/new\\?item=${ID.bag100}$`));
+      await expect(page).toHaveURL(new RegExp(`/receipts/new\\?items=${ID.bag100}$`));
       await expect(page.getByRole('button', { name: /^מוצר: שקית אשפה 100×120/ })).toBeVisible();
     });
 
@@ -268,7 +268,7 @@ test.describe('Today: closing the loop (TDY-2…5)', () => {
     await expect(first.getByRole('link')).toHaveCount(3);
     await first.getByRole('button', { name: 'צור טיוטת קבלה לכולם' }).click();
     await expect(page).toHaveURL(/\/receipts\/new\?/);
-    const ids = new URL(page.url()).searchParams.getAll('item').sort();
+    const ids = (new URL(page.url()).searchParams.get('items') ?? '').split(',').sort();
     expect(ids).toEqual([ID.bag100, ID.vest1, ID.vest2].sort());
     // End to end: the editor opens with one line per item.
     await expect(app.heading()).toHaveText('קבלת סחורה חדשה');
@@ -283,6 +283,18 @@ test.describe('Today: closing the loop (TDY-2…5)', () => {
     const link = page.getByRole('region', { name: '30 הימים האחרונים' }).getByRole('link', { name: /^משלוחים:/ });
     await expect(link).toContainText('2');
     await expect(link).toContainText('▲100%');
+  });
+
+  test('each pulse states its period and a keyboard reader can walk the bars (ADM-P2-2)', async ({ app, page }) => {
+    await app.goto('/today');
+    const region = page.getByRole('region', { name: '30 הימים האחרונים' });
+    await expect(region.getByText('ב־30 יום').first()).toBeVisible();
+    const summary = region.getByTestId('pulse-summary-receipt');
+    await expect(summary).toContainText('קבלות ב־30 הימים האחרונים: 3');
+    await summary.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(region.getByRole('tooltip').first()).toBeVisible();
+    await expect(summary).toContainText('·');
   });
 
   test('each bar has a tooltip and opens that day in the ledger (TDY-4)', async ({ app, page }) => {

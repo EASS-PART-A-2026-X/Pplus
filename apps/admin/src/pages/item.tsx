@@ -63,6 +63,7 @@ import { isItemNavList, itemNeighbours, readItemList, rememberItemList } from '@
 import { AUDIT_ACTION, DOC_KIND, FIELD_LABEL } from '@/lib/labels';
 import { dailyOnHand, signedBase, stockState, withRunningBalance } from '@/lib/stock';
 import { toastUndo } from '@/lib/undo';
+import { putUnitFactor } from '@/features/unit-factors';
 import { useMedia } from '@/lib/use-media';
 import { EntityNotFound } from '@/pages/not-found';
 
@@ -101,7 +102,7 @@ export function ItemPage() {
 
   return (
     <div className="page">
-      <ItemHeader item={item} categoryName={cat?.name_he} />
+      <ItemHeader item={item} categoryName={cat?.name_he} onEdit={editIn} />
 
       <Kpis item={item} />
 
@@ -109,7 +110,7 @@ export function ItemPage() {
         key={item.id}
         className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-8 xl:grid-cols-[minmax(0,1fr)_300px] 2xl:grid-cols-[minmax(0,1fr)_340px]"
       >
-        <T.Root value={tab} onValueChange={setTab} className="min-w-0">
+        <T.Root dir="rtl" value={tab} onValueChange={setTab} className="min-w-0">
           <T.List
             aria-label="פרטי המוצר"
             className="no-print -mx-1 mb-6 flex gap-1 overflow-x-auto border-b border-line px-1"
@@ -247,7 +248,7 @@ function usePublish(item: ItemFull) {
 
 /* ── Header: breadcrumb + prev/next, name, identifiers, actions (G-2, ITEM-4, ITEM-5) ── */
 
-function ItemHeader({ item, categoryName }: { item: ItemFull; categoryName?: string }) {
+function ItemHeader({ item, categoryName, onEdit }: { item: ItemFull; categoryName?: string; onEdit: (tab: string, field: string) => void }) {
   const navigate = useNavigate();
   const phone = useMedia('(max-width: 767px)');
   const st = stockState(item);
@@ -258,13 +259,15 @@ function ItemHeader({ item, categoryName }: { item: ItemFull; categoryName?: str
   const donePrinting = useCallback(() => setPrinting(false), []);
 
   const receipt = () => navigate(`/receipts/new?items=${item.id}`);
-  const adjust = () => navigate(`/adjustments/new?item=${item.id}`);
+  const adjust = () => navigate(`/adjustments/new?items=${item.id}`);
+  const editItem = () => onEdit('spec', 'name_he');
 
   const overflow: OverflowItem[] = [
     ...(phone
       ? ([
           { label: 'קבלה', icon: <ArrowDownToLine />, onSelect: receipt },
           { label: 'תקן יתרה', icon: <Wrench />, onSelect: adjust },
+          { label: 'ערוך מוצר', icon: <Pencil />, onSelect: editItem },
           'separator',
         ] as OverflowItem[])
       : []),
@@ -305,7 +308,9 @@ function ItemHeader({ item, categoryName }: { item: ItemFull; categoryName?: str
         }
         title={
           <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <BidiText text={shortName(item.name_he)} />
+            <span className="text-balance">
+              <TitleText text={shortName(item.name_he)} />
+            </span>
             {st === 'out' && <Chip tone="danger">אזל</Chip>}
             {st === 'low' && <Chip tone="signal">מתחת לנקודת הזמנה</Chip>}
             {item.is_published && <Stamp>באתר</Stamp>}
@@ -327,6 +332,11 @@ function ItemHeader({ item, categoryName }: { item: ItemFull; categoryName?: str
         }
         secondary={
           <>
+            {!phone && (
+              <Button icon={<Pencil className="size-4" />} onClick={editItem}>
+                ערוך
+              </Button>
+            )}
             <Button icon={<Wrench className="size-4" />} onClick={adjust}>
               תקן יתרה
             </Button>
@@ -339,6 +349,23 @@ function ItemHeader({ item, categoryName }: { item: ItemFull; categoryName?: str
         primary={{ label: 'משלוח', icon: <Truck className="size-4" />, onClick: () => navigate(`/shipments/new?items=${item.id}`) }}
       />
       {printing && <BarcodeLabelPrint item={item} onDone={donePrinting} />}
+    </>
+  );
+}
+
+/** The name, with a dimension and its unit ("75×90 ס״מ") kept on one line so the unit never orphans. */
+function TitleText({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(\d+(?:\.\d+)?\s*[×xX]\s*\d+(?:\.\d+)?\s*ס["״]מ)/).map((p, i) =>
+        i % 2 === 1 ? (
+          <span key={i} className="whitespace-nowrap">
+            <BidiText text={p} />
+          </span>
+        ) : (
+          <BidiText key={i} text={p} />
+        ),
+      )}
     </>
   );
 }
@@ -424,7 +451,9 @@ function Kpis({ item }: { item: ItemFull }) {
   const lead = item.lead_time_days ?? 0;
   const short = days !== null && lead > 0 && days < lead;
   const rp = rpBase / uf;
-  const qtyCls = '[&_.qty-unit]:text-[14px] [&_.qty-unit]:font-normal';
+  // The unit is said once, in the label; the figure is the number alone.
+  const qtyCls = '[&_.qty-unit]:hidden';
+  const unitOne = unitName(unit, 1);
 
   const cell = 'flex flex-col justify-end gap-1.5 px-5 py-4';
   const value = 'text-[26px] leading-none font-semibold';
@@ -440,7 +469,7 @@ function Kpis({ item }: { item: ItemFull }) {
           <Qty item={item} figure="available" short={false} unit={unit} units={item.units} className={qtyCls} />
         </span>
         <span className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[14px] font-medium text-ink">זמין למכירה</span>
+          <span className="text-[14px] font-medium text-ink">זמין למכירה · {unitOne}</span>
           <UnitToggle units={item.units} value={unit} onChange={setUnit} />
         </span>
       </div>
@@ -448,13 +477,13 @@ function Kpis({ item }: { item: ItemFull }) {
         <span className={value}>
           <Qty item={item} figure="on_hand" short={false} unit={unit} units={item.units} className={qtyCls} />
         </span>
-        <span className="text-[13px] text-ink-2">במלאי</span>
+        <span className="text-[13px] text-ink-2">במלאי · {unitOne}</span>
       </div>
       <div className={cell}>
         <span className={value}>
           <Qty item={item} figure="reserved" short={false} unit={unit} units={item.units} className={qtyCls} />
         </span>
-        <span className="text-[13px] text-ink-2">משוריין להזמנות</span>
+        <span className="text-[13px] text-ink-2">משוריין להזמנות · {unitOne}</span>
       </div>
       <div className={cell} data-kpi="cover" data-short={short || undefined}>
         <span
@@ -472,9 +501,8 @@ function Kpis({ item }: { item: ItemFull }) {
       <div className={cell}>
         <span className={cx('tnum', value)}>
           {fmtNum(Math.round(rp * 10) / 10)}
-          <span className="ms-1.5 text-[14px] font-normal text-ink-2">{unitName(unit, rp)}</span>
         </span>
-        <span className="text-[13px] text-ink-2">נקודת הזמנה</span>
+        <span className="text-[13px] text-ink-2">נקודת הזמנה · {unitOne}</span>
       </div>
     </section>
   );
@@ -555,29 +583,44 @@ function StockTab({ item }: { item: ItemFull }) {
   return (
     <div className="space-y-8">
       <section>
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <h2 className="text-title-s font-semibold">
             {view === 'level' ? 'רמת המלאי' : 'כניסות ויציאות'} ב-{range} הימים האחרונים
           </h2>
-          <div className="flex flex-wrap items-center gap-2">
-            <Segmented
-              label="טווח"
-              value={String(range)}
-              onChange={(v) => setRange(Number(v) as Range)}
-              options={RANGES.map((r) => [String(r), `${r} יום`] as const)}
-            />
-            <Segmented
-              label="תצוגה"
-              value={view}
-              onChange={(v) => setView(v as 'level' | 'flow')}
-              options={[
-                ['level', 'רמת מלאי'],
-                ['flow', 'כניסות ויציאות'],
-              ]}
-            />
-          </div>
+          <Segmented
+            label="טווח"
+            value={String(range)}
+            onChange={(v) => setRange(Number(v) as Range)}
+            options={RANGES.map((r) => [String(r), `${r} יום`] as const)}
+          />
         </div>
-        <div className="rounded-m border border-line px-3 pt-4 pb-1">
+        <div role="tablist" aria-label="תצוגה" className="mb-3 flex gap-5 border-b border-line">
+          {(
+            [
+              ['level', 'רמת מלאי'],
+              ['flow', 'כניסות ויציאות'],
+            ] as const
+          ).map(([v, l]) => (
+            <button
+              key={v}
+              type="button"
+              role="tab"
+              id={`stock-view-${v}`}
+              aria-selected={view === v}
+              aria-controls="stock-chart"
+              onClick={() => setView(v)}
+              className={cx(
+                'relative -mb-px h-9 text-[14px] transition-colors pointer-coarse:h-11',
+                view === v
+                  ? 'font-semibold text-ink after:absolute after:inset-x-0 after:-bottom-px after:h-[3px] after:rounded-t-full after:bg-bag'
+                  : 'text-ink-2 hover:text-ink',
+              )}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+        <div id="stock-chart" className="rounded-m border border-line px-3 pt-4 pb-1">
           {view === 'level' ? (
             <StepChart
               points={points}
@@ -878,7 +921,7 @@ function SpecTab({ item, request }: { item: ItemFull; request: EditRequest | nul
                 onSave={save(f)}
                 onDraft={(v) => setDraft(v === null ? null : { key: f.key, value: v })}
                 validate={(v) =>
-                  f.required && !v.trim() ? 'הזן ערך' : f.numeric && f.key !== 'barcode' ? numberError(v) : f.key === 'barcode' && v.trim() && !/^\d{6,14}$/.test(v.trim()) ? 'ברקוד הוא 6–14 ספרות' : null
+                  f.required && !v.trim() ? 'הזן ערך' : f.numeric && f.key !== 'barcode' ? numberError(v) : f.key === 'barcode' && v.trim() && !/^\d{8,14}$/.test(v.trim()) ? 'ברקוד הוא 8–14 ספרות' : null
                 }
                 numeric={f.numeric}
                 dir={f.ltr ? 'ltr' : undefined}
@@ -904,26 +947,7 @@ function UnitsTab({ item, request }: { item: ItemFull; request: EditRequest | nu
   const [qty, setQty] = useState('1');
   const [from, setFrom] = useState(item.display_uom_code);
 
-  const putFactor = async (code: string, factor: string) => {
-    const cur = edit.latest();
-    await unwrap(
-      api.PUT('/api/v1/items/{item_id}/units', {
-        params: { path: { item_id: item.id } },
-        body: {
-          version: cur.version,
-          units: cur.units.map((u) => ({
-            uom_code: u.uom_code,
-            parent_uom_code: u.parent_uom_code,
-            factor_to_parent: u.parent_uom_code ? (u.uom_code === code ? factor : u.factor_to_parent) : null,
-            rounding: u.rounding,
-          })),
-        } as never,
-      }),
-    );
-    // The new version comes with the item; wait for it so a following edit or undo sends it.
-    await qc.invalidateQueries({ queryKey: qk.item(item.id) });
-    void qc.invalidateQueries({ queryKey: qk.items });
-  };
+  const putFactor = (code: string, factor: string) => putUnitFactor(qc, item, code, factor);
 
   const save = (code: string) => async (v: string) => {
     const old = String(item.units.find((u) => u.uom_code === code)?.factor_to_parent ?? '');
@@ -988,7 +1012,7 @@ function UnitsTab({ item, request }: { item: ItemFull; request: EditRequest | nu
               ) : (
                 <div className="flex flex-wrap items-center gap-3 py-2">
                   <span className="w-20 font-medium">1 {unitName(n.uom_code, 1)}</span>
-                  <span className="text-[13px] text-ink-2">יחידת הבסיס: הלדג׳ר שומר כמויות ביחידה הזו</span>
+                  <span className="text-[13px] text-ink-2">יחידת הבסיס: המלאי נשמר ביחידה הזו</span>
                   {n.uom_code === item.display_uom_code && <Chip tone="bag">יחידת תצוגה</Chip>}
                 </div>
               )}
@@ -1167,16 +1191,11 @@ function SiteTab({ item }: { item: ItemFull }) {
           </ul>
         )}
       </section>
-      <a
-        href="#"
-        onClick={(e) => e.preventDefault()}
-        aria-disabled
-        className="inline-flex items-center gap-1.5 text-[14px] text-ink-3"
-        title="דף המוצר הציבורי יעלה עם אתר הנחיתה"
-      >
-        <ExternalLink className="size-4" />
-        תצוגה מקדימה באתר (עם עליית אתר הנחיתה)
-      </a>
+      {/* Not a link: the public product page arrives with the landing site (no URL to open yet). */}
+      <p className="inline-flex items-center gap-1.5 text-[13.5px] text-ink-3" data-site-preview-note="">
+        <ExternalLink className="size-4" aria-hidden />
+        תצוגה מקדימה באתר תתאפשר כשאתר הנחיתה יעלה.
+      </p>
     </div>
   );
 }
@@ -1206,26 +1225,56 @@ function HistoryTab({ item }: { item: ItemFull }) {
   );
 }
 
+const SPEC_KEY_LABEL: Record<string, string> = {
+  color: 'צבע',
+  material: 'חומר',
+  net_weight_g: 'משקל נטו (גרם)',
+  size_w_cm: 'רוחב (ס״מ)',
+  size_h_cm: 'אורך (ס״מ)',
+  micron: 'עובי (מיקרון)',
+  volume_l: 'נפח (ליטר)',
+  recycled_pct: 'ממוחזר (%)',
+  icon: 'אייקון',
+  color_hex: 'גוון',
+};
+const POLICY_LABEL: Record<string, string> = { manual: 'ידנית', computed: 'מחושבת' };
+
+/** One audit value as Hebrew text (names, units, yes/no, dates); never "[object Object]". */
+function auditText(field: string, v: unknown): string {
+  if (v === null || v === undefined) return '—';
+  if (typeof v === 'boolean') return v ? 'כן' : 'לא';
+  if (field.endsWith('_uom_code')) return unitName(String(v), 1);
+  if (field === 'reorder_policy') return POLICY_LABEL[String(v)] ?? String(v);
+  if (Array.isArray(v)) {
+    if (!v.length) return '—';
+    return v
+      .map((x) => {
+        if (x && typeof x === 'object') {
+          const o = x as Record<string, unknown>;
+          if (typeof o.uom_code === 'string') return `${unitName(o.uom_code, 1)}${o.factor_to_base != null ? ` ×${fmtNum(String(o.factor_to_base))}` : ''}`;
+          return Object.values(o).filter((y) => y != null).map(String).join(' · ');
+        }
+        return String(x);
+      })
+      .join(' · ');
+  }
+  if (typeof v === 'object')
+    return (
+      Object.entries(v as object)
+        .filter(([, x]) => x !== null && !(Array.isArray(x) && !x.length))
+        .map(([k, x]) => `${SPEC_KEY_LABEL[k] ?? k}: ${auditText(k, x)}`)
+        .join(', ') || '—'
+    );
+  return /^\d{4}-\d\d-\d\dT/.test(String(v)) ? fmtDateTime(String(v)) : String(v);
+}
+
 function Diff({ field, from, to }: { field: string; from: unknown; to: unknown }): ReactNode {
-  const show = (v: unknown) =>
-    v === null || v === undefined
-      ? '—'
-      : typeof v === 'boolean'
-        ? v
-          ? 'כן'
-          : 'לא'
-        : typeof v === 'object'
-          ? Object.entries(v as object)
-              .filter(([, x]) => x !== null && !(Array.isArray(x) && !x.length))
-              .map(([k, x]) => `${k}: ${String(x)}`)
-              .join(', ')
-          : /^\d{4}-\d\d-\d\dT/.test(String(v))
-            ? fmtDateTime(String(v))
-            : String(v);
+  // Each value is its own bidi island, so Latin codes and numbers never reshuffle the Hebrew around them.
+  const show = (v: unknown) => <bdi>{auditText(field, v)}</bdi>;
   return (
     <>
       <dt className="text-ink-2">{FIELD_LABEL[field] ?? field}</dt>
-      <dd className="min-w-0 break-words">
+      <dd className="min-w-0 break-words" dir="rtl">
         {from !== null && from !== undefined && (
           <>
             <span className="text-ink-3 line-through">{show(from)}</span>
@@ -1268,16 +1317,17 @@ function ItemFacts({
   const head = (title: string, editLabel: string, go: () => void) => (
     <div className="mb-3 flex items-center justify-between">
       <h2 className="text-[13px] font-medium text-ink-2">{title}</h2>
-      <IconButton size="s" label={editLabel} onClick={go} className="-my-1.5 -me-2 size-7 text-ink-3">
+      <Button variant="quiet" size="s" onClick={go} className="-my-1 -me-2 px-2">
         <Pencil className="size-3.5" aria-hidden />
-      </IconButton>
+        עריכה<span className="sr-only"> {editLabel}</span>
+      </Button>
     </div>
   );
   return (
     <aside aria-label="כרטיס המוצר" className="hidden xl:block">
       <div className="sticky top-20 divide-y divide-line rounded-m border border-line">
         <section className="p-5">
-          {head('כרטיס', 'ערוך את פרטי המוצר', () => onEdit('spec', 'category_id'))}
+          {head('כרטיס', 'כרטיס', () => onEdit('spec', 'category_id'))}
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13.5px]">
             {row('קטגוריה', categoryName ?? '—')}
             {row('מק״ט', <CopyValue value={item.sku} what="sku" />)}
@@ -1289,7 +1339,7 @@ function ItemFacts({
         </section>
         {firstFactor && (
           <section className="p-5">
-            {head('יחידות', 'ערוך את יחידות המידה', () => onEdit('units', `unit:${firstFactor.uom_code}`))}
+            {head('יחידות', 'יחידות', () => onEdit('units', `unit:${firstFactor.uom_code}`))}
             <ul className="space-y-1.5 text-[13.5px]">
               {chain
                 .filter((u) => u.parent_uom_code)
@@ -1308,7 +1358,7 @@ function ItemFacts({
           </section>
         )}
         <section className="p-5">
-          {head('הזמנה מספק', 'ערוך את נקודת ההזמנה', () => onEdit('reorder', 'reorder_point'))}
+          {head('הזמנה מספק', 'הזמנת מספק', () => onEdit('reorder', 'reorder_point'))}
           <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[13.5px]">
             {row('נקודת הזמנה', <span className="tnum">{fmtNum(Math.round((num(item.reorder_point) / f) * 10) / 10)} {unitName(unit, 2, true)}</span>)}
             {row('מלאי ביטחון', <span className="tnum">{fmtNum(Math.round((num(item.safety_stock) / f) * 10) / 10)} {unitName(unit, 2, true)}</span>)}

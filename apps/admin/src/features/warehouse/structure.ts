@@ -4,7 +4,7 @@
  * e2e/unit/warehouse-structure.spec.ts). Racks keep their positions; their zone follows the floor
  * under their centre.
  */
-import { footprint, insideFloor, snap, zoneAt, type Dock, type EditResult, type Layout, type Zone } from './model';
+import { fixtureBox, footprint, insideFloor, snap, zoneAt, type Dock, type EditResult, type Layout, type Zone } from './model';
 
 export const FLOOR_MIN = 8;
 export const FLOOR_MAX = 200;
@@ -44,6 +44,9 @@ export function resizeFloor(layout: Layout, width: number, depth: number): EditR
     return { ok: false, reason: `גודל המחסן: בין ${FLOOR_MIN} ל-${FLOOR_MAX} מ׳ לכל צד` };
   const out = layout.racks.find((r) => !insideFloor({ width: w, depth: d }, footprint(r)));
   if (out) return { ok: false, reason: `המדף ${out.code} יישאר מחוץ לקירות. הזיזו אותו קודם` };
+  // Furniture counts too: an office or a pillar must not be stranded outside the new walls.
+  const strayFixture = (layout.fixtures ?? []).find((f) => !insideFloor({ width: w, depth: d }, fixtureBox(f)));
+  if (strayFixture) return { ok: false, reason: 'פריט ריהוט יישאר מחוץ לקירות. הזיזו אותו קודם' };
   const zones: Zone[] = [];
   for (const z of layout.zones) {
     const nw = Math.min(z.w, w - z.x);

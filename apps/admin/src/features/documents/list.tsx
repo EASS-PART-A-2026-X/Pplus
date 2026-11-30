@@ -53,6 +53,7 @@ const FILTERS = ['status', 'partner', 'from', 'to'] as const;
 export function DocumentsList({ kind }: { kind: DocKind }) {
   const navigate = useNavigate();
   const meta = DOC_KIND[kind];
+  const hasPartner = kind === 'receipt' || kind === 'shipment';
   const t = useTableState({ filters: FILTERS });
   const { status, partner, from, to } = t.filters as Partial<Record<(typeof FILTERS)[number], string>>;
   const look = useLookups();
@@ -65,7 +66,7 @@ export function DocumentsList({ kind }: { kind: DocKind }) {
 
   const server = {
     kind,
-    partner_id: kind === 'adjustment' ? undefined : partner,
+    partner_id: hasPartner ? partner : undefined,
     occurred_from: from ? israelDayStart(from) : undefined,
     occurred_to: to ? israelDayEnd(to) : undefined,
   };
@@ -76,7 +77,7 @@ export function DocumentsList({ kind }: { kind: DocKind }) {
   const allRows = useMemo(() => everything.data?.pages.flatMap((p) => p.items) ?? [], [everything.data]);
   const rows = useMemo(() => (list.data ? list.data.pages.flatMap((p) => p.items) : undefined), [list.data]);
 
-  const partnerHead = kind === 'receipt' ? 'ספק' : kind === 'shipment' ? 'לקוח' : 'סיבה';
+  const partnerHead = kind === 'receipt' ? 'ספק' : kind === 'shipment' ? 'לקוח' : kind === 'transfer' ? 'מאיפה ← לאן' : 'סיבה';
   const refHead = kind === 'receipt' ? 'תעודת משלוח' : kind === 'shipment' ? 'הזמנת הלקוח' : 'הערות';
   const partnerName = (d: DocSummary) => (d.partner_id ? (look.partner.get(d.partner_id) ?? '') : '');
 
@@ -108,13 +109,15 @@ export function DocumentsList({ kind }: { kind: DocKind }) {
     },
     kind === 'adjustment'
       ? { id: 'partner', header: partnerHead, cell: (d) => <DetailCell id={d.id}>{(doc) => <ReasonBadge doc={doc} reasons={reasons} />}</DetailCell> }
-      : {
+      : kind === 'transfer'
+        ? { id: 'partner', header: partnerHead, cell: (d) => <DetailCell id={d.id}>{(doc) => <RouteText doc={doc} location={look.location} />}</DetailCell> }
+        : {
           id: 'partner',
           header: partnerHead,
           sortValue: partnerName,
           cell: (d) => partnerName(d) || '—',
         },
-    kind === 'adjustment'
+    !hasPartner
       ? {
           id: 'ref',
           header: refHead,
@@ -162,14 +165,14 @@ export function DocumentsList({ kind }: { kind: DocKind }) {
 
   const preset = matchPreset(from, to);
   const activeFilters: ActiveFilter[] = [
-    ...(partner && kind !== 'adjustment'
+    ...(partner && hasPartner
       ? [{ param: 'partner', label: `${partnerHead}: ${look.partner.get(partner) ?? '…'}` }]
       : []),
     ...(from || to
       ? [{ label: `תאריך: ${preset ? RANGE_LABEL[preset] : rangeText(from, to)}`, onRemove: () => t.setFilters({ from: null, to: null }) }]
       : []),
   ];
-  const moreCount = (partner && kind !== 'adjustment' ? 1 : 0) + (from || to ? 1 : 0);
+  const moreCount = (partner && hasPartner ? 1 : 0) + (from || to ? 1 : 0);
 
   const createButton = (
     <Button variant="primary" icon={KIND_ICON[kind]} onClick={() => navigate(`${meta.path}/new`)}>
@@ -184,7 +187,7 @@ export function DocumentsList({ kind }: { kind: DocKind }) {
       (view ?? []).map((d) => [
         d.display_number,
         fmtDate(d.occurred_at),
-        kind === 'adjustment' ? '' : partnerName(d),
+        hasPartner ? partnerName(d) : '',
         d.external_ref,
         d.line_count,
         DOC_STATUS[d.status],
@@ -195,7 +198,13 @@ export function DocumentsList({ kind }: { kind: DocKind }) {
     <div className="page !max-w-[1320px]">
       <PageHeader
         title={meta.many}
-        meta={kind === 'adjustment' ? 'תיקוני יתרה עם סיבה. כל התאמה נרשמת בלדג׳ר וניתנת לביטול בתנועה הפוכה.' : undefined}
+        meta={
+          kind === 'adjustment'
+            ? 'תיקוני יתרה עם סיבה. כל התאמה נרשמת בתנועות המלאי וניתנת לביטול בתנועה הפוכה.'
+            : kind === 'transfer'
+              ? 'סחורה שעוברת בין מדפים או מחסנים. הכמות הכוללת במלאי לא משתנה.'
+              : undefined
+        }
         primary={{ label: NEW_LABEL[kind], icon: <Plus className="size-4" />, to: `${meta.path}/new` }}
         overflow={[{ label: 'ייצוא CSV', icon: <Download />, onSelect: exportCsv, disabled: !view?.length }]}
       />
@@ -211,7 +220,7 @@ export function DocumentsList({ kind }: { kind: DocKind }) {
         quickLabel="סינון לפי מצב"
         moreFilters={
           <>
-            {kind !== 'adjustment' && (
+            {hasPartner && (
               <Field label={partnerHead} htmlFor="f-partner">
                 <Select id="f-partner" value={partner ?? ''} onChange={(e) => t.setFilter('partner', e.target.value || null)}>
                   <option value="">{kind === 'receipt' ? 'כל הספקים' : 'כל הלקוחות'}</option>
@@ -318,6 +327,20 @@ function DetailCell({ id, children }: { id: string; children: (doc: Doc) => Reac
   const [ref, seen] = useSeen<HTMLSpanElement>();
   const { data } = useDocDetail(id, seen);
   return <span ref={ref}>{data ? children(data) : <span className="text-ink-3">…</span>}</span>;
+}
+
+/** "מחסן ראשי ← מחסן משני" from the lines' locations; "2 מסלולים" when they differ. */
+function RouteText({ doc, location }: { doc: Doc; location: Map<string, { name: string }> }) {
+  const routes = [...new Set(doc.lines.map((l) => `${l.location_from_id ?? ''}>${l.location_to_id ?? ''}`))];
+  if (!routes.length) return <span className="text-ink-3">—</span>;
+  if (routes.length > 1) return <span className="text-ink-2">{fmtNum(routes.length)} מסלולים</span>;
+  const [from, to] = routes[0]!.split('>');
+  const name = (id?: string) => (id ? (location.get(id)?.name ?? '…') : '—');
+  return (
+    <span className="whitespace-nowrap">
+      {name(from)} <span className="text-ink-3">←</span> {name(to)}
+    </span>
+  );
 }
 
 function ReasonBadge({ doc, reasons }: { doc: Doc; reasons: { code: string; name_he: string }[] }) {

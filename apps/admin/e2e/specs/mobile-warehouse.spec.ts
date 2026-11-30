@@ -150,7 +150,8 @@ test.describe('warehouse map on a phone', () => {
     );
     const gap1 = (await settled(page, 'A-05')).y - (await settled(page, 'A-01')).y;
     // Looking flatter, rows behind each other crowd together on screen.
-    expect(gap1).toBeLessThan(gap0 * 0.85);
+    // (The phone's home view now frames the whole floor width, so the camera is farther and perspective weaker: ~12% rather than ~20%.)
+    expect(gap1).toBeLessThan(gap0 * 0.92);
   });
 
   test('double tap zooms in; two-finger tap zooms out', async ({ app, page }) => {

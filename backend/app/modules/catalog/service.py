@@ -684,6 +684,11 @@ class ItemService:
         return await ItemRepo.factors(uow.session, item_ids)
 
     @staticmethod
+    async def net_weights(uow: UnitOfWork, item_ids: Iterable[UUID]) -> dict[UUID, Decimal | None]:
+        """`{item_id: net weight in grams per base unit}` (None when the spec has none)."""
+        return await ItemRepo.net_weights(uow.session, item_ids)
+
+    @staticmethod
     async def reorder_points(uow: UnitOfWork, item_ids: Iterable[UUID]) -> dict[UUID, Decimal]:
         """`{item_id: reorder_point}` in base units (D14); posting's low-stock check."""
         return await ItemRepo.reorder_points(uow.session, item_ids)

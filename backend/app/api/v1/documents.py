@@ -5,12 +5,16 @@ from __future__ import annotations
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 
+from app.ai_client.receipt_scan import ScannedReceipt
 from app.api.deps import (
     ActorDep,
     Idempotency,
     IdempotencyDep,
+    PrincipalDep,
+    ReceiptScannerDep,
+    SettingsDep,
     TenantCtxDep,
     UowDep,
     require_capability,
@@ -35,6 +39,7 @@ from app.modules.documents.schemas import (
 from app.modules.documents.service import AdjustmentReasonService, DocumentService
 from app.modules.tenant.capabilities import Capability
 from app.platform.db import UnitOfWork
+from app.platform.errors import BadRequest
 from app.platform.pagination import Page, PageParams
 
 router = APIRouter(tags=["documents"])
@@ -133,6 +138,63 @@ async def create_receipt(
     body: ReceiptIn, uow: UowDep, actor: ActorDep, idem: IdempotencyDep
 ) -> Response:
     return await _created(uow, idem, await DocumentService.create(uow, actor, "receipt", body))
+
+
+JPEG_MAGIC = b"\xff\xd8\xff"
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
+
+
+def _looks_like_image(data: bytes) -> bool:
+    if data.startswith(b"RIFF"):
+        return data[8:12] == b"WEBP"
+    return data.startswith((JPEG_MAGIC, PNG_MAGIC))
+
+
+@router.post(
+    "/receipts/scan",
+    status_code=200,
+    response_model=ScannedReceipt,
+    summary="Scan a delivery note",
+    description=(
+        "Reads a photo of a supplier delivery note (JPEG, PNG or WebP, sent as the raw request "
+        "body) with a local vision model and returns the supplier name, `external_ref`, date "
+        "and lines as read. Nothing is saved and stock is untouched, so no `Idempotency-Key` "
+        "is needed; the client matches the result to its suppliers and items and shows it as "
+        "a draft for review. 503 `not_ready` (`check=receipt_scan`) when the model server is "
+        "down or the model is not pulled."
+    ),
+    responses=problems(400, 422, 503),
+    openapi_extra={
+        "requestBody": {
+            "required": True,
+            "content": {
+                t: {"schema": {"type": "string", "format": "binary"}}
+                for t in ("image/jpeg", "image/png", "image/webp")
+            },
+        }
+    },
+)
+async def scan_receipt(
+    request: Request,
+    _principal: PrincipalDep,
+    settings: SettingsDep,
+    scanner: ReceiptScannerDep,
+) -> ScannedReceipt:
+    limit = settings.scan_max_image_bytes
+    declared = request.headers.get("content-length")
+    if declared and declared.isdigit() and int(declared) > limit:
+        raise BadRequest(detail=f"The image is larger than {limit} bytes.")
+    chunks: list[bytes] = []
+    size = 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > limit:
+            raise BadRequest(detail=f"The image is larger than {limit} bytes.")
+        chunks.append(chunk)
+    image = b"".join(chunks)
+    if not _looks_like_image(image):
+        raise BadRequest(detail="The body is not a JPEG, PNG or WebP image.")
+    return await scanner.scan(image)
 
 
 @router.post(

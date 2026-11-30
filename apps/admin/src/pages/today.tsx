@@ -1,6 +1,6 @@
 import * as P from '@radix-ui/react-popover';
 import { ArrowDownToLine, ArrowLeft, CalendarClock, CircleAlert, CircleCheck, EyeOff, FileClock, Info, PackageX, Truck } from 'lucide-react';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import type { DocKind, DocSummary, Item, Move } from '@/api/client';
 import { useAllItems, useDisplayFactors, useDocuments, useLookups, useRecentMoves } from '@/api/hooks';
@@ -118,8 +118,8 @@ export function TodayPage() {
               <Skeleton className="h-16" />
               <Skeleton className="h-16" />
             </div>
-          ) : items.error ? (
-            <ErrorState error={items.error} onRetry={() => items.refetch()} />
+          ) : items.error || drafts.error ? (
+            <ErrorState error={items.error ?? drafts.error} onRetry={() => void (items.error ? items.refetch() : drafts.refetch())} />
           ) : (
             <Queue out={out} low={low} drafts={draftList} partner={look.partner} hidden={hidden} yesterday={yesterday} />
           )}
@@ -139,7 +139,12 @@ export function TodayPage() {
             </span>
           </SectionTitle>
           <Legend />
-          {!items.data || !coverage ? (
+          {items.error || history.error ? (
+            <ErrorState
+              error={items.error ?? history.error}
+              onRetry={() => void (items.error ? items.refetch() : history.refetch())}
+            />
+          ) : !items.data || !coverage ? (
             <Skeleton className="h-96" />
           ) : (
             <StockTable items={items.data} coverage={coverage} factors={factors} series={series} />
@@ -151,7 +156,13 @@ export function TodayPage() {
             <SectionTitle>
               <span id="pulse">{WINDOW} הימים האחרונים</span>
             </SectionTitle>
-            {history.data ? <Pulse moves={history.data} /> : <Skeleton className="h-48" />}
+            {history.error ? (
+              <ErrorState error={history.error} onRetry={() => void history.refetch()} />
+            ) : history.data ? (
+              <Pulse moves={history.data} />
+            ) : (
+              <Skeleton className="h-48" />
+            )}
           </section>
           <section aria-labelledby="feed">
             <SectionTitle
@@ -163,7 +174,11 @@ export function TodayPage() {
             >
               <span id="feed">נרשם לאחרונה</span>
             </SectionTitle>
-            <Feed docs={recentDocs.data?.pages[0]?.items ?? []} partner={look.partner} loading={recentDocs.isLoading} />
+            {recentDocs.error ? (
+              <ErrorState error={recentDocs.error} onRetry={() => void recentDocs.refetch()} />
+            ) : (
+              <Feed docs={recentDocs.data?.pages[0]?.items ?? []} partner={look.partner} loading={recentDocs.isLoading} />
+            )}
           </section>
         </aside>
       </div>
@@ -262,7 +277,7 @@ type QueueRow = {
 
 function receiptUrl(items: Item[]) {
   const q = new URLSearchParams();
-  items.forEach((i) => q.append('item', i.id));
+  q.set('items', items.map((i) => i.id).join(','));
   return `/receipts/new?${q.toString()}`;
 }
 
@@ -316,10 +331,10 @@ function Queue({
           {linesText(d.line_count)}
           {d.external_ref && (
             <>
-              , אסמכתא <span className="ltr tnum">{d.external_ref}</span>
+              , אסמכתא <span className="ltr tnum whitespace-nowrap">{d.external_ref}</span>
             </>
           )}
-          , נפתחה {fmtWhen(d.occurred_at)}
+          , נפתחה <span className="whitespace-nowrap">{fmtWhen(d.occurred_at)}</span>
         </>
       ),
       action: (
@@ -393,6 +408,7 @@ function Queue({
           <li
             key={r.key}
             className="relative flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line py-3.5 ps-5 pe-2 last:border-b-0 sm:flex-nowrap 2xl:flex-wrap"
+            data-attention-row
           >
             <span
               aria-hidden
@@ -412,10 +428,10 @@ function Queue({
             </span>
             <div className="min-w-0 flex-1">
               <div className="text-[15px] font-medium text-ink">{r.title}</div>
-              <div className="mt-0.5 truncate text-[13px] text-ink-2">{r.detail}</div>
+              <div className="mt-0.5 line-clamp-2 text-[13px] text-ink-2">{r.detail}</div>
             </div>
-            <div className="flex items-center gap-1 2xl:basis-full 2xl:ps-[52px]">
-              {r.action}
+            <div className="flex basis-full items-center gap-1 min-[480px]:basis-auto 2xl:basis-full 2xl:ps-[52px]">
+              <span className="flex min-w-0 flex-1 max-[479px]:[&>*]:h-11 max-[479px]:[&>*]:w-full min-[480px]:contents">{r.action}</span>
               <OverflowMenu
                 size="s"
                 label="אפשרויות לכרטיס"
@@ -716,6 +732,24 @@ function PulseRow({
   const max = Math.max(1, ...bars.map((b) => b.docs.length));
   const range = (from: string, to: string) => `/moves?kind=${kind}&from=${from}&to=${to}`;
   const h = hover !== null ? bars[hover] : undefined;
+  const navigate = useNavigate();
+  const busiest = bars.reduce<(typeof bars)[number] | undefined>((best, x) => (!best || x.docs.length > best.docs.length ? x : best), undefined);
+  const summary = `${DOC_KIND[kind].many} ב־${WINDOW} הימים האחרונים: ${total}${
+    busiest?.docs.length ? `. הכי הרבה: ${fmtDay(dayStart(busiest.day))} · ${kindCount(kind, busiest.docs.length)}` : ''
+  }`;
+  // Arrow keys walk the bars from the summary line, so a keyboard reader reaches every day's value.
+  const onKey = (e: KeyboardEvent<HTMLElement>) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (step !== undefined) {
+      e.preventDefault();
+      setHover((i) => Math.min(bars.length - 1, Math.max(0, (i ?? bars.length) + step)));
+    } else if (e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      setHover(e.key === 'Home' ? 0 : bars.length - 1);
+    } else if (e.key === 'Enter' && h) {
+      navigate(range(h.day, h.day));
+    } else if (e.key === 'Escape') setHover(null);
+  };
   return (
     <li>
       {/* Named by its own text (WCAG 2.5.3): "משלוחים: 2 ב־30 הימים האחרונים, עלייה של 100%". */}
@@ -726,9 +760,12 @@ function PulseRow({
           {DOC_KIND[kind].many}
         </span>
         <span className="flex items-baseline gap-2">
-          <Delta current={total} previous={previous} good={GOOD[kind]} />
+          <Delta current={total} previous={previous} good={GOOD[kind]} vs={`לעומת ${WINDOW} הימים הקודמים`} />
           <span aria-hidden className="tnum text-[22px] leading-none font-semibold text-ink">
             {total}
+          </span>
+          <span aria-hidden className="text-[12.5px] text-ink-3">
+            ב־{WINDOW} יום
           </span>
         </span>
       </Link>
@@ -760,6 +797,21 @@ function PulseRow({
             );
           })}
         </div>
+        <p
+          tabIndex={0}
+          data-testid={`pulse-summary-${kind}`}
+          onKeyDown={onKey}
+          onBlur={() => setHover(null)}
+          className="mt-1 rounded-xs text-[12px] text-ink-3"
+          aria-describedby={`pulse-tip-${kind}`}
+        >
+          {h && hover !== null
+            ? `${fmtDay(dayStart(h.day))} · ${h.docs.length ? kindCount(kind, h.docs.length) : `אין ${DOC_KIND[kind].many}`}`
+            : summary}
+        </p>
+        <span id={`pulse-tip-${kind}`} className="sr-only">
+          החצים עוברים בין הימים, Enter פותח את היום בתנועות.
+        </span>
         {h && hover !== null && (
           <div
             role="tooltip"

@@ -22,6 +22,7 @@ import {
   type Shape,
   type Supplier,
   type Uom,
+  type Vehicle,
 } from './client';
 
 type Page<T> = { items: T[]; next_cursor?: string | null };
@@ -51,12 +52,18 @@ export const qk = {
   moves: ['moves'] as const,
   customers: ['customers'] as const,
   suppliers: ['suppliers'] as const,
+  vehicles: ['vehicles'] as const,
+  docks: (locationId: string) => ['docks', locationId] as const,
 };
 
 /* ── tenant & reference data ─────────────────────────────────────────── */
 
 export const useShape = () =>
   useQuery({ queryKey: qk.shape, queryFn: () => unwrap(api.GET('/api/v1/tenant/shape')) as Promise<Shape>, ...STATIC });
+
+/** The calling user and their business (`GET /me`, phase B1). */
+export const useMe = () =>
+  useQuery({ queryKey: ['me'], queryFn: () => unwrap(api.GET('/api/v1/me')), ...STATIC });
 
 export const useCapabilities = () =>
   useQuery({ queryKey: ['tenant', 'capabilities'], queryFn: () => unwrap(api.GET('/api/v1/tenant/capabilities')) });
@@ -103,6 +110,16 @@ export const useSuppliers = () =>
       all<Supplier>((cursor) => unwrap(api.GET('/api/v1/suppliers', { params: { query: { cursor, limit: 200 } } }))),
   });
 
+/** The fleet (backlog F1): every vehicle, active first, then in the order they were added. */
+export const useVehicles = () =>
+  useQuery({
+    queryKey: qk.vehicles,
+    queryFn: async () => {
+      const list = await all<Vehicle>((cursor) => unwrap(api.GET('/api/v1/vehicles', { params: { query: { cursor, limit: 200 } } })));
+      return list.sort((a, b) => Number(b.is_active) - Number(a.is_active) || a.created_at.localeCompare(b.created_at));
+    },
+  });
+
 /** Lookup maps for rendering ids as names. */
 export function useLookups() {
   const customers = useCustomers().data;
@@ -138,11 +155,19 @@ export type ItemFilters = {
 export const useItems = (filters: ItemFilters) =>
   useQuery({
     queryKey: [...qk.items, 'list', filters],
+    // Follows the cursor (bounded, like `all`): a catalog over one page of 200 is still listed whole.
     queryFn: async () => {
-      const { data, total } = await unwrapWithTotal(
-        api.GET('/api/v1/items', { params: { query: { ...filters, limit: 200 } } }),
-      );
-      return { items: data.items as Item[], total: total ?? data.items.length };
+      const first = await unwrapWithTotal(api.GET('/api/v1/items', { params: { query: { ...filters, limit: 200 } } }));
+      const items = [...(first.data.items as Item[])];
+      let cursor = (first.data as Page<Item>).next_cursor ?? undefined;
+      for (let i = 1; cursor && i < 25; i++) {
+        const page = (await unwrap(
+          api.GET('/api/v1/items', { params: { query: { ...filters, cursor, limit: 200 } } }),
+        )) as Page<Item>;
+        items.push(...page.items);
+        cursor = page.next_cursor ?? undefined;
+      }
+      return { items, total: first.total ?? items.length };
     },
     placeholderData: keepPreviousData,
   });
@@ -151,6 +176,9 @@ export const useItems = (filters: ItemFilters) =>
 export const useAllItems = () =>
   useQuery({
     queryKey: [...qk.items, 'all'],
+    // Walks every page of the catalog; mutations invalidate it, so a window focus need not refetch it.
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
     queryFn: () =>
       all<Item>((cursor) => unwrap(api.GET('/api/v1/items', { params: { query: { cursor, limit: 200 } } }))),
   });

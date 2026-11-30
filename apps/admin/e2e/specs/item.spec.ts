@@ -11,6 +11,12 @@ const more = (app: App) => app.page.locator('main header').first().getByRole('bu
 
 test.describe('item page', () => {
   test.describe('header', () => {
+    test('ADM-P1-2: the dimension and its unit never split across lines', async ({ app }) => {
+      await app.goto(`/items/${ID.bag7590}`);
+      const dim = app.heading().locator('span.whitespace-nowrap').first();
+      await expect(dim).toContainText('75×90 ס״מ');
+    });
+
     test('name, spec, SKU, barcode and the published stamp', async ({ app, page }) => {
       await app.goto(`/items/${ID.bag7590}`);
       await expect(app.heading()).toContainText('שקית אשפה 75×90 ס״מ');
@@ -38,7 +44,7 @@ test.describe('item page', () => {
     });
 
     const actions: [string, RegExp][] = [
-      ['תקן יתרה', new RegExp(`/adjustments/new\\?item=${ID.bag7590}$`)],
+      ['תקן יתרה', new RegExp(`/adjustments/new\\?items=${ID.bag7590}$`)],
       ['קבלה', new RegExp(`/receipts/new\\?items=${ID.bag7590}$`)],
       ['משלוח', new RegExp(`/shipments/new\\?items=${ID.bag7590}$`)],
     ];
@@ -154,7 +160,8 @@ test.describe('item page', () => {
     const main = page.locator('main');
     await expect(main).toContainText('מספיק לפי 0.3 קר׳ ליום');
     await expect(main).toContainText('90ימים');
-    await expect(main).toContainText('10קרטונים');
+    await expect(page.locator('[data-kpi="available"]')).toContainText('זמין למכירה · קרטון');
+    await expect(main).toContainText('נקודת הזמנה · קרטון');
   });
 
   test('ITEM-2: available comes first; one unit switch converts the whole strip', async ({ app, page }) => {
@@ -168,7 +175,7 @@ test.describe('item page', () => {
     await toggle.click();
     await expect(strip.getByRole('button', { name: /^זמין: 300 גלילים/ })).toBeVisible();
     await expect(strip.getByRole('button', { name: /^במלאי: 300 גלילים/ })).toBeVisible();
-    await expect(strip).toContainText('100גלילים'); // reorder point
+    await expect(strip).toContainText('נקודת הזמנה · גליל'); // reorder point, unit once in the label
     await expect(strip).toContainText('מספיק לפי 3.3 גל׳ ליום');
     // Remembered per device.
     await page.reload();
@@ -211,17 +218,35 @@ test.describe('item page', () => {
   test.describe('stock tab', () => {
     test('chart view switches between level and in/out', async ({ app }) => {
       await app.goto(`/items/${ID.bag7590}`);
-      const level = app.page.getByRole('radio', { name: 'רמת מלאי' });
-      const flow = app.page.getByRole('radio', { name: 'כניסות ויציאות' });
-      await expect(level).toHaveAttribute('aria-checked', 'true');
+      const level = app.page.getByRole('tab', { name: 'רמת מלאי' });
+      const flow = app.page.getByRole('tab', { name: 'כניסות ויציאות' });
+      await expect(level).toHaveAttribute('aria-selected', 'true');
       await expect(panel(app)).toContainText('רמת המלאי ב-90 הימים האחרונים');
       await flow.click();
-      await expect(flow).toHaveAttribute('aria-checked', 'true');
+      await expect(flow).toHaveAttribute('aria-selected', 'true');
       await expect(panel(app)).toContainText('כניסות ויציאות ב-90 הימים האחרונים');
       await expect(panel(app)).toContainText('נכנס 40 קר׳');
       await expect(panel(app)).toContainText('יצא 10 קר׳');
       await level.click();
       await expect(panel(app)).toContainText('הקו המקווקו הוא נקודת ההזמנה');
+    });
+
+    test('ADM-P1-5: metric is underlined sub-tabs, range a segmented control on the other side', async ({ app }) => {
+      await app.goto(`/items/${ID.bag7590}`);
+      const tabs = app.page.getByRole('tablist', { name: 'תצוגה' });
+      const range = app.page.getByRole('radiogroup', { name: 'טווח' });
+      await expect(tabs.getByRole('tab')).toHaveCount(2);
+      await expect(range.getByRole('radio')).toHaveCount(3);
+      const [t, r, h] = [await tabs.boundingBox(), await range.boundingBox(), await panel(app).getByRole('heading', { level: 2 }).first().boundingBox()];
+      expect(t!.y).toBeGreaterThan(r!.y); // tabs sit under the title row
+      // Title and range share a row and sit at opposite ends of it.
+      expect(Math.abs(r!.y - h!.y)).toBeLessThan(40);
+      expect(r!.x >= h!.x + h!.width || r!.x + r!.width <= h!.x).toBe(true);
+      expect(Math.abs(r!.x + r!.width / 2 - (h!.x + h!.width / 2))).toBeGreaterThan(300);
+      await expect(tabs.getByRole('tab', { name: 'רמת מלאי' })).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await tabs.getByRole('tab', { name: 'כניסות ויציאות' }).click();
+      await range.getByRole('radio', { name: '30 יום' }).click();
+      await expect(panel(app)).toContainText('כניסות ויציאות ב-30 הימים האחרונים');
     });
 
     test('ITEM-3: the chart starts at the first move; range 30 / 90 / 365', async ({ app }) => {
@@ -589,14 +614,11 @@ test.describe('item page', () => {
       await expect(panel(app)).toContainText('מחיר לפי הצעה');
     });
 
-    test('the site preview link is disabled', async ({ app, page }) => {
+    test('the site preview is a note, not a dead link, until the landing site exists', async ({ app, page }) => {
       await app.goto(`/items/${ID.bag7590}`);
       await tab(app, 'אתר').click();
-      const link = page.getByRole('link', { name: /תצוגה מקדימה באתר/ });
-      await expect(link).toHaveAttribute('aria-disabled', 'true');
-      await link.dispatchEvent('click'); // Playwright refuses to click aria-disabled; the app must ignore it too
-      await expect(page).not.toHaveURL(/#$/);
-      await expect(page).toHaveURL(new RegExp(`/items/${ID.bag7590}$`));
+      await expect(page.getByRole('link', { name: /תצוגה מקדימה באתר/ })).toHaveCount(0);
+      await expect(page.locator('[data-site-preview-note]')).toHaveText('תצוגה מקדימה באתר תתאפשר כשאתר הנחיתה יעלה.');
     });
   });
 
@@ -638,20 +660,27 @@ test.describe('item page', () => {
     test("ITEM-1: each block's pencil opens its tab with the first field in edit mode", async ({ app, page }) => {
       await app.goto(`/items/${ID.bag7590}`);
       const card = page.getByRole('complementary', { name: 'כרטיס המוצר' });
-      await card.getByRole('button', { name: 'ערוך את יחידות המידה' }).click();
+      for (const name of ['עריכה כרטיס', 'עריכה יחידות', 'עריכה הזמנת מספק']) {
+        const b = card.getByRole('button', { name });
+        await expect(b).toContainText('עריכה'); // ADM-P1-6: visible text, not an icon alone
+        const box = await b.boundingBox();
+        expect(box!.height).toBeGreaterThanOrEqual(32);
+        expect(box!.width).toBeGreaterThanOrEqual(32);
+      }
+      await card.getByRole('button', { name: 'עריכה יחידות' }).click();
       await expect(tab(app, 'יחידות מידה')).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByLabel('כמה גלילים בקרטון', { exact: true })).toBeFocused();
-      await card.getByRole('button', { name: 'ערוך את נקודת ההזמנה' }).click();
+      await card.getByRole('button', { name: 'עריכה הזמנת מספק' }).click();
       await expect(tab(app, 'נקודת הזמנה')).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByRole('textbox', { name: 'נקודת הזמנה', exact: true })).toBeFocused();
-      await card.getByRole('button', { name: 'ערוך את פרטי המוצר' }).click();
+      await card.getByRole('button', { name: 'עריכה כרטיס' }).click();
       await expect(tab(app, 'מפרט')).toHaveAttribute('aria-selected', 'true');
       await expect(page.getByLabel('קטגוריה', { exact: true })).toBeFocused();
     });
 
     test('single-unit items have no units section', async ({ app, page }) => {
       await app.goto(`/items/${ID.vest1}`);
-      await expect(page.getByRole('complementary', { name: 'כרטיס המוצר' }).getByRole('button', { name: 'ערוך את יחידות המידה' })).toHaveCount(0);
+      await expect(page.getByRole('complementary', { name: 'כרטיס המוצר' }).getByRole('button', { name: 'עריכה יחידות' })).toHaveCount(0);
     });
   });
 

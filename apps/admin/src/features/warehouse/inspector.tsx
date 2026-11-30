@@ -13,7 +13,7 @@ import { Link } from 'react-router';
 import { BidiText } from '@/components/bidi';
 import { Button } from '@/components/ui';
 import { cx } from '@/lib/cx';
-import { fmtNum, fmtQty } from '@/lib/format';
+import { fmtCells, fmtNum, fmtQty } from '@/lib/format';
 import { fillOf, type Layout, type Placement, type StockMap } from './model';
 
 /*
@@ -188,8 +188,9 @@ export function KpiTiles({
     { icon: PackageX, label: 'לא משובצים', value: fmtNum(unplaced), hint: 'מוצרים במלאי בלי מקום במפה', tone: unplaced ? 'signal' : undefined, go: unplaced ? onAlerts : undefined },
     { icon: TrendingDown, label: 'מלאי נמוך', value: fmtNum(low), hint: 'מתחת לנקודת ההזמנה', tone: low ? 'signal' : undefined, go: low ? onAlerts : undefined },
   ];
+  // One summary row (~56 px): icon, figure and label side by side, in a single bordered strip.
   return (
-    <div className="grid grid-cols-3 gap-2">
+    <div role="group" aria-label="סיכום המחסן" className="wh-kpi-row">
       {tiles.map((t) => {
         const Icon = t.icon;
         const body = (
@@ -197,14 +198,16 @@ export function KpiTiles({
             <span className={cx('wh-ico-chip', t.tone === 'signal' && 'is-signal')} aria-hidden>
               <Icon className="size-4" />
             </span>
-            <span className={cx('tnum mt-1.5 block text-[22px] leading-7 font-semibold', t.tone === 'signal' ? 'text-signal' : 'text-ink')}>
-              {t.value}
+            <span className="min-w-0">
+              <span className={cx('tnum block text-[18px] leading-6 font-semibold', t.tone === 'signal' ? 'text-signal' : 'text-ink')}>
+                {t.value}
+              </span>
+              <span className="block truncate text-[12px] leading-4 text-ink-2">{t.label}</span>
             </span>
-            <span className="block truncate text-[12.5px] text-ink-2">{t.label}</span>
           </>
         );
         return t.go ? (
-          <button key={t.label} type="button" title={t.hint} onClick={t.go} className="wh-kpi hover:border-ink-3">
+          <button key={t.label} type="button" title={t.hint} onClick={t.go} className="wh-kpi hover:bg-mist">
             {body}
           </button>
         ) : (
@@ -340,7 +343,7 @@ function Rows({ rows, onPick }: { rows: Placement[]; onPick?: (id: string) => vo
             </span>
             <span className="tnum shrink-0 text-[12.5px] text-ink-2">
               {fmtQty(item.onHand, item.unit, true)}
-              {slots.length > 0 && ` · ${slots.length} תאים`}
+              {slots.length > 0 && ` · ${fmtCells(slots.length)}`}
             </span>
           </>
         );

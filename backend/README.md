@@ -97,6 +97,29 @@ make up
 
 The step-by-step `curl` tour (create item, receipt, post, availability, failing shipment, reverse) lives only in the root [`README.md`](../README.md).
 
+## Fleet endpoints
+
+Vehicles and the truck on each shipment line (backlog F1–F5; migration `0008`). No capability needed.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/vehicles` · `POST /api/v1/vehicles` | The fleet (filter `is_active`); add a truck: plate `12-345-67` or `123-45-678` (unique), `kind` `light`/`medium`/`heavy`, legal `payload_kg`, inside cargo size `cargo_length_m`/`cargo_width_m`/`cargo_height_m`. Each vehicle reports `pallet_spots` (1.2 × 0.8 m pallets, one layer) |
+| `GET` · `PATCH` · `DELETE /api/v1/vehicles/{id}` | One truck; partial update (`is_active: false` retires it); delete only while no shipment line names it (`409 vehicle.in_use`) |
+
+A shipment line may carry `vehicle_id` (`422 vehicle.inactive` for a retired truck; other kinds reject the field). With exactly one active truck in the fleet, a shipment line without one gets it. Posting checks each truck: weight (`qty_base × spec.net_weight_g`) against `payload_kg` (`422 shipment.overweight`) and whole pallets (from the item's `pallet` unit) against `pallet_spots` (`422 shipment.over_capacity`).
+
+### Docks (ramps)
+
+Where each truck of a shipment draft loads (backlog L1–L2; migration `0009`). No capability needed.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/docks?location_id=` | Every truck of an open (draft or approved) shipment in the warehouse: `document_id`, `document_number`, `partner_name`, `document_date`, `vehicle_id`, `location_id`, `dock_id` (null = staging lane) |
+| `PUT /api/v1/documents/{id}/trucks/{vehicle_id}/dock` | Body `{location_id, dock_id, candidates}`. `dock_id` given: claim it (`409 dock.taken`; `422 dock.unknown` when the warehouse has a saved plan without it). `dock_id` null: the first free of `candidates` (max 100), else staging. Draft shipments only (`409 document.not_draft`, `422 document.kind_mismatch`); needs `Idempotency-Key` |
+| `DELETE /api/v1/documents/{id}/trucks/{vehicle_id}/dock` | Frees the dock (`204`, also when there was no row); needs `Idempotency-Key` |
+
+Posting, cancelling or deleting the shipment frees its docks.
+
 ## Seed data
 
 ```bash
@@ -104,7 +127,7 @@ make seed           # compose path: runs the seed one-shot service; needs `make 
 make seed-local     # uv run python -m app.seed; runs as DATABASE_URL (pplus_app) on the host
 ```
 
-Seeds the tenant, admin user, locations, units, sample items, customers and a supplier, then posts one opening-balance adjustment (`ADJ-000001`, reason `count_error`) so the item lists and availability show stock on first run; two items (`BAG-50x60-20-LD`, `TIE-300-BLK`) start below their reorder point. Re-running is safe. Existing tenant (by slug): its names, profile, capabilities, rules, business hours and terminology are overwritten with the seed file's values (the file is the source of truth), and the seed users' display name and role are updated; missing default locations and adjustment reasons are added, existing ones untouched. Units (by code), categories (by slug), items (by SKU) and customers and suppliers (by name) are created only when missing; existing ones are skipped and not updated. The opening adjustment is posted only when the tenant has no document with `source = "seed"`; once posted it is never changed (correct stock with a new adjustment). `--only <section>` (repeatable; `tenant`, `uoms`, `categories`, `items`, `partners`, `opening`) seeds a subset.
+Seeds the tenant, admin user, locations, units, sample items, customers and a supplier, then posts one opening-balance adjustment (`ADJ-000001`, reason `count_error`) so the item lists and availability show stock on first run; two items (`BAG-50x60-20-LD`, `TIE-300-BLK`) start below their reorder point. Re-running is safe. Existing tenant (by slug): its names, profile, capabilities, rules, business hours and terminology are overwritten with the seed file's values (the file is the source of truth), and the seed users' display name and role are updated; missing default locations and adjustment reasons are added, existing ones untouched. Units (by code), categories (by slug), items (by SKU) and customers and suppliers (by name) are created only when missing; existing ones are skipped and not updated. The opening adjustment is posted only when the tenant has no document with `source = "seed"`; once posted it is never changed (correct stock with a new adjustment). Three trucks come from `app/seed/data/fleet.yaml` (created by plate when missing); every seed item has a `pallet` unit and a net weight. `--only <section>` (repeatable; `tenant`, `uoms`, `categories`, `items`, `partners`, `fleet`, `opening`) seeds a subset.
 
 ## Tests
 
@@ -192,6 +215,17 @@ Shared floor plans, rack slots as real locations, per-slot balances and transfer
 | `GET /api/v1/stock/balances?location_id=` | On-hand per item × location under a warehouse/slot, one call |
 | `POST /api/v1/transfers` | Slot-to-slot move draft; post with `POST /api/v1/documents/{id}/post` |
 
+## Profile, notes and the current user (phase B1)
+
+The business details printed on documents, notes on customers and suppliers, and who is calling (migration `0008`; owner decisions D2, D3 in `docs/specs/backlog.md`).
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/me` | The calling user and their tenant (the seed admin under `AUTH_MODE=dev`) |
+| `GET` · `PATCH /api/v1/tenant/profile` | Business name, company number (check digit), address; audited. The logo waits for a file store |
+| `GET` · `POST /api/v1/{customers,suppliers}/{id}/notes` | Notes, newest first, with author name; add one (`Idempotency-Key`) |
+| `DELETE /api/v1/{customers,suppliers}/{id}/notes/{note_id}` | Soft-delete a note |
+
 ## Configuration
 
 Set in `backend/.env` (compose reads the same file). Process environment variables override `.env`.
@@ -207,12 +241,20 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `CORS_ORIGINS` | `["http://localhost:3000"]` | JSON list of allowed origins |
 | `IDEMPOTENCY_TTL_HOURS` | `48` | Lifetime of stored idempotency keys |
 | `DB_POOL_SIZE` | `5` | Connection pool size |
+| `DB_MAX_OVERFLOW` | `10` | Extra connections the pool may open under a burst |
+| `DB_POOL_RECYCLE_SECONDS` | `1800` | Connections older than this are replaced on checkout |
+| `WEB_CONCURRENCY` | (unset: 1 worker) | Read by uvicorn, not by the app: the number of worker processes. Each worker has its own DB pool (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`), so keep the product below the database's `max_connections` |
+| `PRINCIPAL_CACHE_TTL_SECONDS` | `30` | `AUTH_MODE=dev`: how long the resolved dev principal is reused instead of two lookups per request (`0` turns it off) |
 | `DATABASE_URL` | (required) | Runtime role `pplus_app`; migration 0001 takes the role password from here |
 | `MIGRATION_DATABASE_URL` | (required) | Owner role `pplus_migrator`; its password must equal `POSTGRES_PASSWORD` |
 | `POSTGRES_PASSWORD` | (required for compose) | Password of the db container's `pplus_migrator` user |
 | `POSTGRES_DB` | `pplus` | Database name; compose pins it to `pplus`, keep in sync with the URLs |
 | `RUN_MIGRATIONS` | `true` | Container entrypoint runs `alembic upgrade head` on start |
 | `DB_WAIT_TIMEOUT` | `60` | Seconds the entrypoint waits for the database |
+| `SCAN_OLLAMA_URL` | `http://localhost:11434` | Local Ollama server used by `POST /api/v1/receipts/scan` (from Docker use `http://host.docker.internal:11434`) |
+| `SCAN_MODEL` | `qwen2.5vl:7b` | Vision model that reads the delivery note; pull it once with `ollama pull qwen2.5vl:7b` |
+| `SCAN_TIMEOUT_SECONDS` | `120` | How long a scan may take before it fails with 503 |
+| `SCAN_MAX_IMAGE_BYTES` | `8000000` | Largest accepted image; bigger bodies get 400 `request.malformed` |
 | `GIT_SHA` | (empty) | Build revision reported by `/health`; leave unset to keep the image's build-time value |
 | `BASE_REGISTRY` | (empty) | Registry prefix for base images, must end with `/`; read by compose interpolation |
 | `TEST_DATABASE_URL` | (unset) | Opt-in external test database (migrator role); see [Tests](#tests) |
@@ -220,6 +262,10 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `TEST_DATABASE_ALLOW_TRUNCATE` | (unset) | `1` allows truncating a test database whose name lacks `test` |
 
 Missing required values fail at startup with a message naming the variable. Secrets are never logged.
+
+## Receipt scan
+
+`POST /api/v1/receipts/scan` takes a JPEG, PNG or WebP photo of a supplier delivery note as the raw request body and returns `supplier_name`, `external_ref`, `document_date` and `lines` (`sku`, `name`, `qty`, `uom`) as a local vision model read them. It saves nothing and needs no `Idempotency-Key`; the admin matches the result to its suppliers and items on `/receipts/new` and leaves the draft for review. It needs a running Ollama (`ollama serve`) with the model pulled; without one it answers 503 `not_ready` (`check=receipt_scan`) and the form keeps working by hand. No cloud service is called.
 
 ## Building the image
 

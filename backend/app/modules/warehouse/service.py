@@ -154,6 +154,20 @@ class WarehouseService:
         return await WarehouseService._out(uow, row)
 
     @staticmethod
+    async def dock_ids(
+        uow: UnitOfWork, location_id: UUID, *, lock: bool = False
+    ) -> set[str] | None:
+        """The ids of the warehouse plan's docks, or None when it has no saved plan.
+
+        404 `not_found` / 422 `location.not_warehouse` like the layout routes. `lock` takes the
+        warehouse row `FOR UPDATE` (the first lock of `put_layout`'s order), so callers can
+        serialise a change that depends on the plan's docks.
+        """
+        await LocationService.require_warehouse(uow, location_id, for_update=lock)
+        row = await LayoutRepo.get(uow.session, location_id)
+        return None if row is None else {d.id for d in row.plan.docks}
+
+    @staticmethod
     async def put_layout(
         uow: UnitOfWork, actor: Actor, location_id: UUID, data: LayoutPut
     ) -> LayoutOut:

@@ -54,6 +54,11 @@ HIER_CARTON: list[dict[str, Any]] = [
     {"uom_code": "roll", "parent_uom_code": "unit", "factor_to_parent": "25"},
     {"uom_code": "carton", "parent_uom_code": "roll", "factor_to_parent": "10"},
 ]
+# HIER_CARTON plus a pallet of 4 cartons (1,000 units).
+HIER_PALLET: list[dict[str, Any]] = [
+    *HIER_CARTON,
+    {"uom_code": "pallet", "parent_uom_code": "carton", "factor_to_parent": "4"},
+]
 ITEM_CATEGORY_SLUG = "items-auto"
 
 
@@ -199,3 +204,25 @@ async def ensure_partners(client: httpx.AsyncClient) -> tuple[SupplierOut, Custo
     sup = SupplierOut.model_validate(sups[0]) if sups else await make_supplier(client)
     cus = CustomerOut.model_validate(cuss[0]) if cuss else await make_customer(client)
     return sup, cus
+
+
+def vehicle_json(**over: Any) -> dict[str, Any]:
+    """A medium truck: 3,000 kg, 4.8 x 2.36 x 2.24 m (8 Euro-pallet spots)."""
+    body: dict[str, Any] = {
+        "name": "Truck",
+        "plate": f"{uuid7().int % 900 + 100}-{uuid7().int % 90 + 10}-{uuid7().int % 900 + 100}",
+        "kind": "medium",
+        "payload_kg": "3000",
+        "cargo_length_m": "4.80",
+        "cargo_width_m": "2.36",
+        "cargo_height_m": "2.24",
+    }
+    body.update(over)
+    return body
+
+
+async def make_vehicle(client: httpx.AsyncClient, **over: Any) -> dict[str, Any]:
+    r = await client.post("/api/v1/vehicles", json=vehicle_json(**over), headers=key())
+    assert r.status_code == 201, r.text
+    data: dict[str, Any] = r.json()
+    return data

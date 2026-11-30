@@ -1,5 +1,6 @@
 import * as DM from '@radix-ui/react-dropdown-menu';
-import { ChevronDown, Loader2, MoreHorizontal, Plus } from 'lucide-react';
+import * as Sw from '@radix-ui/react-switch';
+import { Check, ChevronDown, Loader2, Lock, MoreHorizontal, Plus } from 'lucide-react';
 import {
   forwardRef,
   useId,
@@ -140,6 +141,69 @@ export function FilterChip({
         <span className={cx('tnum text-[12px]', active ? 'text-on-accent/75' : 'text-ink-3')}>{count}</span>
       )}
     </button>
+  );
+}
+
+/* ── Switch: off recedes (light track, small grey knob), on pops (filled bag, white knob with a tick) ── */
+
+/**
+ * An on/off setting that applies at once. Off is a light track with a control-colour outline (≥ 3:1, WCAG 1.4.11)
+ * and a small knob; on fills with the brand colour and the knob grows and shows a tick, so the state never
+ * rests on colour alone. `locked` draws a padlock for a switch that waits on another setting.
+ *
+ *   <Switch checked={on} onCheckedChange={setOn} label="ברקוד" />
+ */
+export function Switch({
+  checked,
+  onCheckedChange,
+  disabled,
+  locked,
+  label,
+  id,
+  className,
+}: {
+  checked: boolean;
+  onCheckedChange: (on: boolean) => void;
+  disabled?: boolean;
+  locked?: boolean;
+  /** Accessible name when no <label htmlFor> names it. */
+  label?: string;
+  id?: string;
+  className?: string;
+}) {
+  return (
+    <Sw.Root
+      id={id}
+      checked={checked}
+      onCheckedChange={onCheckedChange}
+      disabled={disabled || locked}
+      aria-label={label}
+      className={cx(
+        'group/sw relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 transition-colors duration-150 motion-reduce:transition-none',
+        // A 44px hit area on touch screens without growing the drawn track.
+        "pointer-coarse:before:absolute pointer-coarse:before:-inset-x-1 pointer-coarse:before:-inset-y-2.5 pointer-coarse:before:content-['']",
+        'border-control bg-mist hover:enabled:border-ink-2',
+        'data-[state=checked]:border-bag data-[state=checked]:bg-bag data-[state=checked]:hover:enabled:border-bag-hover data-[state=checked]:hover:enabled:bg-bag-hover',
+        'disabled:cursor-not-allowed disabled:opacity-55',
+        locked && 'border-dashed',
+        className,
+      )}
+    >
+      <Sw.Thumb
+        className={cx(
+          'pointer-events-none absolute top-1/2 flex -translate-y-1/2 items-center justify-center rounded-full',
+          'transition-[inset-inline-start,width,height,background-color] duration-150 motion-reduce:transition-none',
+          locked ? 'start-[3px] size-3.5 bg-transparent text-ink-2' : 'start-[4px] size-3 bg-control',
+          'data-[state=checked]:start-[21px] data-[state=checked]:size-[18px] data-[state=checked]:bg-paper data-[state=checked]:shadow-sm',
+        )}
+      >
+        {locked ? (
+          <Lock className="size-3" strokeWidth={2.5} aria-hidden />
+        ) : (
+          <Check className="size-3 text-bag opacity-0 transition-opacity group-data-[state=checked]/sw:opacity-100" strokeWidth={3} aria-hidden />
+        )}
+      </Sw.Thumb>
+    </Sw.Root>
   );
 }
 
@@ -288,7 +352,7 @@ export function ErrorState({ error, onRetry }: { error: unknown; onRetry?: () =>
   return (
     <div role="alert" className="flex flex-col items-start gap-3 rounded-m border border-danger/40 bg-danger-tint px-5 py-4">
       <p className="text-[14px] text-danger">
-        {offline ? 'אין חיבור לשרת. בדוק שה-API פועל (make dev) ונסה שוב.' : msg}
+        {offline ? 'אין חיבור לשרת. בדקו שהשרת פועל ונסו שוב.' : msg}
       </p>
       {onRetry && (
         <Button size="s" onClick={onRetry}>
@@ -397,6 +461,7 @@ export function PageHeader({
   primary,
   secondary,
   overflow,
+  phoneFab = true,
 }: {
   title: ReactNode;
   meta?: ReactNode;
@@ -407,6 +472,8 @@ export function PageHeader({
   /** Desktop-only extras beside the primary (a view toggle); hidden on a phone. */
   secondary?: ReactNode;
   overflow?: OverflowItem[];
+  /** Below 768 px the primary action is a round button above the bottom tabs; a page whose top bar already offers it turns that off. */
+  phoneFab?: boolean;
 }) {
   const phone = useMedia('(max-width: 767px)');
   const navigate = useNavigate();
@@ -440,7 +507,7 @@ export function PageHeader({
           )}
         </div>
       )}
-      {phone && primary && (
+      {phone && phoneFab && primary && (
         <button
           type="button"
           aria-label={primary.label}

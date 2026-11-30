@@ -1,0 +1,6 @@
+# Seed fleet (backlog F1). Re-running the seed skips vehicles whose plate exists.
+# Payload = legal load in kg; cargo = inside of the box in metres.
+vehicles:
+  - {name: "משאית 1", plate: "12-345-67", kind: medium, payload_kg: "3000", cargo_length_m: "4.80", cargo_width_m: "2.36", cargo_height_m: "2.24", driver_name: "יוסי לוי"}
+  - {name: "טנדר העיר", plate: "45-678-90", kind: light, payload_kg: "1200", cargo_length_m: "3.66", cargo_width_m: "1.92", cargo_height_m: "1.82", driver_name: "אבי כהן"}
+  - {name: "הכבדה", plate: "781-23-401", kind: heavy, payload_kg: "5500", cargo_length_m: "6.51", cargo_width_m: "2.40", cargo_height_m: "2.24"}

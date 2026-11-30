@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { Check } from 'lucide-react';
+import { AlertCircle, Check, Loader2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, unwrap, type Doc, type DocKind, type DocStatus, type DocSummary, type Item } from '@/api/client';
 import { qk } from '@/api/hooks';
@@ -79,4 +79,26 @@ export function useSeen<T extends Element>() {
 export async function itemByBarcode(code: string): Promise<Item | null> {
   const page = (await unwrap(api.GET('/api/v1/items', { params: { query: { barcode: code, limit: 5 } } }))) as Page<Item>;
   return page.items.find((i) => i.barcode === code) ?? null;
+}
+
+const clock = new Intl.DateTimeFormat('he-IL', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit', hour12: false });
+
+/** Editor footer save state: "נשמר ב־HH:MM" / "שומר…" / "שגיאה, נסה שוב" (a retry button). Announced politely. */
+export function SaveChip({ state, at, onRetry }: { state: 'saved' | 'saving' | 'error'; at?: Date; onRetry?: () => void }) {
+  if (state === 'error')
+    return (
+      <span role="status" aria-live="polite" data-save-state="error" className="inline-flex items-center gap-2 text-[13px] font-medium text-danger">
+        <AlertCircle className="size-4" aria-hidden />
+        שגיאה, נסה שוב
+        <button type="button" onClick={onRetry} className="rounded-s border border-danger px-2 py-0.5 hover:bg-danger-tint">
+          נסה שוב
+        </button>
+      </span>
+    );
+  return (
+    <span role="status" aria-live="polite" data-save-state={state} className="inline-flex items-center gap-1.5 text-[13px] text-ink-2">
+      {state === 'saving' ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : <Check className="size-3.5 text-bag" aria-hidden />}
+      {state === 'saving' ? 'שומר…' : `נשמר ב־${at && !Number.isNaN(at.getTime()) ? clock.format(at) : '—'}`}
+    </span>
+  );
 }

@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { api, unwrap, type DocSummary } from '@/api/client';
-import { qk, useRecentMoves } from '@/api/hooks';
-import { activityByPartner, cancelledDocs } from './stats';
+import { qk, useLookups, useRecentMoves } from '@/api/hooks';
+import { activityByPartner, cancelledDocs, deliveryDatesByPartner, flowsByPartner } from './stats';
 
 export type PartnerKind = 'customer' | 'supplier';
 
@@ -44,11 +44,18 @@ export function usePartnerActivity(kind: PartnerKind) {
     staleTime: 60_000,
   });
   const moves = useRecentMoves(WINDOW_DAYS);
-  const map = useMemo(
-    () => activityByPartner(docs.data ?? [], cancelledDocs(moves.data ?? []), WINDOW_DAYS),
-    [docs.data, moves.data],
-  );
-  return { map, loading: docs.isLoading };
+  const { internal } = useLookups();
+  const { map, dates, flows } = useMemo(() => {
+    const mv = moves.data ?? [];
+    const skip = cancelledDocs(mv);
+    return {
+      map: activityByPartner(docs.data ?? [], skip, WINDOW_DAYS),
+      dates: deliveryDatesByPartner(docs.data ?? [], skip),
+      // What each partner took (customers) or delivered (suppliers) in the window, per item.
+      flows: flowsByPartner((docs.data ?? []).filter((d) => !skip.has(d.id)), mv, internal, kind === 'customer' ? 'out' : 'in'),
+    };
+  }, [docs.data, moves.data, internal, kind]);
+  return { map, dates, flows, loading: docs.isLoading || moves.isLoading };
 }
 
 /** Every document of one partner (newest 2,000), newest first. */

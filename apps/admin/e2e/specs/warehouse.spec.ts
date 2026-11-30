@@ -32,6 +32,35 @@ test.describe('warehouse map', () => {
     await page.screenshot({ path: info.outputPath('warehouse.png') });
   });
 
+  test('calm header: the build banner is dismissible per warehouse, the map starts high, every map tool is named', async ({ app, page }) => {
+    await page.addInitScript(() => localStorage.setItem('pplus.warehouse.labs.v1', JSON.stringify({ plan: false })));
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await app.goto('/warehouse');
+    const banner = page.getByRole('region', { name: 'בנה את המחסן שלך ב-3 צעדים' });
+    await expect(banner).toBeVisible();
+    await page.getByRole('button', { name: 'הסתר את ההדרכה' }).click();
+    await expect(banner).toHaveCount(0);
+    await page.reload();
+    await expect(page.locator('.wh-rack', { hasText: 'A-01' })).toBeVisible();
+    await expect(banner).toHaveCount(0); // stays dismissed after a reload
+    // One summary row (~56 px) instead of three tiles.
+    const row = (await panel(page).getByRole('group', { name: 'סיכום המחסן' }).boundingBox())!;
+    expect(row.height).toBeLessThanOrEqual(60);
+    // Saved (not a proposal any more): the map's top edge is within 240 px of the viewport's.
+    await page.getByRole('button', { name: 'ערוך פריסה' }).click();
+    await page.getByRole('button', { name: 'שמור פריסה' }).click();
+    await page.reload();
+    await expect(page.locator('.wh-rack', { hasText: 'A-01' })).toBeVisible();
+    expect((await page.locator('.wh-stage').boundingBox())!.y).toBeLessThanOrEqual(240);
+    // The map's tools sit in one labelled toolbar, each with a tooltip and an accessible name.
+    const tools = page.getByRole('toolbar', { name: 'כלי המפה' });
+    await expect(tools.getByRole('button', { name: 'מסך מלא', exact: true })).toBeVisible();
+    for (const b of await tools.getByRole('button').all()) {
+      expect(await b.getAttribute('aria-label')).toBeTruthy();
+      expect(await b.getAttribute('title')).toBeTruthy();
+    }
+  });
+
   test('rack → slot drill-down shows the item, its share and its other slots', async ({ app, page }) => {
     await app.goto('/warehouse');
     await panel(page).getByRole('button', { name: 'A-01', exact: true }).click();

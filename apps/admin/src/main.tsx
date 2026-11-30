@@ -1,7 +1,7 @@
 import { MutationCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
-import { createBrowserRouter, Navigate, RouterProvider } from 'react-router';
+import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-router';
 import { Toaster } from 'sonner';
 import { ApiError } from './api/client';
 import { Shell } from './components/shell';
@@ -9,17 +9,28 @@ import { ExplainProvider } from './features/explain';
 import { GuideProvider } from './features/guide/guide';
 import './index.css';
 import { useTheme } from './lib/theme';
-import { AdjustmentsPage, DocumentPage, NewDocumentPage, ReceiptsPage, ShipmentsPage } from './pages/documents';
-import { ItemPage } from './pages/item';
-import { ItemsPage, NewItemPage } from './pages/items';
-import { MovesPage } from './pages/moves';
+import { RequireCapability } from './lib/capability-gate';
 import { NotFound } from './pages/not-found';
-import { CustomerPage, CustomersPage, SupplierPage, SuppliersPage } from './pages/partners';
 import { RouteError } from './pages/route-error';
-import { SettingsPage } from './pages/settings';
-import { TodayPage } from './pages/today';
-// three.js is heavy: the map loads only when it is opened, keeping the main chunk in budget (00 §9).
+// Every screen is its own chunk, so the shell paints before a screen's code (and, for the map,
+// three.js) arrives; the main chunk stays in budget (00 §9).
 const WarehousePage = lazy(() => import('./pages/warehouse').then((m) => ({ default: m.WarehousePage })));
+const TodayPage = lazy(() => import('./pages/today').then((m) => ({ default: m.TodayPage })));
+const ItemsPage = lazy(() => import('./pages/items').then((m) => ({ default: m.ItemsPage })));
+const NewItemPage = lazy(() => import('./pages/items').then((m) => ({ default: m.NewItemPage })));
+const ItemPage = lazy(() => import('./pages/item').then((m) => ({ default: m.ItemPage })));
+const MovesPage = lazy(() => import('./pages/moves').then((m) => ({ default: m.MovesPage })));
+const SettingsPage = lazy(() => import('./pages/settings').then((m) => ({ default: m.SettingsPage })));
+const AdjustmentsPage = lazy(() => import('./pages/documents').then((m) => ({ default: m.AdjustmentsPage })));
+const DocumentPage = lazy(() => import('./pages/documents').then((m) => ({ default: m.DocumentPage })));
+const NewDocumentPage = lazy(() => import('./pages/documents').then((m) => ({ default: m.NewDocumentPage })));
+const ReceiptsPage = lazy(() => import('./pages/documents').then((m) => ({ default: m.ReceiptsPage })));
+const ShipmentsPage = lazy(() => import('./pages/documents').then((m) => ({ default: m.ShipmentsPage })));
+const TransfersPage = lazy(() => import('./pages/documents').then((m) => ({ default: m.TransfersPage })));
+const CustomerPage = lazy(() => import('./pages/partners').then((m) => ({ default: m.CustomerPage })));
+const CustomersPage = lazy(() => import('./pages/partners').then((m) => ({ default: m.CustomersPage })));
+const SupplierPage = lazy(() => import('./pages/partners').then((m) => ({ default: m.SupplierPage })));
+const SuppliersPage = lazy(() => import('./pages/partners').then((m) => ({ default: m.SuppliersPage })));
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -49,6 +60,11 @@ const router = createBrowserRouter([
       {
         // A crash inside one screen keeps the shell (menu, search) and shows the error in its place.
         errorElement: <RouteError />,
+        element: (
+          <Suspense fallback={null}>
+            <Outlet />
+          </Suspense>
+        ),
         children: [
           // The warehouse map is the front door: people orient by place before they drill into lists.
           { index: true, element: <Navigate to="/warehouse" replace /> },
@@ -62,13 +78,15 @@ const router = createBrowserRouter([
           { path: 'shipments/new', element: <NewDocumentPage kind="shipment" /> },
           { path: 'adjustments', element: <AdjustmentsPage /> },
           { path: 'adjustments/new', element: <NewDocumentPage kind="adjustment" /> },
+          { path: 'transfers', element: <RequireCapability cap="locations"><TransfersPage /></RequireCapability> },
+          { path: 'transfers/new', element: <RequireCapability cap="locations"><NewDocumentPage kind="transfer" /></RequireCapability> },
           { path: 'documents/:id', element: <DocumentPage /> },
-          { path: 'warehouse', element: <Suspense fallback={null}><WarehousePage /></Suspense> },
+          { path: 'warehouse', element: <WarehousePage /> },
           { path: 'moves', element: <MovesPage /> },
           { path: 'customers', element: <CustomersPage /> },
           { path: 'customers/:id', element: <CustomerPage /> },
-          { path: 'suppliers', element: <SuppliersPage /> },
-          { path: 'suppliers/:id', element: <SupplierPage /> },
+          { path: 'suppliers', element: <RequireCapability cap="suppliers"><SuppliersPage /></RequireCapability> },
+          { path: 'suppliers/:id', element: <RequireCapability cap="suppliers"><SupplierPage /></RequireCapability> },
           { path: 'settings', element: <SettingsPage /> },
           { path: 'settings/:tab', element: <SettingsPage /> },
           { path: '*', element: <NotFound /> },
@@ -92,7 +110,7 @@ function Toasts() {
   return (
     <Toaster
       dir="rtl"
-      position="bottom-right"
+      position="top-center"
       theme={theme}
       toastOptions={{
         classNames: {
