@@ -1,4 +1,8 @@
 import type { Page, Route } from '@playwright/test';
+import type { Item } from '@/api/client';
+import { factsOf, type Facts } from '@/lib/item-facets';
+import { SWATCHES } from '@/lib/product-look';
+import { stockState } from '@/lib/stock';
 import { daysAgo, seed, type Db, type Kind, type MDoc, type MItem, type Unit } from './db';
 
 type Ctx = {
@@ -54,6 +58,53 @@ function page<T>(list: T[], q: URLSearchParams, total = false): Reply {
 const norm = (s: string) => s.toLowerCase().replace(/[×x*]/g, 'x').replace(/[״"׳']/g, '');
 const byNewest = <T extends { occurred_at: string; id: string }>(a: T, b: T) =>
   b.occurred_at.localeCompare(a.occurred_at) || b.id.localeCompare(a.id);
+
+/* `GET /items` facets (backend IF1–IF4): each item's facts as the admin derives them. */
+const FACETS = ['category', 'is_published', 'size', 'thickness', 'color', 'stock_state'] as const;
+type FacetName = (typeof FACETS)[number];
+const BAND_ORDER = ['thin', 'mid', 'thick'];
+const STOCK_ORDER = ['out', 'low', 'ok'];
+const SWATCH_ORDER = SWATCHES.map((s) => s.name);
+type ItemFact = { row: ReturnType<Db['itemSummary']>; facts: Facts };
+
+function itemFacts(db: Db, list: MItem[]): ItemFact[] {
+  // The backend lists by id; the mock's ids keep insertion order, as the list did before.
+  return list.map((i) => {
+    const row = db.itemSummary(i);
+    const slug = db.categories.find((c) => c.id === i.category_id)?.slug;
+    return { row, facts: factsOf(row as unknown as Item, stockState(row as unknown as Item), slug) };
+  });
+}
+function factValue(r: ItemFact, key: FacetName): string | null {
+  switch (key) {
+    case 'category':
+      return r.facts.category;
+    case 'is_published':
+      return String(r.facts.web);
+    case 'size':
+      return r.facts.size;
+    case 'thickness':
+      return r.facts.band;
+    case 'color':
+      return r.facts.color;
+    case 'stock_state':
+      return r.facts.stock;
+  }
+}
+function facetOk(r: ItemFact, key: FacetName, q: URLSearchParams): boolean {
+  const wanted = key === 'category' ? q.getAll('category_id') : q.getAll(key);
+  if (!wanted.length) return true;
+  const v = factValue(r, key);
+  return v !== null && wanted.includes(v);
+}
+/** `page` (1-based) as the mock's offset cursor. */
+function pageQuery(q: URLSearchParams): URLSearchParams {
+  const n = Number(q.get('page') ?? 0);
+  if (!n) return q;
+  const out = new URLSearchParams(q);
+  out.set('cursor', String((n - 1) * Number(q.get('limit') ?? 50)));
+  return out;
+}
 
 function item(db: Db, id: string) {
   return db.items.find((i) => i.id === id);
@@ -296,13 +347,58 @@ const routes: [string, RegExp, Handler][] = [
       }
       if (query.get('category_id')) list = list.filter((i) => i.category_id === query.get('category_id'));
       if (query.get('below_reorder_point') === 'true') list = list.filter((i) => i.on_hand - i.reserved < Number(i.reorder_point));
-      if (query.get('is_published') === 'true') list = list.filter((i) => i.is_published);
       if (query.get('barcode')) list = list.filter((i) => i.barcode === query.get('barcode'));
+      // Facets as the backend derives them (backlog IF1), via the admin's own `factsOf`.
+      const rows = itemFacts(db, list).filter((r) => FACETS.every((k) => facetOk(r, k, query)));
       return page(
-        list.map((i) => db.itemSummary(i)),
-        query,
+        rows.map((r) => r.row),
+        pageQuery(query),
         true,
       );
+    },
+  ],
+  [
+    'GET',
+    /^\/items\/facets$/,
+    (db, { query }) => {
+      let list = db.items.filter((i) => i.is_active);
+      const q = query.get('q');
+      if (q) {
+        const tokens = norm(q).split(/\s+/).filter(Boolean);
+        list = list.filter((i) => tokens.every((t) => norm(`${i.name_he} ${i.name_en ?? ''} ${i.sku} ${i.barcode ?? ''}`).includes(t)));
+      }
+      if (query.get('below_reorder_point') === 'true') list = list.filter((i) => i.on_hand - i.reserved < Number(i.reorder_point));
+      if (query.get('barcode')) list = list.filter((i) => i.barcode === query.get('barcode'));
+      const rows = itemFacts(db, list);
+      const facet = (key: FacetName) => {
+        const out = new Map<string, { value: string; count: number; area: string | null; sample: unknown }>();
+        for (const r of rows) {
+          const value = factValue(r, key);
+          if (value === null) continue;
+          let o = out.get(value);
+          if (!o) {
+            const sampled = key === 'category' || key === 'size';
+            o = {
+              value,
+              count: 0,
+              area: key === 'size' ? String(r.facts.area) : null,
+              sample: sampled ? { item_id: r.row.id, name_he: r.row.name_he, spec: r.row.spec } : null,
+            };
+            out.set(value, o);
+          }
+          if (FACETS.every((k) => k === key || facetOk(r, k, query))) o.count += 1;
+        }
+        return [...out.values()];
+      };
+      return ok({
+        total: rows.filter((r) => FACETS.every((k) => facetOk(r, k, query))).length,
+        category: facet('category'),
+        size: facet('size').sort((a, b) => Number(a.area) - Number(b.area) || a.value.localeCompare(b.value)),
+        thickness: facet('thickness').sort((a, b) => BAND_ORDER.indexOf(a.value) - BAND_ORDER.indexOf(b.value)),
+        color: facet('color').sort((a, b) => SWATCH_ORDER.indexOf(a.value) - SWATCH_ORDER.indexOf(b.value)),
+        stock_state: facet('stock_state').sort((a, b) => STOCK_ORDER.indexOf(a.value) - STOCK_ORDER.indexOf(b.value)),
+        is_published: facet('is_published'),
+      });
     },
   ],
   [

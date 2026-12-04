@@ -286,8 +286,9 @@ All paths below are under `/api/v1`. `🔑` = `Idempotency-Key` required. `v` = 
 | POST 🔑 | `/categories` | `201` |
 | GET / PATCH 🔑 / DELETE | `/categories/{id}` | DELETE `409 category.in_use` if any item references it |
 | GET | `/uoms` · POST 🔑 `/uoms` · GET/PATCH 🔑/DELETE `/uoms/{code}` | DELETE `409 uom.in_use` if referenced by `item` or `item_uom` |
-| GET | `/items` | filters: `q`, `barcode` (exact match, at most one result), `category_id`, `is_active`, `is_published`, `below_reorder_point: bool`; cursor pagination; each row includes `on_hand/reserved/available` from `item_stat` in `display_uom` **and** base |
+| GET | `/items` | filters: `q`, `barcode` (exact match, at most one result), `category_id`, `is_active`, `is_published`, `below_reorder_point: bool`; facets `size`, `thickness`, `color`, `stock_state` (backlog IF1–IF2); cursor pagination, or `page` (IF4); each row includes `on_hand/reserved/available` from `item_stat` in `display_uom` **and** base |
 | POST 🔑 | `/items` | `ItemIn` requires `sku, name_he, category_id, base_uom_code, display_uom_code, reorder_point`; if `display ≠ base`, `units` (the hierarchy) is required in the same request; creates `item_uom` rows; `201` |
+| GET | `/items/facets` | same filters as `/items`; per facet option the count it leaves given the other facets (backlog IF3) |
 | GET | `/items/{id}` | `ItemOut` incl. `units`, `stat` |
 | PATCH 🔑 v | `/items/{id}` | partial; `sku` change allowed only if no moves (`409 item.sku_locked`); audit diff |
 | DELETE | `/items/{id}` | hard delete only when no `document_line`/`stock_move` references it, else `409 item.in_use` with hint `set is_active=false` |

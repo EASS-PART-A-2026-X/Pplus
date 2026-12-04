@@ -21,8 +21,10 @@ from pydantic import (
     model_validator,
 )
 
+from app.modules.catalog.facets import StockState, ThicknessBand
 from app.modules.catalog.units import Rounding, UnitNodeIn
 from app.platform.openapi_examples import examples_for
+from app.platform.pagination import PageParams
 from app.platform.types import Money, Qty, QtyNonNeg
 
 
@@ -35,6 +37,7 @@ def _plain(value: Decimal) -> str:
 # What the product looks like in the admin app's drawings (backlog: "Product icon").
 ProductIcon = Literal["drawstring", "handle", "flat", "roll", "film", "carton"]
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+FacetText = Annotated[str, Field(min_length=1, max_length=40)]
 
 
 # Output-only Decimal: NUMERIC(18,6) columns read back as "1.000000"; render "1".
@@ -368,3 +371,51 @@ class ItemFilters(BaseModel):
     is_active: bool | None = None
     is_published: bool | None = None
     below_reorder_point: bool | None = None
+    # Facets (backlog IF1, see `facets.py`); each list matches any of its values (repeat the key).
+    size: list[FacetText] = Field(default_factory=list, max_length=100)
+    thickness: list[ThicknessBand] = Field(default_factory=list, max_length=3)
+    color: list[FacetText] = Field(default_factory=list, max_length=100)
+    stock_state: list[StockState] = Field(default_factory=list, max_length=3)
+
+
+class ItemPageParams(PageParams):
+    """`GET /items` paging: the cursor, or a 1-based `page` of `limit` rows (IF1), not both."""
+
+    page: int | None = Field(None, ge=1, le=10_000)
+
+    @model_validator(mode="after")
+    def _cursor_or_page(self) -> ItemPageParams:
+        if self.page is not None and self.cursor is not None:
+            msg = "give either cursor or page, not both"
+            raise ValueError(msg)
+        return self
+
+
+class FacetSample(BaseModel):
+    """The first item (lowest id) with the option, for drawing it."""
+
+    item_id: UUID
+    name_he: str
+    spec: ItemSpec
+
+
+class FacetOption(BaseModel):
+    value: str
+    count: int = Field(description="Items the option leaves, given every *other* facet.")
+    area: DecimalOut | None = Field(
+        None, description="`size` only: the sample's width times height, to order the sizes."
+    )
+    sample: FacetSample | None = Field(None, description="`category` and `size` only.")
+
+
+class ItemFacetsOut(BaseModel):
+    """`GET /items/facets`: options that occur among the items matching the non-facet filters
+    (`q`, `barcode`, `is_active`, `below_reorder_point`), each with its faceted count."""
+
+    total: int = Field(description="Items matching every filter (as `X-Total-Count`).")
+    category: list[FacetOption]
+    size: list[FacetOption]
+    thickness: list[FacetOption]
+    color: list[FacetOption]
+    stock_state: list[FacetOption]
+    is_published: list[FacetOption]

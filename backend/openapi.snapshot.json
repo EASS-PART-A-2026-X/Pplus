@@ -1897,6 +1897,72 @@
         "title": "ExplainRow",
         "type": "object"
       },
+      "FacetOption": {
+        "properties": {
+          "area": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`size` only: the sample's width times height, to order the sizes.",
+            "title": "Area"
+          },
+          "count": {
+            "description": "Items the option leaves, given every *other* facet.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "sample": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FacetSample"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "`category` and `size` only."
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "count"
+        ],
+        "title": "FacetOption",
+        "type": "object"
+      },
+      "FacetSample": {
+        "description": "The first item (lowest id) with the option, for drawing it.",
+        "properties": {
+          "item_id": {
+            "format": "uuid",
+            "title": "Item Id",
+            "type": "string"
+          },
+          "name_he": {
+            "title": "Name He",
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ItemSpec-Output"
+          }
+        },
+        "required": [
+          "item_id",
+          "name_he",
+          "spec"
+        ],
+        "title": "FacetSample",
+        "type": "object"
+      },
       "Fixture-Input": {
         "additionalProperties": false,
         "description": "Furniture or a landmark (W9). `kind` is an open set (`office`, `pillar`, `sign`, ...)\nso a new kind in the admin app needs no API change; `locked` guards structural ones.",
@@ -2066,6 +2132,69 @@
           "version"
         ],
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "ItemFacetsOut": {
+        "description": "`GET /items/facets`: options that occur among the items matching the non-facet filters\n(`q`, `barcode`, `is_active`, `below_reorder_point`), each with its faceted count.",
+        "properties": {
+          "category": {
+            "items": {
+              "$ref": "#/components/schemas/FacetOption"
+            },
+            "title": "Category",
+            "type": "array"
+          },
+          "color": {
+            "items": {
+              "$ref": "#/components/schemas/FacetOption"
+            },
+            "title": "Color",
+            "type": "array"
+          },
+          "is_published": {
+            "items": {
+              "$ref": "#/components/schemas/FacetOption"
+            },
+            "title": "Is Published",
+            "type": "array"
+          },
+          "size": {
+            "items": {
+              "$ref": "#/components/schemas/FacetOption"
+            },
+            "title": "Size",
+            "type": "array"
+          },
+          "stock_state": {
+            "items": {
+              "$ref": "#/components/schemas/FacetOption"
+            },
+            "title": "Stock State",
+            "type": "array"
+          },
+          "thickness": {
+            "items": {
+              "$ref": "#/components/schemas/FacetOption"
+            },
+            "title": "Thickness",
+            "type": "array"
+          },
+          "total": {
+            "description": "Items matching every filter (as `X-Total-Count`).",
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "category",
+          "size",
+          "thickness",
+          "color",
+          "stock_state",
+          "is_published"
+        ],
+        "title": "ItemFacetsOut",
         "type": "object"
       },
       "ItemIn": {
@@ -10700,7 +10829,7 @@
     },
     "/api/v1/items": {
       "get": {
-        "description": "Cursor-paginated items with stock figures. Filters: free text, barcode, category, active/published, below reorder point. The total match count is in the `X-Total-Count` header.",
+        "description": "Items with stock figures, ascending by id. Filters: free text, barcode, category, active/published, below reorder point, and the admin facets `size`, `thickness` (`thin` ≤ 25 µm, `mid` ≤ 50, `thick`), `color` (swatch name) and `stock_state` (`out`, `low`, `ok`); repeat a facet key to match any of its values. Page with `cursor` or with a 1-based `page` (not both). The total match count is in the `X-Total-Count` header.",
         "operationId": "list_items_api_v1_items_get",
         "parameters": [
           {
@@ -10804,6 +10933,72 @@
           },
           {
             "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "items": {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "title": "Size",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "thickness",
+            "required": false,
+            "schema": {
+              "items": {
+                "enum": [
+                  "thin",
+                  "mid",
+                  "thick"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "title": "Thickness",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "color",
+            "required": false,
+            "schema": {
+              "items": {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "title": "Color",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stock_state",
+            "required": false,
+            "schema": {
+              "items": {
+                "enum": [
+                  "out",
+                  "low",
+                  "ok"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "title": "Stock State",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
             "name": "cursor",
             "required": false,
             "schema": {
@@ -10829,6 +11024,24 @@
               "title": "Limit",
               "type": "integer"
             }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 10000,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Page"
+            }
           }
         ],
         "responses": {
@@ -10841,6 +11054,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Malformed request (`request.malformed`)."
           },
           "422": {
             "content": {
@@ -10937,6 +11160,205 @@
           }
         },
         "summary": "Create an item",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
+    "/api/v1/items/facets": {
+      "get": {
+        "description": "For each facet (category, size, thickness, color, stock_state, is_published): the options that occur among the items matching `q`, `barcode`, `is_active` and `below_reorder_point`, each with how many items it would leave given every *other* active facet. Takes the same filters as `GET /items`.",
+        "operationId": "item_facets_api_v1_items_facets_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 100,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          },
+          {
+            "in": "query",
+            "name": "barcode",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Barcode"
+            }
+          },
+          {
+            "in": "query",
+            "name": "category_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Category Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "is_active",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Active"
+            }
+          },
+          {
+            "in": "query",
+            "name": "is_published",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Is Published"
+            }
+          },
+          {
+            "in": "query",
+            "name": "below_reorder_point",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Below Reorder Point"
+            }
+          },
+          {
+            "in": "query",
+            "name": "size",
+            "required": false,
+            "schema": {
+              "items": {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "title": "Size",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "thickness",
+            "required": false,
+            "schema": {
+              "items": {
+                "enum": [
+                  "thin",
+                  "mid",
+                  "thick"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "title": "Thickness",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "color",
+            "required": false,
+            "schema": {
+              "items": {
+                "maxLength": 40,
+                "minLength": 1,
+                "type": "string"
+              },
+              "maxItems": 100,
+              "title": "Color",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "stock_state",
+            "required": false,
+            "schema": {
+              "items": {
+                "enum": [
+                  "out",
+                  "low",
+                  "ok"
+                ],
+                "type": "string"
+              },
+              "maxItems": 3,
+              "title": "Stock State",
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemFacetsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Count items per facet option",
         "tags": [
           "catalog"
         ]

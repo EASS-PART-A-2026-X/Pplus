@@ -11,15 +11,20 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 
 from app.modules.audit.service import AuditAction, AuditEntity, AuditService, diff
+from app.modules.catalog.facets import SWATCHES
 from app.modules.catalog.models import Category, Item, ItemUom, Uom
 from app.modules.catalog.repo import CategoryRepo, ItemRepo, UomRepo
 from app.modules.catalog.schemas import (
     CategoryIn,
     CategoryOut,
     CategoryPatch,
+    FacetOption,
+    FacetSample,
+    ItemFacetsOut,
     ItemFilters,
     ItemIn,
     ItemOut,
+    ItemPageParams,
     ItemPatch,
     ItemStatOut,
     ItemSummaryOut,
@@ -342,6 +347,17 @@ def _unit_fields(rows: Iterable[ItemUom]) -> list[dict[str, object]]:
 
 _PUBLISH_FIELDS = ["is_published", "published_at"]
 
+_SAMPLED = {"category", "size"}
+_SWATCH_RANK = {name: i for i, (name, _) in enumerate(SWATCHES)}
+_FACET_ORDER: dict[str, Callable[[FacetOption], Any]] = {
+    "category": lambda o: o.value,
+    "size": lambda o: (o.area or Decimal(0), o.value),
+    "thickness": lambda o: ("thin", "mid", "thick").index(o.value),
+    "color": lambda o: _SWATCH_RANK.get(o.value, len(_SWATCH_RANK)),
+    "stock_state": lambda o: ("out", "low", "ok").index(o.value),
+    "is_published": lambda o: o.value,
+}
+
 
 class ItemService:
     @staticmethod
@@ -356,9 +372,9 @@ class ItemService:
 
     @staticmethod
     async def list(
-        uow: UnitOfWork, filters: ItemFilters, page: PageParams
+        uow: UnitOfWork, filters: ItemFilters, page: ItemPageParams
     ) -> tuple[Page[ItemSummaryOut], int]:
-        """One cursor page (ascending id, D20) and the total for `X-Total-Count`."""
+        """One cursor or numbered page (ascending id, D20, IF1) and the `X-Total-Count`."""
         rows = await ItemRepo.list_rows(uow.session, filters, page)
         out = page_from_rows(
             [ItemSummaryOut.model_validate(_summary_data(r)) for r in rows],
@@ -366,6 +382,31 @@ class ItemService:
             lambda i: i.id,
         )
         return out, await ItemRepo.count(uow.session, filters)
+
+    @staticmethod
+    async def facets(uow: UnitOfWork, filters: ItemFilters) -> ItemFacetsOut:
+        """Faceted counts for the admin list (backlog IF1); options in the admin's display order."""
+        rows = await ItemRepo.facet_counts(uow.session, filters)
+        samples = await ItemRepo.samples(
+            uow.session, (r.first_id for r in rows if r.facet in _SAMPLED)
+        )
+        groups: dict[str, list[FacetOption]] = {key: [] for key in _FACET_ORDER}
+        for r in rows:
+            item = samples.get(r.first_id) if r.facet in _SAMPLED else None
+            groups[r.facet].append(
+                FacetOption(
+                    value=r.value,
+                    count=r.count,
+                    area=r.first_area if r.facet == "size" else None,
+                    sample=FacetSample(item_id=item.id, name_he=item.name_he, spec=item.spec)
+                    if item is not None
+                    else None,
+                )
+            )
+        for key, order in _FACET_ORDER.items():
+            groups[key].sort(key=order)
+        total = await ItemRepo.count(uow.session, filters)
+        return ItemFacetsOut(total=total, **groups)
 
     @staticmethod
     async def _stock_row(uow: UnitOfWork, item_id: UUID) -> Row[Any]:
