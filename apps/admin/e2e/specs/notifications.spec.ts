@@ -48,7 +48,7 @@ test.describe('notifications bell (G-10)', () => {
     api.db.draft('receipt', { partner: ID.alfa, occurred_at: daysAgo(3), lines: [{ item_id: ID.vest1, qty: 5, uom_code: 'unit' }] });
     api.db.checks.push({ id: 'chk-1', run_at: new Date().toISOString(), drift_count: 2, drift: [], triggered_by: 'manual' });
     await app.goto('/today');
-    await page.getByRole('button', { name: 'התראות · 4 שלא נראו' }).click();
+    await page.getByRole('button', { name: 'התראות · 4 פריטים דורשים תשומת לב' }).click();
     const list = app.dialog('התראות').getByRole('listitem');
     await expect(list).toHaveCount(4);
     await expect(list.nth(0)).toContainText('בדיקת היתרות מצאה פער');
