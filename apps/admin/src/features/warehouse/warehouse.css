@@ -732,14 +732,6 @@
   padding: 0;
   color: var(--color-ink-2);
 }
-/* An icon chip with its name beside the icon: as wide as it needs. */
-.wh-chip.is-icon:has(.wh-chip-text) {
-  width: auto;
-  gap: 5px;
-  padding-inline: 11px;
-  font-size: 13px;
-  font-weight: 500;
-}
 /* The name under an icon-only round button, so a first-time user need not guess the crossed eye. */
 .wh-m-btn-text {
   flex-direction: column;
@@ -761,6 +753,8 @@
 }
 .wh-dock-add::after {
   content: 'משלוח חדש';
+  /* A caption, not a target: taps and drags under it reach the map. */
+  pointer-events: none;
   padding: 0 6px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--color-paper) 88%, transparent);

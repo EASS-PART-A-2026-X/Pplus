@@ -253,7 +253,10 @@ export function useMapGestures(
   }, [host, on]);
 }
 
-/** A choice of one, as a row of chips. An icon chip shows its name beside the icon and keeps it as its accessible name. */
+/**
+ * A choice of one, as a row of chips. An icon chip stays a round glyph (a visible name would cost the
+ * map its 80 % of a small phone); its name is its accessible name and its tooltip.
+ */
 export function ChipRadios<T extends string>({
   label,
   value,
@@ -278,16 +281,7 @@ export function ChipRadios<T extends string>({
           onClick={() => onChange(o.id)}
           className={cx('wh-chip', o.icon != null && 'is-icon', value === o.id && 'is-on')}
         >
-          {o.icon ? (
-            <>
-              {o.icon}
-              <span className="wh-chip-text" aria-hidden>
-                {o.label}
-              </span>
-            </>
-          ) : (
-            o.label
-          )}
+          {o.icon ?? o.label}
         </button>
       ))}
     </div>

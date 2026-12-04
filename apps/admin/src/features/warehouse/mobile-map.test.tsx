@@ -189,10 +189,9 @@ describe('ChipRadios', () => {
     expect(onChange).toHaveBeenCalledWith('3d');
   });
 
-  it('shows the name beside an icon, so the chip is not a bare glyph', () => {
+  it('an icon chip carries its name as its accessible name and tooltip', () => {
     render(<ChipRadios label="זווית מבט" value="top" onChange={() => {}} options={[{ id: 'top', label: 'מבט־על', icon: <span>ג</span> }]} />);
     const chip = screen.getByRole('radio', { name: 'מבט־על' });
-    expect(chip).toHaveTextContent('מבט־על');
     expect(chip).toHaveAttribute('title', 'מבט־על');
   });
 });

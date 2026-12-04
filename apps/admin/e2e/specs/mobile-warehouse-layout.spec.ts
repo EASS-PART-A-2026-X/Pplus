@@ -267,8 +267,9 @@ test('phone: the hide-all and view-angle buttons show their names; rack codes th
   await page.waitForTimeout(1200); // the camera's framing flight
   // Visible names, not just tooltips.
   await expect(page.getByRole('button', { name: 'הסתר את הפקדים', exact: true })).toContainText('הסתר');
-  await expect(page.getByRole('radio', { name: 'מבט־על', exact: true })).toContainText('מבט־על');
-  await expect(page.getByRole('radio', { name: 'תלת־ממד', exact: true })).toContainText('תלת־ממד');
+  // The view-angle chips stay round glyphs (the map keeps its 80 %); their names are tooltips.
+  await expect(page.getByRole('radio', { name: 'מבט־על', exact: true })).toHaveAttribute('title', 'מבט־על');
+  await expect(page.getByRole('radio', { name: 'תלת־ממד', exact: true })).toHaveAttribute('title', 'תלת־ממד');
   // Whole floor on a phone: only the selected rack's code shows; the others fade out.
   await expect(page.locator('.wh-labels')).toHaveClass(/is-mid/);
   const shown = await page.evaluate(
