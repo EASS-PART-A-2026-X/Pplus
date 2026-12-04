@@ -9,7 +9,6 @@ import { Sparkline, StockGauge } from '@/components/charts';
 import { Button, ErrorState, IconButton, OverflowMenu, PageHeader, SectionTitle, Skeleton } from '@/components/ui';
 import { ItemSpecLine, Qty, shortName } from '@/features/explain';
 import { QueueTally } from '@/features/today/queue-tally';
-import { QuickActions } from '@/features/today/quick-actions';
 import { DOT, kindCount, Pulse, PULSE_WINDOW } from '@/features/today/pulse';
 import { SinceStrip } from '@/features/today/since-strip';
 import { cx } from '@/lib/cx';
@@ -53,7 +52,6 @@ export function TodayPage() {
   const factors = useDisplayFactors(items.data);
   const visit = useLastVisit();
   const hidden = useHiddenCards();
-  const phone = useMedia('(max-width: 767px)');
 
   const moves = useMemo(() => {
     if (!history.data) return undefined;
@@ -97,7 +95,8 @@ export function TodayPage() {
     const ranOut = new Set(newer.filter((m) => outIds.has(m.item_id) && look.internal.has(m.location_from_id)).map((m) => m.item_id));
     if (ranOut.size) parts.push(ranOut.size === 1 ? 'מוצר אחד אזל' : `${fmtNum(ranOut.size)} מוצרים אזלו`);
     return { when: whenShort(visit), text: parts.length ? parts.join(', ') : 'לא נרשם דבר חדש' };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // `out` is derived from `items.data` on every render (a fresh array each time), so listing it
+    // would recompute this on every render; `items.data` is the real dependency and is listed.
   }, [visit, history.data, items.data, look]);
 
   const yesterday = useMemo(() => {
@@ -109,28 +108,23 @@ export function TodayPage() {
   const today = new Date();
   return (
     <div className="page">
-      {/* On a phone the three actions get the full width under the title, so neither the date nor
-          the labels are squeezed into what is left beside "היום". */}
+      {/* New documents start from the header's "חדש" menu: one way in, not two. */}
       <PageHeader
         title="היום"
-        actions={phone ? undefined : <QuickActions />}
         meta={
           <span className="whitespace-nowrap">
             {fmtWeekday(today)}, <span className="tnum">{fmtDate(today)}</span>
           </span>
         }
       />
-      {phone && (
-        <div className="-mt-1 mb-6">
-          <QuickActions />
-        </div>
-      )}
       {since && <SinceStrip when={since.when} text={since.text} />}
 
-      {/* One grid, three shapes: stacked on a phone; queue on top of stock + side column on a laptop;
-          three columns on a wide screen — the queue becomes an inbox on the start side. */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-10 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[380px_minmax(0,1fr)_320px]">
-        <section aria-labelledby="queue" className="xl:col-span-2 2xl:col-span-1">
+      {/* Two columns from a laptop up, stacked on a phone: the queue and the stock table share the
+          main column; the 30-day pulse and the recent postings fill the side column, so neither
+          column runs far past the other and no area is left empty on a wide screen. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-8 gap-y-10 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
+        <div className="min-w-0 space-y-10 xl:col-start-1 xl:row-start-1">
+        <section aria-labelledby="queue">
           <SectionTitle aside={<QueueTally {...tallyOf({ out, low, soon, drafts: draftList }, hidden)} />}>
             <span id="queue">דורש טיפול</span>
           </SectionTitle>
@@ -176,8 +170,9 @@ export function TodayPage() {
             <StockTable items={items.data} coverage={coverage} factors={factors} series={series} />
           )}
         </section>
+        </div>
 
-        <aside className="space-y-10">
+        <aside className="space-y-10 xl:col-start-2 xl:row-start-1">
           <section aria-labelledby="pulse">
             <SectionTitle>
               <span id="pulse">{PULSE_WINDOW} הימים האחרונים</span>
@@ -519,7 +514,7 @@ function Queue({
         {visible.map((r) => (
           <li
             key={r.key}
-            className="relative flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line py-3.5 ps-5 pe-2 last:border-b-0 sm:flex-nowrap 2xl:flex-wrap"
+            className="relative flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line py-3.5 ps-5 pe-2 last:border-b-0 sm:flex-nowrap"
             data-attention-row
           >
             <span
@@ -542,7 +537,7 @@ function Queue({
               <div className="text-[15px] font-medium text-ink">{r.title}</div>
               <div className="mt-0.5 line-clamp-2 text-[13px] text-ink-2">{r.detail}</div>
             </div>
-            <div className="flex basis-full items-center gap-1 min-[480px]:basis-auto 2xl:basis-full 2xl:ps-[52px]">
+            <div className="flex basis-full items-center gap-1 min-[480px]:basis-auto">
               <span className="flex min-w-0 flex-1 max-[479px]:[&>*]:h-11 max-[479px]:[&>*]:w-full min-[480px]:contents">{r.action}</span>
               <OverflowMenu
                 size="s"
