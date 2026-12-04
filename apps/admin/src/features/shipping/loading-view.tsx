@@ -694,7 +694,9 @@ function ActiveLoading(p: ActiveProps) {
       return replaced || had.every((l) => draft.lines.some((n) => n.key === l.key && n.vehicle_id !== id && live(n)));
     });
     if (gone.length && gone.length < truckIds.length) for (const id of gone) dropTruck(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Safe: this compares the previous and current lines, so it must run only when `draft.lines` changes;
+    // `truckIds`, `editable` and `dropTruck` are read fresh from this render and re-running on them would
+    // drop trucks the user just added (they have no lines yet).
   }, [draft.lines]);
 
   /* ── dispatch: posted already; curtains close and the trucks drive out ── */
