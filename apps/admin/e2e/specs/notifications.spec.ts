@@ -4,7 +4,7 @@ import { daysAgo } from '../mock/db';
 test.describe('notifications bell (G-10)', () => {
   test('counts what needs attention and lists it with a link to the fix', async ({ app, page }) => {
     await app.goto('/today');
-    const bell = page.getByRole('button', { name: 'התראות · 2 שלא נראו' });
+    const bell = page.getByRole('button', { name: 'התראות · 2 פריטים דורשים תשומת לב' });
     await expect(bell).toBeVisible();
     await bell.click();
     const panel = app.dialog('התראות');
@@ -29,7 +29,7 @@ test.describe('notifications bell (G-10)', () => {
 
   test('opening the panel marks everything seen; the count survives a reload as seen', async ({ app, page }) => {
     await app.goto('/today');
-    await page.getByRole('button', { name: 'התראות · 2 שלא נראו' }).click();
+    await page.getByRole('button', { name: 'התראות · 2 פריטים דורשים תשומת לב' }).click();
     await expect(app.dialog('התראות').getByLabel('חדש')).toHaveCount(2);
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'התראות', exact: true })).toBeVisible();

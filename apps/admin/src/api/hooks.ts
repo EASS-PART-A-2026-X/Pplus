@@ -321,6 +321,8 @@ export function useDisplayFactors(items: Item[] | undefined) {
       out.set(id, node ? Number(node.factor_to_base) : 1);
     });
     return out;
+    // `units` is a new array every render; `unitsKey` (the queries' dataUpdatedAt stamps) is its
+    // stable stand-in, so listing `units` would only defeat the memo.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, missing, unitsKey]);
 }
