@@ -14,6 +14,7 @@ test.describe('new item', () => {
     await page.getByRole('button', { name: 'צור מוצר' }).click();
     await expect(page.getByText('הזן שם מוצר')).toBeVisible();
     await expect(page.getByText('הזן מק״ט')).toBeVisible();
+    await expect(page.getByRole('alert').filter({ hasText: 'בחר קטגוריה' })).toBeVisible();
     // NEW-5: the reorder point is not required (empty = 0).
     await expect(page.getByText('הזן נקודת הזמנה, 0 או יותר')).toHaveCount(0);
     await expect(page.getByLabel(/^שם המוצר/)).toHaveAttribute('aria-invalid', 'true');
@@ -27,10 +28,31 @@ test.describe('new item', () => {
     await expect(page.getByText('ברקוד הוא 8–14 ספרות')).toBeVisible();
   });
 
-  test('category defaults to the first one and lists all', async ({ page }) => {
+  test('category starts empty (no silent default), lists all, and must be chosen', async ({ api, page }) => {
     const cat = page.getByLabel(/^קטגוריה/);
-    await expect(cat).toHaveValue('cat-trash');
-    await expect(cat.locator('option')).toHaveText(['שקיות אשפה', 'שקיות גופיה']);
+    await expect(cat).toHaveValue('');
+    await expect(cat.locator('option')).toHaveText(['בחר קטגוריה…', 'שקיות אשפה', 'שקיות גופיה']);
+    await page.getByLabel(/^שם המוצר/).fill('פריט');
+    await page.getByLabel(/^מק״ט/).fill('NOCAT-1');
+    await page.getByRole('button', { name: 'צור מוצר' }).click();
+    await expect(cat).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByRole('alert').filter({ hasText: 'בחר קטגוריה' })).toBeVisible();
+    expect(api.callsTo('POST', '/items')).toHaveLength(0);
+    await cat.selectOption('cat-vest');
+    await expect(cat).not.toHaveAttribute('aria-invalid', 'true');
+    await page.getByRole('button', { name: 'צור מוצר' }).click();
+    await expect(page).toHaveURL(/\/items\/item-\d+$/);
+    expect((api.callsTo('POST', '/items')[0]!.body as { category_id: string }).category_id).toBe('cat-vest');
+  });
+
+  test('the look summary keeps symbol and colour on their own lines', async ({ page }) => {
+    const summary = page.locator('[data-look-summary]');
+    await expect(summary).toContainText('סמל:');
+    const [a, b] = await summary.locator('> span').all();
+    const ba = (await a!.boundingBox())!;
+    const bb = (await b!.boundingBox())!;
+    expect(bb.y).toBeGreaterThan(ba.y + ba.height / 2);
+    expect(await summary.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   });
 
   test.describe('unit chain builder', () => {
@@ -61,6 +83,7 @@ test.describe('new item', () => {
       await addUnit(page, 'גליל').click();
       await page.getByLabel(/^שם המוצר/).fill('בדיקה');
       await page.getByLabel(/^מק״ט/).fill('T-1');
+    await page.getByLabel(/^קטגוריה/).selectOption('cat-trash');
       await page.getByLabel(/^נקודת הזמנה/).fill('1');
       await page.getByRole('button', { name: 'צור מוצר' }).click();
       await expect(page.getByText('הזן כמות גדולה מ-0')).toBeVisible();
@@ -117,6 +140,7 @@ test.describe('new item', () => {
   test('a single-unit item sends units: null, barcode: null and an empty reorder point as 0', async ({ api, page }) => {
     await page.getByLabel(/^שם המוצר/).fill('פריט');
     await page.getByLabel(/^מק״ט/).fill('X-1');
+    await page.getByLabel(/^קטגוריה/).selectOption('cat-trash');
     await page.getByRole('button', { name: 'צור מוצר' }).click();
     await expect(page).toHaveURL(/\/items\/item-\d+$/);
     const body = api.callsTo('POST', '/items')[0]!.body as Record<string, unknown>;
@@ -137,6 +161,7 @@ test.describe('new item', () => {
     });
     await page.getByLabel(/^שם המוצר/).fill('כפול');
     await page.getByLabel(/^מק״ט/).fill('NEW-77');
+    await page.getByLabel(/^קטגוריה/).selectOption('cat-trash');
     await page.getByRole('button', { name: 'צור מוצר' }).click();
     await expect(page.getByRole('alert').filter({ hasText: 'המק״ט שמור במערכת' })).toBeVisible();
     await expect(app.toast('המק״ט שמור במערכת')).toBeVisible();
@@ -168,6 +193,7 @@ test.describe('new item', () => {
     api.failNext({ method: 'POST', path: '/items', status: 500, body: problem(500, 'server.error', 'תקלה זמנית בשרת') });
     await page.getByLabel(/^שם המוצר/).fill('פריט');
     await page.getByLabel(/^מק״ט/).fill('X-2');
+    await page.getByLabel(/^קטגוריה/).selectOption('cat-trash');
     await page.getByLabel(/^נקודת הזמנה/).fill('1');
     await page.getByRole('button', { name: 'צור מוצר' }).click();
     await expect(app.toast('תקלה זמנית בשרת')).toBeVisible();
@@ -177,6 +203,7 @@ test.describe('new item', () => {
     api.offlineNext('POST', '/items');
     await page.getByLabel(/^שם המוצר/).fill('פריט');
     await page.getByLabel(/^מק״ט/).fill('X-3');
+    await page.getByLabel(/^קטגוריה/).selectOption('cat-trash');
     await page.getByLabel(/^נקודת הזמנה/).fill('1');
     await page.getByRole('button', { name: 'צור מוצר' }).click();
     await expect(app.toast('יצירת המוצר נכשלה. בדוק את החיבור ונסה שוב.')).toBeVisible();
@@ -186,6 +213,7 @@ test.describe('new item', () => {
     const release = api.hold('POST', '/items');
     await page.getByLabel(/^שם המוצר/).fill('פריט');
     await page.getByLabel(/^מק״ט/).fill('X-4');
+    await page.getByLabel(/^קטגוריה/).selectOption('cat-trash');
     await page.getByLabel(/^נקודת הזמנה/).fill('1');
     await page.getByRole('button', { name: 'צור מוצר' }).click();
     const submit = page.locator('button[type=submit]');
@@ -199,6 +227,7 @@ test.describe('new item', () => {
     const release = api.hold('POST', '/items');
     await page.getByLabel(/^שם המוצר/).fill('פריט');
     await page.getByLabel(/^מק״ט/).fill('X-6');
+    await page.getByLabel(/^קטגוריה/).selectOption('cat-trash');
     await page.getByLabel(/^נקודת הזמנה/).fill('1');
     await page.getByRole('button', { name: 'צור מוצר' }).click();
     try {
@@ -219,6 +248,7 @@ test.describe('new item', () => {
   test('Enter in a field submits the form', async ({ api, page }) => {
     await page.getByLabel(/^שם המוצר/).fill('פריט');
     await page.getByLabel(/^מק״ט/).fill('X-5');
+    await page.getByLabel(/^קטגוריה/).selectOption('cat-trash');
     await page.getByLabel(/^נקודת הזמנה/).fill('1');
     await page.getByLabel(/^נקודת הזמנה/).press('Enter');
     await expect(page).toHaveURL(/\/items\/item-\d+$/);
@@ -243,6 +273,7 @@ test.describe('new item', () => {
   test('suggests a SKU and name from category, size and thickness (NEW-1)', async ({ page }) => {
     const hint = page.getByRole('status', { name: 'הצעה למק״ט ולשם' });
     await expect(hint).toHaveCount(0);
+    await page.getByLabel(/^קטגוריה/).selectOption('cat-trash');
     await page.getByLabel('רוחב').fill('60');
     await page.getByLabel('אורך').fill('80');
     await page.getByLabel('עובי').fill('20');
@@ -285,11 +316,13 @@ test.describe('new item', () => {
   test('Ctrl+S and Ctrl+Enter create from anywhere in the form', async ({ api, page }) => {
     await page.getByLabel(/^שם המוצר/).fill('פריט');
     await page.getByLabel(/^מק״ט/).fill('X-7');
+    await page.getByLabel(/^קטגוריה/).selectOption('cat-trash');
     await page.keyboard.press('Control+s');
     await expect(page).toHaveURL(/\/items\/item-\d+$/);
     await page.goto('/items/new');
     await page.getByLabel(/^שם המוצר/).fill('פריט 2');
     await page.getByLabel(/^מק״ט/).fill('X-8');
+    await page.getByLabel(/^קטגוריה/).selectOption('cat-trash');
     await page.keyboard.press('Control+Enter');
     await expect(page).toHaveURL(/\/items\/item-\d+$/);
     expect(api.callsTo('POST', '/items')).toHaveLength(2);
@@ -304,6 +337,7 @@ test.describe('new item', () => {
   });
 
   test('"מראה" is folded with the suggested icon; "שנה" opens the editor (NEW-4)', async ({ page }) => {
+    await page.getByLabel(/^קטגוריה/).selectOption('cat-trash');
     const summary = page.locator('[data-look-summary]');
     await expect(page.getByRole('radiogroup', { name: 'סמל המוצר' })).toHaveCount(0);
     await expect(summary).toContainText('סמל: שקית שרוך (מוצע לפי הקטגוריה)');
@@ -312,7 +346,7 @@ test.describe('new item', () => {
     await page.getByRole('radiogroup', { name: 'צבע המוצר' }).getByRole('radio', { name: 'כחול' }).click();
     await page.getByRole('button', { name: 'סגור', exact: true }).click();
     await expect(page.getByRole('radiogroup', { name: 'סמל המוצר' })).toHaveCount(0);
-    await expect(summary).toHaveText('סמל: גליל ניילון · צבע: כחול');
+    await expect(summary).toHaveText('סמל: גליל ניילוןצבע: כחול');
   });
 
   test.describe('duplicate from an existing item (NEW-2)', () => {
