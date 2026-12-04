@@ -44,6 +44,7 @@ import { ItemSpecLine, Qty, shortName, unitFactor } from '@/features/explain';
 import { InlineField, numberError, useInlineEditing } from '@/features/inline-edit';
 import { MoveKindChips, type MoveKind } from '@/features/item/move-kind-chips';
 import { ReorderDelta } from '@/features/item/reorder-delta';
+import { ScrollTabList } from '@/features/item/scroll-tab-list';
 import { StockRunway } from '@/features/item/stock-runway';
 import { TopCustomers } from '@/features/item/top-customers';
 import { ProductLookEditor, type LookValue } from '@/features/product-look-editor';
@@ -115,11 +116,7 @@ export function ItemPage() {
         className="mt-8 grid grid-cols-[minmax(0,1fr)] gap-8 xl:grid-cols-[minmax(0,1fr)_300px] 2xl:grid-cols-[minmax(0,1fr)_340px]"
       >
         <T.Root dir="rtl" value={tab} onValueChange={setTab} className="min-w-0">
-          <T.List
-            aria-label="פרטי המוצר"
-            // On a phone the strip runs to the screen edge and the last tab peeks out under a fade: there is more.
-            className="no-print -mx-4 mb-6 flex gap-1 overflow-x-auto border-b border-line px-4 sm:-mx-1 sm:px-1 max-md:pe-10 max-md:[mask-image:linear-gradient(to_right,transparent,#000_40px)]"
-          >
+          <ScrollTabList label="פרטי המוצר">
             {[
               ['stock', 'מלאי'],
               ['spec', 'מפרט'],
@@ -136,7 +133,7 @@ export function ItemPage() {
                 {l}
               </T.Trigger>
             ))}
-          </T.List>
+          </ScrollTabList>
           <T.Content value="stock">
             <StockTab item={item} />
           </T.Content>
@@ -324,6 +321,17 @@ function ItemHeader({ item, categoryName, onEdit }: { item: ItemFull; categoryNa
         }
         meta={
           <span className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+            {phone && (
+              // On a phone the stock figure leads, above the five metadata lines.
+              <span data-header-stock className="basis-full text-[15px] text-ink">
+                <span className="text-ink-2">זמין </span>
+                <span className="font-semibold">
+                  <Qty item={item} figure="available" />
+                </span>
+                <span className="text-ink-2"> · במלאי </span>
+                <Qty item={item} figure="on_hand" />
+              </span>
+            )}
             <ItemSpecLine item={item} />
             <span>
               מק״ט <CopyValue value={item.sku} what="sku" />
