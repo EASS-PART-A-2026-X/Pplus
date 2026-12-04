@@ -32,7 +32,7 @@ test.describe('shell: sidebar, top bar, shortcuts', () => {
   test('badges: items below reorder point and drafts per kind', async ({ app }) => {
     await app.goto('/today');
     const sb = app.sidebar();
-    await expect(sb.getByLabel('2 מתחת לנקודת הזמנה')).toBeVisible();
+    await expect(sb.getByLabel('2 מוצרים מתחת לנקודת הזמנה')).toBeVisible();
     await expect(sb.getByRole('link', { name: /^קבלות/ }).getByLabel('1 טיוטות')).toBeVisible();
     await expect(sb.getByRole('link', { name: /^משלוחים/ }).getByLabel('1 טיוטות')).toBeVisible();
     // No adjustment drafts → no badge.
@@ -42,7 +42,7 @@ test.describe('shell: sidebar, top bar, shortcuts', () => {
   test('G-11: badges explain themselves on hover', async ({ app }) => {
     await app.goto('/today');
     const sb = app.sidebar();
-    await expect(sb.getByLabel('2 מתחת לנקודת הזמנה')).toHaveAttribute('title', '2 מוצרים מתחת לנקודת הזמנה');
+    await expect(sb.getByLabel('2 מוצרים מתחת לנקודת הזמנה')).toHaveAttribute('title', '2 מוצרים מתחת לנקודת הזמנה');
     await expect(sb.getByRole('link', { name: /^קבלות/ }).getByLabel('1 טיוטות')).toHaveAttribute('title', 'טיוטה אחת פתוחה');
   });
 
@@ -194,6 +194,7 @@ test.describe('shell: sidebar, top bar, shortcuts', () => {
   test('unknown route shows the 404 page with a way back', async ({ app, page }) => {
     await app.goto('/nope/nothing');
     await expect(app.heading()).toHaveText('הדף לא נמצא');
+    await expect(page.getByText('שגיאה 404')).toHaveCount(0);
     await page.getByRole('link', { name: 'חזרה להיום' }).click();
     await expect(page).toHaveURL(/\/today$/);
   });
