@@ -118,7 +118,8 @@ export function useDragToTruck<T>(options: Options<T>) {
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Safe: mount-only. The handlers reach everything through refs (`dragRef`, `opts`, `lastPos`) and the
+    // stable `setDrag`; `lift` and `moveGhost` only use those too, so a stale closure cannot go wrong.
   }, []);
 
   return { drag, startDrag, ghostRef, suppressClick };

@@ -92,6 +92,8 @@ test.describe('loading a truck from the warehouse map', () => {
   });
 
   test('a second truck joins the shipment at the first free ramp, and leaves again with its ramp freed', async ({ app, api, page }) => {
+    // Two trucks, two fly-ins and a fly-out of the 3D scene: on a runner with no GPU this outgrows 30 s.
+    test.slow();
     fleet(api);
     await app.goto('/warehouse');
     await openFirstShipment(page);

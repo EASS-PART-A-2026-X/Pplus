@@ -77,6 +77,8 @@ export function InlineField({
       requestAnimationFrame(() => viewRef.current?.focus({ preventScroll: true }));
     }
     wasEditing.current = editing;
+    // Deliberately keyed on `editing` alone: it must reset the draft only when editing starts, not
+    // each time the parent re-renders with a new `value`/`onDraft` identity (that would clobber typing).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing]);
 

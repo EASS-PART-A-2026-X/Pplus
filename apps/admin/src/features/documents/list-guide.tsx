@@ -1,7 +1,7 @@
-import { ArrowDownToLine, ArrowLeftRight, Boxes, ClipboardCheck, FilePen, Tag, Truck, Undo2 } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { ArrowDownToLine, ArrowLeftRight, Boxes, ClipboardCheck, FilePen, Tag, Truck, Undo2, X } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import type { DocKind } from '@/api/client';
-import { Kbd } from '@/components/ui';
+import { Button, Kbd } from '@/components/ui';
 import { DOC_KIND } from '@/lib/labels';
 import { NEW_LABEL } from './shared';
 
@@ -66,6 +66,30 @@ const STEPS: Record<DocKind, Step[]> = {
 
 const NEW_KEY: Record<DocKind, string> = { receipt: 'R', shipment: 'S', adjustment: 'A', transfer: 'T' };
 
+const HIDDEN_KEY = 'pplus.listGuide.hidden.v1';
+function readHidden(kind: DocKind): boolean {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '{}');
+    return typeof v === 'object' && v !== null && (v as Record<string, unknown>)[kind] === true;
+  } catch {
+    return false;
+  }
+}
+function writeHidden(kind: DocKind, hidden: boolean) {
+  try {
+    let all: Record<string, unknown> = {};
+    try {
+      const v: unknown = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '{}');
+      if (typeof v === 'object' && v !== null) all = v as Record<string, unknown>;
+    } catch {
+      /* start fresh */
+    }
+    localStorage.setItem(HIDDEN_KEY, JSON.stringify({ ...all, [kind]: hidden }));
+  } catch {
+    /* per-device convenience only */
+  }
+}
+
 /** Below this many documents a list is "new": the guide fills the page instead of white space. */
 export const GUIDE_BELOW = 6;
 
@@ -75,6 +99,19 @@ export const GUIDE_BELOW = 6;
  */
 export function ListGuide({ kind }: { kind: DocKind }) {
   const id = `list-guide-${kind}`;
+  const [hidden, setHidden] = useState(() => readHidden(kind));
+  const set = (v: boolean) => {
+    setHidden(v);
+    writeHidden(kind, v);
+  };
+  if (hidden)
+    return (
+      <div className="mt-4">
+        <Button variant="quiet" onClick={() => set(false)}>
+          הצג הסבר: איך עובדים עם {DOC_KIND[kind].many}
+        </Button>
+      </div>
+    );
   return (
     <section
       aria-labelledby={id}
@@ -88,6 +125,14 @@ export function ListGuide({ kind }: { kind: DocKind }) {
         <p className="hidden items-center gap-1.5 text-[13px] text-ink-2 md:pointer-fine:flex">
           <Kbd>N</Kbd> ואז <Kbd>{NEW_KEY[kind]}</Kbd> פותח {NEW_LABEL[kind]} מכל מסך
         </p>
+        <button
+          type="button"
+          onClick={() => set(true)}
+          aria-label="הסתר את ההסבר"
+          className="ms-auto grid size-8 place-items-center rounded-m text-ink-2 hover:bg-mist hover:text-ink"
+        >
+          <X className="size-4" aria-hidden />
+        </button>
       </div>
       <ol className="mt-4 grid gap-x-8 gap-y-5 md:grid-cols-3">
         {STEPS[kind].map((s) => (

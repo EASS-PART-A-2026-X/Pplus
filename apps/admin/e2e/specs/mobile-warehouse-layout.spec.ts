@@ -258,6 +258,38 @@ test('turning the phone keeps the map filling the screen and the sheet at the bo
   expect(errors).toEqual([]);
 });
 
+test('phone: the hide-all and view-angle buttons show their names; rack codes thin out at the whole-floor view; dock signs stay inside the screen', async ({ app, page }) => {
+  await page.setViewportSize(SIZES[0]!);
+  await app.goto('/warehouse');
+  await expect(page.locator('.wh-full.is-phone')).toBeVisible();
+  await expect(page.locator('.wh-rack', { hasText: 'A-04' })).toBeAttached();
+  await sheetVisible(page);
+  await page.waitForTimeout(1200); // the camera's framing flight
+  // Visible names, not just tooltips.
+  await expect(page.getByRole('button', { name: 'הסתר את הפקדים', exact: true })).toContainText('הסתר');
+  // The view-angle chips stay round glyphs (the map keeps its 80 %); their names are tooltips.
+  await expect(page.getByRole('radio', { name: 'מבט־על', exact: true })).toHaveAttribute('title', 'מבט־על');
+  await expect(page.getByRole('radio', { name: 'תלת־ממד', exact: true })).toHaveAttribute('title', 'תלת־ממד');
+  // Whole floor on a phone: only the selected rack's code shows; the others fade out.
+  await expect(page.locator('.wh-labels')).toHaveClass(/is-mid/);
+  const shown = await page.evaluate(
+    () => [...document.querySelectorAll('.wh-rack:not(.is-active)')].filter((e) => getComputedStyle(e).opacity !== '0').length,
+  );
+  expect(shown).toBe(0);
+  // Every ramp sign is whole inside the screen.
+  const pills = await page.evaluate(() =>
+    [...document.querySelectorAll('.wh-dock')].map((e) => {
+      const b = e.getBoundingClientRect();
+      return { left: b.left, right: b.right };
+    }),
+  );
+  expect(pills.length).toBeGreaterThan(0);
+  for (const p of pills) {
+    expect(p.left).toBeGreaterThanOrEqual(0);
+    expect(p.right).toBeLessThanOrEqual(375);
+  }
+});
+
 for (const theme of ['light', 'dark'] as const)
   test(`no serious accessibility problems on the phone map, sheet folded and open (${theme})`, async ({ app, page }) => {
     await page.addInitScript((t) => localStorage.setItem('pplus.theme.v1', t), theme);

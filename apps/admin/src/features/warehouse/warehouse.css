@@ -119,6 +119,11 @@
 .wh-labels.is-far .wh-dock {
   opacity: 0;
 }
+/* Phone, whole floor: rack codes would sit on top of each other, so only the selected one shows until
+   the camera closes in (scene.levelOfDetail adds is-mid while it is farther than that). */
+.wh-full.is-phone .wh-labels.is-mid .wh-rack:not(.is-active) {
+  opacity: 0;
+}
 @media (prefers-reduced-motion: reduce) {
   .wh-labels .wh-rack,
   .wh-labels .wh-zone,
@@ -726,6 +731,38 @@
   width: 44px;
   padding: 0;
   color: var(--color-ink-2);
+}
+/* The name under an icon-only round button, so a first-time user need not guess the crossed eye. */
+.wh-m-btn-text {
+  flex-direction: column;
+  gap: 1px;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1;
+}
+.wh-m-btn-text > svg {
+  width: 18px;
+  height: 18px;
+}
+/* The "+" that waits in an empty ramp's bay on the shipping view: say what a tap there does. */
+.wh-dock-add {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.wh-dock-add::after {
+  content: 'משלוח חדש';
+  /* A caption, not a target: taps and drags under it reach the map. */
+  pointer-events: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--color-paper) 88%, transparent);
+  color: var(--color-ink-2);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
 }
 /* Two rows of chips: leave room for both tap areas (6 px each side) between them. */
 .wh-m-chips.wh-m-edit {

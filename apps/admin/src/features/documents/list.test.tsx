@@ -292,6 +292,18 @@ describe('DocumentsList', () => {
     await waitFor(() => expect(screen.queryByTestId('list-guide')).toBeNull());
   });
 
+  it('the guide can be dismissed, stays dismissed, and can be brought back', async () => {
+    const user = userEvent.setup();
+    localStorage.clear();
+    list();
+    await user.click(await screen.findByRole('button', { name: 'הסתר את ההסבר' }));
+    expect(screen.queryByTestId('list-guide')).toBeNull();
+    expect(JSON.parse(localStorage.getItem('pplus.listGuide.hidden.v1')!)).toEqual({ receipt: true });
+    await user.click(screen.getByRole('button', { name: /הצג הסבר/ }));
+    expect(await screen.findByTestId('list-guide')).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('pplus.listGuide.hidden.v1')!)).toEqual({ receipt: false });
+  });
+
   it('a long list has no guide', async () => {
     const many = Array.from({ length: 6 }, (_, i) => summary({ id: `m${i}`, display_number: `RCT-00010${i}`, number: 100 + i }));
     setFixtures({ ...fake.fixtures, documents: many, documentDetails: Object.fromEntries(many.map((d) => [d.id, fullDoc(d.id as string)])) });
@@ -346,6 +358,7 @@ describe('list cells and helpers', () => {
     const { container } = require('@testing-library/react').render(<TotalQty doc={fullDoc('t', { lines }) as never} />);
     expect(container).toHaveTextContent('5');
     expect(container).toHaveTextContent('+1');
+    expect(container.querySelectorAll('[data-testid="qty-chips"] > span.rounded-full')).toHaveLength(3);
   });
 
   it('an adjustment that only removes stock is totalled with a minus sign, and one that only adds with a plus', () => {

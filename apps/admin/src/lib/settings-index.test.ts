@@ -57,3 +57,10 @@ describe('matchesSettings', () => {
     expect(matchesSettings(entry, entry.tabLabel)).toBe(true);
   });
 });
+
+describe("settings nav order", () => {
+  it("the balance check sits above the catalog lists, not last", () => {
+    const ids = SETTINGS_TABS.map((t) => t.id);
+    expect(ids.indexOf("ledger")).toBeLessThan(ids.indexOf("catalog"));
+  });
+});
