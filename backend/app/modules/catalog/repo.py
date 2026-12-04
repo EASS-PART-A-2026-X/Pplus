@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -10,8 +11,11 @@ from sqlalchemy import (
     Numeric,
     Row,
     Select,
+    SQLColumnExpression,
+    Text,
     Uuid,
     and_,
+    cast,
     column,
     delete,
     exists,
@@ -20,12 +24,17 @@ from sqlalchemy import (
     or_,
     select,
     table,
+    type_coerce,
+    union_all,
 )
+from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql.elements import ColumnElement
 
+from app.modules.catalog import facets
 from app.modules.catalog.models import Category, Item, ItemUom, Uom
-from app.modules.catalog.schemas import ItemFilters
-from app.platform.pagination import PageParams, apply_cursor
+from app.modules.catalog.schemas import ItemFilters, ItemPageParams
+from app.platform.pagination import apply_cursor
 
 _QTY = Numeric(18, 6)
 
@@ -107,8 +116,50 @@ def _like_escape(text: str) -> str:
     return text
 
 
-def _filtered(stmt: Select[Any], f: ItemFilters) -> Select[Any]:
-    """Apply `ItemFilters` (spec 6.3) to a select that LEFT JOINs `item_stat`.
+@dataclass(frozen=True)
+class _Facts:
+    """The faceted columns of an item, as expressions over `item` or over a `_facts` subquery."""
+
+    category: SQLColumnExpression[Any]
+    published: SQLColumnExpression[Any]
+    size: SQLColumnExpression[Any]
+    band: SQLColumnExpression[Any]
+    color: SQLColumnExpression[Any]
+    stock: SQLColumnExpression[Any]
+
+
+def _item_facts() -> _Facts:
+    spec = type_coerce(Item.spec, JSONB)
+    return _Facts(
+        category=Item.category_id,
+        published=Item.is_published,
+        size=facets.size_expr(spec, Item.name_he),
+        band=facets.band_expr(spec),
+        color=facets.color_expr(spec),
+        stock=facets.stock_expr(_zero(_item_stat.c.available), Item.reorder_point),
+    )
+
+
+def _facet_preds(c: _Facts, f: ItemFilters) -> dict[str, ColumnElement[bool]]:
+    """One predicate per active facet, keyed by its `ItemFacetsOut` field."""
+    preds: dict[str, ColumnElement[bool]] = {}
+    if f.category_id is not None:
+        preds["category"] = c.category == f.category_id
+    if f.is_published is not None:
+        preds["is_published"] = c.published.is_(f.is_published)
+    if f.size:
+        preds["size"] = c.size.in_(f.size)
+    if f.thickness:
+        preds["thickness"] = c.band.in_(f.thickness)
+    if f.color:
+        preds["color"] = c.color.in_(f.color)
+    if f.stock_state:
+        preds["stock_state"] = c.stock.in_(f.stock_state)
+    return preds
+
+
+def _base_filtered(stmt: Select[Any], f: ItemFilters) -> Select[Any]:
+    """The non-facet filters of `ItemFilters` (spec 6.3) on a select that LEFT JOINs `item_stat`.
 
     `q` is a case-insensitive substring of `search_text` or a pg_trgm word-similarity hit
     (D19); `below_reorder_point` compares base units (D14)."""
@@ -122,16 +173,25 @@ def _filtered(stmt: Select[Any], f: ItemFilters) -> Select[Any]:
         )
     if f.barcode is not None:
         stmt = stmt.where(Item.barcode == f.barcode)
-    if f.category_id is not None:
-        stmt = stmt.where(Item.category_id == f.category_id)
     if f.is_active is not None:
         stmt = stmt.where(Item.is_active.is_(f.is_active))
-    if f.is_published is not None:
-        stmt = stmt.where(Item.is_published.is_(f.is_published))
     if f.below_reorder_point is not None:
         below = _zero(_item_stat.c.available) < Item.reorder_point
         stmt = stmt.where(below if f.below_reorder_point else ~below)
     return stmt
+
+
+def _filtered(stmt: Select[Any], f: ItemFilters) -> Select[Any]:
+    """Every filter of `ItemFilters`: the base ones and the facets (backlog IF1)."""
+    return _base_filtered(stmt, f).where(*_facet_preds(_item_facts(), f).values())
+
+
+def _paged(stmt: Select[Any], params: ItemPageParams) -> Select[Any]:
+    """The cursor page, or with `page` the `limit` rows after `(page - 1) * limit` (by id)."""
+    if params.page is None:
+        return apply_cursor(stmt, Item.id, params)
+    offset = (params.page - 1) * params.limit
+    return stmt.order_by(Item.id).offset(offset).limit(params.limit + 1)
 
 
 class ItemRepo:
@@ -160,10 +220,10 @@ class ItemRepo:
 
     @staticmethod
     async def list_rows(
-        session: AsyncSession, filters: ItemFilters, params: PageParams
+        session: AsyncSession, filters: ItemFilters, params: ItemPageParams
     ) -> list[Row[Any]]:
         """One page (plus one look-ahead row) of `get_item_row`-shaped rows, by id."""
-        stmt = apply_cursor(_filtered(_item_rows(), filters), Item.id, params)
+        stmt = _paged(_filtered(_item_rows(), filters), params)
         return list((await session.execute(stmt)).all())
 
     @staticmethod
@@ -171,6 +231,70 @@ class ItemRepo:
         """Rows matching `filters`, ignoring the cursor (`X-Total-Count`)."""
         inner = _filtered(select(Item.id).outerjoin(_item_stat, _STAT_JOIN), filters).subquery()
         return int(await session.scalar(select(func.count()).select_from(inner)) or 0)
+
+    @staticmethod
+    async def facet_counts(session: AsyncSession, filters: ItemFilters) -> list[Row[Any]]:
+        """`(facet, value, count, first_id, first_area)` per option that occurs among the items
+        matching the base filters; `count` applies every active facet except its own (IF1)."""
+        raw = _item_facts()
+        spec = type_coerce(Item.spec, JSONB)
+        inner = _base_filtered(
+            select(
+                Item.id.label("id"),
+                raw.category.label("category"),
+                raw.published.label("published"),
+                raw.size.label("size"),
+                facets.size_area_expr(spec).label("area"),
+                raw.band.label("band"),
+                raw.color.label("color"),
+                raw.stock.label("stock"),
+            )
+            .select_from(Item)
+            .outerjoin(_item_stat, _STAT_JOIN),
+            filters,
+        ).subquery("facts")
+        c = _Facts(
+            category=inner.c.category,
+            published=inner.c.published,
+            size=inner.c.size,
+            band=inner.c.band,
+            color=inner.c.color,
+            stock=inner.c.stock,
+        )
+        preds = _facet_preds(c, filters)
+        by_key = {
+            "category": c.category,
+            "is_published": c.published,
+            "size": c.size,
+            "thickness": c.band,
+            "color": c.color,
+            "stock_state": c.stock,
+        }
+        parts = []
+        for key, col in by_key.items():
+            others = [p for k, p in preds.items() if k != key]
+            n = func.count()
+            parts.append(
+                select(
+                    literal(key).label("facet"),
+                    cast(col, Text).label("value"),
+                    (n.filter(and_(*others)) if others else n).label("count"),
+                    func.array_agg(aggregate_order_by(inner.c.id, inner.c.id))[1].label("first_id"),
+                    func.array_agg(aggregate_order_by(inner.c.area, inner.c.id))[1].label(
+                        "first_area"
+                    ),
+                )
+                .where(col.is_not(None))
+                .group_by(col)
+            )
+        return list((await session.execute(union_all(*parts))).all())
+
+    @staticmethod
+    async def samples(session: AsyncSession, item_ids: Iterable[UUID]) -> dict[UUID, Item]:
+        wanted = set(item_ids)
+        if not wanted:
+            return {}
+        return {i.id: i for i in await session.scalars(select(Item).where(Item.id.in_(wanted)))}
 
     @staticmethod
     async def replace_units(session: AsyncSession, item_id: UUID, rows: list[ItemUom]) -> None:

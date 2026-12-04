@@ -31,6 +31,26 @@ export interface ShipmentWorldProps {
   phone: boolean;
 }
 
+/** A light, static picture of the loading yard (no WebGL): two docks, a truck with its pallets, a forklift. */
+function YardPreview() {
+  return (
+    <svg data-testid="yard-preview" aria-hidden viewBox="0 0 220 84" className="h-[84px] w-[220px] shrink-0 text-ink-3" fill="none" stroke="currentColor" strokeWidth="1.5">
+      <rect x="1" y="1" width="218" height="82" rx="8" className="fill-mist stroke-line" />
+      <path d="M12 70h196" className="stroke-line-strong" strokeDasharray="4 4" />
+      <rect x="14" y="14" width="22" height="46" rx="2" className="fill-paper stroke-line-strong" />
+      <rect x="46" y="14" width="22" height="46" rx="2" className="fill-paper stroke-line-strong" />
+      <rect x="92" y="22" width="104" height="34" rx="3" className="fill-paper" />
+      <rect x="170" y="30" width="26" height="26" rx="3" className="fill-paper" />
+      {[0, 1, 2].map((i) => (
+        <rect key={i} x={98 + i * 22} y="28" width="18" height="22" rx="2" className="fill-bag-tint stroke-bag" />
+      ))}
+      <circle cx="112" cy="60" r="5" className="fill-ink-3" />
+      <circle cx="176" cy="60" r="5" className="fill-ink-3" />
+      <path d="M54 26v26M62 26v26" strokeWidth="1" />
+    </svg>
+  );
+}
+
 export function ShipmentWorld(p: ShipmentWorldProps) {
   const world = useWorld(Boolean(p.documentId));
   const [inTruck, setInTruck] = useState(true);
@@ -51,9 +71,10 @@ export function ShipmentWorld(p: ShipmentWorldProps) {
 
   if (!documentId) {
     return (
-      <section aria-label="המחסן" className="flex items-start gap-3 rounded-m border border-dashed border-line-strong px-4 py-3 text-[13.5px] text-ink-2">
-        <Warehouse className="mt-0.5 size-5 shrink-0 text-ink-3" aria-hidden />
-        <p>
+      <section aria-label="המחסן" className="flex flex-wrap items-center gap-4 rounded-m border border-dashed border-line-strong px-4 py-3 text-[13.5px] text-ink-2">
+        <YardPreview />
+        <p className="min-w-[200px] flex-1">
+          <Warehouse className="me-1.5 mb-0.5 inline size-4 text-ink-3" aria-hidden />
           <span className="font-medium text-ink">העמסה למשאיות</span> תיפתח כאן ברגע שהטיוטה תישמר: בחר לקוח והוסף שורה עם כמות.
         </p>
       </section>

@@ -33,6 +33,11 @@ test.describe('warehouse map: product looks', () => {
     await packs.getByRole('radio', { name: 'שקים', exact: true }).click();
     await expect(colours.getByRole('radio', { name: 'כחול פלדה' })).toHaveAttribute('aria-checked', 'true');
     await expect(packs.getByRole('radio', { name: 'שקים', exact: true })).toHaveAttribute('aria-checked', 'true');
+    // The legend lists the product with a colour of its own, as a swatch, beside the default carton shade.
+    const legend = page.locator('.wh-stage .wh-float', { hasText: 'כל משטח הוא תא' });
+    await expect(legend).toContainText('מוצר בלי צבע שנבחר');
+    const swatch = legend.locator('span', { hasText: /BAG-50x60|שק/ }).first().locator('span[aria-hidden]').first();
+    await expect(swatch).toHaveCSS('background-color', 'rgb(91, 127, 163)');
     expect(await page.evaluate(() => localStorage.getItem('pplus.warehouse.looks.v1'))).toBe(
       JSON.stringify({ [ID.bag5060]: { color: '#5B7FA3', pack: 'bag' } }),
     );

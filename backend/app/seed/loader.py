@@ -23,6 +23,7 @@ from app.modules.catalog.schemas import (
     CategoryIn,
     ItemFilters,
     ItemIn,
+    ItemPageParams,
     ItemSpec,
     Slug,
     UomCode,
@@ -204,7 +205,7 @@ async def _seed_items(uow: UnitOfWork, actor: Actor, items: list[ItemSeed]) -> N
         if seed.category_slug not in categories:
             msg = f"item {seed.sku!r}: unknown category {seed.category_slug!r}; seed 'categories'"
             raise LookupError(msg)
-        found, _ = await ItemService.list(uow, ItemFilters(q=seed.sku), PageParams(limit=200))
+        found, _ = await ItemService.list(uow, ItemFilters(q=seed.sku), ItemPageParams(limit=200))
         if any(i.sku == seed.sku for i in found.items):
             continue
         data = seed.to_item_in(categories[seed.category_slug])
@@ -214,7 +215,7 @@ async def _seed_items(uow: UnitOfWork, actor: Actor, items: list[ItemSeed]) -> N
 
 
 async def _item_id_by_sku(uow: UnitOfWork, sku: str) -> UUID | None:
-    found, _ = await ItemService.list(uow, ItemFilters(q=sku), PageParams(limit=200))
+    found, _ = await ItemService.list(uow, ItemFilters(q=sku), ItemPageParams(limit=200))
     return next((i.id for i in found.items if i.sku == sku), None)
 
 

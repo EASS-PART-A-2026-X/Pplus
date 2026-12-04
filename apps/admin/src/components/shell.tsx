@@ -84,7 +84,7 @@ function useNav(): NavGroupDef[] {
           icon: <Package />,
           badge: lowN,
           tone: 'signal',
-          badgeLabel: `${lowN} מתחת לנקודת הזמנה`,
+          badgeLabel: lowN === 1 ? 'מוצר אחד מתחת לנקודת הזמנה' : `${lowN} מוצרים מתחת לנקודת הזמנה`,
           badgeTitle: lowN === 1 ? 'מוצר אחד מתחת לנקודת הזמנה' : `${lowN} מוצרים מתחת לנקודת הזמנה`,
         },
         { to: '/warehouse', label: 'מפת המחסן', icon: <Warehouse /> },

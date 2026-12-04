@@ -253,7 +253,10 @@ export function useMapGestures(
   }, [host, on]);
 }
 
-/** A choice of one, as a row of chips (an icon chip says its name to assistive technology). */
+/**
+ * A choice of one, as a row of chips. An icon chip stays a round glyph (a visible name would cost the
+ * map its 80 % of a small phone); its name is its accessible name and its tooltip.
+ */
 export function ChipRadios<T extends string>({
   label,
   value,

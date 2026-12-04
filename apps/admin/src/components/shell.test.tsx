@@ -164,13 +164,13 @@ describe('Shell badges', () => {
   it('shows the count of items below their reorder point', () => {
     mocks.low.data = { total: 3 };
     setup('/today');
-    expect(screen.getByLabelText('3 מתחת לנקודת הזמנה')).toHaveTextContent('3');
+    expect(within(screen.getByRole('complementary')).getByLabelText('3 מוצרים מתחת לנקודת הזמנה')).toHaveTextContent('3');
   });
 
   it('a single low item reads in the singular', () => {
     mocks.low.data = { total: 1 };
     setup('/today');
-    expect(screen.getByLabelText('1 מתחת לנקודת הזמנה')).toHaveAttribute('title', 'מוצר אחד מתחת לנקודת הזמנה');
+    expect(within(screen.getByRole('complementary')).getByLabelText('מוצר אחד מתחת לנקודת הזמנה')).toHaveAttribute('title', 'מוצר אחד מתחת לנקודת הזמנה');
   });
 
   it('shows open drafts per document kind', () => {

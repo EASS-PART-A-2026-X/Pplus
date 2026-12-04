@@ -188,6 +188,12 @@ describe('ChipRadios', () => {
     await user.click(screen.getByRole('radio', { name: 'תלת־ממד' }));
     expect(onChange).toHaveBeenCalledWith('3d');
   });
+
+  it('an icon chip carries its name as its accessible name and tooltip', () => {
+    render(<ChipRadios label="זווית מבט" value="top" onChange={() => {}} options={[{ id: 'top', label: 'מבט־על', icon: <span>ג</span> }]} />);
+    const chip = screen.getByRole('radio', { name: 'מבט־על' });
+    expect(chip).toHaveAttribute('title', 'מבט־על');
+  });
 });
 
 describe('useViewportCover', () => {

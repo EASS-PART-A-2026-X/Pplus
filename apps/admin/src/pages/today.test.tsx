@@ -117,10 +117,10 @@ describe('TodayPage', () => {
     expect(document.querySelectorAll('tbody tr')).toHaveLength(3);
   });
 
-  it('the header offers the three daily documents', async () => {
+  it('has no duplicate quick-create buttons: the header "חדש" menu is the one way in', async () => {
     renderAt('/today', <TodayPage />);
-    const nav = await screen.findByRole('navigation', { name: 'פעולות מהירות' });
-    expect(nav.querySelectorAll('a')).toHaveLength(3);
+    await screen.findByTestId('queue-tally');
+    expect(screen.queryByRole('navigation', { name: 'פעולות מהירות' })).toBeNull();
   });
 
   it('the queue header counts the morning by urgency', async () => {

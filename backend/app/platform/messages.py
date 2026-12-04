@@ -203,3 +203,26 @@ DEFAULT_ADJUSTMENT_REASONS: tuple[tuple[str, str, bool, int], ...] = (
 def message(code: str) -> tuple[str, str]:
     """Return (Hebrew, English) for an error code; unknown codes fall back to `internal`."""
     return MESSAGES.get(code, MESSAGES["internal"])
+
+
+# Items list facets (backlog IF1): the admin's colour swatches in picker order (`None` = clear
+# film), and the patterns for clear film and stretch film (catalog/facets.py).
+FACET_CLEAR = "שקוף"
+FACET_NEUTRAL = "אפור"  # the fallback paint `#8a9096` is this swatch
+# The admin's swatches in picker order. `None` is clear film (never matched by hex or stem).
+FACET_SWATCHES: tuple[tuple[str, str | None], ...] = (
+    ("שחור", "#25282c"),
+    (FACET_CLEAR, None),
+    ("לבן", "#f1f0ea"),
+    (FACET_NEUTRAL, "#8a9096"),
+    ("כחול", "#1f5fa8"),
+    ("תכלת", "#6fb1dc"),
+    ("ירוק", "#3f7d2a"),
+    ("צהוב", "#e2b42b"),
+    ("כתום", "#d9772b"),
+    ("אדום", "#b3332c"),
+    ("סגול", "#6b4fa0"),
+    ("חום", "#8a5a33"),
+)
+FACET_CLEAR_RE = "שקו?[ףפ]|clear|transparent"
+FACET_FILM_RE = "מתיחה|stretch"

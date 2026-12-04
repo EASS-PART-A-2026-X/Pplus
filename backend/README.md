@@ -97,6 +97,15 @@ make up
 
 The step-by-step `curl` tour (create item, receipt, post, availability, failing shipment, reverse) lives only in the root [`README.md`](../README.md).
 
+## Items list filters and facets
+
+The admin Items list (`/items`) filters, counts and pages on the server (backlog IF1–IF4). No capability needed, no migration.
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /api/v1/items` | Besides `q`, `barcode`, `category_id`, `is_active`, `is_published`, `below_reorder_point`: `size` (`75×90`, or `50` for width only and stretch film), `thickness` (`thin` ≤ 25 µm, `mid` ≤ 50, `thick`), `color` (swatch name, e.g. `שחור`, `שקוף`) and `stock_state` (`out`, `low`, `ok`). Repeat a key to match any of its values (`?stock_state=out&stock_state=low`). Page with `cursor` or with a 1-based `page` of `limit` rows (both at once is `422 validation.failed`); `X-Total-Count` has the total |
+| `GET /api/v1/items/facets` | Same filters. Per facet (`category`, `size`, `thickness`, `color`, `stock_state`, `is_published`) the options that occur among the items matching `q`, `barcode`, `is_active` and `below_reorder_point`, each with the count it would leave given every *other* active facet; `category` and `size` options carry a `sample` item to draw, `size` its `area`. `total` = items matching every filter |
+
 ## Fleet endpoints
 
 Vehicles and the truck on each shipment line (backlog F1–F5; migration `0008`). No capability needed.

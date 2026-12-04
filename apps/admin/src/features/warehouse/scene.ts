@@ -948,6 +948,7 @@ export class WarehouseScene {
   private buildFloor(l: Layout) {
     this.clearGroup(this.world);
     this.zoneTags = [];
+    this.dockTags = [];
     const W = l.width;
     const D = l.depth;
 
@@ -1037,7 +1038,9 @@ export class WarehouseScene {
       this.world.add(apron);
       // A sign on the door opening itself: out of the bay in front (where a truck stands, or the
       // shipping view's "+" waits) and in the aisle between the wall and the zones behind it.
-      this.world.add(this.label('wh-dock', dock.label, new THREE.Vector3(dock.x, 0.95, D + 0.12)));
+      const sign = this.label('wh-dock', dock.label, new THREE.Vector3(dock.x, 0.95, D + 0.12));
+      this.dockTags.push(sign);
+      this.world.add(sign);
     }
     if (from < X + W + t) this.world.add(this.box(X + W + t - from, wallH, t, wm, (from + X + W + t) / 2, wallH / 2, D + t / 2));
   }
@@ -1499,7 +1502,48 @@ export class WarehouseScene {
     this.levelOfDetail();
     this.renderer.render(this.scene, this.camera);
     this.labels.render(this.scene, this.camera);
+    this.keepDockTagsInView();
   };
+
+  /** The dock signs, to be kept inside the stage (see `keepDockTagsInView`). */
+  private dockTags: CSS2DObject[] = [];
+  private readonly tagPoint = new THREE.Vector3();
+  /** Each sign's half width and its last shift. A sign's text only changes with a new floor, so its width is measured once. */
+  private readonly dockTagFit = new WeakMap<HTMLElement, { half: number; shift: number }>();
+
+  /**
+   * A dock sign sits on its door, so a door near the edge of a narrow view would be cut in half. The
+   * pill slides sideways (the individual `translate` property, which the renderer's own transform
+   * leaves alone) just far enough to stay whole inside the stage.
+   *
+   * This runs every frame, right after the label renderer has written its transforms, so it must not
+   * read layout each time (that forces a synchronous reflow per frame, which a software-rendered GPU
+   * cannot afford) nor write a style that has not changed.
+   */
+  private keepDockTagsInView() {
+    const w = this.host.clientWidth;
+    if (!w) return;
+    const margin = 4;
+    for (const tag of this.dockTags) {
+      const el = tag.element;
+      let fit = this.dockTagFit.get(el);
+      if (!fit) {
+        const half = el.offsetWidth / 2;
+        if (!half) continue; // not laid out yet (hidden or detached): measure on a later frame
+        fit = { half, shift: 0 };
+        this.dockTagFit.set(el, fit);
+      }
+      tag.getWorldPosition(this.tagPoint).project(this.camera);
+      if (this.tagPoint.z > 1) continue; // behind the camera
+      const x = (this.tagPoint.x * 0.5 + 0.5) * w;
+      const { half } = fit;
+      const clamped = Math.min(Math.max(x, half + margin), Math.max(half + margin, w - half - margin));
+      const shift = Math.round(clamped - x);
+      if (shift === fit.shift) continue;
+      fit.shift = shift;
+      el.style.translate = shift ? `${shift}px 0` : '';
+    }
+  }
 
   /**
    * Level of detail, as in strategy games: from far away only building and selection labels stay;
@@ -1510,11 +1554,18 @@ export class WarehouseScene {
   private lodScale = 1;
   /** The distance of the last whole-floor framing of a single building (0 for several): labels stay up out to a bit beyond it. */
   private homeDistance = 0;
+  private mid = false;
   private levelOfDetail() {
     const { clientWidth: w, clientHeight: h } = this.host;
     const portrait = w && h ? Math.max(1, Math.sqrt(1.4 / (w / h))) : 1;
     const scale = Math.max(this.lodScale * portrait, this.homeDistance / 52);
     const d = this.camera.position.distanceTo(this.controls.target) / scale;
+    // "Mid": too far for every rack code to read on a narrow screen (the stylesheet decides who cares).
+    const mid = this.mid ? d > 30 : d > 36;
+    if (mid !== this.mid) {
+      this.mid = mid;
+      this.labels.domElement.classList.toggle('is-mid', mid);
+    }
     const far = this.far ? d > 62 : d > 70; // a little hysteresis so labels don't flicker at the edge
     if (far === this.far) return;
     this.far = far;
