@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowDownToLine, Download, FileText, History, Pencil, Plus, StickyNote, Trash2, Truck, UserPlus } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { api, ApiError, unwrap, type Audit, type Customer, type DocSummary, type Supplier } from '@/api/client';
 import { qk, useAllItems, useAudit, useCustomers, useLookups, useRecentMoves, useSuppliers } from '@/api/hooks';
@@ -9,7 +9,9 @@ import { DataTable, useTableRows, useTableState, type Column } from '@/component
 import { UnsavedChangesDialog } from '@/components/form-status';
 import { ConfirmDialog, Modal, ModalClose } from '@/components/overlay';
 import { Button, Chip, EmptyState, ErrorState, Field, FilterChip, IconButton, Input, Kbd, PageHeader, Select, Skeleton, Textarea } from '@/components/ui';
+import { AddAddressDialog } from '@/features/partners/add-address';
 import { AddressList } from '@/features/partners/addresses';
+import { ChipStrip } from '@/features/partners/chip-strip';
 import { ContactActions, ContactRow } from '@/features/partners/contact';
 import { usePartnerActivity, usePartnerDocs, WINDOW_DAYS, type PartnerKind } from '@/features/partners/data';
 import { LatestNote } from '@/features/partners/latest-note';
@@ -48,6 +50,8 @@ type Partner = Customer | Supplier;
 
 /** Customers who ordered before but not in this many days are "dormant" (PRT-6). */
 const DORMANT_DAYS = 60;
+/** Below this many customers the header leads with "new customer" and keeps "new shipment" as the quieter action. */
+const FEW_CUSTOMERS = 5;
 const DORMANT_LABEL = `לא הזמין ${DORMANT_DAYS}+ יום`;
 
 const byName = (a: Partner, b: Partner) => a.name.localeCompare(b.name, 'he');
@@ -191,7 +195,16 @@ function PartnerList({ kind }: { kind: Kind }) {
             {contact.phone && <span className="ltr tnum text-ink-3">{contact.phone}</span>}
           </span>
         ) : (
-          <span className="text-ink-3">—</span>
+          // Nothing to read here: offer the one thing that fills it (opens the edit form on the contact field).
+          <Link
+            to={`/${kind}s/${p.id}?edit=contact`}
+            onClick={stop}
+            onDoubleClick={stop}
+            className="text-[13px] font-medium text-bag hover:underline"
+            aria-label={`הוסף איש קשר ל${p.name}`}
+          >
+            הוסף איש קשר
+          </Link>
         );
       },
     },
@@ -362,6 +375,11 @@ function PartnerList({ kind }: { kind: Kind }) {
     </>
   ) : undefined;
 
+  // A first-time owner looks for "add a customer", not "ship": until the list has a few, that leads.
+  const fewCustomers = isC && q.data !== undefined && q.data.length < FEW_CUSTOMERS;
+  const newShipment = { label: 'משלוח חדש', icon: <Truck className="size-4" />, onClick: () => openShip(null) };
+  const newPartner = { label: newLabel, icon: <Plus className="size-4" />, onClick: () => setCreating('') };
+
   const showLane = !t.query && !kindF && !dormantF && !restockF;
 
   return (
@@ -371,18 +389,32 @@ function PartnerList({ kind }: { kind: Kind }) {
         meta={meta}
         primary={
           isC
-            ? { label: 'משלוח חדש', icon: <Truck className="size-4" />, onClick: () => openShip(null) }
+            ? fewCustomers
+              ? newPartner
+              : newShipment
             : phone
-              ? { label: newLabel, icon: <Plus className="size-4" />, onClick: () => setCreating('') }
+              ? newPartner
               : { label: 'קבלה חדשה', icon: <ArrowDownToLine className="size-4" />, onClick: () => navigate('/receipts/new') }
         }
         secondary={
-          <Button icon={<Plus className="size-4" />} onClick={() => setCreating('')}>
-            {newLabel}
-          </Button>
+          fewCustomers ? (
+            <Button icon={<Truck className="size-4" />} onClick={() => openShip(null)}>
+              משלוח חדש
+            </Button>
+          ) : (
+            <Button icon={<Plus className="size-4" />} onClick={() => setCreating('')}>
+              {newLabel}
+            </Button>
+          )
         }
         overflow={[
-          ...(isC && phone ? [{ label: newLabel, icon: <UserPlus className="size-4" />, onSelect: () => setCreating('') }] : []),
+          ...(isC && phone
+            ? [
+                fewCustomers
+                  ? { label: 'משלוח חדש', icon: <Truck className="size-4" />, onSelect: () => openShip(null) }
+                  : { label: newLabel, icon: <UserPlus className="size-4" />, onSelect: () => setCreating('') },
+              ]
+            : []),
           { label: 'ייצוא CSV', icon: <Download className="size-4" />, onSelect: exportCsv, disabled: !rows?.length },
         ]}
       />
@@ -399,17 +431,23 @@ function PartnerList({ kind }: { kind: Kind }) {
         rowKey={(p) => p.id}
         state={t}
         search={{ placeholder: isC ? 'שם לקוח, איש קשר או טלפון' : 'שם ספק, איש קשר או טלפון', label: 'סינון לפי שם' }}
-        quickFilters={
-          isC
-            ? [{ param: 'kind', value: null, label: 'הכול' }, ...Object.entries(CUSTOMER_KIND).map(([k, v]) => ({ param: 'kind', value: k, label: v }))]
-            : undefined
-        }
-        quickLabel="סוג לקוח"
         toolbarInline
         toolbar={
           isC ? (
-            <>
-              <span className="h-5 w-px bg-line max-sm:hidden" aria-hidden />
+            // The kind chips and the dormant chip share one strip, so the whole row scrolls (with edge fades) on a phone.
+            <ChipStrip>
+              <div role="group" aria-label="סוג לקוח" className="contents">
+                {[{ value: null, label: 'הכול' }, ...Object.entries(CUSTOMER_KIND).map(([k, v]) => ({ value: k as string | null, label: v }))].map((f) => (
+                  <FilterChip
+                    key={f.value ?? 'all'}
+                    active={(kindF ?? null) === f.value}
+                    onClick={() => t.setFilter('kind', (kindF ?? null) === f.value && f.value !== null ? null : f.value)}
+                  >
+                    {f.label}
+                  </FilterChip>
+                ))}
+              </div>
+              <span className="h-5 w-px shrink-0 bg-line max-sm:hidden" aria-hidden />
               <FilterChip
                 active={dormantF}
                 count={activity.loading ? undefined : dormantCount}
@@ -418,7 +456,7 @@ function PartnerList({ kind }: { kind: Kind }) {
               >
                 {DORMANT_LABEL}
               </FilterChip>
-            </>
+            </ChipStrip>
           ) : (
             <FilterChip
               active={restockF}
@@ -831,6 +869,8 @@ function PartnerPage({ kind }: { kind: Kind }) {
   const [limit, setLimit] = useState(30);
   const [draft, setDraft] = useState('');
   const [shipOpen, setShipOpen] = useState(false);
+  const [addingAddress, setAddingAddress] = useState(false);
+  const [params, setParams] = useSearchParams();
   const timelineRef = useRef<HTMLElement>(null);
 
   const docs = docsQ.data ?? [];
@@ -846,6 +886,21 @@ function PartnerPage({ kind }: { kind: Kind }) {
   }, [docs, moves.data, look.internal, isC, deliveryKind]);
   const restock = useMemo(() => (isC ? [] : restockRows(m.flows.map((f) => f.item_id), items.data)), [isC, m.flows, items.data]);
   const latestNote = useMemo(() => notes.notes.reduce<PartnerNote | undefined>((best, n) => (!best || n.at > best.at ? n : best), undefined), [notes.notes]);
+
+  // "הוסף איש קשר" on a list row lands here: open the edit form on the contact field, then drop the hint from the URL.
+  const wantsContact = params.get('edit') === 'contact';
+  const found = Boolean(p);
+  useEffect(() => {
+    if (!wantsContact || !found) return;
+    setEditing(true);
+    setParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('edit');
+      return next;
+    }, { replace: true });
+    // After the dialog's own "focus the first field". Not cleared on cleanup: dropping the hint re-runs this effect.
+    window.setTimeout(() => document.getElementById('p-cn')?.focus(), 150);
+  }, [wantsContact, found, setParams]);
 
   const entries = useMemo<Entry[]>(() => {
     const out: Entry[] = [
@@ -885,6 +940,16 @@ function PartnerPage({ kind }: { kind: Kind }) {
 
   const shown = entries.filter((e) => filter === 'all' || e.type === filter);
   const counts = { doc: docs.length, note: notes.notes.length, audit: audit.data?.length ?? 0 };
+
+  // A chip for a kind with nothing in it only leads to an empty list; the active one stays so it can be turned off.
+  const filterChips = (
+    [
+      ['all', 'הכול', undefined],
+      ['doc', 'מסמכים', counts.doc],
+      ['note', 'הערות', counts.note],
+      ['audit', 'שינויי פרטים', counts.audit],
+    ] as const
+  ).filter(([k, , n]) => k === 'all' || n === undefined || n > 0 || filter === k);
 
   const addNote = async () => {
     if (notes.adding) return;
@@ -963,14 +1028,8 @@ function PartnerPage({ kind }: { kind: Kind }) {
                 label="קצב הזמנות"
                 muted
                 value={
-                  <span className="flex items-center gap-2.5">
-                    <span className="flex shrink-0 gap-1" aria-hidden>
-                      {[0, 1].map((i) => (
-                        <span key={i} className={cx('size-2.5 rounded-full', i < Math.min(m.real.length, 2) ? 'bg-bag' : 'border-[1.5px] border-dashed border-ink-3')} />
-                      ))}
-                    </span>
-                    {m.real.length ? 'יחושב אחרי המשלוח הבא' : 'יחושב אחרי שני משלוחים'}
-                  </span>
+                  // Progress in words: dots beside a "will be calculated" line read like a loading spinner.
+                  <span className="tnum">{Math.min(m.real.length, 2)} מתוך 2 משלוחים נדרשים</span>
                 }
                 sub="צריך לפחות שני משלוחים כדי לדעת כל כמה זמן הלקוח מזמין ומתי צפויה ההזמנה הבאה."
               />
@@ -1019,7 +1078,7 @@ function PartnerPage({ kind }: { kind: Kind }) {
               ציר זמן
             </h2>
             <form
-              className="mb-4 flex flex-col gap-2"
+              className="group mb-4 flex flex-col gap-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 void addNote();
@@ -1042,23 +1101,17 @@ function PartnerPage({ kind }: { kind: Kind }) {
                 rows={1}
                 className={draft ? 'min-h-24!' : 'h-10 min-h-10! resize-none py-2 focus:h-24'}
               />
-              <div className="flex flex-wrap items-center gap-3">
+              {/* One line until the box is used: the button and the sharing note appear on focus or with a draft. */}
+              <div className={cx('flex-wrap items-center gap-3', draft ? 'flex' : 'hidden group-focus-within:flex')}>
                 <Button type="submit" size="s" variant={draft.trim() ? 'primary' : 'secondary'} disabled={!draft.trim()} loading={notes.adding}>
                   הוסף הערה
                 </Button>
                 <span className="text-[12.5px] text-ink-3">ההערות משותפות לכל המשתמשים בעסק.</span>
               </div>
             </form>
-            {entries.length > 0 && (
+            {filterChips.length > 1 && (
               <div className="mb-3 flex flex-wrap gap-2" role="group" aria-label="סינון ציר הזמן">
-                {(
-                  [
-                    ['all', 'הכול', undefined],
-                    ['doc', 'מסמכים', counts.doc],
-                    ['note', 'הערות', counts.note],
-                    ['audit', 'שינויי פרטים', counts.audit],
-                  ] as const
-                ).map(([k, label, n]) => (
+                {filterChips.map(([k, label, n]) => (
                   <FilterChip key={k} active={filter === k} count={n} onClick={() => setFilter(k)}>
                     {label}
                   </FilterChip>
@@ -1118,7 +1171,7 @@ function PartnerPage({ kind }: { kind: Kind }) {
             </dl>
           </section>
 
-          {isC && <AddressList addresses={c.addresses ?? []} />}
+          {isC && <AddressList addresses={c.addresses ?? []} onAdd={() => setAddingAddress(true)} />}
 
           <PartnerProducts
             title={isC ? 'מוצרים עיקריים' : 'מוצרים שהוא מספק'}
@@ -1134,6 +1187,7 @@ function PartnerPage({ kind }: { kind: Kind }) {
       </div>
       <PartnerForm kind={kind} open={editing} onOpenChange={setEditing} partner={p} />
       {isC && <ShipDock open={shipOpen} customerId={p.id} onOpenChange={setShipOpen} />}
+      {isC && <AddAddressDialog customer={c} open={addingAddress} onOpenChange={setAddingAddress} />}
     </div>
   );
 }
