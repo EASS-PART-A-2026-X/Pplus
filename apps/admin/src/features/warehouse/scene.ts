@@ -1508,11 +1508,17 @@ export class WarehouseScene {
   /** The dock signs, to be kept inside the stage (see `keepDockTagsInView`). */
   private dockTags: CSS2DObject[] = [];
   private readonly tagPoint = new THREE.Vector3();
+  /** Each sign's half width and its last shift. A sign's text only changes with a new floor, so its width is measured once. */
+  private readonly dockTagFit = new WeakMap<HTMLElement, { half: number; shift: number }>();
 
   /**
    * A dock sign sits on its door, so a door near the edge of a narrow view would be cut in half. The
    * pill slides sideways (the individual `translate` property, which the renderer's own transform
    * leaves alone) just far enough to stay whole inside the stage.
+   *
+   * This runs every frame, right after the label renderer has written its transforms, so it must not
+   * read layout each time (that forces a synchronous reflow per frame, which a software-rendered GPU
+   * cannot afford) nor write a style that has not changed.
    */
   private keepDockTagsInView() {
     const w = this.host.clientWidth;
@@ -1520,13 +1526,21 @@ export class WarehouseScene {
     const margin = 4;
     for (const tag of this.dockTags) {
       const el = tag.element;
-      const half = el.offsetWidth / 2;
-      if (!half) continue;
+      let fit = this.dockTagFit.get(el);
+      if (!fit) {
+        const half = el.offsetWidth / 2;
+        if (!half) continue; // not laid out yet (hidden or detached): measure on a later frame
+        fit = { half, shift: 0 };
+        this.dockTagFit.set(el, fit);
+      }
       tag.getWorldPosition(this.tagPoint).project(this.camera);
       if (this.tagPoint.z > 1) continue; // behind the camera
       const x = (this.tagPoint.x * 0.5 + 0.5) * w;
+      const { half } = fit;
       const clamped = Math.min(Math.max(x, half + margin), Math.max(half + margin, w - half - margin));
       const shift = Math.round(clamped - x);
+      if (shift === fit.shift) continue;
+      fit.shift = shift;
       el.style.translate = shift ? `${shift}px 0` : '';
     }
   }
