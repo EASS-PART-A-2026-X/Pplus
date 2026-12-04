@@ -18,10 +18,10 @@ export const SETTINGS_TABS: readonly { id: SettingsTab; label: string; kw: strin
   { id: 'profile', label: 'פרופיל ויכולות', kw: 'profile capabilities features יכולת' },
   { id: 'business', label: 'פרטי העסק', kw: 'business company עסק חברה' },
   { id: 'rules', label: 'כללים', kw: 'rules policy כלל' },
+  { id: 'ledger', label: 'בדיקת יתרות', kw: 'ledger balance check rebuild לדגר' },
   { id: 'catalog', label: 'קטגוריות ויחידות', kw: 'categories units uom קטגוריה יחידה' },
   { id: 'reasons', label: 'סיבות התאמה', kw: 'adjustment reasons סיבה התאמה' },
   { id: 'users', label: 'משתמשים והרשאות', kw: 'users permissions roles משתמש הרשאה' },
-  { id: 'ledger', label: 'בדיקת יתרות', kw: 'ledger balance check rebuild לדגר' },
   { id: 'guide', label: 'מדריך', kw: 'guide help tour עזרה' },
 ];
 
