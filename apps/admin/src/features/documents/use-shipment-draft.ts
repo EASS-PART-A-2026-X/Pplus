@@ -202,7 +202,8 @@ export function useShipmentDraft(documentId: string): ShipmentDraft {
   // After a 409: save the re-applied changes (the new lines are rendered by now).
   useEffect(() => {
     if (nonce) void auto.flush();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Safe: this must fire once per `nonce` bump (a 409 re-apply), not whenever `auto` changes identity,
+    // which would flush on every status change.
   }, [nonce]);
   // After a second 409: the server's lines count as saved.
   useEffect(() => {

@@ -281,6 +281,18 @@ test.describe('new receipt', () => {
 });
 
 test.describe('new shipment', () => {
+  test('the quantity input is wide enough for a real quantity at 1600px; the unsaved planner shows the yard preview', async ({ app, page }, info) => {
+    test.skip(info.project.name !== 'desktop', 'desktop layout');
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await app.goto(`/shipments/new?items=${ID.bag100}`);
+    await expect(page.getByTestId('yard-preview')).toBeVisible();
+    const box = (await qty(app).boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(90);
+    await qty(app).fill('9200');
+    await expect(qty(app)).toHaveValue('9200');
+    expect(await qty(app).evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  });
+
   test('negative stock blocks posting and says why', async ({ app, page }) => {
     await app.goto(`/shipments/new?items=${ID.bag100}`);
     await partner(app).selectOption(ID.holon);
