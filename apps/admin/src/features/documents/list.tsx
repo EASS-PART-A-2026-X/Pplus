@@ -178,7 +178,7 @@ export function DocumentsList({ kind }: { kind: DocKind }) {
       id: 'items',
       header: 'פריטים עיקריים',
       className: 'hidden @min-[760px]:table-cell',
-      skeleton: 'w-40',
+      skeleton: 'w-28',
       cell: (d) => <DetailCell id={d.id}>{(doc) => <MainItems doc={doc} items={itemById} />}</DetailCell>,
     },
     {
@@ -439,14 +439,17 @@ export function MainItems({ doc, items }: { doc: Doc; items: Map<string, Item> }
   if (!ids.length) return <span className="text-ink-3">אין שורות</span>;
   const first = items.get(ids[0]!);
   return (
-    <span className="whitespace-nowrap" title={`${linesText(doc.lines.length)}`}>
+    <span
+      className="block max-w-[14rem] truncate"
+      title={ids.map((id) => items.get(id)?.name_he).filter(Boolean).join(' · ') || linesText(doc.lines.length)}
+    >
       {first ? <BidiText text={shortName(first.name_he)} /> : '…'}
       {ids.length > 1 && <span className="text-ink-2"> +{fmtNum(ids.length - 1)} נוספים</span>}
     </span>
   );
 }
 
-/** Total per unit, e.g. "40 קר׳ · 75 גל׳ · 9,200 יח׳" (exact decimal sums). */
+/** Total per unit as one chip each, e.g. [40 קר׳] [75 גל׳] [9,200 יח׳] (exact decimal sums). */
 export function TotalQty({ doc }: { doc: Doc }) {
   const totals = new Map<string, string>();
   let neg = 0;
@@ -462,18 +465,20 @@ export function TotalQty({ doc }: { doc: Doc }) {
   const parts = [...totals];
   const shown = parts.slice(0, 3);
   return (
-    <span className="tnum whitespace-nowrap">
-      {shown.map(([code, q], i) => (
-        <span key={code}>
-          {i > 0 && <span className="text-ink-3"> · </span>}
+    <span className="tnum flex flex-wrap items-center justify-end gap-1" data-testid="qty-chips">
+      {shown.map(([code, q]) => (
+        <span
+          key={code}
+          className="inline-flex items-baseline gap-1 whitespace-nowrap rounded-full border border-line bg-mist/60 px-2 py-0.5 text-[13px]"
+        >
           <span dir="ltr">
             {sign}
             {fmtNum(q)}
           </span>{' '}
-          {unitName(code, num(q), true)}
+          <span className="text-ink-2">{unitName(code, num(q), true)}</span>
         </span>
       ))}
-      {parts.length > 3 && <span className="text-ink-3"> +{parts.length - 3}</span>}
+      {parts.length > 3 && <span className="text-ink-3">+{parts.length - 3}</span>}
     </span>
   );
 }
