@@ -13,7 +13,7 @@ import {
   Truck,
   Wrench,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { api, ApiError, unwrap, type Item, type ItemFull } from '@/api/client';
@@ -126,8 +126,9 @@ export function ItemsPage() {
     if (restored.current) return;
     restored.current = true;
     if (!selected && !phone && pref.open && pref.id) setSel(pref.id);
-    // once, on arrival
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Deliberately once, on arrival (guarded by `restored`): it reads the stored preview preference
+    // as it was when the page opened. Re-running it when `selected` changes would reopen a pane the
+    // user just closed, so the omitted deps (selected, phone, pref, setSel) are safe to leave out.
   }, []);
   useEffect(() => {
     if (phone) return;
@@ -166,9 +167,10 @@ export function ItemsPage() {
   // show how many products it would leave.
   const apiFilters: ItemFilters = { q: t.query || undefined };
   const list = useItems(apiFilters);
-  const categories = useCategories().data ?? [];
-  const catName = new Map(categories.map((c) => [c.id, c.name_he]));
-  const catSlug = new Map(categories.map((c) => [c.id, c.slug]));
+  const categoriesData = useCategories().data;
+  const categories = useMemo(() => categoriesData ?? [], [categoriesData]);
+  const catName = useMemo(() => new Map(categories.map((c) => [c.id, c.name_he])), [categories]);
+  const catSlug = useMemo(() => new Map(categories.map((c) => [c.id, c.slug])), [categories]);
   const factors = useDisplayFactors(list.data?.items);
   const moves = useRecentMoves(WINDOW).data;
   const look = useLookups();
@@ -182,7 +184,7 @@ export function ItemsPage() {
     [list.data, moves, look],
   );
 
-  const sortValue = (it: Item, key: string): SortValue => {
+  const sortValue = useCallback((it: Item, key: string): SortValue => {
     switch (key) {
       case 'name':
         return it.name_he;
@@ -203,19 +205,16 @@ export function ItemsPage() {
       default:
         return null;
     }
-  };
+  }, [catName, coverage, factors]);
   const facetRows = useMemo<FacetRow[] | undefined>(
     () => list.data?.items.map((it) => ({ row: it, facts: factsOf(it, stockState(it), catSlug.get(it.category_id)) })),
-    // catSlug is rebuilt every render from `categories`
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [list.data, categories.length],
+    [list.data, catSlug],
   );
   const items = useMemo(() => facetRows?.filter((r) => matches(r.facts, facets)).map((r) => r.row), [facetRows, facets]);
   const rows = useMemo(
     () => (items ? sortRows(items, t.sort, sortValue) : undefined),
-    // sortValue reads factors / coverage / categories, which arrive after the items
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [items, t.sort?.key, t.sort?.dir, factors, coverage, categories.length],
+    // sortValue closes over factors / coverage / categories, which arrive after the items
+    [items, t.sort, sortValue],
   );
 
   // The item page's prev/next (ITEM-5) walks this list in the order shown, whatever opens the item.
@@ -360,9 +359,6 @@ export function ItemsPage() {
     setPicked(next);
     toast(added ? `${countText(added)} נוספו לבחירה (${name})` : `כל המוצרים של „${name}” כבר נבחרו`);
   };
-  const panel = facetRows ? (
-    <FacetPanel rows={facetRows} facets={facets} categories={categories} onToggle={toggle} onPick={pick} />
-  ) : null;
 
   /* ── saved views (ITM-6) ── */
 
@@ -387,6 +383,25 @@ export function ItemsPage() {
     setParams((p) => applyView(p, activeView?.id === view.id ? {} : view.params), { replace: true });
     if (activeView?.id === view.id) t.setQ('');
   };
+
+  const panel = facetRows ? (
+    <FacetPanel
+      rows={facetRows}
+      facets={facets}
+      categories={categories}
+      onToggle={toggle}
+      onPick={pick}
+      trailing={
+        phone ? undefined : (
+          <>
+            {Object.keys(current).length > 0 && !activeView && <SaveViewButton suggest={viewName || 'התצוגה שלי'} onSave={saveView} />}
+            <ColumnPicker value={cols} onChange={setCols} />
+            <ShortcutsButton />
+          </>
+        )
+      }
+    />
+  ) : null;
 
   /* ── columns (ITM-2, ITM-5) ── */
 
@@ -543,11 +558,16 @@ export function ItemsPage() {
       cell: (it) => <StateChip state={stockState(it)} />,
     },
   ];
+  // "מצב" and "אתר" only show exceptions: with no exception among the shown rows the column is blank,
+  // so it is left out (until the rows load it stays, so the skeleton keeps its shape).
+  const hasValue: Partial<Record<keyof typeof cols, boolean>> = rows
+    ? { status: rows.some((it) => stockState(it) !== 'ok'), site: rows.some((it) => it.is_published) }
+    : {};
   const columns: Column<Item>[] = [
     nameCol,
     ...optional.filter((c) => cols[c.id]),
     available,
-    ...tail.filter((c) => cols[c.id] && !(phone && c.id === 'status')),
+    ...tail.filter((c) => cols[c.id] && hasValue[c.id] !== false && !(phone && c.id === 'status')),
   ];
 
   // Right above the table, under the filters: the morning check (what to order, how the list stands),
@@ -642,9 +662,6 @@ export function ItemsPage() {
           phone ? undefined : (
             <>
               <BarcodeScanButton onScan={(code) => t.setQ(code)} />
-              {Object.keys(current).length > 0 && !activeView && <SaveViewButton suggest={viewName || 'התצוגה שלי'} onSave={saveView} />}
-              <ColumnPicker value={cols} onChange={setCols} />
-              <ShortcutsButton />
             </>
           )
         }
@@ -796,6 +813,7 @@ function validate(k: keyof Form, f: Form): string {
   const v = f[k].trim();
   if (k === 'name_he' && !v) return 'הזן שם מוצר';
   if (k === 'sku' && !v) return 'הזן מק״ט';
+  if (k === 'category_id' && !v) return 'בחר קטגוריה';
   if (k === 'barcode' && v && !/^\d{8,14}$/.test(v)) return 'ברקוד הוא 8–14 ספרות';
   if (k === 'reorder_point' && v && !(/^\d+(\.\d+)?$/.test(v) && num(v) >= 0)) return 'הזן נקודת הזמנה, 0 או יותר';
   return '';
@@ -901,10 +919,6 @@ export function NewItemPage() {
   };
   const blur = (k: keyof Form) => () => setErrors((er) => ({ ...er, [k]: validate(k, form) }));
 
-  useEffect(() => {
-    if (!form.category_id && categories[0]) setForm((f) => ({ ...f, category_id: categories[0]!.id }));
-  }, [categories, form.category_id]);
-
   // ?from=<id>: start as a copy of that item (the item page's "שכפל").
   const fromId = params.get('from');
   const copy = async (id: string) => {
@@ -924,7 +938,8 @@ export function NewItemPage() {
   };
   useEffect(() => {
     if (fromId) void copy(fromId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Runs when ?from= changes only. `copy` is recreated every render and only reads setters and
+    // refs plus the id it is given, so it never sees stale state; listing it would refetch every render.
   }, [fromId]);
 
   const levels = useMemo(() => chainLevels(form.base_uom_code, chain), [chain, form.base_uom_code]);
@@ -1024,7 +1039,7 @@ export function NewItemPage() {
   const submit = (another = false) => {
     if (create.isPending) return;
     const e: Record<string, string> = {};
-    for (const k of ['name_he', 'sku', 'barcode', 'reorder_point'] as const) {
+    for (const k of ['name_he', 'sku', 'category_id', 'barcode', 'reorder_point'] as const) {
       const m = validate(k, form);
       if (m) e[k] = m;
     }
@@ -1123,8 +1138,11 @@ export function NewItemPage() {
                   className="text-end"
                 />
               </Field>
-              <Field label="קטגוריה" htmlFor="cat" required>
-                <Select id="cat" value={form.category_id} onChange={change('category_id')}>
+              <Field label="קטגוריה" htmlFor="cat" required error={errors.category_id}>
+                <Select id="cat" value={form.category_id} onChange={change('category_id')} onBlur={blur('category_id')} invalid={!!errors.category_id}>
+                  <option value="" disabled>
+                    בחר קטגוריה…
+                  </option>
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name_he}
@@ -1138,7 +1156,7 @@ export function NewItemPage() {
           <FormSection n={2} title="מפרט ומראה" tag="לא חובה" desc="המידות מופיעות בחיפוש (למשל 75×90), ומהן נציע שם ומק״ט.">
             <div className="grid gap-4 sm:grid-cols-2">
               {/* Width × length reads like the size on the box; thickness beside it. */}
-              <div role="group" aria-label="מידות" className="grid grid-cols-[1fr_auto_1fr_1fr] items-start gap-x-2 sm:col-span-2 sm:max-w-[520px]">
+              <div role="group" aria-label="מידות" className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_minmax(0,1fr)] items-start gap-x-2 sm:col-span-2 sm:max-w-[520px]">
                 <Field label="רוחב (ס״מ)" htmlFor="w">
                   <Input id="w" numeric value={form.w} onChange={change('w')} />
                 </Field>
@@ -1221,12 +1239,16 @@ export function NewItemPage() {
                       sticker="none"
                     />
                   </span>
-                  <p className="min-w-0 flex-1 truncate text-[13px]" data-look-summary="">
-                    <span className="text-ink-2">סמל: </span>
-                    <span className="font-medium">{lookLabel}</span>
-                    {!lookV.icon && <span className="text-ink-3"> (מוצע לפי הקטגוריה)</span>}
-                    <span className="text-ink-2"> · צבע: </span>
+                  <p className="min-w-0 flex-1 text-[13px] leading-snug" data-look-summary="">
+                    <span className="block">
+                      <span className="text-ink-2">סמל: </span>
+                      <span className="font-medium">{lookLabel}</span>
+                      {!lookV.icon && <span className="text-ink-3"> (מוצע לפי הקטגוריה)</span>}
+                    </span>
+                    <span className="block">
+                    <span className="text-ink-2">צבע: </span>
                     <span className="font-medium">{lookV.color || (lookV.color_hex ? <span className="ltr tnum">{lookV.color_hex}</span> : 'לא נבחר')}</span>
+                    </span>
                   </p>
                   <Button
                     type="button"

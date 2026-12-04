@@ -35,12 +35,14 @@ type Props = {
   onPick?: (rows: Item[], label: string) => void;
   /** `bar` (desktop): one row of filter chips, each opening its tiles in a popover. `sheet`: one column, for the phone's filter sheet. */
   layout?: 'bar' | 'sheet';
+  /** Tools for the end of the `bar` row (columns, shortcuts), so filters and tools share one line. */
+  trailing?: ReactNode;
 };
 
 /** Shelf drawings: this tall for the biggest size; the frame never exceeds 140 cm so small bags stay visible. */
 const SHELF_PX = 76;
 
-export function FacetPanel({ rows, facets, categories, onToggle, onPick, layout = 'bar' }: Props) {
+export function FacetPanel({ rows, facets, categories, onToggle, onPick, layout = 'bar', trailing }: Props) {
   const sheet = layout === 'sheet';
   const count = (key: FacetKey, value: string) => optionRows(rows, facets, key, value);
 
@@ -260,6 +262,7 @@ export function FacetPanel({ rows, facets, categories, onToggle, onPick, layout 
       {facetChip('עובי', bandTiles, facets.band.size)}
       {facetChip('צבע', colorTiles, facets.color.size)}
       {facetChip('מלאי ואתר', stockTiles, facets.stock.size + (facets.web ? 1 : 0))}
+      {trailing && <div className="ms-auto flex flex-wrap items-center gap-2">{trailing}</div>}
     </div>
   );
 }
