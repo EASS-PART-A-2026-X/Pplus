@@ -1203,15 +1203,15 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
                     <th scope="col" className="w-10 text-center">
                       #
                     </th>
-                    <th scope="col" className={editable ? 'w-[38%] min-w-[240px]' : undefined}>
+                    <th scope="col" className={editable ? 'w-[38%] min-w-[200px]' : undefined}>
                       מוצר
                     </th>
                     {kind === 'adjustment' && <th scope="col">כיוון</th>}
-                    <th scope="col" className={cx('num', editable ? 'w-28' : 'w-40')}>
+                    <th scope="col" className={cx('num', editable ? 'w-32 min-w-[128px]' : 'w-40')}>
                       כמות
                     </th>
                     {editable && (
-                      <th scope="col" className="w-40 min-w-[156px]">
+                      <th scope="col" className="w-40 min-w-[124px]">
                         יחידה
                       </th>
                     )}
@@ -1225,11 +1225,11 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
                         צפוי
                       </th>
                     )}
-                    <th scope="col" className="num min-w-[110px]">
+                    <th scope="col" className="num min-w-[100px]">
                       {editable ? 'במלאי כעת' : 'ביחידת בסיס'}
                     </th>
                     {editable && (
-                      <th scope="col" className="num min-w-[110px]">
+                      <th scope="col" className="num min-w-[100px]">
                         מלאי אחרי
                       </th>
                     )}
