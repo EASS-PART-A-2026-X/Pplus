@@ -24,4 +24,20 @@ test.describe('partner card on a phone (PRT-4)', () => {
     await expect(app.rows()).toHaveCount(2);
     await expect(page.getByRole('columnheader', { name: 'משלוח אחרון' })).toBeVisible();
   });
+
+  test('the filter chips scroll, and an edge fade says so (the last chip is not cut off silently)', async ({ app, page }) => {
+    await app.goto('/customers');
+    const strip = page.locator('[data-chip-strip]');
+    await expect(strip).toBeVisible();
+    const scroller = strip.locator('> div').first();
+    // The strip scrolls inside the page: the page itself does not.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    expect(await scroller.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+    // Chips are hidden past the end edge: the fade shows there, not on the start edge.
+    await expect(strip.locator('[data-fade="end"]')).toBeVisible();
+    await expect(strip.locator('[data-fade="start"]')).toHaveCount(0);
+    await scroller.evaluate((el) => el.scrollTo({ left: el.scrollWidth * (getComputedStyle(el).direction === 'rtl' ? -1 : 1) }));
+    await expect(strip.locator('[data-fade="end"]')).toHaveCount(0);
+    await expect(strip.locator('[data-fade="start"]')).toBeVisible();
+  });
 });
