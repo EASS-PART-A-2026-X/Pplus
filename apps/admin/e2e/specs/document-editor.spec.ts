@@ -887,4 +887,24 @@ test.describe('lines table fits its card (ADM-P0-2)', () => {
       expect(clipped.bad).toBe(0);
     });
   }
+
+  test('the line quantity box shows 99,999.999 unclipped', async ({ app, page }) => {
+    await app.goto('/receipts/new');
+    const q = page.getByLabel('כמות בשורה 1', { exact: true });
+    // Disabled until an item is picked; the box's size is what is under test, not the item flow.
+    await q.evaluate((el: HTMLInputElement) => el.removeAttribute('disabled'));
+    await q.fill('99999.999');
+    const m = await q.evaluate((el: HTMLInputElement) => ({ sw: el.scrollWidth, cw: el.clientWidth, w: el.getBoundingClientRect().width }));
+    expect(m.sw).toBeLessThanOrEqual(m.cw);
+    expect(m.w).toBeGreaterThanOrEqual(96);
+  });
+
+  test('a quantity fits without widening the adjustment table past its pre-fix 946px', async ({ app, page }) => {
+    await app.goto(`/adjustments/new?item=${ID.vest1}`);
+    await page.getByLabel('כמות בשורה 1', { exact: true }).fill('9200.5');
+    const t = await page.locator('table.doc-lines').evaluate((el) => el.getBoundingClientRect().width);
+    expect(t).toBeLessThanOrEqual(946);
+    const q = await page.getByLabel('כמות בשורה 1', { exact: true }).evaluate((el: HTMLInputElement) => el.scrollWidth <= el.clientWidth);
+    expect(q).toBe(true);
+  });
 });

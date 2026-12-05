@@ -1136,9 +1136,9 @@ export function NewItemPage() {
           </FormSection>
 
           <FormSection n={2} title="מפרט ומראה" tag="לא חובה" desc="המידות מופיעות בחיפוש (למשל 75×90), ומהן נציע שם ומק״ט.">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               {/* Width × length reads like the size on the box; thickness beside it. */}
-              <div role="group" aria-label="מידות" className="grid grid-cols-[1fr_auto_1fr_1fr] items-start gap-x-2 sm:col-span-2 sm:max-w-[520px]">
+              <div role="group" aria-label="מידות" className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_minmax(0,1fr)] items-start gap-x-2 sm:col-span-2 sm:max-w-[520px]">
                 <Field label="רוחב (ס״מ)" htmlFor="w">
                   <Input id="w" numeric value={form.w} onChange={change('w')} />
                 </Field>
