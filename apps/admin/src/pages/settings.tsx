@@ -1035,7 +1035,7 @@ function UomsSection() {
       ),
     },
     { id: 'code', header: 'קוד', cell: (u) => <span className="ltr text-[12.5px] text-ink-2">{u.code}</span> },
-    { id: 'precision', header: 'ספרות אחרי הנקודה', num: true, cell: (u) => <span className="tnum">{u.precision}</span> },
+    { id: 'precision', header: 'ספרות אחרי הנקודה', num: true, headClassName: 'max-w-[6.5rem] whitespace-normal', cell: (u) => <span className="tnum">{u.precision}</span> },
     {
       id: 'used',
       header: 'מוצרים',
