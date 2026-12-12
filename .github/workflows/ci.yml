@@ -225,6 +225,7 @@ jobs:
             ai-service/pyproject.toml
             ai-service/uv.lock
           python-version: "3.12"
+      - run: python3 ../backend/scripts/check_lock.py uv.lock
       - run: uv sync --frozen
       - run: make check
 
@@ -243,5 +244,6 @@ jobs:
             mcp-server/pyproject.toml
             mcp-server/uv.lock
           python-version: "3.12"
+      - run: python3 ../backend/scripts/check_lock.py uv.lock
       - run: uv sync --frozen
       - run: make check

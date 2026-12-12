@@ -16,7 +16,7 @@ make up                # waits for the health checks of api, ai-service and mcp-
 
 | `AI_MODE` | Model | Use |
 | --- | --- | --- |
-| `test` (default) | Scripted, deterministic, no Ollama | CI, demos, stack smoke |
+| `test` (default) | Deterministic test model, no Ollama (the scripted prompts arrive with the stack smoke, Task 17b) | CI, stack smoke |
 | `real` | Local Ollama (`CHAT_MODEL`, default `qwen3:8b`) | Real use |
 
 ## Switching to a real model
@@ -37,7 +37,7 @@ Turn timeout 90 s; at most 8 tool calls per turn; pending actions expire after 6
 
 | Code (HTTP status in the problem body) | Symptom | Fix |
 | --- | --- | --- |
-| `assistant.unavailable` | "The assistant is unavailable right now". ai-service or mcp-server is down, unreachable, or the breaker is open (5 failures, 60 s). | `docker compose ps`; `docker compose logs ai-service mcp-server`; restart the one that is unhealthy (`make up`). The breaker closes by itself 60 s after the service answers. Check `AI_SERVICE_URL=http://ai-service:8100` and that `AI_SERVICE_SECRET` is identical for api and ai-service. `/readyz` reports `ai_service: down`; the rest of the API still works. |
+| `assistant.unavailable` | "The assistant is unavailable right now". ai-service or mcp-server is down, unreachable, or the breaker is open (5 failures, 60 s). | `docker compose ps`; `docker compose logs ai-service mcp-server`; restart the one that is unhealthy (`make up`). After 60 s the breaker half-opens and admits one probe call; it closes only if that probe succeeds, otherwise it stays open for another 60 s. Check `AI_SERVICE_URL=http://ai-service:8100` and that `AI_SERVICE_SECRET` is identical for api and ai-service. `/readyz` reports `ai_service: down`; the rest of the API still works. |
 | `assistant.model_unavailable` | ai-service is up but the model call failed. | `AI_MODE=real`: is Ollama running, `ollama list` has `qwen3:8b`, `OLLAMA_HOST` listens beyond loopback, `OLLAMA_URL` is right, host firewall allows port 11434. Memory pressure: `OLLAMA_MAX_LOADED_MODELS=1`. Or switch to `AI_MODE=test`. |
 | `assistant.token_invalid` | A tool call is rejected by the backend: the delegation token is expired (180 s), malformed or signed with another key. | Retry the message (a fresh token is minted per turn). If it persists, `ASSISTANT_TOKEN_SECRET` changed while turns were in flight, or the clocks differ; restart `api`. |
 | `assistant.scope_denied` | The assistant tried an endpoint outside its allow-list (or a write without an approved action). | Expected for out-of-scope requests; nothing was changed. If a legitimate tool is blocked, the mcp-server and backend allow-list (`scope.py`) are out of step: redeploy both. |

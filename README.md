@@ -151,7 +151,7 @@ The admin app has a chat panel backed by three services. The backend owns conver
 ```bash
 cd backend
 cp .env.example .env     # set the three assistant secrets (PREVIEW_SECRET, AI_SERVICE_SECRET, ASSISTANT_TOKEN_SECRET)
-make up                  # db + api + ai-service + mcp-server; AI_MODE=test needs no Ollama
+make up                  # db + api + ai-service + mcp-server; AI_MODE=test uses no Ollama
 ```
 
 To use a real local model set `AI_MODE=real`, run `ollama pull qwen3:8b` and see [`docs/runbook-assistant.md`](docs/runbook-assistant.md) for Ollama settings and a symptom-to-fix table for every assistant error code. Each service has its own `make check` (`ai-service/`, `mcp-server/`), run by CI.
@@ -180,7 +180,7 @@ No test calls the network, an AI model or a paid API.
 - **Vitest** covers the pure modules, every shared component, and the page screens through a fake API that answers the real endpoints, including the error paths (problem+json, `409` conflicts, offline, retry).
 - **Playwright** drives the real admin in a browser against a stateful in-memory mock of the API (`apps/admin/e2e/mock/`), so it needs no backend. There is one spec file per screen, phone-viewport specs, and an axe pass (WCAG 2.1 A/AA) on every screen in light and dark mode. It uses the system Edge; `PW_CHANNEL=none` uses a Playwright-managed Chromium.
 
-**CI** runs on GitHub Actions. [`ci.yml`](.github/workflows/ci.yml) runs the backend gates. [`frontend-ci.yml`](.github/workflows/frontend-ci.yml) runs the admin typecheck and Vitest and builds the landing page on every push, and runs Playwright on pull requests.
+**CI** runs on GitHub Actions. [`ci.yml`](.github/workflows/ci.yml) runs the backend gates plus the `ai-service` and `mcp-server` jobs (lock check, then each project's `make check`). [`frontend-ci.yml`](.github/workflows/frontend-ci.yml) runs the admin typecheck and Vitest and builds the landing page on every push, and runs Playwright on pull requests.
 
 ## Persistence and restart
 
@@ -330,7 +330,7 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `ASSISTANT_ACTION_TTL_SECONDS` | `600` | How long a proposed action card can be approved before `assistant.action_expired`. |
 | `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over. |
 | `PREVIEW_SECRET` | `change-me-preview` | Secret shared by ai-service and mcp-server for the out-of-band preview call; `make env-check` fails if empty. |
-| `AI_MODE` | `test` | ai-service model: `test` (scripted, no Ollama) or `real` (local Ollama); see [`docs/runbook-assistant.md`](docs/runbook-assistant.md). |
+| `AI_MODE` | `test` | ai-service model: `test` (deterministic test model, no Ollama; scripted prompts arrive with the stack smoke, Task 17b) or `real` (local Ollama); see [`docs/runbook-assistant.md`](docs/runbook-assistant.md). |
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container. |
 | `CHAT_MODEL` | `qwen3:8b` | Chat model the ai-service asks Ollama for. |
 | `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower). |

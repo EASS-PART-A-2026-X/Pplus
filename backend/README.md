@@ -44,7 +44,7 @@ make install        # uv sync
 cp .env.example .env
 ```
 
-`.env` is git-ignored. Targets that use compose first run `make env-check`, which fails with a clear message when `.env` is missing. Change before first use:
+`.env` is git-ignored. Targets that use compose first run `make env-check`, which fails with a clear message when `.env` is missing or when `ASSISTANT_TOKEN_SECRET`, `AI_SERVICE_SECRET` or `PREVIEW_SECRET` is missing or empty (this includes `make down` and `make logs`, so older `.env` files must add the three). Change before first use:
 
 - `POSTGRES_PASSWORD` and the password inside `MIGRATION_DATABASE_URL` (they must match).
 - The password inside `DATABASE_URL` (the `pplus_app` runtime role). Migration 0001 creates `pplus_app` with this password, so change it **only before the first `make up`**; afterwards the role already exists with the old one.
@@ -258,10 +258,15 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `ASSISTANT_TOKEN_SECRET` | `change-me-assistant-token` | HMAC key for the assistant delegation token; `api` only (never passed to ai-service or mcp-server); `make env-check` fails if empty |
 | `ASSISTANT_TOKEN_TTL_SECONDS` | `180` | Lifetime of one delegation token |
 | `AI_SERVICE_URL` | `http://ai-service:8100` | Base URL of the ai-service the assistant streams turns from |
-| `AI_SERVICE_SECRET` | `change-me-ai-service` | Shared secret sent to ai-service (compose passes it to both); `make env-check` fails if empty |
+| `AI_SERVICE_SECRET` | `change-me-ai-service` | Shared secret sent to ai-service; `api` reads it through `env_file`, ai-service gets it through compose interpolation; `make env-check` fails if empty |
 | `AI_SERVICE_TIMEOUT_SECONDS` | `90` | How long one assistant turn may run before it is abandoned |
 | `ASSISTANT_MAX_TURNS_PER_DAY` | `500` | Per-tenant daily cap on assistant turns; beyond it 429 `assistant.daily_limit` |
 | `ASSISTANT_HISTORY_TURNS` | `12` | Most recent turns of a conversation sent to the model as history |
+| `PREVIEW_SECRET` | `change-me-preview` | Secret shared by ai-service and mcp-server (compose interpolation only); `make env-check` fails if empty |
+| `AI_MODE` | `test` | ai-service model: `test` or `real` (local Ollama); the scripted test model arrives with the stack smoke (Task 17b) |
+| `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container |
+| `CHAT_MODEL` | `qwen3:8b` | Chat model ai-service asks Ollama for |
+| `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower) |
 | `ASSISTANT_ACTION_TTL_SECONDS` | `600` | How long a proposed action card can be approved before `assistant.action_expired` |
 | `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over |
 | `GIT_SHA` | (empty) | Build revision reported by `/health`; leave unset to keep the image's build-time value |

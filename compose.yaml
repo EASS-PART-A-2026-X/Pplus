@@ -55,8 +55,8 @@ services:
         BASE_REGISTRY: "${BASE_REGISTRY:-}"
     image: pplus-ai-service:local
     environment:
-      AI_SERVICE_SECRET: ${AI_SERVICE_SECRET}
-      PREVIEW_SECRET: ${PREVIEW_SECRET}
+      AI_SERVICE_SECRET: ${AI_SERVICE_SECRET:?set in backend/.env}
+      PREVIEW_SECRET: ${PREVIEW_SECRET:?set in backend/.env}
       AI_MODE: ${AI_MODE:-test}
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       CHAT_MODEL: ${CHAT_MODEL:-qwen3:8b}
@@ -80,7 +80,7 @@ services:
         BASE_REGISTRY: "${BASE_REGISTRY:-}"
     image: pplus-mcp-server:local
     environment:
-      PREVIEW_SECRET: ${PREVIEW_SECRET}
+      PREVIEW_SECRET: ${PREVIEW_SECRET:?set in backend/.env}
       BACKEND_URL: http://api:8000
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8200/health').status==200 else 1)"]
