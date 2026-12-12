@@ -55,6 +55,10 @@ def doc_json(kind: str = "receipt", status: str = "draft", version: int = 4) -> 
 ITEM_OK: Responses = {
     ("GET", f"/api/v1/items/{ITEM}"): item_json(),
     ("GET", "/api/v1/tenant/rules"): {"require_approval_before_post": False},
+    ("GET", "/api/v1/uoms/unit"): {"code": "unit", "name_he": "יחידה"},
+    ("GET", "/api/v1/uoms/carton"): {"code": "carton", "name_he": "קרטון"},
+    ("GET", f"/api/v1/items/{ITEM}/units"): fx("item_units"),
+    ("GET", "/api/v1/adjustment-reasons"): fx("adjustment_reasons"),
 }
 
 
@@ -85,7 +89,9 @@ def post(make_http: Factory, monkeypatch: pytest.MonkeyPatch) -> Call:
 
 async def test_adjust_stock_shows_before_and_after(post: Call) -> None:
     resp = await post(
-        "adjust_stock", {"item_id": ITEM, "delta": "-500", "reason_code": "damage"}, ITEM_OK
+        "adjust_stock",
+        {"item_id": ITEM, "delta": "-500", "reason_code": "damage", "note": "n"},
+        ITEM_OK,
     )
     assert resp.status_code == 200, resp.text
     out = resp.json()
@@ -97,21 +103,22 @@ async def test_adjust_stock_shows_before_and_after(post: Call) -> None:
         "invalidates",
         "confirm_label_he",
     }
-    assert HEAVY_BAG in out["title_he"]
+    assert f'"{HEAVY_BAG}"' in out["title_he"]
+    assert out["lines"][1]["after"] == "פגום"  # the reason's Hebrew label, not the code
     assert out["bound_versions"] == {}
     assert out["confirm_label_he"] == "אשר"
     assert out["invalidates"] == ["stock", "documents", "items"]
     stock = out["lines"][0]
     assert set(stock) == {"label_he", "before", "after"}
     assert HEAVY_BAG in stock["label_he"]
-    assert stock["before"] == "12000.000 unit"
-    assert stock["after"] == "11500.000 unit"
+    assert stock["before"] == "12000.000 יחידה"
+    assert stock["after"] == "11500.000 יחידה"
 
 
 async def test_adjust_stock_note_is_shown_quoted(post: Call) -> None:
     resp = await post(
         "adjust_stock",
-        {"item_id": ITEM, "delta": "5", "reason_code": "found", "note": "נמצא במחסן"},
+        {"item_id": ITEM, "delta": "5", "reason_code": "damage", "note": "נמצא במחסן"},
         ITEM_OK,
     )
     assert any('"נמצא במחסן"' in (line["after"] or "") for line in resp.json()["lines"])
@@ -157,7 +164,7 @@ async def test_shipment_post_confirm_label(post: Call, rule: bool, label: str) -
     out = resp.json()
     assert out["confirm_label_he"] == label
     assert out["invalidates"] == ["stock", "documents"]
-    assert any("10 unit" in (line["after"] or "") for line in out["lines"])
+    assert any("10 יחידה" in (line["after"] or "") for line in out["lines"])
 
 
 async def test_shipment_without_post_is_draft_only(post: Call) -> None:
@@ -347,7 +354,10 @@ CASES: list[tuple[str, dict[str, Any], Responses]] = [
     (
         "create_item",
         {"sku": "S1", "name_he": "פריט", "category_id": CAT, "base_uom_code": "unit"},
-        {("GET", "/api/v1/categories"): fx("categories")},
+        {
+            ("GET", f"/api/v1/categories/{CAT}"): {"id": CAT, "name_he": "שקיות"},
+            ("GET", "/api/v1/uoms/unit"): {"code": "unit", "name_he": "יחידה"},
+        },
     ),
     ("publish_item", {"item_id": ITEM}, ITEM_OK),
     ("unpublish_item", {"item_id": ITEM}, ITEM_OK),
@@ -363,7 +373,10 @@ CASES: list[tuple[str, dict[str, Any], Responses]] = [
     (
         "create_transfer",
         {"from_location_id": LOC_A, "to_location_id": LOC_A, "lines": LINES},
-        {**ITEM_OK, ("GET", "/api/v1/locations"): fx("locations")},
+        {
+            **ITEM_OK,
+            ("GET", f"/api/v1/locations/{LOC_A}"): fx("locations")["items"][0],
+        },
     ),
     ("approve_document", {"document_id": DOC}, {("GET", f"/api/v1/documents/{DOC}"): doc_json()}),
     ("cancel_document", {"document_id": DOC}, {("GET", f"/api/v1/documents/{DOC}"): doc_json()}),
@@ -405,7 +418,11 @@ async def test_transfer_with_unknown_location_is_not_found(post: Call) -> None:
     resp = await post(
         "create_transfer",
         {"from_location_id": LOC_A, "to_location_id": LOC_B, "lines": LINES},
-        {**ITEM_OK, ("GET", "/api/v1/locations"): fx("locations")},
+        {
+            **ITEM_OK,
+            ("GET", f"/api/v1/locations/{LOC_A}"): fx("locations")["items"][0],
+            ("GET", f"/api/v1/locations/{LOC_B}"): problem(404, "location.not_found"),
+        },
     )
     assert resp.status_code == 422
     assert resp.json()["code"] == "not_found"
@@ -415,15 +432,134 @@ async def test_create_item_with_unknown_category_is_not_found(post: Call) -> Non
     resp = await post(
         "create_item",
         {"sku": "S1", "name_he": "פריט", "category_id": MISSING, "base_uom_code": "unit"},
-        {("GET", "/api/v1/categories"): fx("categories")},
+        {
+            ("GET", f"/api/v1/categories/{MISSING}"): problem(404, "category.not_found"),
+            ("GET", "/api/v1/uoms/unit"): {"code": "unit", "name_he": "יחידה"},
+        },
     )
     assert resp.status_code == 422
     assert resp.json()["code"] == "not_found"
 
 
 async def test_previews_only_issue_gets(post: Call, recorded: list[httpx.Request]) -> None:
-    await post("adjust_stock", {"item_id": ITEM, "delta": "1", "reason_code": "x"}, ITEM_OK)
+    await post(
+        "adjust_stock",
+        {"item_id": ITEM, "delta": "1", "reason_code": "damage", "note": "n"},
+        ITEM_OK,
+    )
     assert recorded
     assert {r.method for r in recorded} == {"GET"}
     assert all("Idempotency-Key" not in r.headers for r in recorded)
     assert all(r.headers["Authorization"] == "Bearer tok" for r in recorded)
+
+
+# --- fix round 1: model text is validated, quoted or mapped ------------------------------
+
+
+async def test_unknown_reason_is_not_found(post: Call) -> None:
+    resp = await post(
+        "adjust_stock", {"item_id": ITEM, "delta": "1", "reason_code": "bogus"}, ITEM_OK
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "not_found"
+
+
+async def test_reason_requiring_a_note_without_one_is_422(post: Call) -> None:
+    resp = await post(
+        "adjust_stock", {"item_id": ITEM, "delta": "1", "reason_code": "damage"}, ITEM_OK
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "validation.failed"
+
+
+async def test_line_unit_the_item_does_not_have_is_422(post: Call) -> None:
+    resp = await post(
+        "create_receipt",
+        {"supplier_id": SUPPLIER, "lines": [{"item_id": ITEM, "qty": "1", "uom_code": "pallet"}]},
+        {**ITEM_OK, ("GET", f"/api/v1/suppliers/{SUPPLIER}"): fx("supplier")},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "not_found"
+
+
+async def test_line_unit_is_shown_by_its_hebrew_name(post: Call) -> None:
+    resp = await post(
+        "create_receipt",
+        {"supplier_id": SUPPLIER, "lines": [{"item_id": ITEM, "qty": "2", "uom_code": "carton"}]},
+        {**ITEM_OK, ("GET", f"/api/v1/suppliers/{SUPPLIER}"): fx("supplier")},
+    )
+    assert any(line["after"] == "2 קרטון" for line in resp.json()["lines"])
+
+
+async def test_unknown_base_unit_on_create_item_is_not_found(post: Call) -> None:
+    resp = await post(
+        "create_item",
+        {"sku": "S1", "name_he": "פריט", "category_id": CAT, "base_uom_code": "zzz"},
+        {
+            ("GET", f"/api/v1/categories/{CAT}"): {"id": CAT, "name_he": "שקיות"},
+            ("GET", "/api/v1/uoms/zzz"): problem(404, "uom.not_found"),
+        },
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "not_found"
+
+
+async def test_create_customer_kind_is_hebrew_and_names_are_quoted(post: Call) -> None:
+    resp = await post("create_customer", {"name": "עיריית חיפה", "kind": "municipality"}, {})
+    out = resp.json()
+    assert out["title_he"] == 'יצירת לקוח: "עיריית חיפה"'
+    assert out["title_en"] == 'Create customer: "עיריית חיפה"'
+    assert "municipality" not in json.dumps(out, ensure_ascii=False)
+    assert any(line["after"] == "רשות מקומית" for line in out["lines"])
+
+
+async def test_update_item_category_is_resolved_to_its_name(post: Call) -> None:
+    resp = await post(
+        "update_item",
+        {"item_id": ITEM, "fields": {"category_id": CAT}},
+        {
+            **ITEM_OK,
+            ("GET", f"/api/v1/categories/{CAT}"): {"id": CAT, "name_he": "שקיות"},
+            ("GET", "/api/v1/categories/018f0000-0000-7000-8000-000000000101"): {
+                "id": "x",
+                "name_he": "גלילים",
+            },
+        },
+    )
+    line = resp.json()["lines"][0]
+    assert (line["before"], line["after"]) == ("גלילים", "שקיות")
+
+
+async def test_update_item_unknown_category_is_not_found(post: Call) -> None:
+    resp = await post(
+        "update_item",
+        {"item_id": ITEM, "fields": {"category_id": MISSING}},
+        {**ITEM_OK, ("GET", f"/api/v1/categories/{MISSING}"): problem(404, "category.not_found")},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "not_found"
+
+
+async def test_location_is_resolved_by_id_not_by_scanning_a_page(
+    post: Call, recorded: list[httpx.Request]
+) -> None:
+    await post(
+        "create_transfer",
+        {"from_location_id": LOC_A, "to_location_id": LOC_A, "lines": LINES},
+        {**ITEM_OK, ("GET", f"/api/v1/locations/{LOC_A}"): fx("locations")["items"][0]},
+    )
+    paths = {r.url.path for r in recorded}
+    assert f"/api/v1/locations/{LOC_A}" in paths
+    assert "/api/v1/locations" not in paths
+
+
+async def test_invalid_decimal_from_the_backend_is_422_not_500(post: Call) -> None:
+    bad = item_json()
+    bad["stat"]["on_hand"] = "abc"
+    resp = await post(
+        "adjust_stock",
+        {"item_id": ITEM, "delta": "1", "reason_code": "damage", "note": "n"},
+        {**ITEM_OK, ("GET", f"/api/v1/items/{ITEM}"): bad},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "validation.failed"
