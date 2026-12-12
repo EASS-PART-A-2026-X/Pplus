@@ -1,0 +1,476 @@
+"""Runner tests: event order, previews, batch denial, retry limit, errors, history."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from typing import Any
+from uuid import UUID
+
+import httpx2
+import pytest
+from pydantic_ai.exceptions import ModelAPIError
+from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelResponse
+from pydantic_ai.models.function import AgentInfo, FunctionModel
+
+from app.agent import build_mcp, build_ollama_model
+from app.runner import (
+    BATCH_CANCELLED_TEXT,
+    FIXED_FAILURE_TEXT,
+    Event,
+    Services,
+    resume_turn,
+    run_turn,
+)
+from app.schemas import (
+    ApprovalRequired,
+    ChatRequest,
+    Decision,
+    Done,
+    ErrorEvent,
+    ResumeRequest,
+    ToolEnd,
+    ToolStart,
+    superseded_return,
+)
+from tests.stubs import (
+    build_server,
+    make_services,
+    make_settings,
+    mcp_transport,
+    preview_transport,
+    repeated_calls,
+    scripted,
+)
+
+CONV = UUID("0190a1b2-0000-7000-8000-0000000000aa")
+
+
+def chat(message: str = "שלום", history: list[dict[str, Any]] | None = None) -> ChatRequest:
+    return ChatRequest(history=history or [], message=message, token="tok")
+
+
+async def collect(events: Any) -> list[Event]:
+    return [e async for e in events]
+
+
+def types(events: list[Event]) -> list[str]:
+    return [e.type for e in events]
+
+
+async def test_read_only_turn_event_order_and_meta() -> None:
+    server, calls = build_server()
+    model = scripted([("search_items", {"query": "שקית"})], "מצאתי")
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, model)))
+    assert types(events) == ["tool_start", "tool_end", "done"]
+    start, end, done = events
+    assert isinstance(start, ToolStart)
+    assert start.label_he == "מחפש פריטים"
+    assert isinstance(end, ToolEnd)
+    assert end.ok
+    assert isinstance(done, Done)
+    assert done.text == "מצאתי"
+    assert done.invalidates == []
+    assert done.results == []
+    assert done.meta.agent == "assistant"
+    assert done.meta.model == "qwen3:8b"
+    assert done.meta.prompt_version == "assistant.v1"
+    assert done.meta.input_tokens > 0
+    assert done.meta.latency_ms >= 0
+    msgs = ModelMessagesTypeAdapter.validate_python(done.new_messages)
+    assert len(msgs) == 4  # user prompt, tool call, tool return, final text
+    assert [c["tool"] for c in calls] == ["search_items"]
+
+
+async def test_write_turn_requires_approval_with_preview() -> None:
+    server, calls = build_server()
+    model = scripted([("adjust_stock", {"item": "i1", "qty": "5"})])
+    seen: list[httpx2.Request] = []
+    async with mcp_transport(server) as t:
+        services = make_services(t, model, preview=preview_transport(seen))
+        events = await collect(run_turn(chat(), services))
+    assert types(events) == ["approval_required"]
+    ev = events[0]
+    assert isinstance(ev, ApprovalRequired)
+    assert [a.tool for a in ev.actions] == ["adjust_stock"]
+    assert ev.actions[0].args == {"item": "i1", "qty": "5"}
+    assert ev.actions[0].preview.bound_versions == {"item-1": 3}
+    assert ev.meta.model == "qwen3:8b"
+    assert calls == []  # nothing executed
+    (req,) = seen
+    assert req.headers["Authorization"] == "Bearer tok"
+    assert req.headers["X-Preview-Secret"] == "psec"
+    assert json.loads(req.content) == {"tool": "adjust_stock", "args": {"item": "i1", "qty": "5"}}
+
+
+async def test_preview_422_denies_call_and_model_explains() -> None:
+    server, calls = build_server()
+    seen: list[list[ModelMessage]] = []
+    model = scripted([("adjust_stock", {"item": "bad", "qty": "5"})], "הפריט לא קיים", seen=seen)
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, model)))
+    assert types(events) == ["done"]
+    done = events[0]
+    assert isinstance(done, Done)
+    assert done.text == "הפריט לא קיים"
+    assert calls == []
+    assert "פריט לא קיים" in json.dumps(done.new_messages, ensure_ascii=False)
+    assert len(seen) == 2  # the model saw the denial and answered
+
+
+async def test_mixed_batch_denies_both_and_none_execute() -> None:
+    server, calls = build_server()
+    model = scripted(
+        [
+            ("adjust_stock", {"item": "ok", "qty": "1"}),
+            ("adjust_stock", {"item": "bad", "qty": "1"}),
+        ],
+        "לא בוצע",
+    )
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, model)))
+    assert types(events) == ["done"]
+    done = events[0]
+    assert isinstance(done, Done)
+    text = json.dumps(done.new_messages, ensure_ascii=False)
+    assert BATCH_CANCELLED_TEXT in text
+    assert "פריט לא קיים" in text
+    assert calls == []
+
+
+async def test_second_broken_write_ends_with_fixed_text_and_no_third_model_call() -> None:
+    server, calls = build_server()
+    seen: list[list[ModelMessage]] = []
+    model = scripted(
+        [("adjust_stock", {"item": "bad", "qty": "1"})],
+        [("adjust_stock", {"item": "bad", "qty": "2"})],
+        seen=seen,
+    )
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, model)))
+    assert types(events) == ["done"]
+    done = events[0]
+    assert isinstance(done, Done)
+    assert done.text == FIXED_FAILURE_TEXT
+    assert len(seen) == 2
+    assert calls == []
+    # The stored history stays valid model input: every call has a return, ends with text.
+    msgs = ModelMessagesTypeAdapter.validate_python(done.new_messages)
+    assert isinstance(msgs[-1], ModelResponse)
+    calls_ids = {p.tool_call_id for m in msgs for p in m.parts if p.part_kind == "tool-call"}
+    return_ids = {p.tool_call_id for m in msgs for p in m.parts if p.part_kind == "tool-return"}
+    assert calls_ids == return_ids
+
+
+async def test_second_write_with_good_preview_after_retry_is_offered() -> None:
+    server, _ = build_server()
+    model = scripted(
+        [("adjust_stock", {"item": "bad", "qty": "1"})],
+        [("adjust_stock", {"item": "good", "qty": "2"})],
+    )
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, model)))
+    assert types(events) == ["approval_required"]
+    ev = events[0]
+    assert isinstance(ev, ApprovalRequired)
+    msgs = ModelMessagesTypeAdapter.validate_python(ev.new_messages)
+    assert [m.kind for m in msgs] == ["request", "response", "request", "response"]
+
+
+async def test_history_with_superseded_return_validates_and_completes() -> None:
+    server, _ = build_server()
+    history = [
+        *ModelMessagesTypeAdapter.dump_python(
+            [
+                ModelResponse(
+                    parts=[
+                        __import__("pydantic_ai").messages.ToolCallPart(
+                            "adjust_stock", {"item": "i", "qty": "1"}, tool_call_id="old"
+                        )
+                    ]
+                )
+            ],
+            mode="json",
+        ),
+        superseded_return("adjust_stock", "old"),
+    ]
+    model = scripted("בסדר")
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat("עוד שאלה", history), make_services(t, model)))
+    assert types(events) == ["done"]
+
+
+async def test_timeout_yields_turn_limit() -> None:
+    server, _ = build_server()
+
+    async def slow(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        await asyncio.sleep(5)
+        raise AssertionError("unreachable")
+
+    model = FunctionModel(slow)
+    s = make_settings(turn_timeout_seconds=1)
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, model, settings=s)))
+    assert len(events) == 1
+    assert isinstance(events[0], ErrorEvent)
+    assert events[0].code == "assistant.turn_limit"
+    assert events[0].meta is not None
+
+
+async def test_tool_call_limit_per_run_yields_turn_limit() -> None:
+    server, _ = build_server()
+    model = scripted(*repeated_calls("search_items", 6))
+    s = make_settings(max_tool_calls=2)
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, model, settings=s)))
+    assert isinstance(events[-1], ErrorEvent)
+    assert events[-1].code == "assistant.turn_limit"
+
+
+async def test_model_api_error_yields_model_unavailable() -> None:
+    server, _ = build_server()
+
+    def boom(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        raise ModelAPIError("qwen3:8b", "connection refused")
+
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, FunctionModel(boom))))
+    assert [type(e) for e in events] == [ErrorEvent]
+    assert isinstance(events[0], ErrorEvent)
+    assert events[0].code == "assistant.model_unavailable"
+
+
+async def test_real_connection_refused_to_ollama_yields_model_unavailable() -> None:
+    server, _ = build_server()
+    s = make_settings(ollama_url="http://127.0.0.1:9", turn_timeout_seconds=60)
+    model, openai_client = build_ollama_model(s)
+    try:
+        async with mcp_transport(server) as t:
+            services = Services(
+                settings=s,
+                mcp_transport=t,
+                preview_client=httpx2.AsyncClient(transport=preview_transport()),
+                model=model,
+            )
+            events = await collect(run_turn(chat(), services))
+    finally:
+        await openai_client.close()
+    assert isinstance(events[-1], ErrorEvent)
+    assert events[-1].code == "assistant.model_unavailable"
+
+
+async def test_mcp_unreachable_yields_unavailable() -> None:
+    def refuse(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("refused", request=request)
+
+    model = scripted("hi")
+    services = make_services(httpx2.MockTransport(refuse), model)
+    events = await collect(run_turn(chat(), services))
+    assert isinstance(events[-1], ErrorEvent)
+    assert events[-1].code == "assistant.unavailable"
+
+
+async def test_preview_endpoint_down_yields_unavailable() -> None:
+    server, _ = build_server()
+
+    def refuse(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("refused", request=request)
+
+    model = scripted([("adjust_stock", {"item": "i", "qty": "1"})])
+    async with mcp_transport(server) as t:
+        services = make_services(t, model, preview=httpx2.MockTransport(refuse))
+        events = await collect(run_turn(chat(), services))
+    assert isinstance(events[-1], ErrorEvent)
+    assert events[-1].code == "assistant.unavailable"
+
+
+async def test_preview_endpoint_500_yields_unavailable() -> None:
+    server, _ = build_server()
+    model = scripted([("adjust_stock", {"item": "i", "qty": "1"})])
+    async with mcp_transport(server) as t:
+        services = make_services(
+            t, model, preview=httpx2.MockTransport(lambda r: httpx2.Response(500))
+        )
+        events = await collect(run_turn(chat(), services))
+    assert isinstance(events[-1], ErrorEvent)
+    assert events[-1].code == "assistant.unavailable"
+
+
+async def test_unexpected_model_behavior_maps_to_error_event() -> None:
+    """ModelRetry budget exhausted (unknown tool every time) never escapes the stream."""
+    server, _ = build_server()
+    model = scripted(*repeated_calls("no_such_tool", 10))
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, model)))
+    assert isinstance(events[-1], ErrorEvent)
+    assert events[-1].code == "assistant.unavailable"
+
+
+def decision(
+    call_id: str, versions: dict[str, int] | None = None, *, approved: bool = True
+) -> Decision:
+    return Decision(
+        tool_call_id=call_id,
+        approved=approved,
+        conversation_id=CONV,
+        bound_versions=versions or {},
+    )
+
+
+def resume_req(history: list[dict[str, Any]], decisions: list[Decision]) -> ResumeRequest:
+    return ResumeRequest(history=history, decisions=decisions, token="tok")
+
+
+async def test_resume_executes_approved_write_and_reports_invalidates_and_results() -> None:
+    server, calls = build_server()
+    model = scripted([("adjust_stock", {"item": "i1", "qty": "5"})], "בוצע")
+    async with mcp_transport(server) as t:
+        services = make_services(t, model)
+        first = await collect(run_turn(chat(), services))
+        paused = first[0]
+        assert isinstance(paused, ApprovalRequired)
+        cid = paused.actions[0].tool_call_id
+        events = await collect(
+            resume_turn(
+                resume_req(
+                    paused.new_messages,
+                    [decision(cid, {"i": 2})],
+                ),
+                services,
+            )
+        )
+    assert types(events) == ["tool_start", "tool_end", "done"]
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert done.text == "בוצע"
+    assert sorted(done.invalidates) == ["items", "stock"]
+    assert [(r.tool_call_id, r.ok, r.document_number) for r in done.results] == [
+        (cid, True, "ADJ-7")
+    ]
+    assert [c["tool"] for c in calls] == ["adjust_stock"]
+    # resume returns only the messages after the supplied history
+    msgs = ModelMessagesTypeAdapter.validate_python(done.new_messages)
+    assert [m.kind for m in msgs] == ["request", "response"]
+
+
+async def test_resume_invalidates_is_union_across_writes() -> None:
+    server, _ = build_server()
+    model = scripted(
+        [("adjust_stock", {"item": "i1", "qty": "5"}), ("create_item", {"name": "n"})], "בוצע"
+    )
+    async with mcp_transport(server) as t:
+        services = make_services(t, model)
+        paused = (await collect(run_turn(chat(), services)))[0]
+        assert isinstance(paused, ApprovalRequired)
+        decisions = [decision(a.tool_call_id) for a in paused.actions]
+        events = await collect(resume_turn(resume_req(paused.new_messages, decisions), services))
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert done.invalidates == ["stock", "items"]  # union, first-seen order, no duplicates
+    assert len(done.results) == 2
+
+
+async def test_resume_rejection_does_not_execute() -> None:
+    server, calls = build_server()
+    model = scripted([("adjust_stock", {"item": "i1", "qty": "5"})], "בוטל")
+    async with mcp_transport(server) as t:
+        services = make_services(t, model)
+        paused = (await collect(run_turn(chat(), services)))[0]
+        assert isinstance(paused, ApprovalRequired)
+        cid = paused.actions[0].tool_call_id
+        events = await collect(
+            resume_turn(
+                resume_req(
+                    paused.new_messages,
+                    [decision(cid, approved=False)],
+                ),
+                services,
+            )
+        )
+    assert types(events) == ["done"]
+    done = events[0]
+    assert isinstance(done, Done)
+    assert done.results == []
+    assert done.invalidates == []
+    assert calls == []
+
+
+async def test_failed_write_reports_error_code_and_partial_invalidates() -> None:
+    server, _ = build_server()
+    model = scripted([("failing_write", {"name": "x"})], "נכשל")
+    async with mcp_transport(server) as t:
+        services = make_services(t, model)
+        paused = (await collect(run_turn(chat(), services)))[0]
+        assert isinstance(paused, ApprovalRequired)
+        cid = paused.actions[0].tool_call_id
+        events = await collect(
+            resume_turn(
+                resume_req(
+                    paused.new_messages,
+                    [decision(cid)],
+                ),
+                services,
+            )
+        )
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert [(r.ok, r.error_code) for r in done.results] == [(False, "stock.negative")]
+    assert done.invalidates == ["documents"]  # partial side effects still invalidate
+    assert [e.ok for e in events if isinstance(e, ToolEnd)] == [False]
+
+
+async def test_each_run_closes_its_mcp_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    clients: list[httpx2.AsyncClient] = []
+    real = build_mcp
+
+    def spy(settings: Any, transport: Any) -> Any:
+        mcp, client = real(settings, transport)
+        clients.append(client)
+        return mcp, client
+
+    monkeypatch.setattr("app.runner.build_mcp", spy)
+    server, _ = build_server()
+    ok = scripted("hi")
+    async with mcp_transport(server) as t:
+        await collect(run_turn(chat(), make_services(t, ok)))  # success
+        bad = scripted(*repeated_calls("no_such_tool", 10))
+        await collect(run_turn(chat(), make_services(t, bad)))  # error path
+    assert len(clients) == 2
+    assert all(c.is_closed for c in clients)
+
+
+async def test_concurrent_turns_do_not_share_tokens() -> None:
+    server, _ = build_server()
+    seen: list[httpx2.Request] = []
+    async with mcp_transport(server) as t:
+        a = make_services(
+            t,
+            scripted([("adjust_stock", {"item": "a", "qty": "1"})]),
+            preview=preview_transport(seen),
+        )
+        b = make_services(
+            t,
+            scripted([("adjust_stock", {"item": "b", "qty": "1"})]),
+            preview=preview_transport(seen),
+        )
+        ra = ChatRequest(history=[], message="x", token="A")
+        rb = ChatRequest(history=[], message="y", token="B")
+        await asyncio.gather(collect(run_turn(ra, a)), collect(run_turn(rb, b)))
+    by_item = {json.loads(r.content)["args"]["item"]: r.headers["Authorization"] for r in seen}
+    assert by_item == {"a": "Bearer A", "b": "Bearer B"}
+
+
+async def test_connect_timeout_to_ollama_is_model_unavailable_not_turn_limit() -> None:
+    server, _ = build_server()
+
+    def slow_connect(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        try:
+            raise TimeoutError("connect timed out")  # noqa: TRY301
+        except TimeoutError as exc:
+            raise ModelAPIError("qwen3:8b", "Connection error.") from exc
+
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, FunctionModel(slow_connect))))
+    assert isinstance(events[-1], ErrorEvent)
+    assert events[-1].code == "assistant.model_unavailable"

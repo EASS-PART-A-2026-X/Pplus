@@ -1,0 +1,130 @@
+"""The Pydantic AI agent: local model, MCP tools, approval for every non-read-only tool."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+import httpx2
+from openai import AsyncOpenAI
+from pydantic_ai import Agent, DeferredToolRequests, ModelRetry, RunContext
+from pydantic_ai.mcp import CallToolFunc, MCPToolset, ToolResult
+from pydantic_ai.models import Model
+from pydantic_ai.models.openai import OpenAIChatModel
+from pydantic_ai.providers.ollama import OllamaProvider
+from pydantic_ai.settings import ModelSettings
+from pydantic_ai.tools import ToolDefinition
+
+from app.context import EXEC_CTX, ExecHeaders, add_headers
+from app.schemas import PageContext
+from app.settings import Settings
+
+PROMPTS_DIR = Path(__file__).parent / "prompts"
+
+
+@dataclass
+class RunDeps:
+    exec_by_call: dict[str, ExecHeaders] = field(default_factory=dict)
+    page: PageContext | None = None
+
+
+async def _set_exec_ctx(
+    ctx: RunContext[RunDeps], call_tool: CallToolFunc, name: str, args: dict[str, Any]
+) -> ToolResult:
+    """Bind this call's execution headers for the duration of the MCP request."""
+    headers = ctx.deps.exec_by_call.get(ctx.tool_call_id or "")
+    if headers is None:
+        if ctx.tool_call_approved:
+            # An approved (write) call must carry its execution context; never run without it.
+            raise ModelRetry("Execution context missing for an approved action; it was not run.")
+        return await call_tool(name, args)
+    reset = EXEC_CTX.set(headers)
+    try:
+        return await call_tool(name, args)
+    finally:
+        EXEC_CTX.reset(reset)
+
+
+class _SharedTransport(httpx2.AsyncBaseTransport):
+    """Delegates to the shared transport (connection pool) but never closes it."""
+
+    def __init__(self, inner: httpx2.AsyncBaseTransport) -> None:
+        self._inner = inner
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        return await self._inner.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        return None
+
+
+def build_mcp(
+    settings: Settings, transport: httpx2.AsyncBaseTransport
+) -> tuple[MCPToolset[RunDeps], httpx2.AsyncClient]:
+    """A fresh MCP toolset plus its own light HTTP client for one run.
+
+    Only the transport (connection pool) is shared. fastmcp registers per-session hooks on the
+    client it is given, so a client shared across runs would accumulate hooks and mix up session
+    ids. The caller must `await client.aclose()` after the run (this leaves the transport open).
+    """
+    client = httpx2.AsyncClient(
+        transport=_SharedTransport(transport),
+        event_hooks={"request": [add_headers]},
+        timeout=httpx2.Timeout(float(settings.turn_timeout_seconds)),
+        trust_env=False,
+    )
+    mcp: MCPToolset[RunDeps] = MCPToolset(
+        settings.mcp_url, http_client=client, process_tool_call=_set_exec_ctx
+    )
+    return mcp, client
+
+
+def _needs_approval(
+    _ctx: RunContext[RunDeps], tool_def: ToolDefinition, _args: dict[str, Any]
+) -> bool:
+    """Only tools explicitly marked read-only (MCP `readOnlyHint`) skip approval."""
+    return not (tool_def.annotations is not None and tool_def.annotations.read_only is True)
+
+
+def _page_instruction(ctx: RunContext[RunDeps]) -> str:
+    page = ctx.deps.page
+    if page is None or page.entity is None or page.entity_id is None:
+        return ""
+    return f"המשתמש צופה כעת בפריט {page.entity_id} (סוג: {page.entity}, נתיב: {page.route})."
+
+
+def build_ollama_model(settings: Settings) -> tuple[Model, AsyncOpenAI]:
+    """The local Ollama chat model plus its OpenAI client.
+
+    Build this ONCE per app and close the client at shutdown: it owns an HTTP connection pool.
+    """
+    client = AsyncOpenAI(
+        base_url=f"{settings.ollama_url}/v1",
+        api_key="ollama",
+        max_retries=0,
+        timeout=float(settings.turn_timeout_seconds),
+        http_client=httpx2.AsyncClient(trust_env=False),
+    )
+    model = OpenAIChatModel(
+        settings.chat_model,
+        provider=OllamaProvider(openai_client=client),
+        settings=ModelSettings(extra_body={"think": settings.chat_think}),
+    )
+    return model, client
+
+
+def build_agent(
+    settings: Settings, mcp: MCPToolset[RunDeps], model: Model
+) -> Agent[RunDeps, str | DeferredToolRequests]:
+    """Build the agent around a long-lived `model` (see `build_ollama_model`)."""
+    prompt = (PROMPTS_DIR / f"{settings.prompt_version}.md").read_text(encoding="utf-8")
+    agent: Agent[RunDeps, str | DeferredToolRequests] = Agent(
+        model,
+        deps_type=RunDeps,
+        output_type=[str, DeferredToolRequests],
+        instructions=prompt,
+        toolsets=[mcp.approval_required(_needs_approval)],
+    )
+    agent.instructions(_page_instruction)
+    return agent
