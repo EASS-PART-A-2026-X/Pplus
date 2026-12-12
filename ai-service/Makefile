@@ -13,7 +13,7 @@ lock:
 	UV_NO_CONFIG=1 uv lock --default-index https://pypi.org/simple
 
 dev:
-	uv run uvicorn app.main:app --reload --port 8100
+	uv run uvicorn --factory app.main:create_app --reload --port 8100
 
 lint:
 	uv run ruff check . && uv run ruff format --check .

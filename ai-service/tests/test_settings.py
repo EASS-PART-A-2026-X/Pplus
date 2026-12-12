@@ -25,7 +25,7 @@ def test_defaults() -> None:
 def test_non_ollama_provider_rejected() -> None:
     with pytest.raises(ValidationError) as ei:
         make(provider="openai")
-    assert "ollama" in str(ei.value)
+    assert "masking of personal data is required before a non-local provider" in str(ei.value)
 
 
 def test_secrets_read_from_env(monkeypatch: pytest.MonkeyPatch) -> None:

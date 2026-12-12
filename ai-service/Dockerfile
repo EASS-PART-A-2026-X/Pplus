@@ -19,4 +19,4 @@ COPY --from=builder --chown=app:app /app/app /app/app
 USER app
 EXPOSE 8100
 HEALTHCHECK --start-period=20s CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8100/health').status==200 else 1)"
-CMD ["uvicorn","app.main:app","--host","0.0.0.0","--port","8100","--no-access-log"]
+CMD ["uvicorn","--factory","app.main:create_app","--host","0.0.0.0","--port","8100","--no-access-log"]

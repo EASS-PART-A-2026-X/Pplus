@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -26,3 +26,13 @@ class Settings(BaseSettings):
     turn_timeout_seconds: int = 90
     max_tool_calls: int = 8
     prompt_version: str = "assistant.v1"
+
+    @field_validator("provider", mode="before")
+    @classmethod
+    def _only_local_provider(cls, value: object) -> object:
+        if value != "ollama":
+            raise ValueError(
+                "only the local 'ollama' provider is allowed: masking of personal data "
+                "is required before a non-local provider can be used"
+            )
+        return value
