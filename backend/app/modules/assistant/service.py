@@ -1,0 +1,463 @@
+"""Assistant conversations and turns: start a turn (short UoW), finish it (another short UoW).
+
+A turn's life: `start_turn` locks the conversation, settles what the previous turns left behind
+(stale turns, open approval cards), stores the new turn row and returns the request for the
+ai-service. The stream then runs with no database session held (see `runner.py`), and
+`finish_turn` stores the outcome. The stored history is valid model input after every step:
+each tool call is answered before the next user prompt and no two prompts are consecutive.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING, Any, Final, Literal
+
+from app.ai_client.schemas import (
+    ApprovalRequired,
+    CallMeta,
+    ChatRequest,
+    Done,
+    ErrorEvent,
+    seal_reply,
+    superseded_return,
+    user_prompt,
+)
+from app.modules.assistant.history import MessageRow, trim_to_turns
+from app.modules.assistant.models import AiCall, Conversation, PendingAction, Turn
+from app.modules.assistant.repo import AssistantRepo
+from app.modules.assistant.schemas import (
+    ChatMessageOut,
+    ConversationDetailOut,
+    ConversationOut,
+    MessageIn,
+    PendingActionOut,
+    PreviewOut,
+    Replay,
+    Started,
+    StreamApprovalRequired,
+    StreamDone,
+    TurnStart,
+    stream_error,
+)
+from app.modules.assistant.token import DelegationClaims, mint_token
+from app.platform.clock import utcnow
+from app.platform.db import UnitOfWork
+from app.platform.errors import (
+    AppError,
+    Conflict,
+    ServiceUnavailable,
+    TooManyRequests,
+    Unprocessable,
+)
+
+if TYPE_CHECKING:
+    from uuid import UUID
+
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+    from app.modules.identity.schemas import Actor, Principal
+    from app.platform.settings import Settings
+
+_LIST_LIMIT: Final = 20
+_TITLE_CHARS: Final = 60
+# A running turn this much older than the AI budget is a crashed one (spec 5.2).
+_STALE_MARGIN_SECONDS: Final = 30
+_UNAVAILABLE: Final = "assistant.unavailable"
+_MS: Final = timedelta(milliseconds=1)
+
+CallOutcome = Literal["ok", "timeout", "error", "circuit_open", "model_unavailable"]
+
+
+@dataclass(frozen=True)
+class Interrupted:
+    """The stream ended without a terminal event: a timeout, an outage, a crash or a cancel.
+
+    `reason` becomes `ai_call.outcome`; `code` is the error the browser is told about.
+    """
+
+    reason: Literal["timeout", "error", "circuit_open"]
+    code: str = _UNAVAILABLE
+
+
+@dataclass(frozen=True)
+class TurnMeta:
+    latency_ms: int
+
+
+Outcome = Done | ApprovalRequired | ErrorEvent | Interrupted
+
+
+def _not_found() -> AppError:
+    return AppError("assistant.conversation_not_found", 404)
+
+
+def _title_from(text: str) -> str:
+    return " ".join(text.split())[:_TITLE_CHARS]
+
+
+def _preview_out(preview: dict[str, Any]) -> PreviewOut:
+    return PreviewOut.model_validate(
+        {k: preview[k] for k in ("title_he", "title_en", "lines", "confirm_label_he")}
+    )
+
+
+def action_out(row: PendingAction) -> PendingActionOut:
+    return PendingActionOut(
+        id=row.id,
+        tool_call_id=row.tool_call_id,
+        tool=row.tool,
+        preview=_preview_out(row.preview),
+        invalidates=list(row.invalidates),
+        status=row.status,
+        expires_at=row.expires_at,
+    )
+
+
+async def seal_failed_turn(
+    session: AsyncSession, conversation: Conversation, turn: Turn, at: datetime
+) -> None:
+    """Store `[user prompt, "couldn't answer"]` for a failed message turn.
+
+    Keeps the history valid model input: the prompt is stored exactly once (the turn row held
+    it until now) and is followed by a reply, so the next prompt never follows a prompt.
+    """
+    await AssistantRepo.add_messages(
+        session,
+        tenant_id=conversation.tenant_id,
+        conversation_id=conversation.id,
+        turn=turn.turn,
+        contents=[user_prompt(turn.user_text or "", at), seal_reply(at)],
+    )
+
+
+def _call_row(
+    turn: Turn,
+    outcome: CallOutcome,
+    *,
+    error_code: str | None,
+    latency_ms: int,
+    meta: CallMeta | None,
+) -> AiCall:
+    return AiCall(
+        tenant_id=turn.tenant_id,
+        conversation_id=turn.conversation_id,
+        agent="assistant",
+        prompt_version=None if meta is None else meta.prompt_version,
+        model=None if meta is None else meta.model,
+        input_tokens=None if meta is None else meta.input_tokens,
+        output_tokens=None if meta is None else meta.output_tokens,
+        latency_ms=latency_ms if meta is None else meta.latency_ms,
+        outcome=outcome,
+        error_code=error_code,
+    )
+
+
+async def _fail_stale(
+    session: AsyncSession, conversation: Conversation, turn: Turn, now: datetime
+) -> None:
+    """A `running` turn whose producer is gone: failed, and sealed when it is a message."""
+    turn.status = "failed"
+    turn.finished_at = now
+    turn.final_event = stream_error(_UNAVAILABLE).model_dump(mode="json")
+    if turn.kind == "message":
+        await seal_failed_turn(session, conversation, turn, now)
+    await AssistantRepo.add_ai_call(
+        session,
+        _call_row(
+            turn,
+            "error",
+            error_code=_UNAVAILABLE,
+            latency_ms=(now - turn.started_at) // _MS,
+            meta=None,
+        ),
+    )
+
+
+def _text_parts(message: dict[str, Any]) -> list[tuple[Literal["user", "assistant"], str]]:
+    """The user prompts and assistant texts of one stored message (tool traffic is skipped)."""
+    out: list[tuple[Literal["user", "assistant"], str]] = []
+    kind = message.get("kind")
+    for part in message.get("parts") or []:
+        if not isinstance(part, dict):
+            continue
+        content = part.get("content")
+        if kind == "request" and part.get("part_kind") == "user-prompt":
+            text = (
+                content
+                if isinstance(content, str)
+                else " ".join(c for c in content or [] if isinstance(c, str))
+            )
+            out.append(("user", text))
+        elif kind == "response" and part.get("part_kind") == "text" and isinstance(content, str):
+            out.append(("assistant", content))
+    return out
+
+
+def _when(message: dict[str, Any], fallback: datetime) -> datetime:
+    stamps = [message.get("timestamp")] + [
+        p.get("timestamp") for p in message.get("parts") or [] if isinstance(p, dict)
+    ]
+    for raw in stamps:
+        if isinstance(raw, str):
+            try:
+                parsed = datetime.fromisoformat(raw)
+            except ValueError:
+                continue
+            return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+    return fallback
+
+
+def render_messages(rows: list[Any]) -> list[ChatMessageOut]:
+    out: list[ChatMessageOut] = []
+    for row in rows:
+        at = _when(row.content, row.created_at)
+        texts = _text_parts(row.content)
+        if row.content.get("kind") == "response":
+            joined = "\n".join(t for _, t in texts if t)
+            if joined:
+                out.append(ChatMessageOut(role="assistant", text=joined, at=at))
+            continue
+        out.extend(ChatMessageOut(role=r, text=t, at=at) for r, t in texts if t)
+    return out
+
+
+class AssistantService:
+    # ---- conversations ----------------------------------------------------------------
+
+    @staticmethod
+    async def create_conversation(uow: UnitOfWork, actor: Actor) -> ConversationOut:
+        p = actor.principal
+        row = await AssistantRepo.add_conversation(
+            uow.session, tenant_id=p.tenant_id, user_id=p.user_id
+        )
+        return ConversationOut.model_validate(row)
+
+    @staticmethod
+    async def list_conversations(uow: UnitOfWork, actor: Actor) -> list[ConversationOut]:
+        rows = await AssistantRepo.recent_conversations(
+            uow.session, actor.principal.user_id, _LIST_LIMIT
+        )
+        return [ConversationOut.model_validate(r) for r in rows]
+
+    @staticmethod
+    async def get_conversation(
+        uow: UnitOfWork, actor: Actor, conversation_id: UUID
+    ) -> ConversationDetailOut:
+        session = uow.session
+        conv = await AssistantRepo.get_conversation(session, conversation_id)
+        if conv is None or conv.user_id != actor.principal.user_id:
+            raise _not_found()
+        messages = render_messages(list(await AssistantRepo.messages(session, conversation_id)))
+        # A turn still streaming has not stored its prompt yet: show it so a reopened panel
+        # is not missing the user's last message.
+        for turn in await AssistantRepo.running_turns(session, conversation_id):
+            if turn.kind == "message" and turn.user_text:
+                messages.append(
+                    ChatMessageOut(role="user", text=turn.user_text, at=turn.started_at)
+                )
+        pending = await AssistantRepo.pending_actions(session, conversation_id)
+        return ConversationDetailOut(
+            id=conv.id,
+            title=conv.title,
+            messages=messages,
+            pending=[action_out(a) for a in pending],
+        )
+
+    # ---- turns ------------------------------------------------------------------------
+
+    @staticmethod
+    async def start_turn(
+        uow: UnitOfWork,
+        actor: Actor,
+        conversation_id: UUID,
+        key: UUID,
+        body: MessageIn,
+        *,
+        settings: Settings,
+    ) -> TurnStart:
+        session = uow.session
+        p = actor.principal
+        conv = await AssistantRepo.get_conversation(session, conversation_id, lock=True)
+        if conv is None or conv.user_id != p.user_id:
+            raise _not_found()
+        now = utcnow()
+        stale_before = now - timedelta(
+            seconds=settings.ai_service_timeout_seconds + _STALE_MARGIN_SECONDS
+        )
+
+        # An already used key: replay its outcome (the same message), or say it is running.
+        existing = await AssistantRepo.turn_by_key(session, conversation_id, key)
+        if existing is not None:
+            if existing.kind != "message" or existing.user_text != body.text:
+                raise Unprocessable("idempotency.mismatch")
+            if existing.status == "running":
+                if existing.started_at > stale_before:
+                    raise Conflict("assistant.turn_in_progress")
+                await _fail_stale(session, conv, existing, now)
+            return Replay(
+                existing.final_event or stream_error(_UNAVAILABLE).model_dump(mode="json")
+            )
+
+        # One request at a time per conversation; a crashed one is failed and sealed.
+        running = await AssistantRepo.running_turns(session, conversation_id)
+        if any(t.started_at > stale_before for t in running):
+            raise Conflict("assistant.turn_in_progress")
+        for turn in running:
+            await _fail_stale(session, conv, turn, now)
+
+        midnight = datetime(now.year, now.month, now.day, tzinfo=UTC)
+        used = await AssistantRepo.count_message_turns_since(session, p.user_id, midnight)
+        if used >= settings.assistant_max_turns_per_day:
+            raise TooManyRequests("assistant.daily_limit")
+
+        # Open approval cards die with the new message; their tool calls get a stored return
+        # in this same transaction, so the history is valid before the model is called.
+        for action in await AssistantRepo.open_actions(session, conversation_id, now):
+            action.status = "superseded"
+            await AssistantRepo.add_messages(
+                session,
+                tenant_id=conv.tenant_id,
+                conversation_id=conversation_id,
+                turn=action.turn,
+                contents=[superseded_return(action.tool, action.tool_call_id, now)],
+            )
+
+        conv.turn_count += 1
+        if conv.title is None:
+            conv.title = _title_from(body.text)
+        turn_row = await AssistantRepo.add_turn(
+            session,
+            Turn(
+                tenant_id=conv.tenant_id,
+                conversation_id=conversation_id,
+                turn=conv.turn_count,
+                kind="message",
+                user_text=body.text,
+                client_key=key,
+                status="running",
+                started_at=now,
+            ),
+        )
+        rows = [
+            MessageRow(m.turn, m.seq, m.content)
+            for m in await AssistantRepo.messages(session, conversation_id)
+        ]
+        history = trim_to_turns(rows, settings.assistant_history_turns)
+        claims = DelegationClaims(
+            user_id=p.user_id,
+            tenant_id=p.tenant_id,
+            role=p.role,
+            conversation_id=conversation_id,
+            exp=int(now.timestamp()) + settings.assistant_token_ttl_seconds,
+        )
+        try:
+            token = mint_token(claims, settings.assistant_token_secret.get_secret_value().encode())
+        except ValueError as exc:  # no secret configured: the assistant cannot run
+            raise ServiceUnavailable(_UNAVAILABLE, check="assistant_token_secret") from exc
+        return Started(
+            turn_id=turn_row.id,
+            principal=p,
+            conversation_id=conversation_id,
+            kind="message",
+            request=ChatRequest(history=history, message=body.text, page=body.page, token=token),
+        )
+
+    @staticmethod
+    async def finish_turn(
+        sessions: async_sessionmaker[AsyncSession],
+        principal: Principal,
+        turn_id: UUID,
+        outcome: Outcome,
+        meta: TurnMeta,
+        *,
+        settings: Settings,
+    ) -> dict[str, Any]:
+        """Store a turn's outcome in one short transaction; returns the event for the browser.
+
+        A turn that is no longer `running` (it was failed as stale while its producer hung) is
+        left alone and its stored event returned.
+        """
+        async with UnitOfWork(sessions, principal.tenant_id) as uow:
+            session = uow.session
+            found = await AssistantRepo.get_turn(session, turn_id)
+            if found is None:
+                msg = f"turn {turn_id} does not exist"
+                raise LookupError(msg)
+            conv = await AssistantRepo.get_conversation(session, found.conversation_id, lock=True)
+            turn = await AssistantRepo.get_turn(session, turn_id)  # re-read under the lock
+            if conv is None or turn is None:
+                msg = f"conversation of turn {turn_id} does not exist"
+                raise LookupError(msg)
+            if turn.status != "running":
+                return turn.final_event or stream_error(_UNAVAILABLE).model_dump(mode="json")
+            now = utcnow()
+            event: dict[str, Any]
+            call: CallOutcome
+            error_code: str | None = None
+            call_meta: CallMeta | None = None
+            match outcome:
+                case Done():
+                    await AssistantRepo.add_messages(
+                        session,
+                        tenant_id=turn.tenant_id,
+                        conversation_id=turn.conversation_id,
+                        turn=turn.turn,
+                        contents=outcome.new_messages,
+                    )
+                    event = StreamDone(
+                        text=outcome.text, invalidates=outcome.invalidates
+                    ).model_dump(mode="json")
+                    turn.status, call, call_meta = "done", "ok", outcome.meta
+                case ApprovalRequired():
+                    await AssistantRepo.add_messages(
+                        session,
+                        tenant_id=turn.tenant_id,
+                        conversation_id=turn.conversation_id,
+                        turn=turn.turn,
+                        contents=outcome.new_messages,
+                    )
+                    expires = now + timedelta(seconds=settings.assistant_action_ttl_seconds)
+                    rows = [
+                        PendingAction(
+                            tenant_id=turn.tenant_id,
+                            conversation_id=turn.conversation_id,
+                            turn=turn.turn,
+                            tool_call_id=a.tool_call_id,
+                            tool=a.tool,
+                            args=a.args,
+                            preview=a.preview.model_dump(mode="json"),
+                            bound_versions=dict(a.preview.bound_versions),
+                            invalidates=list(a.preview.invalidates),
+                            status="pending",
+                            expires_at=expires,
+                        )
+                        for a in outcome.actions
+                    ]
+                    await AssistantRepo.add_actions(session, rows)
+                    event = StreamApprovalRequired(
+                        actions=[action_out(r) for r in rows]
+                    ).model_dump(mode="json")
+                    turn.status, call, call_meta = "awaiting_approval", "ok", outcome.meta
+                case ErrorEvent():
+                    event = stream_error(outcome.code).model_dump(mode="json")
+                    turn.status, error_code, call_meta = "failed", outcome.code, outcome.meta
+                    call = (
+                        "model_unavailable"
+                        if outcome.code == "assistant.model_unavailable"
+                        else "error"
+                    )
+                case Interrupted():
+                    event = stream_error(outcome.code).model_dump(mode="json")
+                    turn.status, error_code, call = "failed", outcome.code, outcome.reason
+            if turn.status == "failed" and turn.kind == "message":
+                await seal_failed_turn(session, conv, turn, now)
+            turn.final_event = event
+            turn.finished_at = now
+            await AssistantRepo.add_ai_call(
+                session,
+                _call_row(
+                    turn, call, error_code=error_code, latency_ms=meta.latency_ms, meta=call_meta
+                ),
+            )
+            return event

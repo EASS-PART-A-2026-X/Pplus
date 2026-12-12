@@ -34,6 +34,10 @@ TAGS_METADATA: Final[list[dict[str, str]]] = [
         "description": "Warehouse floor plans, rack slots and per-location stock "
         "(needs the `locations` capability).",
     },
+    {
+        "name": "assistant",
+        "description": "The chat assistant: conversations and streamed answers.",
+    },
     {"name": "admin", "description": "Ledger rebuild/compare and idempotency housekeeping."},
 ]
 

@@ -502,6 +502,8 @@ async def client_factory(
     yield make
     for client, app in made:
         await client.aclose()
+        # No producer may outlive its test: it would race clean_db's truncation.
+        await app.state.turn_runner.shutdown()
         await app.state.engine.dispose()
 
 

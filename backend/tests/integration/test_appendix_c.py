@@ -9,9 +9,8 @@ calls in this module cover exactly the Appendix C (status, code) pairs.
 
 from __future__ import annotations
 
-import json
 import time
-from collections.abc import Callable
+from collections.abc import AsyncGenerator, Callable
 from typing import Any
 from uuid import UUID
 
@@ -19,12 +18,12 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.ai_client.schemas import AiEvent, ChatRequest, ErrorEvent, ToolStart
 from app.modules.assistant.token import DelegationClaims, mint_token
 from app.modules.catalog.schemas import ItemOut
 from app.modules.documents.schemas import DocumentOutT
 from app.platform.db import UnitOfWork
 from app.platform.ids import uuid7
-from app.platform.messages import MESSAGES
 from tests.conftest import ClientFactory, key
 from tests.factories import (
     HIER_CARTON,
@@ -42,7 +41,8 @@ from tests.factories import (
     post_doc,
     stock_in,
 )
-from tests.helpers import admin_id, assert_problem, assert_stream_error, parse_sse
+from tests.helpers import admin_id, assert_problem, assert_stream_error
+from tests.integration.assistant_support import install, new_conversation, send, sse
 
 UowFactory = Callable[[UUID | None], UnitOfWork]
 CAPS = "/api/v1/tenant/capabilities"
@@ -447,18 +447,24 @@ async def test_assistant_conversation_not_found(
     assert_problem(r, 404, "assistant.conversation_not_found")
 
 
-def _error_event(code: str) -> str:
-    he, en = MESSAGES[code]
-    data = json.dumps({"code": code, "message_he": he, "message_en": en}, ensure_ascii=False)
-    return f'event: token\ndata: {{"text": "hi"}}\n\nevent: error\ndata: {data}\n\n'
+async def _stream_events(client: httpx.AsyncClient, code: str) -> list[dict[str, Any]]:
+    """A real turn through the router whose ai-service ends with the `error` event `code`."""
+
+    async def script(req: ChatRequest) -> AsyncGenerator[AiEvent]:
+        yield ToolStart(tool="search_items", label_he="מחפש")
+        yield ErrorEvent(code=code, meta=None)
+
+    install(client, script)
+    return sse(await send(client, await new_conversation(client)))
 
 
-def test_assistant_turn_limit_stream_event() -> None:
-    assert_stream_error(parse_sse(_error_event("assistant.turn_limit")), "assistant.turn_limit")
+async def test_assistant_turn_limit_stream_event(client: httpx.AsyncClient) -> None:
+    events = await _stream_events(client, "assistant.turn_limit")
+    assert_stream_error(events, "assistant.turn_limit")
 
 
-def test_assistant_model_unavailable_stream_event() -> None:
-    events = parse_sse(_error_event("assistant.model_unavailable"))
+async def test_assistant_model_unavailable_stream_event(client: httpx.AsyncClient) -> None:
+    events = await _stream_events(client, "assistant.model_unavailable")
     assert_stream_error(events, "assistant.model_unavailable")
 
 

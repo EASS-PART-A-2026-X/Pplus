@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai_client.client import AiServiceClient
 from app.ai_client.receipt_scan import ReceiptScanner
+from app.modules.assistant.runner import TurnRunner
 from app.modules.assistant.scope import is_allowed
 from app.modules.assistant.token import TOKEN_PREFIX, verify_token
 from app.modules.idempotency.service import IdempotencyService, request_hash
@@ -183,6 +184,21 @@ def get_ai_client(request: Request) -> AiServiceClient:
 AiClientDep = Annotated[AiServiceClient, Depends(get_ai_client)]
 
 
+def get_turn_runner(request: Request) -> TurnRunner:
+    runner: TurnRunner = request.app.state.turn_runner
+    return runner
+
+
+TurnRunnerDep = Annotated[TurnRunner, Depends(get_turn_runner)]
+
+
+def get_sessions(request: Request) -> async_sessionmaker[AsyncSession]:
+    return _sessions(request)
+
+
+SessionsDep = Annotated[async_sessionmaker[AsyncSession], Depends(get_sessions)]
+
+
 def require_capability(cap: Capability) -> Callable[..., Awaitable[None]]:
     """Route dependency: 404 `capability.off` unless the tenant has `cap` resolved on."""
 
@@ -262,6 +278,29 @@ def _parse_key(raw: str | None) -> UUID:
         except ValueError:
             pass
     raise PreconditionRequired("idempotency.required")
+
+
+def require_idempotency_key(
+    request: Request,
+    # Documentation only, as in `get_idempotency`: the header is read below so that a missing
+    # or malformed value is a 428.
+    _idempotency_key: Annotated[
+        str | None,
+        Header(
+            alias=IDEMPOTENCY_KEY_HEADER,
+            description=(
+                "Required UUID that makes the request safely retryable. Missing or malformed: "
+                "428 `idempotency.required`."
+            ),
+            examples=["0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"],
+        ),
+    ] = None,
+) -> UUID:
+    """The request's `Idempotency-Key` for routes that do their own idempotency handling."""
+    return _parse_key(request.headers.get(IDEMPOTENCY_KEY_HEADER))
+
+
+IdempotencyKeyDep = Annotated[UUID, Depends(require_idempotency_key)]
 
 
 async def _release(sessions: async_sessionmaker[AsyncSession], idem: Idempotency) -> None:

@@ -132,6 +132,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assistant/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List recent conversations
+         * @description The calling user's 20 most recently active conversations, newest first.
+         */
+        get: operations["list_conversations_api_v1_assistant_conversations_get"];
+        put?: never;
+        /**
+         * Start a conversation
+         * @description Creates an empty conversation of the calling user. Requires `Idempotency-Key`.
+         */
+        post: operations["create_conversation_api_v1_assistant_conversations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assistant/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a conversation
+         * @description The text of the conversation's messages (never raw tool payloads) and its approval cards that are still pending.
+         */
+        get: operations["get_conversation_api_v1_assistant_conversations__conversation_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assistant/conversations/{conversation_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a message and stream the answer
+         * @description Stores the message as a new turn and streams the assistant's progress and answer. The turn keeps running on the server if the client disconnects. Requires `Idempotency-Key`; one turn per conversation at a time (409 `assistant.turn_in_progress`); the daily message cap is 429 `assistant.daily_limit`. Send `Accept: text/event-stream`: the stream is then not gzip-compressed.
+         */
+        post: operations["send_message_api_v1_assistant_conversations__conversation_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit": {
         parameters: {
             query?: never;
@@ -1625,6 +1689,21 @@ export interface components {
             /** Sort */
             sort?: number | null;
         };
+        /** ChatMessageOut */
+        ChatMessageOut: {
+            /**
+             * At
+             * Format: date-time
+             */
+            at: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "user" | "assistant";
+            /** Text */
+            text: string;
+        };
         /** Contact */
         Contact: {
             /** Email */
@@ -1640,6 +1719,35 @@ export interface components {
             phone?: string | null;
             /** Role */
             role?: string | null;
+        };
+        /** ConversationDetailOut */
+        ConversationDetailOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Messages */
+            messages: components["schemas"]["ChatMessageOut"][];
+            /** Pending */
+            pending: components["schemas"]["PendingActionOut"][];
+            /** Title */
+            title: string | null;
+        };
+        /** ConversationOut */
+        ConversationOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Title */
+            title: string | null;
         };
         /**
          * CustomerIn
@@ -2702,6 +2810,20 @@ export interface components {
             slug: string;
         };
         /**
+         * MessageIn
+         * @example {
+         *       "page": {
+         *         "route": "/items"
+         *       },
+         *       "text": "כמה שקיות אשפה יש במלאי?"
+         *     }
+         */
+        MessageIn: {
+            page?: components["schemas"]["PageContext"] | null;
+            /** Text */
+            text: string;
+        };
+        /**
          * NoteIn
          * @description A note on a customer or supplier (backlog D2).
          * @example {
@@ -2733,6 +2855,15 @@ export interface components {
              * Format: uuid
              */
             id: string;
+        };
+        /** PageContext */
+        PageContext: {
+            /** Entity */
+            entity?: ("item" | "document" | "customer" | "supplier") | null;
+            /** Entity Id */
+            entity_id?: string | null;
+            /** Route */
+            route: string;
         };
         /** Page[AdjustmentReasonOut] */
         Page_AdjustmentReasonOut_: {
@@ -2879,6 +3010,48 @@ export interface components {
          * @enum {string}
          */
         PaymentTerms: "immediate" | "net30" | "net45" | "net60" | "net90";
+        /** PendingActionOut */
+        PendingActionOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Invalidates */
+            invalidates: string[];
+            preview: components["schemas"]["PreviewOut"];
+            /** Status */
+            status: string;
+            /** Tool */
+            tool: string;
+            /** Tool Call Id */
+            tool_call_id: string;
+        };
+        /** PreviewLine */
+        PreviewLine: {
+            /** After */
+            after?: string | null;
+            /** Before */
+            before?: string | null;
+            /** Label He */
+            label_he: string;
+        };
+        /** PreviewOut */
+        PreviewOut: {
+            /** Confirm Label He */
+            confirm_label_he: string;
+            /** Lines */
+            lines: components["schemas"]["PreviewLine"][];
+            /** Title En */
+            title_en: string;
+            /** Title He */
+            title_he: string;
+        };
         /**
          * PriceTier
          * @description One element of `item.price_tiers`: a price range from `min_qty` in `uom`.
@@ -4494,6 +4667,181 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BalanceCheckOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    list_conversations_api_v1_assistant_conversations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationOut"][];
+                };
+            };
+        };
+    };
+    create_conversation_api_v1_assistant_conversations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    get_conversation_api_v1_assistant_conversations__conversation_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationDetailOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    send_message_api_v1_assistant_conversations__conversation_id__messages_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable. Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MessageIn"];
+            };
+        };
+        responses: {
+            /** @description A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, then exactly one of `done {text, invalidates}`, `approval_required {actions}` or `error {code, message_he, message_en}`. A repeated `Idempotency-Key` of a finished turn replays that last event alone. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
                 };
             };
             /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */

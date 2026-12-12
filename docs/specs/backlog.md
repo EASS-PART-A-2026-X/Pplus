@@ -170,7 +170,7 @@ Phases, one per session, each ending with `make check` green and its Done-when v
 - FK names are explicit in models and migration and kept under PostgreSQL's 63-character limit (`fk_<table>_conversation`, `fk_<table>_tenant_id_tenant`). Check-constraint names are written without the `ck_<table>_` prefix in the migration because Alembic applies the naming convention (0011's names end up doubled; left as they are).
 
 - Task 4 deviation: the brief said `make env-check` should also refuse an empty `AI_SERVICE_SECRET`; `env-check` only checks that `.env` exists and must not fail local dev, so the secret is enforced only by the production settings validator (READMEs say so).
-- TODO Task 13: replace the two synthetic stream-code tests (`assistant.turn_limit`, `assistant.model_unavailable`) in `backend/tests/integration/test_appendix_c.py` with assertions on a real stream through the router.
+- Task 13 replaced the two synthetic stream-code tests (`assistant.turn_limit`, `assistant.model_unavailable`) in `test_appendix_c.py` with real streams through the router.
 
 ### Task 12: ai_client
 
@@ -178,3 +178,17 @@ Phases, one per session, each ending with `make check` green and its Done-when v
 - The two Hebrew strings stored in conversation history (`ASSISTANT_SUPERSEDED_TEXT`, `ASSISTANT_SEAL_TEXT`) live in `app/platform/messages.py`, the only module allowed to hold Hebrew; `app/ai_client/schemas.py` imports them. They must equal `SUPERSEDED_TEXT` / `SEAL_TEXT` in `ai-service/app/schemas.py` (the contract test compares the built messages with the ai-service fixtures).
 - Event contract: the ai-service OpenAPI snapshot holds only the 4 request models. `ai-service/tests/test_event_schemas.py` pins the other 10 (`ToolResult`, `PreviewLine`, `Preview`, `PendingOut`, `CallMeta`, `ToolStart`, `ToolEnd`, `ApprovalRequired`, `Done`, `ErrorEvent`) in `ai-service/tests/fixtures/event_schemas.json`; regenerate with `UPDATE_EVENT_SCHEMAS=1 uv run pytest tests/test_event_schemas.py` (set `PYTHONUTF8=1` on Windows). The backend contract test compares all 14 models against the snapshot and that fixture.
 - The httpx read timeout is per read, not a turn budget; Task 13 must enforce the 90 s turn budget itself.
+
+### Task 13: conversations and message turns
+
+- `finish_turn` deviates from the brief: it returns the event it stored (the producer relays exactly that, so the `approval_required` event carries the new pending-action ids) instead of `None`, and and takes `settings` (action TTL) as a keyword.
+- The outcome is stored **before** the terminal event is relayed, so a client that reacts to `done` by reloading the conversation always sees the result.
+- Budget exhaustion (`asyncio.timeout(ai_service_timeout_seconds)` in the producer) relays `assistant.turn_limit` with `ai_call.outcome = timeout`. A `ServiceUnavailable` from the client maps to `circuit_open` when it has no cause (the breaker refused the call), `timeout` when caused by an `httpx.TimeoutException`, otherwise `error`; a raw `httpx.TimeoutException` is `timeout`, any other exception `error`. All but the budget relay `assistant.unavailable`.
+- A turn left `running` by a hung producer is failed by the next `start_turn` (and gets an `ai_call` row `error`); a late `finish_turn` on a turn that is no longer `running` changes nothing and returns the stored event.
+- A repeated `Idempotency-Key` replays the stored event for done, awaiting-approval **and failed** turns (the key stays bound to its turn); a different text under the same key is 422 `idempotency.mismatch`. Ask for a fresh key to retry a failed message.
+- The daily cap is per user (message turns of that user since UTC midnight), as the brief says; README previously said per tenant.
+- A new conversation's title is the first message, whitespace-collapsed and cut to 60 characters (the model has a `title`, the spec says nothing about who sets it).
+- `GET /conversations/{id}` also shows the prompt of a turn that is still running (the prompt is stored only when the turn finishes), and lists only `pending` cards.
+- `ai_call` has no `user_id`, so the daily cap joins `assistant_turn` to `assistant_conversation.user_id`.
+- Starlette 1.x already leaves `text/event-stream` responses out of gzip; `SseAwareGZipMiddleware` is kept as the brief specifies (decided from the request's `Accept`, and unit-tested against a type that is otherwise compressed).
+- `TurnRunner.drain(timeout)` takes an `int` (the `float` token is banned in `app/`); `shutdown(drain_timeout=5)` is the only caller-tunable knob. Task 14's decision turns reuse `TurnRunner.start` with a `Started` whose `request` is a `ResumeRequest`; `finish_turn` already skips sealing for `kind='decision'` but does not yet mark pending actions completed/failed (Task 14).

@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from app.api.deps import require_assistant_scope
 from app.api.v1 import (
     admin,
+    assistant,
     catalog,
     docks,
     documents,
@@ -30,5 +31,6 @@ api_router.include_router(me.router)
 api_router.include_router(lots.router)
 api_router.include_router(ledger.router)
 api_router.include_router(warehouse.router)
+api_router.include_router(assistant.router)
 api_router.include_router(admin.router)
 api_router.include_router(admin.audit_router)

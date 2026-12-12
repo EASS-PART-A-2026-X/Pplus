@@ -215,6 +215,17 @@ Shared floor plans, rack slots as real locations, per-slot balances and transfer
 | `GET /api/v1/stock/balances?location_id=` | On-hand per item × location under a warehouse/slot, one call |
 | `POST /api/v1/transfers` | Slot-to-slot move draft; post with `POST /api/v1/documents/{id}/post` |
 
+## Assistant endpoints
+
+The chat assistant (EX3). A user's conversations and message turns; a turn streams from the separate `ai-service`. A scoped delegation token cannot call these routes (`403 assistant.scope_denied`).
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/v1/assistant/conversations` | Start a conversation (`201`; needs `Idempotency-Key`) |
+| `GET /api/v1/assistant/conversations` | The caller's 20 most recently active conversations |
+| `GET /api/v1/assistant/conversations/{id}` | The conversation's message text and its pending approval cards (never raw tool payloads); another user's conversation is `404 assistant.conversation_not_found` |
+| `POST /api/v1/assistant/conversations/{id}/messages` | Body `{text (1..4000), page?}`; answers `text/event-stream` with `tool_start`, `tool_end`, then one of `done`, `approval_required` or `error` (`{code, message_he, message_en}`). Needs `Idempotency-Key` (`428` without): a repeat of a finished turn replays its last event, a running one is `409 assistant.turn_in_progress`, as is any second message while a turn runs. Send `Accept: text/event-stream` (the stream is then not gzipped). The turn keeps running and is stored if the client disconnects |
+
 ## Profile, notes and the current user (phase B1)
 
 The business details printed on documents, notes on customers and suppliers, and who is calling (migration `0008`; owner decisions D2, D3 in `docs/specs/backlog.md`).
@@ -260,7 +271,7 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `AI_SERVICE_URL` | `http://ai-service:8100` | Base URL of the ai-service the assistant streams turns from |
 | `AI_SERVICE_SECRET` | (unset) | Shared secret sent to ai-service; required when `APP_ENV=production` (enforced at startup; `make env-check` does not check it) |
 | `AI_SERVICE_TIMEOUT_SECONDS` | `90` | How long one assistant turn may run before it is abandoned |
-| `ASSISTANT_MAX_TURNS_PER_DAY` | `500` | Per-tenant daily cap on assistant turns; beyond it 429 `assistant.daily_limit` |
+| `ASSISTANT_MAX_TURNS_PER_DAY` | `500` | Per-user daily cap on assistant messages (UTC day; decision batches do not count); beyond it 429 `assistant.daily_limit` |
 | `ASSISTANT_HISTORY_TURNS` | `12` | Most recent turns of a conversation sent to the model as history |
 | `ASSISTANT_ACTION_TTL_SECONDS` | `600` | How long a proposed action card can be approved before `assistant.action_expired` |
 | `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over |

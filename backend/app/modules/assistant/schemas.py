@@ -1,0 +1,130 @@
+"""API models of the assistant: conversations, messages, pending actions and SSE events."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.ai_client.schemas import ChatRequest, PageContext, PreviewLine, ResumeRequest
+from app.modules.identity.schemas import Principal
+from app.platform.messages import message
+from app.platform.openapi_examples import examples_for
+
+
+class Out(BaseModel):
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+
+class MessageIn(BaseModel):
+    model_config = ConfigDict(extra="forbid", json_schema_extra=examples_for("MessageIn"))
+
+    text: Annotated[str, Field(min_length=1, max_length=4000)]
+    page: PageContext | None = None
+
+
+class ConversationOut(Out):
+    id: UUID
+    title: str | None
+    created_at: datetime
+
+
+class PreviewOut(Out):
+    title_he: str
+    title_en: str
+    lines: list[PreviewLine]
+    confirm_label_he: str
+
+
+class PendingActionOut(Out):
+    id: UUID
+    tool_call_id: str
+    tool: str
+    preview: PreviewOut
+    invalidates: list[str]
+    status: str
+    expires_at: datetime
+
+
+class ChatMessageOut(Out):
+    role: Literal["user", "assistant"]
+    text: str
+    at: datetime
+
+
+class ConversationDetailOut(Out):
+    id: UUID
+    title: str | None
+    messages: list[ChatMessageOut]
+    pending: list[PendingActionOut]
+
+
+# ---- server-sent events relayed to the browser (the SSE `event:` name is the `type`) ----------
+
+
+class StreamToolStart(Out):
+    type: Literal["tool_start"] = "tool_start"
+    tool: str
+    label_he: str
+
+
+class StreamToolEnd(Out):
+    type: Literal["tool_end"] = "tool_end"
+    tool: str
+    ok: bool
+
+
+class StreamDone(Out):
+    type: Literal["done"] = "done"
+    text: str
+    invalidates: list[str]
+
+
+class StreamApprovalRequired(Out):
+    type: Literal["approval_required"] = "approval_required"
+    actions: list[PendingActionOut]
+
+
+class StreamError(Out):
+    type: Literal["error"] = "error"
+    code: str
+    message_he: str
+    message_en: str
+
+
+@dataclass(frozen=True)
+class RelayEvent:
+    """One SSE event for the browser: its name and its JSON-able payload."""
+
+    event: str
+    data: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class Started:
+    """A turn that was opened and must now be streamed from the ai-service."""
+
+    turn_id: UUID
+    principal: Principal
+    conversation_id: UUID
+    kind: Literal["message", "decision"]
+    request: ChatRequest | ResumeRequest
+
+
+@dataclass(frozen=True)
+class Replay:
+    """The idempotency key belongs to a finished turn: send its stored final event again."""
+
+    final_event: dict[str, Any]
+
+
+TurnStart = Started | Replay
+
+
+def stream_error(code: str) -> StreamError:
+    """The `error` event for `code`, with its Hebrew and English text."""
+    message_he, message_en = message(code)
+    return StreamError(code=code, message_he=message_he, message_en=message_en)

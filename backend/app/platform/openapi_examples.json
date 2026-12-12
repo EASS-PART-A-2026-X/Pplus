@@ -383,7 +383,11 @@
     {
       "location_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
       "dock_id": null,
-      "candidates": ["d1", "d2", "d3"]
+      "candidates": [
+        "d1",
+        "d2",
+        "d3"
+      ]
     },
     {
       "location_id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
@@ -401,6 +405,16 @@
   "NoteIn": [
     {
       "body": "מעדיפים משלוח בימי ראשון; לשאול על הזמנה לחורף."
+    }
+  ],
+  "MessageIn": [
+    {
+      "text": "כמה שקיות אשפה יש במלאי?",
+      "page": {
+        "route": "/items",
+        "entity": null,
+        "entity_id": null
+      }
     }
   ]
 }
