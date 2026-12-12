@@ -103,6 +103,8 @@ async def test_audit_requires_entity_and_lists_document_history(client: httpx.As
         "diff",
         "user_id",
         "request_id",
+        "via",
+        "conversation_id",
         "at",
     }
 

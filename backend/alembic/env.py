@@ -18,6 +18,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
+import app.modules.assistant.models
 import app.modules.audit.models
 import app.modules.catalog.models
 import app.modules.documents.models

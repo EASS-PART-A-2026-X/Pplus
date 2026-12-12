@@ -9,6 +9,8 @@ from uuid import UUID
 import httpx
 import pytest
 from fastapi import APIRouter, Depends
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.api.deps import get_principal, require_assistant_scope
 from app.api.v1.router import api_router
@@ -115,6 +117,32 @@ async def test_unknown_user_401(client: httpx.AsyncClient, seed_user: tuple[UUID
     _, tenant_id = seed_user
     r = await client.get("/api/v1/me", headers=_headers(uuid7(), tenant_id))
     assert_problem(r, 401, "assistant.token_invalid")
+
+
+async def test_deactivated_user_401(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine, seed_user: tuple[UUID, UUID]
+) -> None:
+    user_id, tenant_id = seed_user
+    headers = _headers(user_id, tenant_id)
+    assert (await client.get("/api/v1/me", headers=headers)).status_code == 200
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(tenant_id)}
+        )
+        await conn.execute(
+            text('UPDATE "user" SET is_active = false WHERE id = :i'), {"i": user_id}
+        )
+    try:
+        r = await client.get("/api/v1/me", headers=headers)
+        assert_problem(r, 401, "assistant.token_invalid")
+    finally:
+        async with migrator_engine.begin() as conn:
+            await conn.execute(
+                text("SELECT set_config('app.tenant_id', :t, true)"), {"t": str(tenant_id)}
+            )
+            await conn.execute(
+                text('UPDATE "user" SET is_active = true WHERE id = :i'), {"i": user_id}
+            )
 
 
 async def test_token_of_another_tenant_never_resolves_this_users(

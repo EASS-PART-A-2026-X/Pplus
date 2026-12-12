@@ -1456,6 +1456,8 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            /** Conversation Id */
+            conversation_id: string | null;
             /** Diff */
             diff: {
                 [key: string]: unknown;
@@ -1475,6 +1477,8 @@ export interface components {
             request_id: string | null;
             /** User Id */
             user_id: string | null;
+            /** Via */
+            via: ("user" | "assistant") | null;
         };
         /** AvailabilityOut */
         AvailabilityOut: {

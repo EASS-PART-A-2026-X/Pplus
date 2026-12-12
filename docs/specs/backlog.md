@@ -153,3 +153,11 @@ Phases, one per session, each ending with `make check` green and its Done-when v
 - S2 Failures reuse existing codes: 503 `not_ready` (`check=receipt_scan`) when Ollama is down or the model is not pulled, 400 `request.malformed` for a non-image or oversized body, 422 `validation.failed` when the model's output is unreadable. No new Appendix C code.
 - S3 Matching the supplier and items happens in the admin against the lists it already loads (SKU first, then name), not in the backend. Unmatched lines stay on the draft as empty rows for the user to pick an item.
 - S4 Open: PDFs and multi-page notes (images only for now); accuracy on real Hebrew and handwritten notes is untested (synthetic samples only); a worker-side queue if scans get slow.
+
+## EX3 AI assistant
+
+### Deviations
+
+- Task 2: `require_assistant_scope` lives in `app/api/deps.py`, not in `app/modules/assistant/scope.py` as the plan says: import-linter forbids modules from importing `app.api`, and the dependency needs `Request` and `Settings`. `scope.py` keeps the pure allow-list (`ASSISTANT_ALLOWED`, `is_allowed`).
+- Task 2: its signature is `(request, settings)` and it resolves the principal only when a `pda1.` bearer is present, so `/health` and `/readyz` stay DB-free and plain-user requests are not restricted. The allow-list matches the request path against compiled route templates (`is_allowed`), because FastAPI's `route.path` is relative to its router, not to `/api/v1`.
+- Task 2: a deactivated user, an unknown user and a user of another tenant all give 401 `assistant.token_invalid` (the role comes from the database, never from the token claims).

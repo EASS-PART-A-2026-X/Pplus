@@ -554,6 +554,18 @@
             "title": "At",
             "type": "string"
           },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
+          },
           "diff": {
             "additionalProperties": true,
             "title": "Diff",
@@ -594,6 +606,21 @@
               }
             ],
             "title": "User Id"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "enum": [
+                  "user",
+                  "assistant"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Via"
           }
         },
         "required": [
@@ -604,6 +631,8 @@
           "diff",
           "user_id",
           "request_id",
+          "via",
+          "conversation_id",
           "at"
         ],
         "title": "AuditOut",
