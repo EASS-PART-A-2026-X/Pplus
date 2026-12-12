@@ -11,6 +11,9 @@ export const LOADING_MODEL = 'המודל נטען… (בפעם הראשונה ז
 export const LOADING_AFTER_MS = 3000;
 
 export const SUPERSEDED = 'בוטל — נשלחה הודעה חדשה';
+export const EXECUTING = 'הפעולה בביצוע';
+export const EXECUTING_LABEL = 'מבצע…';
+export const LAPSED = 'הפעולה לא הושלמה. אפשר לאשר שוב.';
 
 const ERRORS: Record<string, string> = {
   'assistant.unavailable': 'העוזר אינו זמין כרגע. שאר המערכת פועלת כרגיל.',

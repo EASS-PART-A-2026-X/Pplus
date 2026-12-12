@@ -81,6 +81,31 @@ test.describe('assistant on a phone', () => {
     expect(apart(b, l)).toBe(true);
   });
 
+  // No page shows a FAB and a selection bar together today; a stand-in bar (same position and --bulk-bar-h contract
+  // as data-table's) proves the combined rule, for a tall bar (it wraps on a phone) and a short one.
+  for (const h of [148, 40]) {
+    test(`with a page FAB and a ${h}px selection bar the launcher clears both`, async ({ app, page }) => {
+      await app.goto(`/items/${ID.bag7590}`);
+      const fab = page.locator('[data-page-fab]');
+      await expect(fab).toBeVisible();
+      await page.evaluate((barH) => {
+        document.documentElement.style.setProperty('--bulk-bar-h', `${barH}px`);
+        const bar = document.createElement('div');
+        bar.setAttribute('data-bulk-bar', '');
+        bar.style.cssText = `position:fixed;inset-inline:16px;bottom:calc(68px + env(safe-area-inset-bottom) + 12px);height:${barH}px;z-index:20;background:#ddd`;
+        document.body.append(bar);
+      }, h);
+      const bar = page.locator('[data-bulk-bar]');
+      const launcher = page.getByRole('button', { name: 'פתח את העוזר' });
+      await expect(launcher).toBeVisible();
+      await page.waitForTimeout(300);
+      const [f, b, l] = [(await fab.boundingBox())!, (await bar.boundingBox())!, (await launcher.boundingBox())!];
+      expect(apart(f, l)).toBe(true);
+      expect(apart(b, l)).toBe(true);
+      expect(l.y + l.height).toBeLessThanOrEqual(Math.min(f.y, b.y));
+    });
+  }
+
   test('the sheet is modal: Tab stays inside it, the page is inert, and closing returns focus to the launcher', async ({ app, api, page }) => {
     await stubAssistant(page, api);
     await app.goto('/today');

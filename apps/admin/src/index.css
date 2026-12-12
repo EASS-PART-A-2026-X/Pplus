@@ -464,3 +464,8 @@ body:has([data-page-fab]) [data-assistant-launcher='floating'] {
 body:has([data-bulk-bar]) [data-assistant-launcher='floating'] {
   bottom: calc(68px + env(safe-area-inset-bottom) + 12px + var(--bulk-bar-h, 76px) + 12px);
 }
+
+/* Both at once (a page FAB under a selection bar): the launcher clears the higher of the two. */
+body:has([data-page-fab]):has([data-bulk-bar]) [data-assistant-launcher='floating'] {
+  bottom: calc(68px + env(safe-area-inset-bottom) + max(16px + 56px, 12px + var(--bulk-bar-h, 76px)) + 12px);
+}

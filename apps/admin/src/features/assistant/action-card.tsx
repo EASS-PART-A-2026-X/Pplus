@@ -1,8 +1,8 @@
-import { ArrowLeft, Check, Ban } from 'lucide-react';
+import { ArrowLeft, Ban, Check, Loader2 } from 'lucide-react';
 import { BidiText } from '@/components/bidi';
 import { Button } from '@/components/ui';
 import { cx } from '@/lib/cx';
-import { SUPERSEDED } from './copy';
+import { EXECUTING, EXECUTING_LABEL, LAPSED, SUPERSEDED } from './copy';
 import type { PendingAction } from './types';
 
 /**
@@ -14,6 +14,8 @@ export function ActionCard({
   multi,
   choice,
   disabled,
+  leased,
+  lapsed,
   onChoose,
 }: {
   action: PendingAction;
@@ -21,6 +23,10 @@ export function ActionCard({
   /** true = approved, false = cancelled, undefined = not decided yet. */
   choice?: boolean;
   disabled?: boolean;
+  /** The server is executing this decision (lease running): nothing to press. */
+  leased?: boolean;
+  /** The lease ran out: only the stored decision can be sent again (`choice` holds it). */
+  lapsed?: boolean;
   onChoose: (approved: boolean) => void;
 }) {
   const { preview } = action;
@@ -30,7 +36,7 @@ export function ActionCard({
       role="group"
       aria-label={preview.title_he}
       data-action-card={action.tool_call_id}
-      data-state={superseded ? 'superseded' : choice === undefined ? 'open' : choice ? 'approved' : 'cancelled'}
+      data-state={superseded ? 'superseded' : leased ? 'executing' : lapsed ? 'lapsed' : choice === undefined ? 'open' : choice ? 'approved' : 'cancelled'}
       className={cx(
         'rounded-m border bg-paper p-3.5',
         superseded ? 'border-line opacity-70' : 'border-line-strong shadow-[0_1px_0_var(--color-line)]',
@@ -70,8 +76,17 @@ export function ActionCard({
       )}
       {superseded ? (
         <p className="mt-3 text-[13px] text-ink-2">{SUPERSEDED}</p>
+      ) : leased ? (
+        <div className="mt-3 flex flex-col items-start gap-2">
+          <Button variant="primary" size="s" disabled icon={<Loader2 className="size-4 animate-spin" aria-hidden />}>
+            {EXECUTING_LABEL}
+          </Button>
+          <p className="text-[13px] text-ink-2">{EXECUTING}</p>
+        </div>
       ) : (
         <div className="mt-3 flex flex-wrap gap-2">
+          {lapsed && <p className="basis-full text-[13px] text-ink-2">{LAPSED}</p>}
+          {(!lapsed || choice !== false) && (
           <Button
             variant="primary"
             size="s"
@@ -83,6 +98,8 @@ export function ActionCard({
           >
             {preview.confirm_label_he}
           </Button>
+          )}
+          {(!lapsed || choice === false) && (
           <Button
             variant="secondary"
             size="s"
@@ -94,6 +111,7 @@ export function ActionCard({
           >
             בטל
           </Button>
+          )}
         </div>
       )}
     </section>

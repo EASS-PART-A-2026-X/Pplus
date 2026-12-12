@@ -44,6 +44,7 @@ const card = (id: string, extra: Record<string, unknown> = {}) => ({
   invalidates: ['stock'],
   status: 'pending',
   expires_at: '2026-12-12T10:00:00Z',
+  turn: 1,
   ...extra,
 });
 
@@ -163,18 +164,6 @@ describe('action cards', () => {
     expect(within(c).getByRole('button', { name: 'בטל' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'אשר הכול' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'שלח החלטות' })).not.toBeInTheDocument();
-  });
-
-  it('a lone confirm posts the decision with the turn (user messages) at once', async () => {
-    detailBody.messages = msgs;
-    detailBody.pending = [card('x1')];
-    fetchMock.mockImplementation(() => Promise.resolve(sse(['done', { text: 'בוצע', invalidates: ['stock'] }])));
-    renderPanel();
-    await userEvent.click(await screen.findByRole('button', { name: 'אשר x1' }));
-    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe('/api/v1/assistant/conversations/c1/actions');
-    expect(JSON.parse(init.body)).toEqual({ turn: 1, decisions: [{ tool_call_id: 'x1', approved: true }] });
   });
 
   it('two cards: toggles with a selected state, אשר הכול / בטל הכול, and a primary שלח החלטות', async () => {
@@ -395,5 +384,102 @@ describe('fix round 1', () => {
     act(() => live.push(['done', { text: 'יש 30 קרטונים', invalidates: [] }]));
     act(() => live.close());
     await waitFor(() => expect(region).toHaveTextContent('יש 30 קרטונים'));
+  });
+});
+
+describe('executing cards (R31)', () => {
+  const conv = { id: 'c1', title: null, created_at: '2026-12-12T08:00:00Z' };
+  const iso = (ms: number) => new Date(Date.now() + ms).toISOString();
+
+  it('a leased card is disabled with "מבצע…" and a note', async () => {
+    conversations = [conv];
+    detailBody.pending = [card('x1', { status: 'executing', decision: 'approve', executing_until: iso(60_000) })];
+    renderPanel();
+    const c = await screen.findByRole('group', { name: 'עדכון מלאי x1' });
+    expect(within(c).getByRole('button', { name: 'מבצע…' })).toBeDisabled();
+    expect(within(c).getByText('הפעולה בביצוע')).toBeInTheDocument();
+    expect(within(c).queryByRole('button', { name: 'בטל' })).not.toBeInTheDocument();
+    expect(within(c).queryByRole('button', { name: 'אשר x1' })).not.toBeInTheDocument();
+  });
+
+  it('a lapsed card says so and resends the stored decision with a fresh key', async () => {
+    conversations = [conv];
+    detailBody.pending = [card('x1', { status: 'executing', decision: 'approve', executing_until: iso(-1000), turn: 4 })];
+    fetchMock.mockImplementation(() => Promise.resolve(sse(['done', { text: 'ok', invalidates: [] }])));
+    renderPanel();
+    const c = await screen.findByRole('group', { name: 'עדכון מלאי x1' });
+    expect(within(c).getByText('הפעולה לא הושלמה. אפשר לאשר שוב.')).toBeInTheDocument();
+    expect(within(c).queryByRole('button', { name: 'בטל' })).not.toBeInTheDocument(); // a changed decision would be rejected
+    await userEvent.click(within(c).getByRole('button', { name: 'אשר x1' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [, init] = fetchMock.mock.calls[0]!;
+    expect(JSON.parse(init.body)).toEqual({ turn: 4, decisions: [{ tool_call_id: 'x1', approved: true }] });
+    expect(init.headers['Idempotency-Key']).toBeTruthy();
+  });
+
+  it('a card becomes decidable again when its lease lapses', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      conversations = [conv];
+      detailBody.pending = [card('x1', { status: 'executing', decision: 'approve', executing_until: iso(4000) })];
+      renderPanel();
+      const c = await screen.findByRole('group', { name: 'עדכון מלאי x1' });
+      expect(within(c).getByText('הפעולה בביצוע')).toBeInTheDocument();
+      await act(async () => void vi.advanceTimersByTime(4200));
+      expect(within(c).getByText('הפעולה לא הושלמה. אפשר לאשר שוב.')).toBeInTheDocument();
+      expect(within(c).getByRole('button', { name: 'אשר x1' })).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('review follow-ups', () => {
+  it('the Starter retry does nothing with an empty draft', async () => {
+    post.mockResolvedValueOnce({ data: undefined, error: { code: 'assistant.unavailable' }, response: new Response(null, { status: 503 }) });
+    renderPanel();
+    const box = await screen.findByRole('textbox', { name: 'הודעה לעוזר' });
+    await userEvent.type(box, 'שלום');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    await screen.findByRole('alert');
+    await userEvent.clear(screen.getByRole('textbox', { name: 'הודעה לעוזר' }));
+    const calls = post.mock.calls.length;
+    await userEvent.click(screen.getByRole('button', { name: 'נסו שוב' }));
+    expect(post.mock.calls.length).toBe(calls);
+  });
+
+  it('a repeated step label is announced again', async () => {
+    const live = liveStream();
+    fetchMock.mockResolvedValue(live.res);
+    renderPanel('/today');
+    await userEvent.type(await screen.findByRole('textbox', { name: 'הודעה לעוזר' }), 'שלום');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const region = panelBox().querySelector('[role="status"][aria-live="polite"]')!;
+    act(() => live.push(['tool_start', { tool: 'a', label_he: 'בודק מלאי' }]));
+    await waitFor(() => expect(region.textContent).toContain('בודק מלאי'));
+    const first = region.textContent;
+    act(() => live.push(['tool_end', { tool: 'a', ok: true }], ['tool_start', { tool: 'a', label_he: 'בודק מלאי' }]));
+    await waitFor(() => expect(region.textContent).not.toBe(first));
+    expect(region.textContent).toContain('בודק מלאי');
+    act(() => live.close());
+  });
+
+  it('closing with body as the opener (iOS tap) focuses the launcher', async () => {
+    const onOpenChange = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    const ui = (o: boolean) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/today']}>
+          <AssistantLauncher variant="floating" onClick={() => {}} open={o} />
+          <AssistantPanel open={o} onOpenChange={onOpenChange} />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    (document.activeElement as HTMLElement | null)?.blur();
+    const r = render(ui(false));
+    r.rerender(ui(true)); // opened without the launcher having focus
+    r.rerender(ui(false));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'פתח את העוזר' })).toHaveFocus());
   });
 });

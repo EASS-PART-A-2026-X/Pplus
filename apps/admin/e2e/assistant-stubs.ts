@@ -31,6 +31,7 @@ export async function stubAssistant(page: Page, api: MockApi, opts: { cards?: nu
     invalidates: ['stock'],
     status,
     expires_at: new Date(Date.now() + 600_000).toISOString(),
+    turn: 1,
   });
   const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
   const sse = (route: Route, frames: [string, unknown][]) =>

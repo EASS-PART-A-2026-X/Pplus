@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import { qk } from '../../api/hooks';
@@ -84,7 +84,8 @@ export function useConversationBusy(conversationId: string): boolean {
   return useSyncExternalStore(subscribe, () => g.current);
 }
 
-type RunResult = 'ok' | 'failed' | 'ignored';
+/** `network`: the run ended without a terminal event (the `done` may have been lost). `failed`: the server said no. */
+type RunResult = 'ok' | 'failed' | 'network' | 'ignored';
 
 /** Runs a stream and folds its events into steps/error state; shared by send and decide. */
 function useTurnStream(conversationId: string) {
@@ -96,6 +97,7 @@ function useTurnStream(conversationId: string) {
   const [pending, setPending] = useState<PendingAction[]>([]);
 
   const terminal = useRef(false);
+  const errored = useRef(false);
   const inFlight = guardFor(conversationId); // shared by send and decide of this conversation
   const controller = useRef<AbortController | null>(null);
   // Closing the panel stops reading; the server keeps processing the turn by design.
@@ -126,6 +128,7 @@ function useTurnStream(conversationId: string) {
           break;
         case 'error':
           terminal.current = true;
+          errored.current = true;
           setError(e.code);
           setErrorMessage(e.message_he);
           break;
@@ -142,6 +145,7 @@ function useTurnStream(conversationId: string) {
       const ctl = new AbortController();
       controller.current = ctl;
       terminal.current = false;
+      errored.current = false;
       setStreaming(true);
       setError(undefined);
       setErrorMessage(undefined);
@@ -149,15 +153,15 @@ function useTurnStream(conversationId: string) {
       setPending([]);
       try {
         for await (const e of postStream(path, body, key, ctl.signal)) onEvent(e);
-        if (ctl.signal.aborted) return 'failed';
+        if (ctl.signal.aborted) return 'network';
         if (!terminal.current) {
           setError('assistant.network');
-          return 'failed';
+          return 'network';
         }
-        return 'ok';
+        return errored.current ? 'failed' : 'ok';
       } catch (e) {
         if (!isAbort(e) && !ctl.signal.aborted) setError(errorCode(e));
-        return 'failed';
+        return e instanceof ProblemError ? 'failed' : 'network';
       } finally {
         setInFlight(inFlight, false);
         if (controller.current === ctl) controller.current = null;
@@ -192,25 +196,59 @@ export function useSendMessage(conversationId: string) {
   return { send, retry, steps, streaming, busy, error, errorMessage, pending };
 }
 
-export function useDecideActions(conversationId: string, turn: number) {
+/** True while the lease of an `executing` card still runs (the server is applying that decision). */
+const leased = (a: PendingAction, now: number) =>
+  a.status === 'executing' && !!a.executing_until && Date.parse(a.executing_until) > now;
+
+/** Re-renders the caller when the next lease lapses, so a card the server gave up on becomes decidable again. */
+function useLeaseClock(cards: PendingAction[]) {
+  const [, bump] = useReducer((n: number) => n + 1, 0);
+  const next = cards.reduce<number>((m, a) => {
+    const t = a.executing_until ? Date.parse(a.executing_until) : NaN;
+    return a.status === 'executing' && t > Date.now() ? Math.min(m, t) : m;
+  }, Infinity);
+  useEffect(() => {
+    if (next === Infinity) return;
+    const t = setTimeout(bump, Math.max(0, next - Date.now()) + 20);
+    return () => clearTimeout(t);
+  }, [next]);
+}
+
+export function useDecideActions(conversationId: string) {
   const { data } = useConversation(conversationId);
-  const cards = (data?.pending ?? []).filter((a) => a.status === 'pending');
+  const cards = (data?.pending ?? []).filter((a) => a.status === 'pending' || a.status === 'executing');
+  useLeaseClock(cards);
+  const now = Date.now();
+  const isLeased = (a: PendingAction) => leased(a, now);
+  /** An executing card whose lease ran out: the server does not know whether it finished, so it can be resent as it was. */
+  const isLapsed = (a: PendingAction) => a.status === 'executing' && !isLeased(a);
+  const decidable = cards.filter((a) => !isLeased(a));
+  const turn = decidable[0]?.turn ?? 0;
   const { steps, streaming, error, errorMessage, run, inFlight, busy } = useTurnStream(conversationId);
-  const [choices, setChoices] = useState<Record<string, boolean>>({});
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  // A lapsed card starts with its stored decision: the server rejects a different set for the same batch.
+  const choices: Record<string, boolean> = {};
+  for (const a of decidable) {
+    const c = picked[a.tool_call_id] ?? (isLapsed(a) && a.decision ? a.decision === 'approve' : undefined);
+    if (c !== undefined) choices[a.tool_call_id] = c;
+  }
   const [submitting, setSubmitting] = useState(false);
-  // The key belongs to one exact decision set: a retry of it reuses the key, a changed set gets a new one.
+  // R37: the server replays the stored outcome for a repeated key and rejects another decision set under it.
+  // So the key is reused only when the run ended without a terminal event (a lost `done` is recovered by the
+  // replay); after an `error` event or a problem response, and for a lapsed batch, the next send gets a new one.
   const keyed = useRef<{ sig: string; key: string } | null>(null);
   const path = `/api/v1/assistant/conversations/${conversationId}/actions`;
 
   const send = useCallback(
-    async (decisions: Decision[]) => {
+    async (decisions: Decision[], fresh: boolean) => {
       if (inFlight.current) return;
       const sig = JSON.stringify([turn, decisions]);
-      if (keyed.current?.sig !== sig) keyed.current = { sig, key: crypto.randomUUID() };
+      if (fresh || keyed.current?.sig !== sig) keyed.current = { sig, key: crypto.randomUUID() };
       const body: DecisionsIn = { turn, decisions };
       setSubmitting(true);
       try {
-        if ((await run(path, body, keyed.current.key)) === 'ok') keyed.current = null;
+        const r = await run(path, body, keyed.current.key);
+        if (r !== 'network') keyed.current = null;
       } finally {
         setSubmitting(false);
       }
@@ -219,25 +257,26 @@ export function useDecideActions(conversationId: string, turn: number) {
   );
 
   const toDecisions = (c: Record<string, boolean>): Decision[] =>
-    cards.map((a) => ({ tool_call_id: a.tool_call_id, approved: c[a.tool_call_id] as boolean }));
-  const allDecided = cards.length > 0 && cards.every((a) => choices[a.tool_call_id] !== undefined);
+    decidable.map((a) => ({ tool_call_id: a.tool_call_id, approved: c[a.tool_call_id] as boolean }));
+  const allDecided = decidable.length > 0 && decidable.every((a) => choices[a.tool_call_id] !== undefined);
+  const anyLapsed = decidable.some(isLapsed);
 
   const choose = (toolCallId: string, approved: boolean) => {
-    if (cards.length === 1) {
+    if (decidable.length === 1) {
       // A lone card has nothing to batch: the click is the decision.
       const next = { [toolCallId]: approved };
-      setChoices(next);
-      void send(toDecisions(next));
+      setPicked(next);
+      void send(toDecisions(next), anyLapsed);
       return;
     }
-    setChoices((c) => ({ ...c, [toolCallId]: approved }));
+    setPicked((c) => ({ ...c, [toolCallId]: approved }));
   };
   const chooseAll = (approved: boolean) => {
-    setChoices(Object.fromEntries(cards.map((a) => [a.tool_call_id, approved])));
+    setPicked(Object.fromEntries(decidable.map((a) => [a.tool_call_id, approved])));
   };
   const submit = async () => {
     if (!allDecided || submitting) return;
-    await send(toDecisions(choices));
+    await send(toDecisions(choices), anyLapsed);
   };
 
   return {
@@ -249,7 +288,10 @@ export function useDecideActions(conversationId: string, turn: number) {
     canSubmit: allDecided && !submitting && !streaming && !busy,
     busy,
     cards,
-    cardCount: cards.length,
+    cardCount: decidable.length,
+    isLeased,
+    isLapsed,
+    anyLapsed,
     steps,
     error,
     errorMessage,

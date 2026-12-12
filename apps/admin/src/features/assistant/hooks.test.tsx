@@ -30,7 +30,7 @@ function setup() {
   return { client, wrapper };
 }
 
-const card = (id: string) => ({
+const card = (id: string, turn = 3, extra: Record<string, unknown> = {}) => ({
   id: `a-${id}`,
   tool_call_id: id,
   tool: 'adjust_stock',
@@ -38,10 +38,12 @@ const card = (id: string) => ({
   invalidates: ['stock'],
   status: 'pending',
   expires_at: '2026-12-12T10:00:00Z',
+  turn,
+  ...extra,
 });
 
-const detail = (ids: string[]) => ({
-  data: { id: 'c1', title: null, messages: [], pending: ids.map(card) },
+const detail = (ids: string[], turn = 3) => ({
+  data: { id: 'c1', title: null, messages: [], pending: ids.map((id) => card(id, turn)) },
   error: undefined,
   response: new Response(null, { status: 200 }),
 });
@@ -153,10 +155,10 @@ describe('useDecideActions', () => {
   const doneStream = () => sse(['done', { text: 'בוצע', invalidates: ['stock'] }]);
 
   it('submits at once when there is a single card', async () => {
-    get.mockResolvedValue(detail(['t1']));
+    get.mockResolvedValue(detail(['t1'], 3));
     fetchMock.mockResolvedValue(doneStream());
     const { wrapper } = setup();
-    const { result } = renderHook(() => useDecideActions('c1', 3), { wrapper });
+    const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
     await waitFor(() => expect(result.current.cardCount).toBe(1));
     await act(async () => {
       result.current.choose('t1', true);
@@ -169,10 +171,10 @@ describe('useDecideActions', () => {
   });
 
   it('with two cards waits for submit, allows changing, and sends the current choices', async () => {
-    get.mockResolvedValue(detail(['t1', 't2']));
+    get.mockResolvedValue(detail(['t1', 't2'], 4));
     fetchMock.mockResolvedValue(doneStream());
     const { wrapper } = setup();
-    const { result } = renderHook(() => useDecideActions('c1', 4), { wrapper });
+    const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
     await waitFor(() => expect(result.current.cardCount).toBe(2));
     expect(result.current.canSubmit).toBe(false);
 
@@ -203,9 +205,9 @@ describe('useDecideActions', () => {
   });
 
   it('chooseAll only fills the choices', async () => {
-    get.mockResolvedValue(detail(['t1', 't2']));
+    get.mockResolvedValue(detail(['t1', 't2'], 4));
     const { wrapper } = setup();
-    const { result } = renderHook(() => useDecideActions('c1', 4), { wrapper });
+    const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
     await waitFor(() => expect(result.current.cardCount).toBe(2));
     act(() => result.current.chooseAll(false));
     expect(result.current.choices).toEqual({ t1: false, t2: false });
@@ -214,11 +216,11 @@ describe('useDecideActions', () => {
   });
 
   it('applies done invalidations after submit', async () => {
-    get.mockResolvedValue(detail(['t1']));
+    get.mockResolvedValue(detail(['t1'], 1));
     fetchMock.mockResolvedValue(doneStream());
     const { client, wrapper } = setup();
     const spy = vi.spyOn(client, 'invalidateQueries');
-    const { result } = renderHook(() => useDecideActions('c1', 1), { wrapper });
+    const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
     await waitFor(() => expect(result.current.cardCount).toBe(1));
     await act(async () => {
       result.current.choose('t1', true);
@@ -306,10 +308,10 @@ describe('stream lifecycle', () => {
   });
 
   it('double-click on a lone card sends one POST', async () => {
-    get.mockResolvedValue(detail(['t1']));
+    get.mockResolvedValue(detail(['t1'], 3));
     fetchMock.mockResolvedValue(sse(['done', { text: 'ok', invalidates: [] }]));
     const { wrapper } = setup();
-    const { result } = renderHook(() => useDecideActions('c1', 3), { wrapper });
+    const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
     await waitFor(() => expect(result.current.cardCount).toBe(1));
     await act(async () => {
       result.current.choose('t1', true);
@@ -319,10 +321,10 @@ describe('stream lifecycle', () => {
   });
 
   it('submit called twice in one render sends one POST; a failed lone decision retries with the same key', async () => {
-    get.mockResolvedValue(detail(['t1', 't2']));
+    get.mockResolvedValue(detail(['t1', 't2'], 3));
     fetchMock.mockResolvedValue(sse(['done', { text: 'ok', invalidates: [] }]));
     const { wrapper } = setup();
-    const { result } = renderHook(() => useDecideActions('c1', 3), { wrapper });
+    const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
     await waitFor(() => expect(result.current.cardCount).toBe(2));
     act(() => result.current.chooseAll(true));
     await act(async () => {
@@ -332,12 +334,12 @@ describe('stream lifecycle', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
 
     // lone card: failure then retry of the same decision reuses the key
-    get.mockResolvedValue(detail(['u1']));
+    get.mockResolvedValue(detail(['u1'], 5));
     fetchMock.mockReset();
     fetchMock
       .mockRejectedValueOnce(new TypeError('net'))
       .mockResolvedValueOnce(sse(['done', { text: 'ok', invalidates: [] }]));
-    const r2 = renderHook(() => useDecideActions('c2', 5), { wrapper });
+    const r2 = renderHook(() => useDecideActions('c2'), { wrapper });
     await waitFor(() => expect(r2.result.current.cardCount).toBe(1));
     await act(async () => r2.result.current.choose('u1', true));
     await act(async () => r2.result.current.choose('u1', true));
@@ -346,7 +348,7 @@ describe('stream lifecycle', () => {
   });
 
   it('approval_required is a terminal event: no error, and a decide turn ending in it clears its key', async () => {
-    get.mockResolvedValue(detail(['t1']));
+    get.mockResolvedValue(detail(['t1'], 2));
     fetchMock.mockImplementation(() => Promise.resolve(sse(['approval_required', { actions: [card('n1')] }])));
     const { client, wrapper } = setup();
     const spy = vi.spyOn(client, 'invalidateQueries');
@@ -358,7 +360,7 @@ describe('stream lifecycle', () => {
     expect(result.current.pending).toHaveLength(1);
     expect(spy.mock.calls.map((c) => (c[0] as { queryKey: unknown[] }).queryKey)).toContainEqual(['assistant', 'conversation', 'c9']);
 
-    const d = renderHook(() => useDecideActions('c9', 2), { wrapper });
+    const d = renderHook(() => useDecideActions('c9'), { wrapper });
     await waitFor(() => expect(d.result.current.cardCount).toBe(1));
     await act(async () => d.result.current.choose('t1', true));
     await act(async () => d.result.current.choose('t1', true));
@@ -369,12 +371,12 @@ describe('stream lifecycle', () => {
   });
 
   it('a send and a decision cannot stream at once for one conversation', async () => {
-    get.mockResolvedValue(detail(['t1']));
+    get.mockResolvedValue(detail(['t1'], 1));
     const { res } = hangingResponse();
     fetchMock.mockResolvedValue(res);
     const { wrapper } = setup();
     const s = renderHook(() => useSendMessage('c8'), { wrapper });
-    const d = renderHook(() => useDecideActions('c8', 1), { wrapper });
+    const d = renderHook(() => useDecideActions('c8'), { wrapper });
     await waitFor(() => expect(d.result.current.cardCount).toBe(1));
     act(() => {
       void s.result.current.send('a');
@@ -387,11 +389,11 @@ describe('stream lifecycle', () => {
 
 describe('busy (shared in-flight state)', () => {
   it('is true for every hook of the conversation while a turn streams, false after', async () => {
-    get.mockResolvedValue(detail(['t1']));
+    get.mockResolvedValue(detail(['t1'], 1));
     fetchMock.mockImplementation(() => Promise.resolve(new Response(new ReadableStream<Uint8Array>({ start() {} }), { status: 200 })));
     const { wrapper } = setup();
     const s = renderHook(() => useSendMessage('cb1'), { wrapper });
-    const d = renderHook(() => useDecideActions('cb1', 1), { wrapper });
+    const d = renderHook(() => useDecideActions('cb1'), { wrapper });
     expect(s.result.current.busy).toBe(false);
     act(() => {
       void s.result.current.send('a');
@@ -401,5 +403,129 @@ describe('busy (shared in-flight state)', () => {
     expect(d.result.current.canSubmit).toBe(false);
     s.unmount();
     d.unmount();
+  });
+});
+
+describe('decision key contract (R37)', () => {
+  const keyOf = (i: number) => fetchMock.mock.calls[i]![1].headers['Idempotency-Key'] as string;
+  const decideOnce = async (r: { current: ReturnType<typeof useDecideActions> }) => act(async () => r.current.choose('t1', true));
+
+  it('reuses the key after a run without a terminal event (the lost done is recovered by replay)', async () => {
+    get.mockResolvedValue(detail(['t1']));
+    fetchMock
+      .mockResolvedValueOnce(sse(['tool_start', { tool: 'x', label_he: 'a' }])) // stream ends, no terminal event
+      .mockResolvedValueOnce(sse(['done', { text: 'ok', invalidates: [] }]));
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
+    await waitFor(() => expect(result.current.cardCount).toBe(1));
+    await decideOnce(result);
+    expect(result.current.error).toBe('assistant.network');
+    await decideOnce(result);
+    expect(keyOf(1)).toBe(keyOf(0));
+  });
+
+  it('rotates the key after a server error event', async () => {
+    get.mockResolvedValue(detail(['t1']));
+    fetchMock
+      .mockResolvedValueOnce(sse(['error', { code: 'assistant.unavailable', message_he: 'x' }]))
+      .mockResolvedValueOnce(sse(['done', { text: 'ok', invalidates: [] }]));
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
+    await waitFor(() => expect(result.current.cardCount).toBe(1));
+    await decideOnce(result);
+    expect(result.current.error).toBe('assistant.unavailable');
+    await decideOnce(result);
+    expect(keyOf(1)).not.toBe(keyOf(0));
+  });
+
+  it('rotates the key after a problem response', async () => {
+    get.mockResolvedValue(detail(['t1']));
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'idempotency.mismatch' }), { status: 422 }))
+      .mockResolvedValueOnce(sse(['done', { text: 'ok', invalidates: [] }]));
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
+    await waitFor(() => expect(result.current.cardCount).toBe(1));
+    await decideOnce(result);
+    expect(result.current.error).toBe('idempotency.mismatch');
+    await decideOnce(result);
+    expect(keyOf(1)).not.toBe(keyOf(0));
+  });
+
+  it('a replay that comes back as an error rotates too', async () => {
+    get.mockResolvedValue(detail(['t1']));
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('net'))
+      .mockResolvedValueOnce(sse(['error', { code: 'assistant.action_expired', message_he: 'x' }])) // replayed outcome
+      .mockResolvedValueOnce(sse(['done', { text: 'ok', invalidates: [] }]));
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
+    await waitFor(() => expect(result.current.cardCount).toBe(1));
+    await decideOnce(result);
+    await decideOnce(result);
+    await decideOnce(result);
+    expect(keyOf(1)).toBe(keyOf(0));
+    expect(keyOf(2)).not.toBe(keyOf(1));
+  });
+});
+
+describe('executing cards', () => {
+  const soon = () => new Date(Date.now() + 60_000).toISOString();
+  const past = () => new Date(Date.now() - 1000).toISOString();
+  const detailWith = (cards: unknown[]) => ({
+    data: { id: 'c1', title: null, messages: [], pending: cards },
+    error: undefined,
+    response: new Response(null, { status: 200 }),
+  });
+
+  it('a leased card is not decidable; a lapsed one is, pre-filled with its stored decision', async () => {
+    get.mockResolvedValue(
+      detailWith([
+        card('l1', 6, { status: 'executing', decision: 'approve', executing_until: soon() }),
+        card('p1', 6, { status: 'executing', decision: 'deny', executing_until: past() }),
+      ]),
+    );
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
+    await waitFor(() => expect(result.current.cards).toHaveLength(2));
+    expect(result.current.isLeased(result.current.cards[0]!)).toBe(true);
+    expect(result.current.isLapsed(result.current.cards[1]!)).toBe(true);
+    expect(result.current.cardCount).toBe(1);
+    expect(result.current.choices).toEqual({ p1: false });
+  });
+
+  it('resending a lapsed card sends the same decisions with a fresh key', async () => {
+    get.mockResolvedValue(
+      detailWith([
+        card('a', 6, { status: 'executing', decision: 'approve', executing_until: past() }),
+        card('b', 6, { status: 'executing', decision: 'deny', executing_until: past() }),
+      ]),
+    );
+    fetchMock.mockRejectedValueOnce(new TypeError('net')).mockResolvedValueOnce(sse(['done', { text: 'ok', invalidates: [] }]));
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
+    await waitFor(() => expect(result.current.canSubmit).toBe(true));
+    await act(async () => result.current.submit());
+    await act(async () => result.current.submit());
+    const bodies = fetchMock.mock.calls.map((c) => JSON.parse(c[1].body));
+    const want = { turn: 6, decisions: [{ tool_call_id: 'a', approved: true }, { tool_call_id: 'b', approved: false }] };
+    expect(bodies).toEqual([want, want]);
+    expect(fetchMock.mock.calls[1]![1].headers['Idempotency-Key']).not.toBe(fetchMock.mock.calls[0]![1].headers['Idempotency-Key']);
+  });
+
+  it('re-renders when the lease lapses', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      get.mockResolvedValue(detailWith([card('a', 2, { status: 'executing', decision: 'approve', executing_until: new Date(Date.now() + 5000).toISOString() })]));
+      const { wrapper } = setup();
+      const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
+      await waitFor(() => expect(result.current.cards).toHaveLength(1));
+      expect(result.current.cardCount).toBe(0);
+      await act(async () => void vi.advanceTimersByTime(5100));
+      expect(result.current.cardCount).toBe(1);
+      expect(result.current.isLapsed(result.current.cards[0]!)).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -9,7 +9,7 @@ import { ActionCard } from './action-card';
 import { useConversation, useConversations, useDecideActions, useSendMessage } from './hooks';
 import { EmptyPrompts, ErrorNotice, MessageList, StepList, useSlowStart } from './messages';
 import { pageContext } from './page-context';
-import type { ConversationSummary, PageContext, PendingAction } from './types';
+import type { ConversationSummary, PageContext } from './types';
 
 /** Desktop: a drawer on inline-end that stays mounted across routes. Phone (< 768 px): a full-screen sheet. */
 export function AssistantPanel({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -24,7 +24,15 @@ export function AssistantPanel({ open, onOpenChange }: { open: boolean; onOpenCh
   }, [open]);
   const wasOpen = useRef(open);
   useEffect(() => {
-    if (wasOpen.current && !open && opener.current instanceof HTMLElement && opener.current.isConnected) opener.current.focus();
+    if (wasOpen.current && !open) {
+      // A tap on iOS does not focus a button, so the opener can be `body`: then the launcher (if shown) takes the focus back.
+      const o = opener.current;
+      const target =
+        o instanceof HTMLElement && o !== document.body && o.isConnected
+          ? o
+          : [...document.querySelectorAll<HTMLElement>('[data-assistant-launcher]')].find((l) => getComputedStyle(l).display !== 'none');
+      target?.focus();
+    }
     wasOpen.current = open;
   }, [open]);
 
@@ -194,7 +202,10 @@ function Starter({
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <div className="flex flex-col gap-4">
           <EmptyPrompts onPick={setText} />
-          {error && <ErrorNotice code={error.code} messageHe={error.message} busy={busy} onRetry={() => void create(text.trim())} />}
+          {error && <ErrorNotice code={error.code} messageHe={error.message} busy={busy} onRetry={() => {
+              const t = text.trim();
+              if (t) void create(t); // the draft may have been cleared since the failure
+            }} />}
         </div>
       </div>
       <Composer open={open} value={text} onChange={setText} disabled={busy} onSend={(t) => void create(t).then((ok) => ok && setText(''))} />
@@ -217,11 +228,8 @@ function Conversation({
 }) {
   const detail = useConversation(id);
   const messages = useMemo(() => detail.data?.messages ?? [], [detail.data]);
-  const open_ = (detail.data?.pending ?? []).filter((a) => a.status === 'pending');
-  // TODO(R36): remove the fallback once Task 14 lands (PendingActionOut.turn)
-  const turn = (open_[0] as PendingAction | undefined)?.turn ?? messages.filter((m) => m.role === 'user').length;
   const sender = useSendMessage(id);
-  const decide = useDecideActions(id, turn);
+  const decide = useDecideActions(id);
   const busy = sender.busy || decide.busy;
   const [last, setLast] = useState<'send' | 'decide'>('send');
   const [text, setText] = useState('');
@@ -252,7 +260,7 @@ function Conversation({
     if (decide.error) void refetch(); // an expired or half-applied batch: show what the server says now
   }, [decide.error, refetch]);
 
-  const cards = (detail.data?.pending ?? []).filter((a) => a.status === 'pending' || a.status === 'superseded');
+  const cards = (detail.data?.pending ?? []).filter((a) => a.status === 'pending' || a.status === 'executing' || a.status === 'superseded');
   const multi = decide.cardCount >= 2;
   const steps = last === 'decide' ? decide.steps : sender.steps;
   const streaming = busy;
@@ -266,9 +274,11 @@ function Conversation({
 
   const [announce, setAnnounce] = useState('');
   const lastStep = steps[steps.length - 1]?.label_he;
+  const stepCount = steps.length;
   useEffect(() => {
-    if (streaming && lastStep) setAnnounce(lastStep);
-  }, [streaming, lastStep]);
+    // A zero-width space on every other step makes a repeated label a new text node, so it is read again.
+    if (streaming && lastStep) setAnnounce(lastStep + (stepCount % 2 ? '' : '​'));
+  }, [streaming, lastStep, stepCount]);
   const lastMsg = messages[messages.length - 1];
   const seen = useRef<number | null>(null);
   const loaded = !detail.isPending;
@@ -300,6 +310,8 @@ function Conversation({
                   multi={multi}
                   choice={decide.choices[a.tool_call_id]}
                   disabled={busy}
+                  leased={decide.isLeased(a)}
+                  lapsed={decide.isLapsed(a)}
                   onChoose={(approved) => {
                     setLast('decide');
                     decide.choose(a.tool_call_id, approved);
@@ -308,12 +320,16 @@ function Conversation({
               ))}
               {multi && (
                 <div className="flex flex-wrap items-center gap-2">
-                  <Button size="s" disabled={busy} onClick={() => decide.chooseAll(true)}>
-                    אשר הכול
-                  </Button>
-                  <Button size="s" disabled={busy} onClick={() => decide.chooseAll(false)}>
-                    בטל הכול
-                  </Button>
+                  {!decide.anyLapsed && (
+                    <>
+                      <Button size="s" disabled={busy} onClick={() => decide.chooseAll(true)}>
+                        אשר הכול
+                      </Button>
+                      <Button size="s" disabled={busy} onClick={() => decide.chooseAll(false)}>
+                        בטל הכול
+                      </Button>
+                    </>
+                  )}
                   <Button
                     variant="primary"
                     size="s"
