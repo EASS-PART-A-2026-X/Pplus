@@ -56,7 +56,11 @@ def build_server() -> tuple[FastMCP, list[dict[str, Any]]]:
     async def failing_write(name: str) -> dict[str, Any]:
         """A write that reports a business failure."""
         calls.append({"tool": "failing_write", "name": name})
-        return {"ok": False, "error_code": "stock.insufficient"}
+        return {
+            "ok": False,
+            "error": {"code": "stock.negative", "message_he": "המלאי לא מספיק"},
+            "invalidates": ["documents"],
+        }
 
     return server, calls
 

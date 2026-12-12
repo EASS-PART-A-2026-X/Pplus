@@ -411,8 +411,8 @@ async def test_failed_write_is_reported_not_invalidated() -> None:
         )
     done = events[-1]
     assert isinstance(done, Done)
-    assert [(r.ok, r.error_code) for r in done.results] == [(False, "stock.insufficient")]
-    assert done.invalidates == []
+    assert [(r.ok, r.error_code) for r in done.results] == [(False, "stock.negative")]
+    assert done.invalidates == ["documents"]  # partial side effects still invalidate
     assert [e.ok for e in events if isinstance(e, ToolEnd)] == [False]
 
 
@@ -455,3 +455,19 @@ async def test_concurrent_turns_do_not_share_tokens() -> None:
         await asyncio.gather(collect(run_turn(ra, a)), collect(run_turn(rb, b)))
     by_item = {json.loads(r.content)["args"]["item"]: r.headers["Authorization"] for r in seen}
     assert by_item == {"a": "Bearer A", "b": "Bearer B"}
+
+
+async def test_connect_timeout_to_ollama_is_model_unavailable_not_turn_limit() -> None:
+    server, _ = build_server()
+    s = make_settings(ollama_url="http://10.255.255.1:11434")
+
+    def slow_connect(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        try:
+            raise TimeoutError("connect timed out")  # noqa: TRY301
+        except TimeoutError as exc:
+            raise ModelAPIError("qwen3:8b", "Connection error.") from exc
+
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, FunctionModel(slow_connect), s)))
+    assert isinstance(events[-1], ErrorEvent)
+    assert events[-1].code == "assistant.model_unavailable"

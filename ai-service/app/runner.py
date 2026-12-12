@@ -142,10 +142,14 @@ def _chain(exc: BaseException) -> list[BaseException]:
 ErrorCode = Literal["assistant.model_unavailable", "assistant.turn_limit", "assistant.unavailable"]
 
 
-def classify_error(exc: BaseException) -> ErrorCode:
-    """Map a failure to an `ErrorEvent` code."""
+def classify_error(exc: BaseException, *, turn_expired: bool = False) -> ErrorCode:
+    """Map a failure to an `ErrorEvent` code.
+
+    Only the turn's own timeout (`turn_expired`) or the tool-call limit is `turn_limit`; a
+    connect timeout to Ollama or the MCP server is an availability problem.
+    """
     chain = _chain(exc)
-    if any(isinstance(e, TimeoutError | UsageLimitExceeded) for e in chain):
+    if turn_expired or isinstance(exc, UsageLimitExceeded):
         return "assistant.turn_limit"
     if any(isinstance(e, ModelAPIError) for e in chain):
         return "assistant.model_unavailable"
@@ -254,7 +258,8 @@ class _Turn:
                         self._record_write(ev.tool_call_id, ok, data)
 
     def _record_write(self, call_id: str, ok: bool, data: dict[str, Any]) -> None:
-        code = data.get("error_code") or data.get("code")
+        error = data.get("error")
+        code = error.get("code") if isinstance(error, dict) else None
         number = data.get("document_number")
         self.results.append(
             ToolResult(
@@ -264,10 +269,10 @@ class _Turn:
                 document_number=None if number is None else str(number),
             )
         )
-        if ok:
-            for tag in data.get("invalidates") or []:
-                if tag not in self.invalidates:
-                    self.invalidates.append(str(tag))
+        # Partial side effects (e.g. a draft created, then posting failed) are reported either way.
+        for tag in data.get("invalidates") or []:
+            if tag not in self.invalidates:
+                self.invalidates.append(str(tag))
 
     async def previews(self, calls: list[ToolCallPart]) -> list[Preview | PreviewFailure]:
         return list(
@@ -353,11 +358,13 @@ class _Turn:
 
 
 async def _produce(turn: _Turn, coro_args: tuple[Any, ...]) -> None:
+    deadline = asyncio.timeout(turn.services.settings.turn_timeout_seconds)
     try:
-        async with asyncio.timeout(turn.services.settings.turn_timeout_seconds):
+        async with deadline:
             await turn.drive(*coro_args)
     except Exception as exc:
-        turn.emit(ErrorEvent(code=classify_error(exc), meta=turn.meta()))
+        code = classify_error(exc, turn_expired=deadline.expired())
+        turn.emit(ErrorEvent(code=code, meta=turn.meta()))
     finally:
         turn.queue.put_nowait(None)
 

@@ -6,7 +6,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import httpx
 import httpx2
+from openai import AsyncOpenAI
 from pydantic_ai import Agent, DeferredToolRequests, ModelRetry, RunContext
 from pydantic_ai.mcp import CallToolFunc, MCPToolset, ToolResult
 from pydantic_ai.models import Model
@@ -100,7 +102,15 @@ def build_agent(
     if model is None:
         model = OpenAIChatModel(
             settings.chat_model,
-            provider=OllamaProvider(base_url=f"{settings.ollama_url}/v1"),
+            provider=OllamaProvider(
+                openai_client=AsyncOpenAI(
+                    base_url=f"{settings.ollama_url}/v1",
+                    api_key="ollama",
+                    max_retries=0,
+                    timeout=float(settings.turn_timeout_seconds),
+                    http_client=httpx.AsyncClient(trust_env=False),
+                )
+            ),
             settings=ModelSettings(extra_body={"think": settings.chat_think}),
         )
     prompt = (PROMPTS_DIR / f"{settings.prompt_version}.md").read_text(encoding="utf-8")
