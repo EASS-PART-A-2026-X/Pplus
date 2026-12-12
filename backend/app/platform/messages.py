@@ -174,7 +174,7 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "The language model is unavailable right now.",
     ),
     "assistant.action_expired": (
-        "הפעולה שהוצעה פגה, בקשו מהעוזר להציע אותה שוב",
+        "תוקף הפעולה שהוצעה פג, בקשו מהעוזר להציע אותה שוב",
         "The proposed action has expired; ask the assistant to propose it again.",
     ),
     "assistant.action_not_pending": (
@@ -194,7 +194,7 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "The assistant reached its limit of steps for one answer.",
     ),
     "assistant.daily_limit": (
-        "הגעתם למגבלת ההודעות היומית לעוזר",
+        "הושגה מגבלת ההודעות היומית לעוזר",
         "The daily assistant message limit has been reached.",
     ),
     "assistant.conversation_not_found": (

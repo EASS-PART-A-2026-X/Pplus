@@ -311,7 +311,7 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `ASSISTANT_TOKEN_SECRET` | (unset) | HMAC key for the assistant's delegation token; required when `APP_ENV=production`, empty means no token can be issued or accepted. |
 | `ASSISTANT_TOKEN_TTL_SECONDS` | `180` | Lifetime of one delegation token. |
 | `AI_SERVICE_URL` | `http://ai-service:8100` | Base URL of the ai-service the assistant streams turns from. |
-| `AI_SERVICE_SECRET` | (unset) | Shared secret sent to ai-service; required when `APP_ENV=production` (`make env-check` only reminds you, it does not fail local dev). |
+| `AI_SERVICE_SECRET` | (unset) | Shared secret sent to ai-service; required when `APP_ENV=production` (enforced at startup; `make env-check` does not check it). |
 | `AI_SERVICE_TIMEOUT_SECONDS` | `90` | How long one assistant turn may run before it is abandoned. |
 | `ASSISTANT_MAX_TURNS_PER_DAY` | `500` | Per-tenant daily cap on assistant turns; beyond it 429 `assistant.daily_limit`. |
 | `ASSISTANT_HISTORY_TURNS` | `12` | Most recent turns of a conversation sent to the model as history. |

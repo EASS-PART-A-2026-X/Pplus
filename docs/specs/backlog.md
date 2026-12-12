@@ -168,3 +168,6 @@ Phases, one per session, each ending with `make check` green and its Done-when v
 - `assistant_conversation` → `user`: composite `(tenant_id, user_id)`, `ON DELETE CASCADE` (the spec was silent; users are deactivated, not deleted).
 - `audit_log.conversation_id` has no FK: the audit trail outlives conversations.
 - FK names are explicit in models and migration and kept under PostgreSQL's 63-character limit (`fk_<table>_conversation`, `fk_<table>_tenant_id_tenant`). Check-constraint names are written without the `ck_<table>_` prefix in the migration because Alembic applies the naming convention (0011's names end up doubled; left as they are).
+
+- Task 4 deviation: the brief said `make env-check` should also refuse an empty `AI_SERVICE_SECRET`; `env-check` only checks that `.env` exists and must not fail local dev, so the secret is enforced only by the production settings validator (READMEs say so).
+- TODO Task 13: replace the two synthetic stream-code tests (`assistant.turn_limit`, `assistant.model_unavailable`) in `backend/tests/integration/test_appendix_c.py` with assertions on a real stream through the router.
