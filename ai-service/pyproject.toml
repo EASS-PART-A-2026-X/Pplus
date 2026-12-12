@@ -18,7 +18,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "fastmcp>=2.14",
+    "fastmcp>=4.2",
     "ruff",
     "mypy",
     "pytest",

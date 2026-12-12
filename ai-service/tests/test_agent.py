@@ -27,7 +27,7 @@ from app.context import TOKEN, ExecHeaders, add_headers
 from app.schemas import PageContext
 from app.settings import Settings
 
-Calls = list[dict[str, str]]
+Calls = list[dict[str, Any]]
 
 
 def make_settings(**kw: Any) -> Settings:
@@ -38,18 +38,20 @@ def build_stub() -> tuple[FastMCP, Calls]:
     calls: Calls = []
     server = FastMCP("stub")
 
-    def record(tool: str, extra: str = "") -> None:
+    def record(tool: str, extra: str = "") -> dict[str, Any]:
         h = get_http_headers(include={"authorization"})
-        calls.append(
-            {
-                "tool": tool,
-                "auth": h.get("authorization", ""),
-                "call_id": h.get("x-assistant-tool-call-id", ""),
-                "conv": h.get("x-assistant-conversation-id", ""),
-                "versions": h.get("x-assistant-bound-versions", ""),
-                "extra": extra,
-            }
-        )
+        entry: dict[str, Any] = {
+            "t0": anyio.current_time(),
+            "t1": 0.0,
+            "tool": tool,
+            "auth": h.get("authorization", ""),
+            "call_id": h.get("x-assistant-tool-call-id", ""),
+            "conv": h.get("x-assistant-conversation-id", ""),
+            "versions": h.get("x-assistant-bound-versions", ""),
+            "extra": extra,
+        }
+        calls.append(entry)
+        return entry
 
     @server.tool(annotations={"readOnlyHint": True})
     async def read_thing(name: str) -> str:
@@ -61,8 +63,9 @@ def build_stub() -> tuple[FastMCP, Calls]:
     @server.tool(annotations={"readOnlyHint": False})
     async def write_thing(name: str) -> str:
         """Write a thing."""
-        record("write_thing", name)
-        await anyio.sleep(0.05)
+        entry = record("write_thing", name)
+        await anyio.sleep(0.1)
+        entry["t1"] = anyio.current_time()
         return f"wrote:{name}"
 
     @server.tool()
@@ -74,17 +77,21 @@ def build_stub() -> tuple[FastMCP, Calls]:
     return server, calls
 
 
+RUN_CLIENTS: list[httpx2.AsyncClient] = []
+
+
 @asynccontextmanager
-async def stub_http(server: FastMCP) -> AsyncIterator[httpx2.AsyncClient]:
+async def stub_http(server: FastMCP) -> AsyncIterator[httpx2.AsyncBaseTransport]:
+    """The shared transport (connection pool) of the stub MCP server."""
+    RUN_CLIENTS.clear()
     app = server.http_app(path="/mcp")
     async with app.router.lifespan_context(app):
-        client = httpx2.AsyncClient(
-            transport=httpx2.ASGITransport(app=app),
-            base_url="http://stub",
-            event_hooks={"request": [add_headers]},
-        )
-        async with client:
-            yield client
+        yield httpx2.ASGITransport(app=app)
+
+
+def assert_overlap(calls: Calls) -> None:
+    """All given calls were in flight at the same moment (parallel, not sequential)."""
+    assert max(c["t0"] for c in calls) < min(c["t1"] for c in calls)
 
 
 def tool_script(*steps: list[tuple[str, dict[str, Any]]]) -> FunctionModel:
@@ -111,7 +118,7 @@ def deps(
 
 
 async def run(
-    http: httpx2.AsyncClient,
+    http: httpx2.AsyncBaseTransport,
     model: FunctionModel,
     token: str,
     d: RunDeps,
@@ -120,14 +127,19 @@ async def run(
     **kw: Any,
 ) -> Any:
     s = settings or make_settings()
-    agent = build_agent(s, build_mcp(s, http), model=model)
+    mcp, client = build_mcp(s, http)
+    RUN_CLIENTS.append(client)
+    agent = build_agent(s, mcp, model=model)
     TOKEN.set(token)
-    return await agent.run(
-        kw.pop("prompt", "hi"),
-        deps=d,
-        usage_limits=UsageLimits(tool_calls_limit=s.max_tool_calls),
-        **kw,
-    )
+    try:
+        return await agent.run(
+            kw.pop("prompt", "hi"),
+            deps=d,
+            usage_limits=UsageLimits(tool_calls_limit=s.max_tool_calls),
+            **kw,
+        )
+    finally:
+        await client.aclose()
 
 
 async def test_read_tool_runs_immediately_with_bearer() -> None:
@@ -186,6 +198,7 @@ async def test_concurrent_approved_writes_see_own_call_id() -> None:
             deferred_tool_results=DeferredToolResults(approvals=dict.fromkeys(ids, True)),
         )
     assert len(calls) == 2
+    assert_overlap(calls)
     by_name = {c["extra"]: c for c in calls}
     for call in ids.values():
         name = json.loads(call.args if isinstance(call.args, str) else json.dumps(call.args))[
@@ -245,22 +258,43 @@ async def test_no_page_context_no_page_line() -> None:
 
 
 async def test_multi_user_isolation() -> None:
+    """Two users in parallel, each with reads and an approved write: no token or call-id bleed."""
     server, calls = build_stub()
-    steps: list[list[tuple[str, dict[str, Any]]]] = [
-        [("read_thing", {"name": str(i)})] for i in range(4)
-    ]
+    model = tool_script(
+        [("read_thing", {"name": "r1"})],
+        [("read_thing", {"name": "r2"})],
+        [("write_thing", {"name": "w"})],
+    )
+    conv = uuid4()
 
-    async def one(http: httpx2.AsyncClient, token: str) -> None:
-        await run(http, tool_script(*steps), token, deps())
+    async def one(http: httpx2.AsyncBaseTransport, token: str) -> None:
+        first = await run(http, model, token, deps())
+        cid = first.output.approvals[0].tool_call_id
+        await run(
+            http,
+            model,
+            token,
+            deps({cid: ExecHeaders(conv, f"{token}-{cid}", {})}),
+            message_history=first.all_messages(),
+            prompt=None,
+            deferred_tool_results=DeferredToolResults(approvals={cid: True}),
+        )
 
     async with stub_http(server) as http, anyio.create_task_group() as tg:
         tg.start_soon(one, http, "tenant-A")
         tg.start_soon(one, http, "tenant-B")
-    assert len(calls) == 8
+    assert len(calls) == 6
     for token in ("tenant-A", "tenant-B"):
         mine = [c for c in calls if c["auth"] == f"Bearer {token}"]
-        assert len(mine) == 4
-    assert {c["auth"] for c in calls} == {"Bearer tenant-A", "Bearer tenant-B"}
+        assert sorted(c["tool"] for c in mine) == ["read_thing", "read_thing", "write_thing"]
+        for c in mine:
+            if c["tool"] == "write_thing":
+                assert c["call_id"] == f"{token}-c2_0"
+            else:
+                assert c["call_id"] == ""
+    writes = [c for c in calls if c["tool"] == "write_thing"]
+    assert len(writes) == 2
+    assert_overlap(writes)
 
 
 async def test_concurrent_approved_writes_across_users_do_not_bleed() -> None:
@@ -268,7 +302,7 @@ async def test_concurrent_approved_writes_across_users_do_not_bleed() -> None:
     model = tool_script([("write_thing", {"name": "w"})])
     conv = uuid4()
 
-    async def one(http: httpx2.AsyncClient, token: str) -> None:
+    async def one(http: httpx2.AsyncBaseTransport, token: str) -> None:
         first = await run(http, model, token, deps())
         cid = first.output.approvals[0].tool_call_id
         await run(
@@ -284,8 +318,51 @@ async def test_concurrent_approved_writes_across_users_do_not_bleed() -> None:
     async with stub_http(server) as http, anyio.create_task_group() as tg:
         tg.start_soon(one, http, "A")
         tg.start_soon(one, http, "B")
+    assert sorted(c["auth"] for c in calls) == ["Bearer A", "Bearer B"]
+    assert sorted(c["call_id"] for c in calls) == ["A-c0_0", "B-c0_0"]
     for c in calls:
         assert c["call_id"] == f"{c['auth'][-1]}-c0_0"
+    assert_overlap(calls)
+
+
+async def test_approved_write_without_exec_context_fails_closed() -> None:
+    server, calls = build_stub()
+    model = tool_script([("write_thing", {"name": "x"})])
+    async with stub_http(server) as http:
+        first = await run(http, model, "tok", deps())
+        cid = first.output.approvals[0].tool_call_id
+        second = await run(
+            http,
+            model,
+            "tok",
+            deps(),  # no exec headers for the approved call
+            message_history=first.all_messages(),
+            prompt=None,
+            deferred_tool_results=DeferredToolResults(approvals={cid: True}),
+        )
+    assert calls == []
+    returns = [
+        part
+        for m in second.all_messages()
+        for part in getattr(m, "parts", [])
+        if type(part).__name__ == "ToolReturnPart"
+    ]
+    assert len(returns) == 1
+    assert "Execution context missing" in str(returns[0].content)
+
+
+async def test_shared_transport_survives_runs_and_hooks_do_not_accumulate() -> None:
+    server, _ = build_stub()
+    model = tool_script([("read_thing", {"name": "a"})])
+    async with stub_http(server) as http:
+        for _ in range(3):
+            await run(http, model, "tok", deps())
+        res = await run(http, model, "tok", deps())  # transport still usable
+    assert res.output == "done"
+    assert len(RUN_CLIENTS) == 4
+    for client in RUN_CLIENTS:
+        assert client.is_closed
+        assert len(client.event_hooks["response"]) <= 1  # per-run client; nothing is shared
 
 
 async def test_add_headers_without_context_adds_nothing() -> None:
@@ -298,6 +375,7 @@ async def test_add_headers_without_context_adds_nothing() -> None:
 
 async def test_default_model_is_local_ollama() -> None:
     s = make_settings(chat_model="qwen3:8b", ollama_url="http://ollama:11434")
-    async with httpx2.AsyncClient() as http:
-        agent = build_agent(s, build_mcp(s, http))
+    mcp, client = build_mcp(s, httpx2.AsyncHTTPTransport())
+    agent = build_agent(s, mcp)
+    await client.aclose()
     assert agent.model.model_name == "qwen3:8b"  # type: ignore[union-attr]

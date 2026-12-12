@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx2
-from pydantic_ai import Agent, DeferredToolRequests, RunContext
+from pydantic_ai import Agent, DeferredToolRequests, ModelRetry, RunContext
 from pydantic_ai.mcp import CallToolFunc, MCPToolset, ToolResult
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel
@@ -15,7 +15,7 @@ from pydantic_ai.providers.ollama import OllamaProvider
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
 
-from app.context import EXEC_CTX, ExecHeaders
+from app.context import EXEC_CTX, ExecHeaders, add_headers
 from app.schemas import PageContext
 from app.settings import Settings
 
@@ -34,6 +34,9 @@ async def _set_exec_ctx(
     """Bind this call's execution headers for the duration of the MCP request."""
     headers = ctx.deps.exec_by_call.get(ctx.tool_call_id or "")
     if headers is None:
+        if ctx.tool_call_approved:
+            # An approved (write) call must carry its execution context; never run without it.
+            raise ModelRetry("Execution context missing for an approved action; it was not run.")
         return await call_tool(name, args)
     reset = EXEC_CTX.set(headers)
     try:
@@ -42,9 +45,35 @@ async def _set_exec_ctx(
         EXEC_CTX.reset(reset)
 
 
-def build_mcp(settings: Settings, http: httpx2.AsyncClient) -> MCPToolset[RunDeps]:
-    """A fresh MCP toolset for one run; only the HTTP connection pool is shared."""
-    return MCPToolset(settings.mcp_url, http_client=http, process_tool_call=_set_exec_ctx)
+class _SharedTransport(httpx2.AsyncBaseTransport):
+    """Delegates to the shared transport (connection pool) but never closes it."""
+
+    def __init__(self, inner: httpx2.AsyncBaseTransport) -> None:
+        self._inner = inner
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        return await self._inner.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        return None
+
+
+def build_mcp(
+    settings: Settings, transport: httpx2.AsyncBaseTransport
+) -> tuple[MCPToolset[RunDeps], httpx2.AsyncClient]:
+    """A fresh MCP toolset plus its own light HTTP client for one run.
+
+    Only the transport (connection pool) is shared. fastmcp registers per-session hooks on the
+    client it is given, so a client shared across runs would accumulate hooks and mix up session
+    ids. The caller must `await client.aclose()` after the run (this leaves the transport open).
+    """
+    client = httpx2.AsyncClient(
+        transport=_SharedTransport(transport), event_hooks={"request": [add_headers]}
+    )
+    mcp: MCPToolset[RunDeps] = MCPToolset(
+        settings.mcp_url, http_client=client, process_tool_call=_set_exec_ctx
+    )
+    return mcp, client
 
 
 def _needs_approval(
