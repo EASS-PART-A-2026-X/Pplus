@@ -73,7 +73,8 @@ Compose gains `ai-service` and `mcp-server`, both internal-only. mcp-server runs
 - ai-service passes it to mcp-server, which sends it to the backend as `Authorization: Bearer <token>`.
 - `get_principal()` is restructured to check for a delegation token **first**, before the dev/session branch (today session mode returns 501 before any check). A valid token yields a `Principal` with `via="assistant"` and `conversation_id`.
 - **Scope**: a dependency rejects requests with `via="assistant"` (403 `assistant.scope_denied`) to `/assistant/*` (no recursion), `/admin/*`, `/tenant/*` mutations, and every `DELETE`. An allow-list of (method, route) is the implementation *(Claude's call)*.
-- Audit rows written through the chat record `via=assistant` and the conversation id (storage is the builder's call).
+- Audit rows written through the chat record `via=assistant` and the conversation id in two new nullable `audit_log` columns. The `diff` stays pure, because the admin's History tab renders every `diff` key as a changed field.
+- An empty token secret can neither mint nor verify tokens.
 
 ### 5.2 Conversation state
 
@@ -107,7 +108,7 @@ Task-shaped, Hebrew descriptions, Pydantic-typed args, Decimal quantities as str
 `search_items(query)`, `get_item(item_id)`, `get_stock(item_id)`, `explain_stock(item_id)`, `list_low_stock()`, `list_moves(item_id?, since?)`, `search_documents(type?, status?, partner?, since?)`, `get_document(document_id)`, `search_partners(kind, query)` / `get_partner(kind, id)` (→ `/customers`, `/suppliers`), `list_locations()`, `list_units()` (→ `/uoms`, `/items/{id}/units`), `list_adjustment_reasons()`, `today_summary()`.
 
 **Write (approval required)**
-`create_item`, `update_item(item_id, fields)` (version-bound), `publish_item` / `unpublish_item`, `adjust_stock(item_id, delta, reason_code, note?)`, `create_receipt(supplier_id, lines, post)`, `create_shipment(customer_id, lines, post)`, `create_transfer(from, to, lines, post)`, `approve_document(id)`, `post_document(id)`, `cancel_document(id)` (version-bound), `reverse_document(id)` (no version — the endpoint takes none), `create_partner(kind, …)`, `add_partner_note(…)`.
+`create_item`, `update_item(item_id, fields)` (version-bound), `publish_item` / `unpublish_item`, `adjust_stock(item_id, delta, reason_code, note?)`, `create_receipt(supplier_id, lines, post)`, `create_shipment(customer_id, lines, post)`, `create_transfer(from, to, lines, post)`, `approve_document(id)`, `post_document(id)`, `cancel_document(id)` (version-bound), `reverse_document(id)` (no version — the endpoint takes none), `create_customer(…)`, `create_supplier(…)`, `add_partner_note(…)`. Read tools also include `list_categories()` (needed for `create_item`). Tool arguments map onto the real API shapes (`q`, `occurred_from`, `ItemIn`'s required fields, per-line transfer locations, `contacts`, `NoteIn.body`); mcp-server's tests validate every request against the backend's OpenAPI snapshot.
 
 **Rules**
 - `adjust_stock` has no location: adjustments always land on the default internal location (`documents/planner.py`). The data model is not changed *(Claude's call)*.
@@ -132,7 +133,11 @@ Task-shaped, Hebrew descriptions, Pydantic-typed args, Decimal quantities as str
   - `/actions`: the pending-action state machine (§5.3) is the guard; the key is recorded on the batch for audit, and a repeated key returns the stored outcome.
   - Each route uses short explicit `UnitOfWork` blocks: pre-stream write (user message / lease) → stream with no DB session held → post-stream write on `done` / `approval_required` / `error`.
   - Logged in `backlog.md` as a documented deviation from the standard idempotency dependency.
-- The backend relays ai-service's progress events to the admin and persists messages / pending actions in the post-stream block.
+- The backend relays ai-service's progress events to the admin. Consuming ai-service and persisting the outcome run in a **background producer** decoupled from the browser connection, feeding an in-memory stream that the SSE response reads; a closed tab doesn't lose the turn's result.
+- SSE responses bypass gzip (the existing `GZipMiddleware` would buffer small events).
+- The user's prompt is held on the turn row and written to history once, together with the model's messages (or with a short "couldn't answer" reply on failure).
+- `/readyz` gains `checks: {ai_service: ok|down}` with a 1.5 s probe; it never fails readiness.
+- `ai-service` and `mcp-server` get only the env vars they need; neither sees the database credentials or the token secret.
 - The action and message responses carry **`invalidates`** tags (`["items", "documents", "stock", …]`) from mcp-server's tool metadata, so the admin invalidates queries without a hardcoded tool → query-key map.
 - `ai_client`: typed httpx client, 90 s timeout, connect-error-only retry for resume (one retry for chat), circuit breaker (5 failures → open 60 s). Contract test diffs schemas against ai-service's OpenAPI.
 - Delegation token + scope dependency (§5.1).

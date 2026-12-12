@@ -92,7 +92,7 @@ apps/admin/src/features/assistant/
 - Produces:
   - `@dataclass(frozen=True) class DelegationClaims: user_id: UUID; tenant_id: UUID; role: Role; conversation_id: UUID; exp: int`
   - `mint_token(claims: DelegationClaims, secret: bytes) -> str` — format `pda1.<base64url(json)>.<base64url(hmac_sha256)>`
-  - `verify_token(token: str, secret: bytes, now: int) -> DelegationClaims | None` — `None` on bad prefix, bad signature (compare with `hmac.compare_digest`), malformed JSON, or `now >= exp`.
+  - `verify_token(token: str, secret: bytes, now: int) -> DelegationClaims | None` — `None` on an **empty secret** (checked first), bad prefix, bad signature (compare with `hmac.compare_digest`), malformed JSON, or `now >= exp`. `mint_token` raises `ValueError` on an empty secret, so an unconfigured environment can neither issue nor accept tokens.
   - `TOKEN_PREFIX: Final = "pda1."`
 
 - [ ] **Step 1: Write the failing tests**
@@ -103,6 +103,8 @@ def test_expired(): assert verify_token(mint_token(_claims(exp=1000), S), S, now
 def test_tampered_payload(): t = mint_token(_claims(), S); assert verify_token(_swap_payload(t, role="owner"), S, now=0) is None
 def test_wrong_secret(): assert verify_token(mint_token(_claims(), S), b"other", now=0) is None
 def test_garbage(): assert verify_token("Bearer x", S, now=0) is None and verify_token("pda1.x.y", S, now=0) is None
+def test_empty_secret_never_verifies(): t = _mint_raw(_claims(), b""); assert verify_token(t, b"", now=0) is None
+def test_empty_secret_cannot_mint(): with pytest.raises(ValueError): mint_token(_claims(), b"")
 ```
 
 - [ ] **Step 2: Run** `cd backend && uv run pytest tests/unit/test_assistant_token.py -v` — Expected: FAIL (module missing)
@@ -118,8 +120,9 @@ def test_garbage(): assert verify_token("Bearer x", S, now=0) is None and verify
 - Create: `backend/app/modules/assistant/scope.py`
 - Modify: `backend/app/platform/errors.py` (add `Forbidden(AppError)` → 403, `Unauthorized(AppError)` → 401)
 - Modify: `backend/app/api/v1/router.py` (apply `require_assistant_scope` as a router-level dependency on `api_router`)
-- Modify: `backend/app/modules/audit/service.py` — when `actor.principal.via == "assistant"`, add `{"via": "assistant", "conversation_id": …}` into the row's existing JSON payload (no schema change)
+- Modify: `backend/tests/unit/test_problem_catalogue.py` (add the two new codes to `APPENDIX_C`, bump the count)
 - Test: `backend/tests/integration/test_assistant_principal.py`
+- (Recording `via=assistant` on audit rows moves to Task 3: it needs columns, because `AuditLog.diff` must stay pure. The admin's History tab and partner timeline render every `diff` key as a changed field.)
 
 **Interfaces:**
 - Consumes: Task 1 `verify_token`, `DelegationClaims`
@@ -139,7 +142,6 @@ async def test_token_cannot_reach_admin(client, seed_user)     # POST /admin/led
 async def test_token_cannot_delete(client, seed_user, item)    # DELETE /items/{id} -> 403
 async def test_token_cannot_recurse(client, seed_user)         # GET /assistant/conversations -> 403
 async def test_token_can_adjust(client, seed_user, item)       # POST /adjustments (+Idempotency-Key) -> 201
-async def test_audit_row_records_assistant(client, seed_user, item)  # PATCH item via token; audit payload has via=assistant + conversation_id
 async def test_no_token_unchanged(client)                      # existing dev-mode path still 200
 async def test_role_from_db_not_claims(client, seed_user)      # token claims role=owner, DB says admin -> Principal.role == "admin"
 def test_allow_list_matches_real_routes(app)                   # every ASSISTANT_ALLOWED (method, path) exists in app.routes (with /api/v1 prefix)
@@ -155,18 +157,19 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
 **Files:**
 - Create: `backend/app/modules/assistant/models.py`, `backend/alembic/versions/0012_assistant.py`
 - Modify: `backend/app/modules/registry.py`, `backend/pyproject.toml` (add `app.modules.assistant.models` to the independence contract)
+- Modify: `backend/app/modules/audit/models.py` + `service.py` — new nullable columns `via TEXT CHECK (via IN ('user','assistant'))` and `conversation_id UUID` on `audit_log` (added in migration 0012), filled from `actor.principal`; `diff` is untouched. `AuditOut` gains both fields (snapshot + `npm run api:types`).
 - Test: `backend/tests/integration/test_assistant_schema.py`
 
 **Interfaces:**
 - Produces (SQLAlchemy, `Base, IdMixin, TimestampMixin`, all with `tenant_id` FK):
   - `Conversation` `assistant_conversation`: `user_id` (tenant-scoped FK to `user`), `title: str | None`, `turn_count: int = 0`.
-  - `Message` `assistant_message`: `conversation_id` FK cascade, `turn: int`, `seq: int`, `content: dict` (JSONB, opaque Pydantic AI message), `client_key: UUID | None`; unique `(conversation_id, seq)`; unique `(conversation_id, client_key)` where not null.
-  - `Turn` `assistant_turn` — one row per **request** (a message or a decision batch): `conversation_id`, `turn: int` (the logical turn it belongs to), `kind` CHECK in `('message','decision')`, `client_key: UUID`, `status` CHECK in `('running','awaiting_approval','done','failed')`, `final_event: dict | None` (JSONB, replayed on key reuse), `started_at`, `finished_at`; unique `(conversation_id, client_key)`. A `decision` row reuses the `turn` number of the message turn whose tool calls it resolves.
+  - `Message` `assistant_message`: `conversation_id` FK cascade, `turn: int`, `seq: int`, `content: dict` (JSONB, opaque Pydantic AI message); unique `(conversation_id, seq)`. (No `client_key`: idempotency lives on `assistant_turn`.)
+  - `Turn` `assistant_turn` — one row per **request** (a message or a decision batch): `conversation_id`, `turn: int` (the logical turn it belongs to), `kind` CHECK in `('message','decision')`, `user_text: str | None` (the message turn's prompt, held here until the turn finishes), `client_key: UUID`, `status` CHECK in `('running','awaiting_approval','done','failed')`, `final_event: dict | None` (JSONB, replayed on key reuse), `started_at`, `finished_at`; unique `(conversation_id, client_key)`. A `decision` row reuses the `turn` number of the message turn whose tool calls it resolves.
   - `PendingAction` `assistant_pending_action`: `conversation_id`, `turn: int`, `tool_call_id: str`, `tool: str`, `args: dict`, `preview: dict`, `bound_versions: dict`, `invalidates: list[str]`, `status` CHECK in `('pending','executing','completed','failed','denied','superseded')`, `decision` CHECK in `('approve','deny')` nullable, `expires_at`, `executing_until: datetime | None`, `outcome: dict | None`, `decision_key: UUID | None`; unique `(conversation_id, tool_call_id)`.
   - `Conversation` row is the per-conversation lock (`SELECT … FOR UPDATE` in Tasks 13–14).
   - `AiCall` `ai_call`: `conversation_id | None`, `agent`, `prompt_version | None`, `model | None`, `input_tokens | None`, `output_tokens | None`, `latency_ms`, `outcome` CHECK in `('ok','timeout','error','circuit_open','model_unavailable')`, `error_code | None`.
 
-- [ ] **Step 1: Write the failing tests** — RLS: a row inserted under tenant A is invisible under tenant B for each of the five tables; `downgrade` then `upgrade` round-trips (extend the pattern in `test_migrations.py`); the unique `(conversation_id, client_key)` rejects a duplicate.
+- [ ] **Step 1: Write the failing tests** — `test_audit_row_records_assistant`: a PATCH of an item made with a token writes `audit_log.via='assistant'` and the `conversation_id`, while `diff` holds only changed fields; a PATCH without a token writes `via='user'`. RLS: a row inserted under tenant A is invisible under tenant B for each of the five tables; `downgrade` then `upgrade` round-trips (extend the pattern in `test_migrations.py`); the unique `(conversation_id, client_key)` rejects a duplicate.
 - [ ] **Step 2: Run** — Expected: FAIL (tables missing)
 - [ ] **Step 3: Write the migration by hand** (revision `0012`, down `0011`), grants to `pplus_app` like 0011, RLS ENABLE + FORCE + policy on all five. Add models and registry import.
 - [ ] **Step 4: Run** the tests + `make check` (import-linter included) — green.
@@ -175,13 +178,18 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
 ### Task 4: Remaining error codes and settings
 
 **Files:**
-- Modify: `backend/app/platform/messages.py`, `docs/specs/ex1-backend-spec.md` (Appendix C), `backend/tests/integration/test_appendix_c.py`, `backend/app/platform/settings.py`, `backend/.env.example`, `backend/README.md`, `backend/app/platform/errors.py` (add `TooManyRequests` → 429)
+- Modify: `backend/app/platform/messages.py`, `docs/specs/ex1-backend-spec.md` (Appendix C), `backend/tests/integration/test_appendix_c.py`, `backend/tests/unit/test_problem_catalogue.py`, `backend/tests/helpers.py`, `backend/app/platform/settings.py`, `backend/.env.example`, `backend/README.md`, `backend/app/platform/errors.py` (add `TooManyRequests` → 429)
+- **Two kinds of codes.** HTTP problem codes are raised before a stream starts or on JSON routes. **Stream event codes** are only ever sent as an SSE `error` event mid-stream, never as problem+json; there are two: `assistant.turn_limit` and `assistant.model_unavailable`.
+  - Appendix C gets a sub-table "Stream event codes (EX3)".
+  - `test_problem_catalogue.py` gets `STREAM_CODES` and checks `set(MESSAGES) == codes | ERROR_ITEM_CODES | STREAM_CODES`.
+  - Its AST check accepts either `assert_problem(...)` (HTTP codes) or a new `assert_stream_error(events, code)` helper in `tests/helpers.py` (stream codes) as the call that covers a code in `test_appendix_c.py`.
+  - `assistant.unavailable` stays an HTTP code: it is a 503 when the breaker is open before streaming, and may also appear as a stream event.
 
 **Interfaces:**
 - Produces codes: `assistant.unavailable` 503, `assistant.model_unavailable` 503, `assistant.action_expired` 409, `assistant.action_not_pending` 409, `assistant.batch_incomplete` 422, `assistant.turn_in_progress` 409, `assistant.turn_limit` 422, `assistant.daily_limit` 429, `assistant.conversation_not_found` 404.
 - Produces settings: `ai_service_url: str = "http://ai-service:8100"`, `ai_service_secret: SecretStr`, `ai_service_timeout_seconds: int = 90`, `assistant_max_turns_per_day: int = 500`, `assistant_history_turns: int = 12`, `assistant_action_ttl_seconds: int = 600`, `assistant_lease_seconds: int = 100`.
 
-- [ ] **Step 1:** Add one Appendix C test per code. Each one either raises the error through a route built in later tasks (mark them `xfail(strict=True, reason="Task 13/14")` until then) or raises it from a minimal test-only router, which is the pattern `test_appendix_c.py` already uses.
+- [ ] **Step 1:** Update `APPENDIX_C` (HTTP codes) and `STREAM_CODES` in `test_problem_catalogue.py`, replacing the hard-coded `== 51` with the new total. Add one Appendix C test per code. Each one either raises the error through a route built in later tasks (mark them `xfail(strict=True, reason="Task 13/14")` until then) or raises it from a minimal test-only router, which is the pattern `test_appendix_c.py` already uses.
 - [ ] **Step 2: Run** — FAIL. **Step 3:** add messages/settings/env/README. **Step 4:** `make check` green.
 - [ ] **Step 5: Commit** `feat(assistant): error codes and settings`
 
@@ -207,7 +215,8 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
   - `def client_from_request() -> BackendClient` — reads `Authorization`, `X-Assistant-Conversation-Id`, `X-Assistant-Tool-Call-Id`, `X-Assistant-Bound-Versions` (JSON) via `fastmcp.server.dependencies.get_http_headers()`.
   - `mcp = FastMCP("pplus")`; `app = mcp.http_app(path="/mcp", stateless_http=True)`.
 
-- [ ] **Step 1: Write failing tests:** bearer forwarded; `idem_key` deterministic and different per step; `post` sends `Idempotency-Key` = `str(idem_key(ctx, step))`; write without ctx raises; problem+json → `BackendError` with code and both messages.
+- **API conformance harness** (`mcp-server/tests/conftest.py`): `backend_mock(responses)` returns an `httpx.MockTransport`. On every request it loads `../backend/openapi.snapshot.json` and asserts that the method + path matches a declared operation, every query parameter is declared on it, and the JSON body validates against its `requestBody` schema (`jsonschema`, a dev dependency). Every tool test in Tasks 6–8 uses it, so a wrong path, parameter name or body field fails a unit test instead of the stack smoke test.
+- [ ] **Step 1: Write failing tests:** the harness rejects `GET /api/v1/stock/balances` and a body with an unknown field; bearer forwarded; `idem_key` deterministic and different per step; `post` sends `Idempotency-Key` = `str(idem_key(ctx, step))`; write without ctx raises; problem+json → `BackendError` with code and both messages.
 - [ ] **Step 2: Run** `cd mcp-server && uv run pytest -v` — FAIL. **Step 3:** implement. **Step 4:** `make check` green.
 - [ ] **Step 5: Commit** `feat(mcp-server): scaffold and backend client`
 
@@ -219,12 +228,12 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
 
 **Interfaces:**
 - Produces tools, each `@mcp.tool(annotations={"readOnlyHint": True}, meta={"label_he": "…"})`, with a Hebrew docstring as the description:
-  `search_items(query: str, limit: int = 10)`, `get_item(item_id: UUID)`, `get_stock(item_id: UUID)`, `explain_stock(item_id: UUID)`, `list_low_stock()`, `list_moves(item_id: UUID | None = None, since: date | None = None, limit: int = 20)`, `search_documents(kind: DocKind | None = None, status: DocStatus | None = None, partner_id: UUID | None = None, since: date | None = None, limit: int = 20)`, `get_document(document_id: UUID)`, `search_partners(kind: Literal["customer","supplier"], query: str)`, `get_partner(kind: Literal["customer","supplier"], partner_id: UUID)`, `list_locations()`, `list_units(item_id: UUID | None = None)`, `list_adjustment_reasons()`, `today_summary()`.
-- `format.py`: `compact_item(raw: dict) -> dict` (id, sku, name_he, base_uom, on_hand as str, reorder_point as str), `compact_document(raw) -> dict`, `compact_partner(raw) -> dict`. Results are compact JSON, never raw API payloads.
-- `list_low_stock` = `GET /stock/balances` joined with item reorder points; items with `on_hand < reorder_point`.
+  `search_items(query: str, limit: int = 10)` → `GET /api/v1/items?q=…`; `get_item(item_id: UUID)` → `GET /items/{id}`; `get_stock(item_id: UUID)` → `GET /items/{id}/availability`; `explain_stock(item_id: UUID)` → `GET /items/{id}/explain`; `list_low_stock()` → `GET /items?below_reorder_point=true` (each item carries `stat.on_hand` and `reorder_point`); `list_moves(item_id: UUID | None = None, since: date | None = None, limit: int = 20)` → `GET /moves`; `search_documents(kind: DocKind | None = None, status: DocStatus | None = None, partner_id: UUID | None = None, since: date | None = None, limit: int = 20)` → `GET /documents`; `get_document(document_id: UUID)`; `search_partners(kind: Literal["customer","supplier"], query: str)` → `GET /customers?q=…` / `GET /suppliers?q=…`; `get_partner(kind, partner_id: UUID)`; `list_locations()`; `list_units(item_id: UUID | None = None)` → `GET /uoms` or `GET /items/{id}/units`; `list_adjustment_reasons()` → `GET /adjustment-reasons`; `today_summary()`.
+  - The model-facing argument names are free; the backend names are not. Search text goes out as `q`, and `since: date` goes out as `occurred_from` = that date at 00:00 `Asia/Jerusalem`, converted to an aware UTC datetime.
+- `format.py`: `compact_item(raw: dict) -> dict` (id, sku, name_he, base_uom_code, on_hand as str from `stat.on_hand`, reorder_point as str), `compact_document(raw) -> dict`, `compact_partner(raw) -> dict`. Results are compact JSON, never raw API payloads.
 - `today_summary` = low-stock count + open drafts (`GET /documents?status=draft`) + last 5 posted.
 
-- [ ] **Step 1: Write failing tests**, one per tool, asserting the backend path/params called and the compact shape. Plus **Review Focus 1**: `search_items("שקית 50×60 ״כבדה״")` sends the query unchanged (URL-decoded equality) and returns `name_he` byte-identical. Plus: listing `mcp.get_tools()` shows exactly these 14 names, all `readOnlyHint=True`.
+- [ ] **Step 1: Write failing tests**, one per tool, asserting the backend path/params called (through the conformance harness) and the compact shape. `list_moves(since=date(2026,12,1))` sends `occurred_from=2026-11-30T22:00:00Z`. Plus **Review Focus 1**: `search_items("שקית 50×60 ״כבדה״")` sends the query unchanged (URL-decoded equality) and returns `name_he` byte-identical. Plus: listing `mcp.get_tools()` shows exactly these 15 names (including `list_categories`), all `readOnlyHint=True`.
 - [ ] **Step 2–4:** run (FAIL) → implement → run + `make check` (PASS).
 - [ ] **Step 5: Commit** `feat(mcp-server): read tools`
 
@@ -237,8 +246,8 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
 **Interfaces:**
 - Consumes: Task 5 `BackendClient`, `ExecContext`.
 - Produces tools, `annotations={"readOnlyHint": False}`, `meta={"label_he": …, "invalidates": [...]}`:
-  `create_item(sku, name_he, base_uom, name_en=None, category_id=None, reorder_point: Decimal | None = None)` → `["items"]`; `update_item(item_id, fields: ItemPatch)` → `["items"]` (sends `version` from `ctx.bound_versions[str(item_id)]`); `publish_item(item_id)`, `unpublish_item(item_id)` → `["items"]`; `adjust_stock(item_id, delta: Decimal, reason_code: str, note: str | None = None)` → `["stock","documents","items"]`; `create_receipt(supplier_id, lines: list[LineArg], post: bool = False)`, `create_shipment(customer_id, lines, post=False)`, `create_transfer(from_location_id, to_location_id, lines, post=False)` → `["stock","documents"]`; `approve_document(document_id)`, `post_document(document_id)`, `cancel_document(document_id)`, `reverse_document(document_id)` → `["stock","documents"]`; `create_partner(kind, name, tax_id=None, phone=None, email=None)` → `["partners"]`; `add_partner_note(kind, partner_id, text)` → `["partners"]`.
-  - `LineArg = {item_id: UUID, qty: Decimal, uom: str | None}`.
+  `create_item(sku, name_he, category_id: UUID, base_uom_code: str, display_uom_code: str | None = None, reorder_point: Decimal = Decimal(0), name_en: str | None = None)` → `["items"]`. Body = `ItemIn`, with `display_uom_code` defaulting to `base_uom_code`; `category_id` and `base_uom_code` are required (the model gets them from `list_units` and a category lookup; add `list_categories()` → `GET /categories` to Task 6's read tools, making 15); `update_item(item_id, fields: ItemPatch)` → `["items"]` (sends `version` from `ctx.bound_versions[str(item_id)]`); `publish_item(item_id)`, `unpublish_item(item_id)` → `["items"]`; `adjust_stock(item_id, delta: Decimal, reason_code: str, note: str | None = None)` → `["stock","documents","items"]`; `create_receipt(supplier_id, lines: list[LineArg], post: bool = False)`, `create_shipment(customer_id, lines, post=False)`, `create_transfer(from_location_id, to_location_id, lines, post=False)` → `["stock","documents"]` (the tool takes the two locations once and copies them onto **every line** as `location_from_id`/`location_to_id`, because `TransferLineIn` carries them per line); `approve_document(document_id)`, `post_document(document_id)`, `cancel_document(document_id)`, `reverse_document(document_id)` → `["stock","documents"]`; `create_customer(name, kind: CustomerKind, tax_id: str | None = None, contact_name: str | None = None, phone: str | None = None, email: str | None = None)` and `create_supplier(name, contact_name=None, phone=None, email=None)` → `["partners"]` (phone/email go into `contacts: [Contact{name: contact_name or name, phone, email, is_primary: True}]`; no contact is sent when neither is given; suppliers have no `tax_id`); `add_partner_note(kind, partner_id, body: str)` → `["partners"]` (`NoteIn.body`, ≤ 2000).
+  - `LineArg = {item_id: UUID, qty: Decimal, uom_code: str | None}`. When `uom_code` is missing, the tool resolves the item's `base_uom_code` with `GET /items/{id}` before building `LineIn`/`TransferLineIn`, which require `uom_code`.
   - Every write tool returns `{"ok": bool, "document_number"?: str, "id"?: str, "error"?: {"code","message_he"}, "invalidates": list[str]}`. `invalidates` reflects what **actually changed**: a composite that created a draft and then failed to post still returns `["documents"]`; a call that changed nothing returns `[]`.
   - Argument validation (shared with Task 8): every Decimal must be `is_finite()`; `adjust_stock.delta != 0`; every line `qty > 0`; `reorder_point >= 0`.
 - Composite flow (`create_*` with `post=True`, `adjust_stock`): step 0 = create draft; if the tenant rule `require_approval_before_post` (read via `GET /tenant/rules`) is on → step 1 `/approve`, step 2 `/post`; else step 1 `/post`. The version for approve/post is the one returned by the previous step.
@@ -251,7 +260,8 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
   - Partial failure: post returns 422 `stock.negative`, so the result has `ok=False`, the draft number, `error.code == "stock.negative"`, `invalidates == ["documents"]`, and no cancel call is made.
   - `update_item` sends the bound version, and a backend 409 surfaces `version.conflict`.
   - Replay: the same ctx twice sends identical keys (a mock that returns `Idempotency-Replayed` is fine).
-  - `mcp.get_tools()` shows 14 write tools, all `readOnlyHint=False`, each with a non-empty `invalidates`.
+  - `create_transfer` puts both locations on every line; a line without `uom_code` gets the item's base unit; `create_customer` with a phone sends one primary contact; `create_supplier` never sends `tax_id`; every body passes the conformance harness.
+  - `mcp.get_tools()` shows 15 write tools, all `readOnlyHint=False`, each with a non-empty `invalidates`.
 - [ ] **Step 2–4:** FAIL → implement → PASS + `make check`.
 - [ ] **Step 5: Commit** `feat(mcp-server): write tools with execution context`
 
@@ -292,18 +302,21 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
 - Test: `ai-service/tests/test_settings.py`, `tests/test_health_auth.py`
 
 **Interfaces:**
-- `Settings`: `ai_mode: Literal["real","test"] = "test"`, `ollama_url: str = "http://host.docker.internal:11434"`, `chat_model: str = "qwen3:8b"`, `chat_think: bool = False`, `provider: Literal["ollama"] = "ollama"`, `mcp_url: str = "http://mcp-server:8200/mcp"`, `mcp_preview_url: str = "http://mcp-server:8200/internal/preview"`, `preview_secret: SecretStr`, `service_secret: SecretStr`, `turn_timeout_seconds: int = 90`, `max_tool_calls: int = 8`, `prompt_version: str = "assistant.v1"`. `provider` other than `ollama` fails validation ("masking required before a non-local provider", §7) — the literal enforces it, and a test asserts the message.
+- `Settings`: `ai_mode: Literal["real","test"] = "test"`, `ollama_url: str = "http://host.docker.internal:11434"`, `chat_model: str = "qwen3:8b"`, `chat_think: bool = False`, `provider: Literal["ollama"] = "ollama"`, `mcp_url: str = "http://mcp-server:8200/mcp"`, `mcp_preview_url: str = "http://mcp-server:8200/internal/preview"`, `preview_secret: SecretStr` (env `PREVIEW_SECRET`), `ai_service_secret: SecretStr` (env `AI_SERVICE_SECRET`, the same name the backend uses), `turn_timeout_seconds: int = 90`, `max_tool_calls: int = 8`, `prompt_version: str = "assistant.v1"`. `provider` other than `ollama` fails validation ("masking required before a non-local provider", §7) — the literal enforces it, and a test asserts the message.
 - `schemas.py` (all `extra="forbid"`):
   - `PageContext {route: str, entity: Literal["item","document","customer","supplier"] | None, entity_id: UUID | None}`
   - `ChatRequest {history: list[dict], message: str (1..4000), page: PageContext | None, token: str}` — no `supersede` field: the backend persists superseded tool returns itself (Task 13), so the history it sends is always valid.
   - `Decision {tool_call_id: str, approved: bool, conversation_id: UUID, bound_versions: dict[str,int]}`
   - `ToolResult {tool_call_id: str, ok: bool, error_code: str | None, document_number: str | None}`
-  - `def superseded_return(tool_call_id: str) -> dict` (in `app/schemas.py`, exported for the backend mirror): the JSON of a `ModelRequest` holding one `ToolReturnPart(tool_name=…, tool_call_id=…, content="הפעולה בוטלה: נשלחה הודעה חדשה")`. The backend copy lives in `backend/app/ai_client/schemas.py`; the contract test (Task 12) asserts both produce JSON that `ModelMessagesTypeAdapter` accepts (run inside ai-service's tests against a fixture file the backend test also reads).
+  - Three **message builders** in `app/schemas.py`, exported for the backend mirror (the backend writes these messages itself, so it needs exact Pydantic AI JSON):
+    - `superseded_return(tool_name: str, tool_call_id: str) -> dict`: a `ModelRequest` holding one `ToolReturnPart(…, content="הפעולה בוטלה: נשלחה הודעה חדשה")`;
+    - `user_prompt(text: str, at: datetime) -> dict`: a `ModelRequest` holding one `UserPromptPart`;
+    - `seal_reply(at: datetime) -> dict`: a `ModelResponse` holding one `TextPart("לא הצלחתי לענות הפעם.")`. The backend copy lives in `backend/app/ai_client/schemas.py`; the contract test (Task 12) asserts both produce JSON that `ModelMessagesTypeAdapter` accepts (run inside ai-service's tests against a fixture file the backend test also reads).
   - `ResumeRequest {history: list[dict], decisions: list[Decision], token: str}`
   - Events (SSE `event:` name = model's `type`): `ToolStart {type:"tool_start", tool, label_he}`, `ToolEnd {type:"tool_end", tool, ok: bool}`, `ApprovalRequired {type:"approval_required", new_messages: list[dict], actions: list[PendingOut{tool_call_id, tool, args, preview: Preview}], meta: CallMeta}`, `Done {type:"done", new_messages: list[dict], text: str, invalidates: list[str], results: list[ToolResult], meta: CallMeta}`, `ErrorEvent {type:"error", code: Literal["assistant.model_unavailable","assistant.turn_limit","assistant.unavailable"], meta: CallMeta | None}`
   - `CallMeta {agent: "assistant", prompt_version, model, input_tokens: int, output_tokens: int, latency_ms: int}`
   - `Preview` mirrors Task 8's model.
-- `require_secret` dependency: `X-Service-Secret` must equal `service_secret` (constant-time) → else 401.
+- `require_secret` dependency: `X-Service-Secret` must equal `ai_service_secret` (constant-time) → else 401. An empty configured secret rejects everything.
 - `GET /health` → `{"status":"ok","mode":…,"model":…}` (no secret).
 
 - [ ] **Step 1: Write failing tests:** a non-ollama provider is rejected; `/health` returns 200 without a secret; `/v1/chat` without the secret returns 401; the snapshot matches (`make openapi-check`).
@@ -372,11 +385,11 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
 
 **Files:**
 - Create: `backend/app/ai_client/schemas.py`, `backend/app/ai_client/breaker.py`, `backend/app/ai_client/client.py`
-- Modify: `backend/app/main.py` (create one `AiServiceClient` on `app.state`), `backend/app/api/deps.py` (`AiClientDep`), `backend/app/platform/readiness.py` (report ai-service health, never fail readiness)
+- Modify: `backend/app/main.py` (create one `AiServiceClient` on `app.state`), `backend/app/api/deps.py` (`AiClientDep`), `backend/app/platform/readiness.py` + `backend/app/api/v1/health.py`. `/readyz` reports ai-service health and never fails readiness on it: `ReadyResponse` gains `checks: dict[str, Literal["ok","down"]] = {}`, filled with `{"ai_service": …}` from `GET {ai_service_url}/health` with a **1.5 s** timeout. Update `backend/openapi.snapshot.json`.
 - Test: `backend/tests/unit/test_breaker.py`, `backend/tests/unit/test_ai_client.py`, `backend/tests/unit/test_ai_contract.py`
 
 **Interfaces:**
-- `schemas.py` mirrors the Task 9 models (copy and keep in sync), including `superseded_return`. `test_ai_contract.py` loads `../ai-service/openapi.snapshot.json` and asserts every model's JSON schema equals the backend mirror's `model_json_schema()` for the same name. It also asserts the backend's `superseded_return("call_1")` equals the fixture `../ai-service/tests/fixtures/superseded_return.json`, which ai-service's own test validates with `ModelMessagesTypeAdapter`.
+- `schemas.py` mirrors the Task 9 models (copy and keep in sync), including `superseded_return`. `test_ai_contract.py` loads `../ai-service/openapi.snapshot.json` and asserts every model's JSON schema equals the backend mirror's `model_json_schema()` for the same name. It also asserts that the backend's three message builders, called with fixed arguments, equal the fixtures `../ai-service/tests/fixtures/{superseded_return,user_prompt,seal_reply}.json`; ai-service's own test validates each fixture with `ModelMessagesTypeAdapter`.
 - `class CircuitBreaker: __init__(self, threshold=5, open_seconds=60, now: Callable[[], float] = time.monotonic)`; `allow() -> bool`; `record_success()`; `record_failure()`. Half-open: after `open_seconds` one call is allowed; success closes, failure re-opens.
 - `class AiServiceClient: async def chat(req: ChatRequest) -> AsyncIterator[AiEvent]`; `async def resume(req: ResumeRequest) -> AsyncIterator[AiEvent]`.
   - Breaker open → raise `ServiceUnavailable("assistant.unavailable", check="ai_service")` without calling.
@@ -393,6 +406,7 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
   - SSE parsing of all five event types.
   - **Review Focus 5:** a stub that sleeps 20 s on the first event (fake clock / `anyio` move_on) still succeeds within the timeout, and the breaker stays closed.
   - The contract test passes.
+  - `/readyz` with a stub ai-service that hangs returns 200 within 2 s with `checks.ai_service == "down"`.
 - [ ] **Step 2–4:** FAIL → implement → PASS + `make check`.
 - [ ] **Step 5: Commit** `feat(backend): ai-service client with breaker and contract test`
 
@@ -401,11 +415,17 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
 **Files:**
 - Create: `backend/app/modules/assistant/schemas.py`, `repo.py`, `history.py`, `service.py`; `backend/app/api/v1/assistant.py`
 - Modify: `backend/app/api/v1/router.py`, `backend/pyproject.toml` (add `sse-starlette`), `backend/openapi.snapshot.json`
+- Modify: `backend/app/main.py` + create `backend/app/api/compression.py` — `class SseAwareGZipMiddleware`: wraps Starlette's `GZipMiddleware` and passes the response through **uncompressed** when its `Content-Type` starts with `text/event-stream` (decided on `http.response.start`). Today's `GZipMiddleware(minimum_size=1024)` would buffer the small SSE events.
 - Test: `backend/tests/unit/test_history.py`, `backend/tests/integration/test_assistant_messages.py` (stub ai-service via `app.state.ai_client` replaced by a fake yielding scripted events)
 
 **Interfaces:**
 - `history.py`: `def trim_to_turns(rows: list[MessageRow], keep_turns: int) -> list[dict]`. It keeps whole **logical** turns only, the last `keep_turns`, ordered by `(turn, seq)`. A tool call and its return share a logical turn: messages produced by a decision batch (Task 14) and superseded returns are stored under the `turn` of the message turn whose calls they resolve. As a guard, the first kept message must be a user prompt; if it isn't, drop leading messages until one is.
-- `def seal_failed_turn(...)` (in `service.py`): when a message turn fails before any `new_messages` arrive, it stores one assistant message `"לא הצלחתי לענות הפעם."` (a plain `ModelResponse` text part) under that turn. Stored history therefore never has two consecutive user prompts.
+- **Who writes the user prompt.** `start_turn` keeps the prompt on `assistant_turn.user_text` and does **not** write it to `assistant_message`, because Pydantic AI's `new_messages` already begin with the run's user `ModelRequest`. `finish_turn` writes:
+  - on `done` or `approval_required`, the full `new_messages`;
+  - on a failure without messages, `[user_prompt(user_text), seal_reply()]`, via `def seal_failed_turn(...)` in `service.py`.
+
+  The prompt is stored exactly once, either way.
+- **Sealing applies to `kind='message'` turns only.** A failed or stale `decision` turn is never sealed: its tool calls stay unanswered on purpose, and the actions stay `executing` until retried or superseded.
 - Routes:
   - `POST /assistant/conversations` (IdempotencyDep, 201 `ConversationOut{id,title,created_at}`)
   - `GET /assistant/conversations` (the user's last 20)
@@ -414,10 +434,10 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
 - `AssistantService.start_turn(uow, actor, conversation_id, key, body) -> TurnStart` — a short UoW that:
   1. locks the conversation row (`SELECT … FOR UPDATE`) and checks ownership (404 `assistant.conversation_not_found`);
   2. on a key already used for a finished turn, returns `Replay(final_event)`;
-  3. **serializes the conversation**: any `assistant_turn` in this conversation with `status='running'` and `started_at > now - (ai_service_timeout_seconds + 30 s)` → 409 `assistant.turn_in_progress` (whatever its key). A `running` turn older than that is **stale**: mark it `failed`, apply `seal_failed_turn`, and continue;
+  3. **serializes the conversation**: any `assistant_turn` in this conversation with `status='running'` and `started_at > now - (ai_service_timeout_seconds + 30 s)` → 409 `assistant.turn_in_progress` (whatever its key). A `running` turn older than that is **stale**: mark it `failed`; if it is a `message` turn, apply `seal_failed_turn`. Then continue;
   4. applies the daily cap: count of `assistant_turn` rows with `kind='message'` by the user since UTC midnight ≥ `assistant_max_turns_per_day` → 429 `assistant.daily_limit`. Decision batches never count;
-  5. marks open `pending` actions `superseded`, and **in the same UoW** stores one `superseded_return(tool_call_id)` message per action under that action's `turn`. The stored history is valid before the new turn even starts, so a failed turn can't leave dangling tool calls;
-  6. inserts the `assistant_turn` row (`kind='message'`, `running`, `turn = conversation.turn_count + 1`), increments `turn_count`, and stores the user message;
+  5. marks open actions `superseded`, meaning every `pending` action **and** every `executing` action whose lease has passed (left over from a timed-out decision batch). **In the same UoW** it stores one `superseded_return(tool, tool_call_id)` message per action under that action's `turn`. The stored history is valid before the new turn even starts, so a failed turn can't leave dangling tool calls;
+  6. inserts the `assistant_turn` row (`kind='message'`, `running`, `turn = conversation.turn_count + 1`, `user_text`) and increments `turn_count`;
   7. loads the trimmed history;
   8. mints a token (`conversation_id`, TTL 180 s).
 - `AssistantService.finish_turn(sessions, principal, turn_id, outcome: Done | ApprovalRequired | ErrorEvent | Interrupted, meta) -> None` — a separate short UoW:
@@ -425,7 +445,12 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
   - on approval, inserts the pending actions (`expires_at = now + 600 s`, preview, bound_versions, invalidates);
   - sets the turn's status and `final_event`;
   - writes the `ai_call` row (`outcome` from the event, or `timeout`/`error`/`circuit_open` from exceptions).
-- The route: no `UowDep`, no `IdempotencyDep`. It runs `start_turn`, then streams relayed events. The relay does **not** forward `new_messages` to the browser: `done` → `{type:"done", text, invalidates}`, `approval_required` → `{type:"approval_required", actions: [PendingActionOut]}`. `finish_turn` runs in a `finally:` shielded with `anyio.CancelScope(shield=True)` so it runs on client disconnect.
+- The route: no `UowDep`, no `IdempotencyDep`. It runs `start_turn`, then hands the turn to a **producer decoupled from the request**. `class TurnRunner` lives on `app.state` and owns an `anyio` task group created in the app lifespan. `TurnRunner.start(turn) -> MemoryObjectReceiveStream[RelayEvent]`:
+  - The producer task consumes `ai_client.chat(...)`, pushes relay events into an `anyio.create_memory_object_stream(max_buffer_size=64)`, and always calls `finish_turn` itself at the end.
+  - The SSE generator only reads the receive side. If the browser disconnects, the generator is cancelled, but the producer keeps streaming from ai-service and persists the real outcome (`done` / `approval_required`).
+  - When the receiver is gone, the producer drops events, catching `BrokenResourceError`.
+  - On app shutdown the task group is cancelled; any turn left `running` is recovered by the stale-turn rule.
+- The relay does **not** forward `new_messages` to the browser: `done` → `{type:"done", text, invalidates}`, `approval_required` → `{type:"approval_required", actions: [PendingActionOut]}`. Task 14's `/actions` route uses the same `TurnRunner`.
 
 - [ ] **Step 1: Write failing tests:**
   - `trim_to_turns` never splits a turn (property-style over generated turn sizes) and keeps the last 12.
@@ -441,8 +466,12 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
   - A stub raising ReadTimeout → stream `error` `assistant.unavailable`, turn `failed`, `ai_call.outcome == "timeout"`.
   - Breaker open → `ai_call.outcome == "circuit_open"`.
   - No DB connection is checked out while the stub is mid-stream (assert `engine.pool.checkedout() == 0` inside the stub).
-  - **Review Focus 3:** the client disconnects after the first event, yet the turn is persisted as `done` once the stub finishes.
-  - A failed turn with no messages stores the sealing assistant message, so two consecutive user prompts never appear.
+  - **Review Focus 3:** the client disconnects after the first event (close the httpx stream), yet the stub keeps going and the turn is persisted as `done` with its messages once the stub finishes.
+  - A successful turn stores the user prompt exactly once (the stub's `new_messages` start with it).
+  - A failed turn with no messages stores `[user_prompt, seal_reply]`.
+  - Neither path produces two consecutive user prompts.
+  - A stale `decision` turn is marked failed and **not** sealed, and its lease-expired `executing` actions are superseded by the next message, with their tool returns stored, so the history invariant holds.
+  - SSE responses are not gzip-compressed even with `Accept-Encoding: gzip` (no `Content-Encoding` header, and `tool_start` arrives before the stub finishes); JSON routes are still compressed.
   - Another user's conversation → 404.
 - [ ] **Step 2–4:** FAIL → implement → PASS + `make check` + `make openapi-snapshot` (drop the Task 4 xfails these now satisfy).
 - [ ] **Step 5: Commit** `feat(assistant): conversations and streaming message turns`
@@ -519,7 +548,7 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
 
 **Files:**
 - Create: `apps/admin/src/features/assistant/panel.tsx`, `messages.tsx`, `action-card.tsx`, `launcher.tsx`, `copy.ts`, and their `*.test.tsx`
-- Modify: `apps/admin/src/components/shell.tsx` (mount `<AssistantLauncher/>` + `<AssistantPanel/>` once), `apps/admin/src/components/shortcuts.tsx` (register the toggle shortcut **Alt+J**; Ctrl+J is the browser's Downloads shortcut)
+- Modify: `apps/admin/src/components/shell.tsx` (mount `<AssistantLauncher/>` + `<AssistantPanel/>` once), `apps/admin/src/components/shortcuts.tsx` (register the toggle shortcut **Alt+J**; Ctrl+J is the browser's Downloads shortcut). Handle `e.altKey && !e.ctrlKey && !e.metaKey && e.code === 'KeyJ'` with `e.preventDefault()` **before** the guard that returns early on `e.altKey`, next to the Cmd/Ctrl+K branch.
 - Test: `apps/admin/e2e/assistant.spec.ts` (Playwright, desktop + mobile projects, `page.route` stubs for the SSE endpoints)
 
 **Interfaces:**
@@ -552,11 +581,12 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
   - add `mcp-server` (build `./mcp-server`, `BACKEND_URL=http://api:8000`, internal only)
   - give the `api` env `AI_SERVICE_URL`
   - add `extra_hosts: ["host.docker.internal:host-gateway"]` on ai-service
-  - **secrets**, all read from `backend/.env` via `env_file` and documented in each `.env.example`:
-    - `ASSISTANT_TOKEN_SECRET` goes to `api` only; mcp-server never verifies tokens, the backend does.
-    - `AI_SERVICE_SECRET` goes to `api` and `ai-service` (ai-service reads it as `SERVICE_SECRET`).
-    - `PREVIEW_SECRET` goes to `ai-service` and `mcp-server`.
-    - `make env-check` fails if any of the three is empty when `AI_MODE=real`.
+  - **Secrets:** only `api` keeps `env_file: ./backend/.env`. `ai-service` and `mcp-server` get **no** `env_file`; they receive only what they need through `environment:` interpolation from the compose `--env-file` (`backend/.env`), so they never see `DATABASE_URL`, `POSTGRES_PASSWORD` or `ASSISTANT_TOKEN_SECRET`:
+    - `ai-service`: `AI_SERVICE_SECRET: ${AI_SERVICE_SECRET}`, `PREVIEW_SECRET: ${PREVIEW_SECRET}`, `AI_MODE`, `OLLAMA_URL`, `CHAT_MODEL`, `CHAT_THINK`.
+    - `mcp-server`: `PREVIEW_SECRET: ${PREVIEW_SECRET}`, `BACKEND_URL`.
+    - `ASSISTANT_TOKEN_SECRET` stays with `api` only; mcp-server never verifies tokens, the backend does.
+    - The three secrets are documented in `backend/.env.example`; `make env-check` fails if any is empty.
+    - Test: `docker compose config` output for ai-service/mcp-server contains none of `DATABASE_URL`, `POSTGRES_PASSWORD`, `ASSISTANT_TOKEN_SECRET` (asserted in `stack_smoke.py`).
 - Modify: `.github/workflows/ci.yml` (jobs `ai-service` and `mcp-server` running `make check`; job `stack-smoke` running compose with `AI_MODE=test` + `scripts/stack_smoke.py`)
 - Create: `scripts/stack_smoke.py` (repo root)
 - Create: `backend/tests/integration/test_assistant_outage.py`
