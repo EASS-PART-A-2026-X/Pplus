@@ -11,12 +11,14 @@ dependencies = [
     "pydantic-settings",
     "pydantic-ai-slim[openai,mcp]>=1.0",
     "httpx",
+    "httpx2",
     "sse-starlette",
     "structlog",
 ]
 
 [dependency-groups]
 dev = [
+    "fastmcp>=2.14",
     "ruff",
     "mypy",
     "pytest",
