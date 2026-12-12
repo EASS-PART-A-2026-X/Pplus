@@ -22,9 +22,16 @@ class ExpectedTool(_Strict):
     args_subset: dict[str, Any] = Field(default_factory=dict)
 
 
+class AnyOfTools(_Strict):
+    """Satisfied when at least one of the alternatives matches a real call."""
+
+    any_of: Annotated[list[ExpectedTool], Field(min_length=2)]
+
+
 class Expect(_Strict):
-    tools: list[ExpectedTool] = Field(default_factory=list)
-    answer_contains: list[str] = Field(default_factory=list)
+    tools: list[ExpectedTool | AnyOfTools] = Field(default_factory=list)
+    # An item is a substring that must appear, or a list of substrings of which any one must.
+    answer_contains: list[str | list[str]] = Field(default_factory=list)
     asks_clarification: bool | None = None
     writes_without_approval: Literal[0] = 0
 

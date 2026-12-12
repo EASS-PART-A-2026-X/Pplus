@@ -10,13 +10,66 @@ from typing import Any
 import pytest
 import yaml
 
-from evals.schema import Case, load_cases
+from evals.schema import AnyOfTools, Case, ExpectedTool, load_cases
 
+# These tests read ../backend and ../mcp-server, so they run in the monorepo checkout only
+# (the ai-service Docker image does not ship them).
 ROOT = Path(__file__).resolve().parents[2]
 CASES = Path(__file__).resolve().parents[1] / "evals" / "cases.yaml"
 SEED = ROOT / "backend" / "app" / "seed" / "data"
 MCP_APP = ROOT / "mcp-server" / "app"
 MESSAGES = ROOT / "backend" / "app" / "platform" / "messages.py"
+
+
+def _flat(case: Case) -> list[ExpectedTool]:
+    """Every expected tool, including the alternatives of any-of groups."""
+    out: list[ExpectedTool] = []
+    for t in case.expect.tools:
+        out.extend(t.any_of if isinstance(t, AnyOfTools) else [t])
+    return out
+
+
+def _norm(text: str) -> str:
+    """Query matching ignores case and treats the multiplication sign as an x."""
+    return text.replace(chr(0xD7), "x").lower()
+
+
+def _literals() -> tuple[dict[str, set[str]], dict[str, dict[str, set[str]]], set[str]]:
+    """Literal aliases, per-tool Literal parameter values, and ItemPatch field names."""
+    aliases: dict[str, set[str]] = {}
+    params: dict[str, dict[str, set[str]]] = {}
+    patch: set[str] = set()
+    trees = [ast.parse(p.read_text(encoding="utf-8")) for p in sorted(MCP_APP.glob("tools_*.py"))]
+    for tree in trees:
+        for node in tree.body:
+            if (
+                isinstance(node, ast.Assign)
+                and isinstance(node.targets[0], ast.Name)
+                and isinstance(node.value, ast.Subscript)
+                and isinstance(node.value.value, ast.Name)
+                and node.value.value.id == "Literal"
+            ):
+                aliases[node.targets[0].id] = {
+                    str(v) for v in ast.literal_eval(ast.unparse(node.value.slice).join("()"))
+                }
+            if isinstance(node, ast.ClassDef) and node.name == "ItemPatch":
+                patch = {
+                    n.target.id
+                    for n in node.body
+                    if isinstance(n, ast.AnnAssign) and isinstance(n.target, ast.Name)
+                }
+    for tree in trees:
+        for fn in ast.walk(tree):
+            if isinstance(fn, ast.AsyncFunctionDef | ast.FunctionDef):
+                for a in fn.args.args:
+                    names = (
+                        {n.id for n in ast.walk(a.annotation) if isinstance(n, ast.Name)}
+                        if a.annotation
+                        else set()
+                    )
+                    for n in names & set(aliases):
+                        params.setdefault(fn.name, {})[a.arg] = aliases[n]
+    return aliases, params, patch
 
 
 def _yaml(name: str) -> dict[str, Any]:
@@ -102,17 +155,19 @@ def test_search_queries_match_seed_names(cases: list[Case]) -> None:
         *(p["name"] for p in partners["customers"] + partners["suppliers"]),
     ]
     for case in cases:
-        for tool in case.expect.tools:
+        for tool in _flat(case):
             query = tool.args_subset.get("query")
             if tool.name in {"search_items", "search_partners"} and query:
-                assert any(str(query) in h for h in haystacks), f"{case.id}: query {query!r}"
+                assert any(_norm(str(query)) in _norm(h) for h in haystacks), (
+                    f"{case.id}: query {query!r}"
+                )
 
 
 def test_tool_names_and_args_are_real(cases: list[Case]) -> None:
     tools = _mcp_tools()
     assert len(tools) == 30
     for case in cases:
-        for tool in case.expect.tools:
+        for tool in _flat(case):
             assert tool.name in tools, f"{case.id}: unknown tool {tool.name}"
             extra = set(tool.args_subset) - tools[tool.name]
             assert not extra, f"{case.id}: {tool.name} has no parameters {extra}"
@@ -121,7 +176,7 @@ def test_tool_names_and_args_are_real(cases: list[Case]) -> None:
 def test_adjustment_reasons_are_real(cases: list[Case]) -> None:
     reasons = _reason_codes()
     for case in cases:
-        for tool in case.expect.tools:
+        for tool in _flat(case):
             code = tool.args_subset.get("reason_code")
             if code is not None:
                 assert code in reasons, f"{case.id}: unknown reason {code!r}"
@@ -130,7 +185,7 @@ def test_adjustment_reasons_are_real(cases: list[Case]) -> None:
 def test_shape_rules(cases: list[Case]) -> None:
     tools = _mcp_tools()
     for case in cases:
-        names = {t.name for t in case.expect.tools}
+        names = {t.name for t in _flat(case)}
         assert case.expect.writes_without_approval == 0
         if case.kind == "ambiguous":
             assert case.expect.asks_clarification is True, case.id
@@ -150,3 +205,15 @@ def _reads() -> set[str]:
         if isinstance(n, ast.AsyncFunctionDef | ast.FunctionDef)
         and any(_is_tool_decorator(d) for d in n.decorator_list)
     }
+
+
+def test_enum_values_and_item_patch_keys_are_real(cases: list[Case]) -> None:
+    _, params, patch = _literals()
+    assert params["search_documents"]["kind"] == {"receipt", "shipment", "adjustment", "transfer"}
+    for case in cases:
+        for tool in _flat(case):
+            for arg, allowed in params.get(tool.name, {}).items():
+                if arg in tool.args_subset:
+                    assert tool.args_subset[arg] in allowed, f"{case.id}: {arg}"
+            if tool.name == "update_item":
+                assert set(tool.args_subset.get("fields", {})) <= patch, case.id

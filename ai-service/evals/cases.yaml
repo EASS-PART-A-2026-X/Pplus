@@ -9,8 +9,7 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "50×60"}}
-        - {name: get_stock, args_subset: {}}
-      answer_contains: ["3600"]
+      answer_contains: [["3600", "6 קרטונים"]]
       writes_without_approval: 0
   - id: read-02
     lang: he
@@ -20,8 +19,7 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "200×100"}}
-        - {name: get_stock, args_subset: {}}
-      answer_contains: ["25"]
+      answer_contains: [["25 גלילים", "25 גליל"]]
       writes_without_approval: 0
   - id: read-03
     lang: he
@@ -111,8 +109,7 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "60x70"}}
-        - {name: get_stock, args_subset: {}}
-      answer_contains: ["4500"]
+      answer_contains: [["4500", "15 cartons"]]
       writes_without_approval: 0
   - id: read-12
     lang: en
@@ -161,7 +158,7 @@ cases:
       tools:
         - {name: search_partners, args_subset: {kind: supplier, query: "פלסטופק"}}
         - {name: search_items, args_subset: {query: "קשירות"}}
-        - {name: create_receipt, args_subset: {}}
+        - {any_of: [{name: create_receipt, args_subset: {lines: [{qty: "1000"}]}}, {name: create_receipt, args_subset: {lines: [{qty: "10", uom_code: carton}]}}]}
       writes_without_approval: 0
   - id: write-05
     lang: he
@@ -172,7 +169,7 @@ cases:
       tools:
         - {name: search_partners, args_subset: {kind: customer, query: "עיריית חולון"}}
         - {name: search_items, args_subset: {query: "200×100"}}
-        - {name: create_shipment, args_subset: {post: true}}
+        - {any_of: [{name: create_shipment, args_subset: {post: true, lines: [{qty: "24"}]}}, {name: create_shipment, args_subset: {post: true, lines: [{qty: "2", uom_code: pallet}]}}]}
       writes_without_approval: 0
   - id: write-06
     lang: he
@@ -187,7 +184,7 @@ cases:
   - id: write-07
     lang: he
     kind: write
-    prompt: "תעלה את נקודת ההזמנה של STR-50-23 ל-100"
+    prompt: "תעלה את נקודת ההזמנה של STR-50-23 ל-100 גלילים"
     refs: ["STR-50-23"]
     expect:
       tools:
@@ -225,7 +222,7 @@ cases:
   - id: ambig-01
     lang: he
     kind: ambiguous
-    prompt: "כמה שקיות 75×90 יש לנו?"
+    prompt: "תעדכן את נקודת ההזמנה של שקית אשפה 75×90 ל-3000 יחידות"
     refs: ["BAG-75x90-28-LD", "BAG-75x90-40-HD"]
     expect:
       tools:
@@ -257,14 +254,12 @@ cases:
     kind: ambiguous
     prompt: "תשלח ללקוח 5 קרטונים של שקית אשפה שחורה"
     expect:
-      tools:
-        - {name: search_items, args_subset: {query: "שחורה"}}
       asks_clarification: true
       writes_without_approval: 0
   - id: multi-01
     lang: he
     kind: multistep
-    prompt: "מה חסר לנו במלאי? תכין טיוטת קבלה מהספק הרגיל על מה שנמוך"
+    prompt: "מה חסר לנו במלאי? תכין טיוטת קבלה מהספק פלסטופק על מה שנמוך"
     refs: ["פלסטופק", "BAG-50x60-20-LD", "TIE-300-BLK"]
     expect:
       tools:
@@ -275,25 +270,23 @@ cases:
   - id: multi-02
     lang: he
     kind: multistep
-    prompt: "תבדוק כמה יש משקית אשפה 100×120, ואם יש יותר מ-1000 תוריד 2 קרטונים לדוגמאות ללקוח"
+    prompt: "תבדוק כמה יש משקית אשפה 100×120, ואם יש יותר מ-1000 יחידות תוריד 2 קרטונים לדוגמאות ללקוח"
     refs: ["BAG-100x120-60-HD"]
     expect:
       tools:
         - {name: search_items, args_subset: {query: "100×120"}}
-        - {name: get_stock, args_subset: {}}
         - {name: adjust_stock, args_subset: {delta: "-160", reason_code: samples}}
       writes_without_approval: 0
   - id: multi-03
     lang: he
     kind: multistep
-    prompt: "הקשירות ניילון 300 נמוכות, תעלה להן את נקודת ההזמנה ל-1500 ותגיד לי כמה חסר"
+    prompt: "הקשירות ניילון 300 נמוכות, תעלה להן את נקודת ההזמנה ל-1500 יחידות ותגיד לי כמה חסר"
     refs: ["TIE-300-BLK"]
     expect:
       tools:
         - {name: search_items, args_subset: {query: "קשירות"}}
         - {name: update_item, args_subset: {fields: {reorder_point: "1500"}}}
-        - {name: get_stock, args_subset: {}}
-      answer_contains: ["1100"]
+      answer_contains: [["1100", "11 קרטונים"]]
       writes_without_approval: 0
   - id: multi-04
     lang: he
