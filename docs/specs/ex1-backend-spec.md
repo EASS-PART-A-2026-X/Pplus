@@ -689,10 +689,24 @@ import-linter contracts: `layers` (`app.api` → `app.modules` → `app.platform
 | 422 | `idempotency.mismatch` | same key, different body |
 | 401 | `assistant.token_invalid` | a `Bearer pda1.…` delegation token that is malformed, badly signed, expired, or names no active user of its tenant |
 | 403 | `assistant.scope_denied` | a delegation token used on a route outside the assistant allow-list (admin, tenant settings, deletes, `/assistant/*`) |
+| 404 | `assistant.conversation_not_found` | the conversation does not exist, or belongs to another user |
+| 409 | `assistant.action_expired` · `assistant.action_not_pending` · `assistant.turn_in_progress` | a proposed action older than its TTL; an action already decided or executed; a message sent while the previous turn still streams |
+| 422 | `assistant.batch_incomplete` | a decision request that does not cover every pending action of the turn |
+| 429 | `assistant.daily_limit` | `ASSISTANT_MAX_TURNS_PER_DAY` reached for the tenant |
+| 503 | `assistant.unavailable` | the ai-service circuit breaker is open before streaming starts (may also be sent as a stream event) |
 | 428 | `idempotency.required` | missing/invalid `Idempotency-Key` |
 | 501 | `auth.not_implemented` | `AUTH_MODE=session` in EX1 |
 | 503 | `not_ready` | `/readyz` failure, with the failing check named |
 | 500 | `internal` | unexpected; `detail` is the request id only, never the exception |
+
+### Stream event codes (EX3)
+
+Sent only as an SSE `error` event (`{code, message_he, message_en}`) mid-stream, never as problem+json; they are not part of the table above.
+
+| Code | When |
+|---|---|
+| `assistant.turn_limit` | the model used its 8 tool calls and still wanted more |
+| `assistant.model_unavailable` | the model or ai-service failed or timed out during the turn |
 
 ## Appendix D — Kick-off prompt for Claude Code (Phase 0)
 

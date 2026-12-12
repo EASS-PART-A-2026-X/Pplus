@@ -9,6 +9,7 @@ calls in this module cover exactly the Appendix C (status, code) pairs.
 
 from __future__ import annotations
 
+import json
 import time
 from collections.abc import Callable
 from typing import Any
@@ -23,6 +24,7 @@ from app.modules.catalog.schemas import ItemOut
 from app.modules.documents.schemas import DocumentOutT
 from app.platform.db import UnitOfWork
 from app.platform.ids import uuid7
+from app.platform.messages import MESSAGES
 from tests.conftest import ClientFactory, key
 from tests.factories import (
     HIER_CARTON,
@@ -40,7 +42,7 @@ from tests.factories import (
     post_doc,
     stock_in,
 )
-from tests.helpers import admin_id, assert_problem
+from tests.helpers import admin_id, assert_problem, assert_stream_error, parse_sse
 
 UowFactory = Callable[[UUID | None], UnitOfWork]
 CAPS = "/api/v1/tenant/capabilities"
@@ -405,6 +407,59 @@ async def test_assistant_scope_denied(client: httpx.AsyncClient) -> None:
     token = mint_token(claims, b"test-assistant-secret-0123456789")
     r = await client.get("/api/v1/audit", headers={"Authorization": f"Bearer {token}"})
     assert_problem(r, 403, "assistant.scope_denied")
+
+
+async def test_assistant_unavailable(client_assistant_errors: httpx.AsyncClient) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/unavailable")
+    body = assert_problem(r, 503, "assistant.unavailable")
+    assert body["check"] == "ai-service"
+
+
+async def test_assistant_action_expired(client_assistant_errors: httpx.AsyncClient) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/action-expired")
+    assert_problem(r, 409, "assistant.action_expired")
+
+
+async def test_assistant_action_not_pending(client_assistant_errors: httpx.AsyncClient) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/action-not-pending")
+    assert_problem(r, 409, "assistant.action_not_pending")
+
+
+async def test_assistant_batch_incomplete(client_assistant_errors: httpx.AsyncClient) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/batch-incomplete")
+    assert_problem(r, 422, "assistant.batch_incomplete")
+
+
+async def test_assistant_turn_in_progress(client_assistant_errors: httpx.AsyncClient) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/turn-in-progress")
+    assert_problem(r, 409, "assistant.turn_in_progress")
+
+
+async def test_assistant_daily_limit(client_assistant_errors: httpx.AsyncClient) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/daily-limit")
+    assert_problem(r, 429, "assistant.daily_limit")
+
+
+async def test_assistant_conversation_not_found(
+    client_assistant_errors: httpx.AsyncClient,
+) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/conversation-not-found")
+    assert_problem(r, 404, "assistant.conversation_not_found")
+
+
+def _error_event(code: str) -> str:
+    he, en = MESSAGES[code]
+    data = json.dumps({"code": code, "message_he": he, "message_en": en}, ensure_ascii=False)
+    return f'event: token\ndata: {{"text": "hi"}}\n\nevent: error\ndata: {data}\n\n'
+
+
+def test_assistant_turn_limit_stream_event() -> None:
+    assert_stream_error(parse_sse(_error_event("assistant.turn_limit")), "assistant.turn_limit")
+
+
+def test_assistant_model_unavailable_stream_event() -> None:
+    events = parse_sse(_error_event("assistant.model_unavailable"))
+    assert_stream_error(events, "assistant.model_unavailable")
 
 
 async def test_auth_not_implemented(client_factory: ClientFactory) -> None:

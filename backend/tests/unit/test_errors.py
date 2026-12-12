@@ -20,6 +20,13 @@ from tests.helpers import assert_problem
 APPENDIX_C_CODES = [
     "assistant.token_invalid",
     "assistant.scope_denied",
+    "assistant.unavailable",
+    "assistant.action_expired",
+    "assistant.action_not_pending",
+    "assistant.batch_incomplete",
+    "assistant.turn_in_progress",
+    "assistant.daily_limit",
+    "assistant.conversation_not_found",
     "dock.taken",
     "dock.unknown",
     "document.kind_mismatch",
@@ -98,7 +105,8 @@ def test_every_appendix_c_code_has_he_and_en_message() -> None:
 
 
 def test_messages_has_no_extra_codes() -> None:
-    assert set(MESSAGES) == set(APPENDIX_C_CODES) | ERROR_ITEM_CODES
+    stream = {"assistant.turn_limit", "assistant.model_unavailable"}
+    assert set(MESSAGES) == set(APPENDIX_C_CODES) | ERROR_ITEM_CODES | stream
     assert not ERROR_ITEM_CODES & set(APPENDIX_C_CODES)
 
 

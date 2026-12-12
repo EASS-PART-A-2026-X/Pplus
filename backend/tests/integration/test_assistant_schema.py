@@ -95,6 +95,7 @@ async def test_audit_via_check_rejects_unknown_value(
     ("sql", "constraint"),
     [
         ("UPDATE assistant_turn SET kind = 'bogus'", "ck_assistant_turn_kind"),
+        ("UPDATE assistant_turn SET status = 'bogus'", "ck_assistant_turn_status"),
         (
             "UPDATE assistant_pending_action SET status = 'bogus'",
             "ck_assistant_pending_action_status",

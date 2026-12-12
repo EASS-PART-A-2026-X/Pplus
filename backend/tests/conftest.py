@@ -29,6 +29,13 @@ from app.main import create_app
 from app.modules.identity.service import IdentityService
 from app.platform.clock import set_clock
 from app.platform.db import UnitOfWork
+from app.platform.errors import (
+    AppError,
+    Conflict,
+    ServiceUnavailable,
+    TooManyRequests,
+    Unprocessable,
+)
 from app.platform.ids import uuid7
 from app.platform.settings import Settings
 from app.seed.loader import DATA_DIR, TENANT_FILE, load_with_engine
@@ -64,6 +71,32 @@ async def client_boom() -> AsyncIterator[httpx.AsyncClient]:
         raise RuntimeError(msg)
 
     async with _client(app, raise_app_exceptions=False) as client:
+        yield client
+
+
+@pytest.fixture
+async def client_assistant_errors() -> AsyncIterator[httpx.AsyncClient]:
+    """Test-only routes raising the assistant codes that real routes only gain in Tasks 12-14."""
+    app = create_app(_settings())
+    errors: dict[str, AppError] = {
+        "unavailable": ServiceUnavailable("assistant.unavailable", "ai-service"),
+        "action-expired": Conflict("assistant.action_expired"),
+        "action-not-pending": Conflict("assistant.action_not_pending"),
+        "batch-incomplete": Unprocessable("assistant.batch_incomplete"),
+        "turn-in-progress": Conflict("assistant.turn_in_progress"),
+        "daily-limit": TooManyRequests("assistant.daily_limit"),
+        "conversation-not-found": AppError("assistant.conversation_not_found", 404),
+    }
+
+    def raiser_for(err: AppError) -> Callable[[], None]:
+        def raiser() -> None:
+            raise err
+
+        return raiser
+
+    for name, err in errors.items():
+        app.add_api_route(f"/api/v1/_test/assistant/{name}", raiser_for(err))
+    async with _client(app) as client:
         yield client
 
 

@@ -34,6 +34,13 @@ class Settings(BaseSettings):
     scan_max_image_bytes: int = 8_000_000
     assistant_token_secret: SecretStr = SecretStr("")
     assistant_token_ttl_seconds: int = 180
+    ai_service_url: str = "http://ai-service:8100"
+    ai_service_secret: SecretStr = SecretStr("")
+    ai_service_timeout_seconds: int = 90
+    assistant_max_turns_per_day: int = 500
+    assistant_history_turns: int = 12
+    assistant_action_ttl_seconds: int = 600
+    assistant_lease_seconds: int = 100
 
     @model_validator(mode="after")
     def _refuse_dev_auth_in_production(self) -> Self:
@@ -46,6 +53,13 @@ class Settings(BaseSettings):
     def _require_assistant_secret_in_production(self) -> Self:
         if self.app_env == "production" and not self.assistant_token_secret.get_secret_value():
             msg = "ASSISTANT_TOKEN_SECRET must be set when APP_ENV=production"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _require_ai_service_secret_in_production(self) -> Self:
+        if self.app_env == "production" and not self.ai_service_secret.get_secret_value():
+            msg = "AI_SERVICE_SECRET must be set when APP_ENV=production"
             raise ValueError(msg)
         return self
 

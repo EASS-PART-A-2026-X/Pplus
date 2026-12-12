@@ -165,6 +165,42 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "העוזר אינו מורשה לבצע פעולה זו",
         "The assistant is not allowed to perform this action.",
     ),
+    "assistant.unavailable": (
+        "העוזר אינו זמין כרגע, נסו שוב בעוד רגע",
+        "The assistant is unavailable right now; try again shortly.",
+    ),
+    "assistant.model_unavailable": (
+        "מודל השפה אינו זמין כרגע",
+        "The language model is unavailable right now.",
+    ),
+    "assistant.action_expired": (
+        "הפעולה שהוצעה פגה, בקשו מהעוזר להציע אותה שוב",
+        "The proposed action has expired; ask the assistant to propose it again.",
+    ),
+    "assistant.action_not_pending": (
+        "הפעולה כבר טופלה ואינה ממתינה לאישור",
+        "The action has already been handled and is no longer pending.",
+    ),
+    "assistant.batch_incomplete": (
+        "יש להחליט על כל הפעולות הממתינות יחד",
+        "Every pending action in the batch must be decided together.",
+    ),
+    "assistant.turn_in_progress": (
+        "העוזר עדיין עונה להודעה הקודמת",
+        "The assistant is still answering the previous message.",
+    ),
+    "assistant.turn_limit": (
+        "העוזר הגיע למגבלת הפעולות בתשובה אחת",
+        "The assistant reached its limit of steps for one answer.",
+    ),
+    "assistant.daily_limit": (
+        "הגעתם למגבלת ההודעות היומית לעוזר",
+        "The daily assistant message limit has been reached.",
+    ),
+    "assistant.conversation_not_found": (
+        "השיחה לא נמצאה",
+        "The conversation was not found.",
+    ),
     "duplicate": ("הערך כבר קיים", "This value already exists."),
     "unknown": ("הערך אינו מוכר", "This value is not known."),
     "not_ready": ("השירות אינו מוכן", "The service is not ready."),

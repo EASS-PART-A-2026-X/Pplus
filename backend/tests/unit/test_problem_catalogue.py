@@ -67,11 +67,22 @@ APPENDIX_C: list[tuple[int, str]] = [
     (422, "idempotency.mismatch"),
     (401, "assistant.token_invalid"),
     (403, "assistant.scope_denied"),
+    (503, "assistant.unavailable"),
+    (409, "assistant.action_expired"),
+    (409, "assistant.action_not_pending"),
+    (422, "assistant.batch_incomplete"),
+    (409, "assistant.turn_in_progress"),
+    (429, "assistant.daily_limit"),
+    (404, "assistant.conversation_not_found"),
     (428, "idempotency.required"),
     (501, "auth.not_implemented"),
     (503, "not_ready"),
     (500, "internal"),
 ]
+
+# Sent only as an SSE `error` event mid-stream, never as problem+json (spec Appendix C,
+# "Stream event codes (EX3)").
+STREAM_CODES: frozenset[str] = frozenset({"assistant.turn_limit", "assistant.model_unavailable"})
 
 
 def spec_appendix_c() -> set[tuple[int, str]]:
@@ -83,6 +94,22 @@ def spec_appendix_c() -> set[tuple[int, str]]:
         for status, cell in re.findall(r"^\| (\d{3}) \| (.+?) \|", section, re.MULTILINE)
         for code in re.findall(r"`([a-z_.]+)`", cell)
     }
+
+
+def asserted_stream_codes(path: Path) -> set[str]:
+    """Code of every `assert_stream_error(events, "<code>")` call with a literal code."""
+    found: set[str] = set()
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "assert_stream_error"
+            and len(node.args) >= 2  # (events, code)
+            and isinstance(code := node.args[1], ast.Constant)
+            and isinstance(code.value, str)
+        ):
+            found.add(code.value)
+    return found
 
 
 def asserted_problem_codes(path: Path) -> set[tuple[int, str]]:
@@ -104,12 +131,12 @@ def asserted_problem_codes(path: Path) -> set[tuple[int, str]]:
 
 
 def test_appendix_c_matches_spec() -> None:
-    assert len(APPENDIX_C) == len(set(APPENDIX_C)) == 53
+    assert len(APPENDIX_C) == len(set(APPENDIX_C)) == 60
     assert spec_appendix_c() == set(APPENDIX_C)
 
 
 def test_every_appendix_c_code_has_he_and_en_message() -> None:
-    for _, code in APPENDIX_C:
+    for code in [c for _, c in APPENDIX_C] + sorted(STREAM_CODES):
         he, en = MESSAGES[code]
         assert HEBREW.search(he), code
         assert en.strip() and not HEBREW.search(en), code
@@ -118,13 +145,21 @@ def test_every_appendix_c_code_has_he_and_en_message() -> None:
 def test_error_item_codes_are_not_problem_codes() -> None:
     codes = {code for _, code in APPENDIX_C}
     assert ERROR_ITEM_CODES.isdisjoint(codes)
-    assert set(MESSAGES) == codes | ERROR_ITEM_CODES
+    assert set(MESSAGES) == codes | ERROR_ITEM_CODES | STREAM_CODES
+    assert STREAM_CODES.isdisjoint(codes)
 
 
 def test_every_appendix_c_code_is_asserted_through_the_api() -> None:
     """tests/integration/test_appendix_c.py triggers each code once (status included)."""
     module = TESTS_ROOT / "integration" / "test_appendix_c.py"
     assert asserted_problem_codes(module) == set(APPENDIX_C)
+    assert asserted_stream_codes(module) == STREAM_CODES
+
+
+def test_stream_codes_are_in_the_spec() -> None:
+    text = SPEC.read_text(encoding="utf-8")
+    section = text.split("Stream event codes (EX3)")[1].split("## Appendix D")[0]
+    assert set(re.findall(r"`(assistant\.[a-z_]+)`", section)) == STREAM_CODES
 
 
 async def test_problem_has_hebrew_message(client_nodb: httpx.AsyncClient) -> None:

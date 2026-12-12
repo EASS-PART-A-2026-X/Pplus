@@ -119,5 +119,12 @@ def test_production_requires_a_token_secret() -> None:
     }
     with pytest.raises(ValueError, match="ASSISTANT_TOKEN_SECRET"):
         Settings(_env_file=None, **base)  # type: ignore[arg-type]
-    ok = Settings(_env_file=None, assistant_token_secret=SecretStr("x" * 32), **base)  # type: ignore[arg-type]
+    with pytest.raises(ValueError, match="AI_SERVICE_SECRET"):
+        Settings(_env_file=None, assistant_token_secret=SecretStr("x" * 32), **base)  # type: ignore[arg-type]
+    ok = Settings(
+        _env_file=None,
+        assistant_token_secret=SecretStr("x" * 32),
+        ai_service_secret=SecretStr("y" * 32),
+        **base,  # type: ignore[arg-type]
+    )
     assert ok.assistant_token_ttl_seconds == 180
