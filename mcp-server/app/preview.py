@@ -17,6 +17,7 @@ from collections.abc import Awaitable, Callable
 from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from typing import Any, get_type_hints
+from urllib.parse import quote
 
 import httpx
 from fastmcp.exceptions import ToolError
@@ -130,7 +131,7 @@ class _Lookup:
     def __init__(self, backend: BackendClient) -> None:
         self.backend = backend
         self._items: dict[str, dict[str, Any]] = {}
-        self._uoms: dict[str, str] = {}
+        self._uoms: dict[str, dict[str, Any]] = {}
 
     async def item(self, item_id: Any) -> dict[str, Any]:
         key = str(item_id)
@@ -153,13 +154,18 @@ class _Lookup:
                 raise PreviewError(422, "not_found", f"{label} לא נמצא") from exc
             raise
 
-    async def uom_name(self, code: str) -> str:
+    async def uom(self, code: str) -> dict[str, Any]:
         if code not in self._uoms:
-            row = await self.by_id(f"/api/v1/uoms/{code}", "יחידת המידה")
-            self._uoms[code] = str(row["name_he"])
+            path = f"/api/v1/uoms/{quote(code, safe='')}"
+            self._uoms[code] = await self.by_id(path, "יחידת המידה")
         return self._uoms[code]
 
-    async def item_uom(self, item: dict[str, Any], code: str | None) -> str:
+    async def uom_name(self, code: str) -> str:
+        return str((await self.uom(code))["name_he"])
+
+    async def item_uom(
+        self, item: dict[str, Any], code: str | None, *, countable: bool = True
+    ) -> str:
         """Hebrew name of ``code`` (default: the base unit), which the item must really have."""
         base = str(item["base_uom_code"])
         chosen = code or base
@@ -167,12 +173,15 @@ class _Lookup:
             units = await self.backend.get(f"/api/v1/items/{item['id']}/units")
             if chosen not in {str(u["uom_code"]) for u in units}:
                 raise PreviewError(422, "not_found", "יחידת המידה אינה קיימת בפריט")
-        return await self.uom_name(chosen)
+        row = await self.uom(chosen)
+        if countable and row.get("is_weight"):
+            raise _invalid("יחידת משקל אינה ניתנת לספירה במסמך")
+        return str(row["name_he"])
 
     async def reason(self, code: str) -> dict[str, Any]:
         page = await self.backend.get("/api/v1/adjustment-reasons")
         for row in page["items"]:
-            if row["code"] == code:
+            if row["code"] == code and row.get("is_active", True):
                 return row  # type: ignore[no-any-return]
         raise PreviewError(422, "not_found", "סיבת ההתאמה לא נמצאה")
 
@@ -232,13 +241,14 @@ async def _create_item(a: Any, lookup: _Lookup) -> Preview:
     validate_reorder_point(a.reorder_point)
     category = await lookup.by_id(f"/api/v1/categories/{a.category_id}", "הקטגוריה")
     base_uom = await lookup.uom_name(a.base_uom_code)
-    if a.display_uom_code is not None:
-        await lookup.uom_name(a.display_uom_code)
+    if a.display_uom_code not in (None, a.base_uom_code):
+        raise _invalid("יחידת התצוגה חייבת להיות יחידת הבסיס בעת יצירת פריט")
     lines = [
         PreviewLine(label_he="שם", after=_quote(a.name_he)),
         PreviewLine(label_he='מק"ט', after=_quote(a.sku)),
         PreviewLine(label_he="קטגוריה", after=str(category["name_he"])),
         PreviewLine(label_he="יחידת בסיס", after=base_uom),
+        PreviewLine(label_he="יחידת תצוגה", after=base_uom),
         PreviewLine(label_he="נקודת הזמנה", after=dec_str(a.reorder_point)),
     ]
     if a.name_en is not None:
@@ -277,7 +287,7 @@ async def _update_item(a: Any, lookup: _Lookup) -> Preview:
             before, after = await _category_change(lookup, old, new)
         elif field == "display_uom_code":
             before = await lookup.uom_name(str(old)) if old is not None else None
-            after = await lookup.item_uom(item, new) if new is not None else None
+            after = await lookup.item_uom(item, new, countable=False) if new is not None else None
         elif field == "is_active":
             before = None if old is None else _YES_NO[bool(old)]
             after = None if new is None else _YES_NO[bool(new)]

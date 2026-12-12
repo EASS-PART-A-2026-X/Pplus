@@ -563,3 +563,80 @@ async def test_invalid_decimal_from_the_backend_is_422_not_500(post: Call) -> No
     )
     assert resp.status_code == 422
     assert resp.json()["code"] == "validation.failed"
+
+
+# --- R23 -----------------------------------------------------------------------------------
+
+CREATE_ITEM = {"sku": "S1", "name_he": "פריט", "category_id": CAT, "base_uom_code": "unit"}
+CREATE_ITEM_OK: Responses = {
+    ("GET", f"/api/v1/categories/{CAT}"): {"id": CAT, "name_he": "שקיות"},
+    ("GET", "/api/v1/uoms/unit"): {"code": "unit", "name_he": "יחידה"},
+}
+
+
+async def test_create_item_display_unit_must_be_the_base_unit(post: Call) -> None:
+    resp = await post("create_item", {**CREATE_ITEM, "display_uom_code": "carton"}, CREATE_ITEM_OK)
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "validation.failed"
+
+
+async def test_create_item_shows_the_display_unit(post: Call) -> None:
+    resp = await post("create_item", {**CREATE_ITEM, "display_uom_code": "unit"}, CREATE_ITEM_OK)
+    assert resp.status_code == 200
+    assert {"label_he": "יחידת תצוגה", "before": None, "after": "יחידה"} in resp.json()["lines"]
+
+
+async def test_weight_unit_on_a_line_is_rejected(post: Call) -> None:
+    resp = await post(
+        "create_receipt",
+        {"supplier_id": SUPPLIER, "lines": [{"item_id": ITEM, "qty": "1", "uom_code": "kg"}]},
+        {
+            **ITEM_OK,
+            ("GET", f"/api/v1/suppliers/{SUPPLIER}"): fx("supplier"),
+            ("GET", f"/api/v1/items/{ITEM}/units"): [{"uom_code": "kg"}],
+            ("GET", "/api/v1/uoms/kg"): {"code": "kg", "name_he": "ק״ג", "is_weight": True},
+        },
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "validation.failed"
+
+
+async def test_inactive_reason_is_not_found(post: Call) -> None:
+    reasons = fx("adjustment_reasons")
+    reasons["items"][0]["is_active"] = False
+    resp = await post(
+        "adjust_stock",
+        {"item_id": ITEM, "delta": "1", "reason_code": "damage", "note": "n"},
+        {**ITEM_OK, ("GET", "/api/v1/adjustment-reasons"): reasons},
+    )
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "not_found"
+
+
+async def test_unit_code_is_escaped_in_the_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        raw.append(request.url.raw_path)
+        if request.url.path.endswith(CAT):
+            return httpx.Response(200, json={"id": CAT, "name_he": "שקיות"})
+        return httpx.Response(404, json={"code": "x", "message_he": "h", "message_en": "e"})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler), base_url="http://api")
+    monkeypatch.setattr(preview, "_http", lambda: http)
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://mcp"
+    ) as client:
+        resp = await client.post(
+            "/internal/preview",
+            json={
+                "tool": "create_item",
+                "args": {**CREATE_ITEM, "base_uom_code": "../categories/x"},
+            },
+            headers={"Authorization": "Bearer tok", "X-Preview-Secret": "test-secret"},
+        )
+    assert resp.status_code == 422
+    assert not any(p.endswith(b"/categories/x") for p in raw)
+    assert b"/api/v1/uoms/..%2Fcategories%2Fx" in raw
