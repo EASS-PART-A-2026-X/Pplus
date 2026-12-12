@@ -28,6 +28,8 @@ def test_jobs_present() -> None:
         "docker",
         "audit",
         "openapi",
+        "ai-service",
+        "mcp-server",
     }
 
 
@@ -46,7 +48,9 @@ def test_every_uv_sync_is_frozen_and_cache_keys_on_lock() -> None:
         if "cache-dependency-glob" in s.get("with", {})
     ]
     assert globs
-    assert all("backend/uv.lock" in g for g in globs)
+    # Every job's cache keys on its own project's lock file (backend/, ai-service/, ...).
+    assert all(re.search(r"^\S+/uv\.lock$", g, re.MULTILINE) for g in globs)
+    assert sum("backend/uv.lock" in g for g in globs) >= 7
 
 
 def test_lock_workflow_is_manual_and_uses_public_pypi() -> None:

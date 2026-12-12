@@ -211,6 +211,7 @@ jobs:
       - run: make openapi-check
 
   ai-service:
+    needs: lock-check
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
@@ -230,6 +231,7 @@ jobs:
       - run: make check
 
   mcp-server:
+    needs: lock-check
     runs-on: ubuntu-latest
     timeout-minutes: 20
     defaults:
