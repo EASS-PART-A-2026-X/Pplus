@@ -536,6 +536,42 @@ async def test_post_timeout_after_create_reports_the_draft(call: Any) -> None:
     assert out["id"] == DOC
     assert out["document_number"] == "RCP-0005"
     assert out["error"]["code"] == "backend.unavailable"
+    # R17: the post may have committed, so stock views must refresh too.
+    assert out["invalidates"] == ["stock", "documents"]
+
+
+async def test_non_json_reply_at_post_step_invalidates_stock(call: Any) -> None:
+    out = await call(
+        "create_receipt",
+        {
+            "supplier_id": PARTNER,
+            "lines": [{"item_id": ITEM, "qty": "1", "uom_code": "unit"}],
+            "post": True,
+        },
+        {
+            ("POST", "/api/v1/receipts"): doc_json(1, "RCP-0008"),
+            ("GET", "/api/v1/tenant/rules"): RULE_OFF,
+            ("POST", f"/api/v1/documents/{DOC}/post"): httpx.Response(200, content=b"<html>"),
+        },
+    )
+    assert out["error"]["code"] == "backend.unavailable"
+    assert out["invalidates"] == ["stock", "documents"]
+
+
+async def test_non_json_reply_before_post_keeps_documents_only(call: Any) -> None:
+    out = await call(
+        "create_receipt",
+        {
+            "supplier_id": PARTNER,
+            "lines": [{"item_id": ITEM, "qty": "1", "uom_code": "unit"}],
+            "post": True,
+        },
+        {
+            ("POST", "/api/v1/receipts"): doc_json(1, "RCP-0009"),
+            ("GET", "/api/v1/tenant/rules"): httpx.Response(200, content=b"<html>"),
+        },
+    )
+    assert out["error"]["code"] == "backend.unavailable"
     assert out["invalidates"] == ["documents"]
 
 

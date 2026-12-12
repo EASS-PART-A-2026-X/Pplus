@@ -138,6 +138,7 @@ async def _create_and_maybe_post(
     if not post:
         return _result(["documents"], draft)
     doc = draft
+    posting = False  # once the post request is sent, a lost reply may hide a committed post
     try:
         rules = await client.get("/api/v1/tenant/rules")
         step = 1
@@ -146,6 +147,7 @@ async def _create_and_maybe_post(
                 f"/api/v1/documents/{draft['id']}/approve", {"version": doc["version"]}, step=step
             )
             step += 1
+        posting = True
         doc = await client.post(
             f"/api/v1/documents/{draft['id']}/post", {"version": doc["version"]}, step=step
         )
@@ -153,7 +155,8 @@ async def _create_and_maybe_post(
         return _result(["documents"], draft, ok=False, error=exc)
     except (httpx.HTTPError, ValueError):
         # The draft exists; timeout or garbage reply: it may or may not have been posted.
-        return _result(["documents"], draft, ok=False, error=_UNAVAILABLE)
+        invalidates = posted_invalidates if posting else ["documents"]
+        return _result(invalidates, draft, ok=False, error=_UNAVAILABLE)
     return _result(posted_invalidates, doc)
 
 
