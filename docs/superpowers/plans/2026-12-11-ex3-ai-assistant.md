@@ -108,7 +108,7 @@ def test_empty_secret_cannot_mint(): with pytest.raises(ValueError): mint_token(
 ```
 
 - [ ] **Step 2: Run** `cd backend && uv run pytest tests/unit/test_assistant_token.py -v` — Expected: FAIL (module missing)
-- [ ] **Step 3: Implement `token.py`** (stdlib `hmac`, `hashlib`, `base64`, `json`; no new dependency). Settings: startup refuses `APP_ENV=production` with an empty secret (extend the existing `model_validator`).
+- [ ] **Step 3: Implement `token.py`** (stdlib `hmac`, `hashlib`, `base64`, `json`; no new dependency). Settings: startup refuses `APP_ENV=production` with an empty secret (extend the existing `model_validator`). In `backend/tests/conftest.py::app_settings`, add a fixed non-empty test value `"assistant_token_secret": "test-assistant-secret-0123456789"` to the defaults, so integration tests can mint tokens. Existing tests keep constructing `Settings` without it, because the default is empty.
 - [ ] **Step 4: Run** the tests — Expected: PASS. Run `make check` — green.
 - [ ] **Step 5: Commit** `feat(assistant): HMAC delegation token`
 
@@ -187,7 +187,7 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
 
 **Interfaces:**
 - Produces codes: `assistant.unavailable` 503, `assistant.model_unavailable` 503, `assistant.action_expired` 409, `assistant.action_not_pending` 409, `assistant.batch_incomplete` 422, `assistant.turn_in_progress` 409, `assistant.turn_limit` 422, `assistant.daily_limit` 429, `assistant.conversation_not_found` 404.
-- Produces settings: `ai_service_url: str = "http://ai-service:8100"`, `ai_service_secret: SecretStr`, `ai_service_timeout_seconds: int = 90`, `assistant_max_turns_per_day: int = 500`, `assistant_history_turns: int = 12`, `assistant_action_ttl_seconds: int = 600`, `assistant_lease_seconds: int = 100`.
+- Produces settings: `ai_service_url: str = "http://ai-service:8100"`, `ai_service_secret: SecretStr = SecretStr("")` (default empty like `assistant_token_secret`; the production validator refuses either one empty, and `make env-check` does too), `ai_service_timeout_seconds: int = 90`, `assistant_max_turns_per_day: int = 500`, `assistant_history_turns: int = 12`, `assistant_action_ttl_seconds: int = 600`, `assistant_lease_seconds: int = 100`.
 
 - [ ] **Step 1:** Update `APPENDIX_C` (HTTP codes) and `STREAM_CODES` in `test_problem_catalogue.py`, replacing the hard-coded `== 51` with the new total. Add one Appendix C test per code. Each one either raises the error through a route built in later tasks (mark them `xfail(strict=True, reason="Task 13/14")` until then) or raises it from a minimal test-only router, which is the pattern `test_appendix_c.py` already uses.
 - [ ] **Step 2: Run** — FAIL. **Step 3:** add messages/settings/env/README. **Step 4:** `make check` green.
@@ -228,7 +228,7 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
 
 **Interfaces:**
 - Produces tools, each `@mcp.tool(annotations={"readOnlyHint": True}, meta={"label_he": "…"})`, with a Hebrew docstring as the description:
-  `search_items(query: str, limit: int = 10)` → `GET /api/v1/items?q=…`; `get_item(item_id: UUID)` → `GET /items/{id}`; `get_stock(item_id: UUID)` → `GET /items/{id}/availability`; `explain_stock(item_id: UUID)` → `GET /items/{id}/explain`; `list_low_stock()` → `GET /items?below_reorder_point=true` (each item carries `stat.on_hand` and `reorder_point`); `list_moves(item_id: UUID | None = None, since: date | None = None, limit: int = 20)` → `GET /moves`; `search_documents(kind: DocKind | None = None, status: DocStatus | None = None, partner_id: UUID | None = None, since: date | None = None, limit: int = 20)` → `GET /documents`; `get_document(document_id: UUID)`; `search_partners(kind: Literal["customer","supplier"], query: str)` → `GET /customers?q=…` / `GET /suppliers?q=…`; `get_partner(kind, partner_id: UUID)`; `list_locations()`; `list_units(item_id: UUID | None = None)` → `GET /uoms` or `GET /items/{id}/units`; `list_adjustment_reasons()` → `GET /adjustment-reasons`; `today_summary()`.
+  `list_categories()` → `GET /api/v1/categories`; `search_items(query: str, limit: int = 10)` → `GET /api/v1/items?q=…`; `get_item(item_id: UUID)` → `GET /items/{id}`; `get_stock(item_id: UUID)` → `GET /items/{id}/availability`; `explain_stock(item_id: UUID)` → `GET /items/{id}/explain`; `list_low_stock()` → `GET /items?below_reorder_point=true` (each item carries `stat.on_hand` and `reorder_point`); `list_moves(item_id: UUID | None = None, since: date | None = None, limit: int = 20)` → `GET /moves`; `search_documents(kind: DocKind | None = None, status: DocStatus | None = None, partner_id: UUID | None = None, since: date | None = None, limit: int = 20)` → `GET /documents`; `get_document(document_id: UUID)`; `search_partners(kind: Literal["customer","supplier"], query: str)` → `GET /customers?q=…` / `GET /suppliers?q=…`; `get_partner(kind, partner_id: UUID)`; `list_locations()`; `list_units(item_id: UUID | None = None)` → `GET /uoms` or `GET /items/{id}/units`; `list_adjustment_reasons()` → `GET /adjustment-reasons`; `today_summary()`.
   - The model-facing argument names are free; the backend names are not. Search text goes out as `q`, and `since: date` goes out as `occurred_from` = that date at 00:00 `Asia/Jerusalem`, converted to an aware UTC datetime.
 - `format.py`: `compact_item(raw: dict) -> dict` (id, sku, name_he, base_uom_code, on_hand as str from `stat.on_hand`, reorder_point as str), `compact_document(raw) -> dict`, `compact_partner(raw) -> dict`. Results are compact JSON, never raw API payloads.
 - `today_summary` = low-stock count + open drafts (`GET /documents?status=draft`) + last 5 posted.
@@ -246,7 +246,7 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
 **Interfaces:**
 - Consumes: Task 5 `BackendClient`, `ExecContext`.
 - Produces tools, `annotations={"readOnlyHint": False}`, `meta={"label_he": …, "invalidates": [...]}`:
-  `create_item(sku, name_he, category_id: UUID, base_uom_code: str, display_uom_code: str | None = None, reorder_point: Decimal = Decimal(0), name_en: str | None = None)` → `["items"]`. Body = `ItemIn`, with `display_uom_code` defaulting to `base_uom_code`; `category_id` and `base_uom_code` are required (the model gets them from `list_units` and a category lookup; add `list_categories()` → `GET /categories` to Task 6's read tools, making 15); `update_item(item_id, fields: ItemPatch)` → `["items"]` (sends `version` from `ctx.bound_versions[str(item_id)]`); `publish_item(item_id)`, `unpublish_item(item_id)` → `["items"]`; `adjust_stock(item_id, delta: Decimal, reason_code: str, note: str | None = None)` → `["stock","documents","items"]`; `create_receipt(supplier_id, lines: list[LineArg], post: bool = False)`, `create_shipment(customer_id, lines, post=False)`, `create_transfer(from_location_id, to_location_id, lines, post=False)` → `["stock","documents"]` (the tool takes the two locations once and copies them onto **every line** as `location_from_id`/`location_to_id`, because `TransferLineIn` carries them per line); `approve_document(document_id)`, `post_document(document_id)`, `cancel_document(document_id)`, `reverse_document(document_id)` → `["stock","documents"]`; `create_customer(name, kind: CustomerKind, tax_id: str | None = None, contact_name: str | None = None, phone: str | None = None, email: str | None = None)` and `create_supplier(name, contact_name=None, phone=None, email=None)` → `["partners"]` (phone/email go into `contacts: [Contact{name: contact_name or name, phone, email, is_primary: True}]`; no contact is sent when neither is given; suppliers have no `tax_id`); `add_partner_note(kind, partner_id, body: str)` → `["partners"]` (`NoteIn.body`, ≤ 2000).
+  `create_item(sku, name_he, category_id: UUID, base_uom_code: str, display_uom_code: str | None = None, reorder_point: Decimal = Decimal(0), name_en: str | None = None)` → `["items"]`. Body = `ItemIn`, with `display_uom_code` defaulting to `base_uom_code`; `category_id` and `base_uom_code` are required (the model gets them from `list_categories` and `list_units`, Task 6); `update_item(item_id, fields: ItemPatch)` → `["items"]` (sends `version` from `ctx.bound_versions[str(item_id)]`); `publish_item(item_id)`, `unpublish_item(item_id)` → `["items"]`; `adjust_stock(item_id, delta: Decimal, reason_code: str, note: str | None = None)` → `["stock","documents","items"]`; `create_receipt(supplier_id, lines: list[LineArg], post: bool = False)`, `create_shipment(customer_id, lines, post=False)`, `create_transfer(from_location_id, to_location_id, lines, post=False)` → `["stock","documents"]` (the tool takes the two locations once and copies them onto **every line** as `location_from_id`/`location_to_id`, because `TransferLineIn` carries them per line); `approve_document(document_id)`, `post_document(document_id)`, `cancel_document(document_id)`, `reverse_document(document_id)` → `["stock","documents"]`; `create_customer(name, kind: CustomerKind, tax_id: str | None = None, contact_name: str | None = None, phone: str | None = None, email: str | None = None)` and `create_supplier(name, contact_name=None, phone=None, email=None)` → `["partners"]` (phone/email go into `contacts: [Contact{name: contact_name or name, phone, email, is_primary: True}]`; no contact is sent when neither is given; suppliers have no `tax_id`); `add_partner_note(kind, partner_id, body: str)` → `["partners"]` (`NoteIn.body`, ≤ 2000).
   - `LineArg = {item_id: UUID, qty: Decimal, uom_code: str | None}`. When `uom_code` is missing, the tool resolves the item's `base_uom_code` with `GET /items/{id}` before building `LineIn`/`TransferLineIn`, which require `uom_code`.
   - Every write tool returns `{"ok": bool, "document_number"?: str, "id"?: str, "error"?: {"code","message_he"}, "invalidates": list[str]}`. `invalidates` reflects what **actually changed**: a composite that created a draft and then failed to post still returns `["documents"]`; a call that changed nothing returns `[]`.
   - Argument validation (shared with Task 8): every Decimal must be `is_finite()`; `adjust_stock.delta != 0`; every line `qty > 0`; `reorder_point >= 0`.
@@ -414,8 +414,9 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
 
 **Files:**
 - Create: `backend/app/modules/assistant/schemas.py`, `repo.py`, `history.py`, `service.py`; `backend/app/api/v1/assistant.py`
-- Modify: `backend/app/api/v1/router.py`, `backend/pyproject.toml` (add `sse-starlette`), `backend/openapi.snapshot.json`
-- Modify: `backend/app/main.py` + create `backend/app/api/compression.py` — `class SseAwareGZipMiddleware`: wraps Starlette's `GZipMiddleware` and passes the response through **uncompressed** when its `Content-Type` starts with `text/event-stream` (decided on `http.response.start`). Today's `GZipMiddleware(minimum_size=1024)` would buffer the small SSE events.
+- Modify: `backend/app/api/v1/router.py`, `backend/pyproject.toml` (add `sse-starlette`), `backend/openapi.snapshot.json`, `backend/tests/conftest.py` (`client_factory` teardown awaits `app.state.turn_runner.shutdown()` before `engine.dispose()`)
+- Create: `backend/app/modules/assistant/runner.py` (`TurnRunner`)
+- Modify: `backend/app/main.py` + create `backend/app/api/compression.py` — `class SseAwareGZipMiddleware(GZipMiddleware)`: overrides `__call__` to bypass compression (call `self.app` directly) when the request's `Accept` header contains `text/event-stream`; otherwise defers to `super().__call__`. Wrapping `GZipMiddleware` from outside can't work, because its responder is installed before `http.response.start`. The admin's stream client always sends `Accept: text/event-stream` (Task 15). Today's `GZipMiddleware(minimum_size=1024)` would buffer the small SSE events.
 - Test: `backend/tests/unit/test_history.py`, `backend/tests/integration/test_assistant_messages.py` (stub ai-service via `app.state.ai_client` replaced by a fake yielding scripted events)
 
 **Interfaces:**
@@ -441,15 +442,22 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
   7. loads the trimmed history;
   8. mints a token (`conversation_id`, TTL 180 s).
 - `AssistantService.finish_turn(sessions, principal, turn_id, outcome: Done | ApprovalRequired | ErrorEvent | Interrupted, meta) -> None` — a separate short UoW:
-  - appends `new_messages` (or, on `ErrorEvent`/`Interrupted` without messages, applies `seal_failed_turn`);
+  - appends `new_messages` (or, on `ErrorEvent`/`Interrupted` without messages **when `kind='message'`**, applies `seal_failed_turn`);
   - on approval, inserts the pending actions (`expires_at = now + 600 s`, preview, bound_versions, invalidates);
   - sets the turn's status and `final_event`;
   - writes the `ai_call` row (`outcome` from the event, or `timeout`/`error`/`circuit_open` from exceptions).
-- The route: no `UowDep`, no `IdempotencyDep`. It runs `start_turn`, then hands the turn to a **producer decoupled from the request**. `class TurnRunner` lives on `app.state` and owns an `anyio` task group created in the app lifespan. `TurnRunner.start(turn) -> MemoryObjectReceiveStream[RelayEvent]`:
+- The route: no `UowDep`, no `IdempotencyDep`. It runs `start_turn`, then hands the turn to a **producer decoupled from the request**. `class TurnRunner` lives on `app.state`, is created in `create_app` (no lifespan startup needed), and tracks its producers in a `set[asyncio.Task[None]]` (each task removes itself when done). Its methods:
+  - `TurnRunner.start(turn) -> MemoryObjectReceiveStream[RelayEvent]`;
+  - `async drain(timeout: float) -> None`: waits for in-flight producers;
+  - `async shutdown() -> None`: drains with a 5 s timeout, cancels the rest, then closes `app.state.ai_client`.
+
+  `_lifespan` shutdown calls `shutdown()`. So does `tests/conftest.py::client_factory` teardown, **before** `engine.dispose()`, so no producer outlives a test and races `clean_db`'s truncation.
+
+  `start` behaves like this:
   - The producer task consumes `ai_client.chat(...)`, pushes relay events into an `anyio.create_memory_object_stream(max_buffer_size=64)`, and always calls `finish_turn` itself at the end.
   - The SSE generator only reads the receive side. If the browser disconnects, the generator is cancelled, but the producer keeps streaming from ai-service and persists the real outcome (`done` / `approval_required`).
   - When the receiver is gone, the producer drops events, catching `BrokenResourceError`.
-  - On app shutdown the task group is cancelled; any turn left `running` is recovered by the stale-turn rule.
+  - On app shutdown, producers still running after the drain timeout are cancelled; any turn left `running` is recovered by the stale-turn rule.
 - The relay does **not** forward `new_messages` to the browser: `done` → `{type:"done", text, invalidates}`, `approval_required` → `{type:"approval_required", actions: [PendingActionOut]}`. Task 14's `/actions` route uses the same `TurnRunner`.
 
 - [ ] **Step 1: Write failing tests:**
@@ -466,7 +474,8 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
   - A stub raising ReadTimeout → stream `error` `assistant.unavailable`, turn `failed`, `ai_call.outcome == "timeout"`.
   - Breaker open → `ai_call.outcome == "circuit_open"`.
   - No DB connection is checked out while the stub is mid-stream (assert `engine.pool.checkedout() == 0` inside the stub).
-  - **Review Focus 3:** the client disconnects after the first event (close the httpx stream), yet the stub keeps going and the turn is persisted as `done` with its messages once the stub finishes.
+  - **Review Focus 3:** the client disconnects after the first event (close the httpx stream), yet the stub keeps going. After `await app.state.turn_runner.drain(5)`, the turn is persisted as `done` with its messages.
+  - `TurnRunner.shutdown()` cancels a producer stuck past the drain timeout and closes the AI client; the `client_factory` teardown calls it, and the next test's `clean_db` sees no running producer.
   - A successful turn stores the user prompt exactly once (the stub's `new_messages` start with it).
   - A failed turn with no messages stores `[user_prompt, seal_reply]`.
   - Neither path produces two consecutive user prompts.
@@ -488,7 +497,7 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
 - Route `POST /assistant/conversations/{id}/actions` (`Idempotency-Key` required), body `DecisionsIn{turn: int, decisions: list[{tool_call_id: str, approved: bool}]}` → SSE.
 - `AssistantService.start_decisions(uow, actor, conversation_id, key, body)` — a short UoW that locks the conversation row, then `SELECT … FOR UPDATE` on all the turn's actions in status `pending`/`executing`:
   1. a repeated `decision_key` on a finished batch → `Replay`;
-  2. the same serialization rule as `start_turn` (a live `running` turn → 409 `assistant.turn_in_progress`; a stale one → failed + sealed);
+  2. the same serialization rule as `start_turn`: a live `running` turn → 409 `assistant.turn_in_progress`; a stale `message` turn → failed + sealed; a stale `decision` turn → failed only, never sealed;
   3. the decision set must equal the set of the turn's open actions, else 422 `assistant.batch_incomplete`;
   4. any `can_start` = expired → 409 `assistant.action_expired`; = not_pending → 409 `assistant.action_not_pending`;
   5. **every** row of the batch (approved and denied alike) → `executing`, with `decision` set, `executing_until = now + 100 s`, `decision_key = key`. Nothing becomes terminal yet, so a retry after a timeout finds the whole batch again, including all-denied batches;
@@ -581,6 +590,8 @@ def test_allow_list_matches_real_routes(app)                   # every ASSISTANT
   - add `mcp-server` (build `./mcp-server`, `BACKEND_URL=http://api:8000`, internal only)
   - give the `api` env `AI_SERVICE_URL`
   - add `extra_hosts: ["host.docker.internal:host-gateway"]` on ai-service
+  - `healthcheck` on both new services. ai-service: `GET /health`. mcp-server: add `@mcp.custom_route("/health")` returning `{"status":"ok"}` (Task 5) and probe it. Both use `interval: 5s, retries: 20`. `api` does **not** `depends_on` them (outage independence).
+- Modify: `backend/Makefile` `up` → `$(COMPOSE) up -d --build --wait api ai-service mcp-server`, so `make up` starts the whole stack and `--wait` uses the new healthchecks. Update the README targets table.
   - **Secrets:** only `api` keeps `env_file: ./backend/.env`. `ai-service` and `mcp-server` get **no** `env_file`; they receive only what they need through `environment:` interpolation from the compose `--env-file` (`backend/.env`), so they never see `DATABASE_URL`, `POSTGRES_PASSWORD` or `ASSISTANT_TOKEN_SECRET`:
     - `ai-service`: `AI_SERVICE_SECRET: ${AI_SERVICE_SECRET}`, `PREVIEW_SECRET: ${PREVIEW_SECRET}`, `AI_MODE`, `OLLAMA_URL`, `CHAT_MODEL`, `CHAT_THINK`.
     - `mcp-server`: `PREVIEW_SECRET: ${PREVIEW_SECRET}`, `BACKEND_URL`.
