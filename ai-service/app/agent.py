@@ -6,7 +6,6 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-import httpx
 import httpx2
 from openai import AsyncOpenAI
 from pydantic_ai import Agent, DeferredToolRequests, ModelRetry, RunContext
@@ -108,7 +107,7 @@ def build_agent(
                     api_key="ollama",
                     max_retries=0,
                     timeout=float(settings.turn_timeout_seconds),
-                    http_client=httpx.AsyncClient(trust_env=False),
+                    http_client=httpx2.AsyncClient(trust_env=False),
                 )
             ),
             settings=ModelSettings(extra_body={"think": settings.chat_think}),
