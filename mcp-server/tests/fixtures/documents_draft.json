@@ -1,0 +1,17 @@
+{
+  "items": [
+    {
+      "display_number": null,
+      "external_ref": "x",
+      "id": "018f0000-0000-7000-8000-000000000050",
+      "kind": "receipt",
+      "line_count": 1,
+      "number": null,
+      "occurred_at": "2026-12-09T10:00:00Z",
+      "partner_id": "018f0000-0000-7000-8000-000000000030",
+      "status": "draft",
+      "version": 1
+    }
+  ],
+  "next_cursor": null
+}

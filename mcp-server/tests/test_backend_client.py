@@ -18,7 +18,7 @@ from app.backend import (
     idem_key,
 )
 from app.main import app
-from tests.conftest import ConformanceError, Responses
+from tests.conftest import ConformanceError, Responses, _check_headers, _check_query
 
 CONV = UUID("018f0000-0000-7000-8000-000000000001")
 CTX = ExecContext(conversation_id=CONV, tool_call_id="call_1", bound_versions={"doc": 3})
@@ -272,3 +272,38 @@ def test_mcp_endpoint_is_mounted_stateless(asgi: TestClient) -> None:
     )
     assert response.status_code == 200
     assert "mcp-session-id" not in response.headers
+
+
+# --- harness strengthening (R8) ----------------------------------------------------------
+
+
+def test_harness_rejects_missing_required_query_param() -> None:
+    operation = {
+        "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}]
+    }
+    with pytest.raises(ConformanceError, match="required query parameter 'q'"):
+        _check_query(operation, httpx.Request("GET", "http://api/x"))
+    _check_query(operation, httpx.Request("GET", "http://api/x?q=1"))
+
+
+def test_harness_rejects_missing_required_idempotency_header() -> None:
+    operation = {"parameters": [{"name": "Idempotency-Key", "in": "header", "required": True}]}
+    with pytest.raises(ConformanceError, match="Idempotency-Key"):
+        _check_headers(operation, httpx.Request("POST", "http://api/x"))
+    _check_headers(
+        operation, httpx.Request("POST", "http://api/x", headers={"idempotency-key": "k"})
+    )
+    # An optional header is not enforced.
+    _check_headers(
+        {"parameters": [{"name": "Idempotency-Key", "in": "header", "required": False}]},
+        httpx.Request("POST", "http://api/x"),
+    )
+
+
+async def test_harness_enforces_string_formats(make_http: Factory) -> None:
+    http = make_http({("GET", "/api/v1/items"): {}, ("GET", "/api/v1/moves"): {}})
+    with pytest.raises(ConformanceError, match="uuid"):
+        await http.get("/api/v1/items", params={"category_id": "not-a-uuid"})
+    with pytest.raises(ConformanceError, match="date-time"):
+        await http.get("/api/v1/moves", params={"occurred_from": "2026-12-01"})
+    await http.get("/api/v1/moves", params={"occurred_from": "2026-11-30T22:00:00Z"})

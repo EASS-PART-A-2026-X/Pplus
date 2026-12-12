@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,19 @@ import pytest
 
 SNAPSHOT_PATH = Path(__file__).resolve().parents[2] / "backend" / "openapi.snapshot.json"
 HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
+FORMAT_CHECKER = jsonschema.FormatChecker()
+
+
+@FORMAT_CHECKER.checks("date-time", raises=ValueError)
+def _is_date_time(value: object) -> bool:
+    """RFC 3339 date-time: needs a time and an offset (avoids the rfc3339-validator dep)."""
+    if not isinstance(value, str) or "T" not in value.upper():
+        raise ValueError(value)
+    parsed = datetime.fromisoformat(value.replace("z", "Z"))
+    if parsed.tzinfo is None:
+        raise ValueError(value)
+    return True
+
 
 Responder = httpx.Response | dict[str, Any] | list[Any] | Callable[[httpx.Request], httpx.Response]
 Responses = dict[tuple[str, str], Responder]
@@ -44,11 +58,44 @@ def _match_operation(
     raise ConformanceError(msg)
 
 
+def _query_schema_value(raw: str, schema: dict[str, Any]) -> Any:
+    """Coerce a query string value to the JSON type the parameter schema declares."""
+    branches = [b for b in schema.get("anyOf", [schema]) if b.get("type") != "null"]
+    branch = branches[0] if branches else schema
+    kind = branch.get("type")
+    try:
+        if kind == "integer":
+            return int(raw)
+        if kind == "boolean":
+            return {"true": True, "false": False}[raw]
+    except (ValueError, KeyError):
+        return raw
+    return raw
+
+
 def _check_query(operation: dict[str, Any], request: httpx.Request) -> None:
-    declared = {p["name"] for p in operation.get("parameters", []) if p["in"] == "query"}
+    declared = {p["name"]: p for p in operation.get("parameters", []) if p["in"] == "query"}
     for name in request.url.params:
         if name not in declared:
             msg = f"query parameter {name!r} is not declared (declared: {sorted(declared)})"
+            raise ConformanceError(msg)
+    for name, spec in declared.items():
+        if spec.get("required") and name not in request.url.params:
+            msg = f"required query parameter {name!r} is missing"
+            raise ConformanceError(msg)
+    for name, raw in request.url.params.items():
+        value = _query_schema_value(raw, declared[name]["schema"])
+        try:
+            jsonschema.validate(value, declared[name]["schema"], format_checker=FORMAT_CHECKER)
+        except jsonschema.ValidationError as exc:
+            msg = f"query parameter {name!r}={raw!r} violates its schema: {exc.message}"
+            raise ConformanceError(msg) from exc
+
+
+def _check_headers(operation: dict[str, Any], request: httpx.Request) -> None:
+    for spec in operation.get("parameters", []):
+        if spec["in"] == "header" and spec.get("required") and spec["name"] not in request.headers:
+            msg = f"required header {spec['name']!r} is missing"
             raise ConformanceError(msg)
 
 
@@ -69,7 +116,7 @@ def _check_body(
     schema = dict(body_spec["content"]["application/json"]["schema"])
     schema["components"] = snapshot["components"]  # "#/components/..." refs resolve against it
     try:
-        jsonschema.validate(json.loads(request.content), schema)
+        jsonschema.validate(json.loads(request.content), schema, format_checker=FORMAT_CHECKER)
     except jsonschema.ValidationError as exc:
         msg = f"body does not match the request schema: {exc.message}"
         raise ConformanceError(msg) from exc
@@ -87,6 +134,7 @@ def backend_mock(responses: Responses) -> httpx.MockTransport:
         path = request.url.path
         _, operation = _match_operation(snapshot, request.method, path)
         _check_query(operation, request)
+        _check_headers(operation, request)
         _check_body(snapshot, operation, request)
         responder = responses.get((request.method, path))
         if responder is None:

@@ -37,6 +37,8 @@ ignore = ["ANN401","PLR0913","TRY003","S101","FBT001","FBT002"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S","PLR2004","ANN","ARG"]
+# Hebrew tool descriptions are the model-facing contract.
+"app/tools_read.py" = ["RUF001","RUF002"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["app"]

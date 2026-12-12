@@ -1,0 +1,10 @@
+[
+  {
+    "factor_to_base": "1000",
+    "factor_to_parent": "1000",
+    "parent_uom_code": "unit",
+    "rounding": "nearest",
+    "sort": 1,
+    "uom_code": "carton"
+  }
+]
