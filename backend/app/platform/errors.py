@@ -60,6 +60,16 @@ class PreconditionRequired(AppError):  # noqa: N818
         super().__init__(code, 428)
 
 
+class Unauthorized(AppError):  # noqa: N818
+    def __init__(self, code: str) -> None:
+        super().__init__(code, 401)
+
+
+class Forbidden(AppError):  # noqa: N818
+    def __init__(self, code: str, detail: str | None = None) -> None:
+        super().__init__(code, 403, detail=detail)
+
+
 class NotImplementedYet(AppError):  # noqa: N818
     def __init__(self, code: str) -> None:
         super().__init__(code, 501)

@@ -157,6 +157,14 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "מצב האימות המבוקש עדיין אינו נתמך",
         "The requested authentication mode is not implemented yet.",
     ),
+    "assistant.token_invalid": (
+        "אסימון העוזר אינו תקף או שפג תוקפו",
+        "The assistant token is invalid or has expired.",
+    ),
+    "assistant.scope_denied": (
+        "העוזר אינו מורשה לבצע פעולה זו",
+        "The assistant is not allowed to perform this action.",
+    ),
     "duplicate": ("הערך כבר קיים", "This value already exists."),
     "unknown": ("הערך אינו מוכר", "This value is not known."),
     "not_ready": ("השירות אינו מוכן", "The service is not ready."),

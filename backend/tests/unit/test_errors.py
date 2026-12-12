@@ -18,6 +18,8 @@ from app.platform.messages import ERROR_ITEM_CODES, MESSAGES, message
 from tests.helpers import assert_problem
 
 APPENDIX_C_CODES = [
+    "assistant.token_invalid",
+    "assistant.scope_denied",
     "dock.taken",
     "dock.unknown",
     "document.kind_mismatch",

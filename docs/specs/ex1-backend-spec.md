@@ -687,6 +687,8 @@ import-linter contracts: `layers` (`app.api` → `app.modules` → `app.platform
 | 422 | `document.no_lines` · `document.item_inactive` · `document.partner_mismatch` · `adjustment.reason_note_required` · `adjustment.reason_unknown` · `document.approval_required` | posting guards |
 | 422 | `capability.dependency_missing` · `capability.unknown` | tenant capabilities |
 | 422 | `idempotency.mismatch` | same key, different body |
+| 401 | `assistant.token_invalid` | a `Bearer pda1.…` delegation token that is malformed, badly signed, expired, or names no active user of its tenant |
+| 403 | `assistant.scope_denied` | a delegation token used on a route outside the assistant allow-list (admin, tenant settings, deletes, `/assistant/*`) |
 | 428 | `idempotency.required` | missing/invalid `Idempotency-Key` |
 | 501 | `auth.not_implemented` | `AUTH_MODE=session` in EX1 |
 | 503 | `not_ready` | `/readyz` failure, with the failing check named |

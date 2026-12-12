@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from app.api.deps import require_assistant_scope
 from app.api.v1 import (
     admin,
     catalog,
@@ -17,7 +18,7 @@ from app.api.v1 import (
     warehouse,
 )
 
-api_router = APIRouter(prefix="/api/v1")
+api_router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_assistant_scope)])
 api_router.include_router(health.router)
 api_router.include_router(catalog.router)
 api_router.include_router(partners.router)

@@ -36,6 +36,14 @@ class IdentityService:
         return Principal(user_id=user.id, tenant_id=user.tenant_id, role=cast(Role, user.role))
 
     @staticmethod
+    async def principal_for_id(uow: UnitOfWork, user_id: UUID) -> Principal | None:
+        """The active user `user_id` of the bound tenant as a Principal (live role), or None."""
+        user = await UserRepo.get(uow.session, user_id)
+        if user is None or not user.is_active or user.tenant_id != uow.tenant_id:
+            return None
+        return Principal(user_id=user.id, tenant_id=user.tenant_id, role=cast(Role, user.role))
+
+    @staticmethod
     async def user(uow: UnitOfWork, user_id: UUID) -> User:
         """The user `user_id` of the bound tenant; 404 when it is not there."""
         user = await UserRepo.get(uow.session, user_id)

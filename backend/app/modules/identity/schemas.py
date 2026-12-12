@@ -16,6 +16,9 @@ class Principal:
     user_id: UUID
     tenant_id: UUID
     role: Role
+    # `assistant`: the call carries a delegation token (EX3); `conversation_id` names its chat.
+    via: Literal["user", "assistant"] = "user"
+    conversation_id: UUID | None = None
 
 
 @dataclass(frozen=True)

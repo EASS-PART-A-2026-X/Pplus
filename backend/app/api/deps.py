@@ -17,18 +17,23 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai_client.receipt_scan import ReceiptScanner
+from app.modules.assistant.scope import is_allowed
+from app.modules.assistant.token import TOKEN_PREFIX, verify_token
 from app.modules.idempotency.service import IdempotencyService, request_hash
 from app.modules.identity.schemas import Actor, Principal
 from app.modules.identity.service import IdentityService
 from app.modules.tenant.capabilities import Capability
 from app.modules.tenant.context import TenantContext
 from app.modules.tenant.service import TenantService
+from app.platform.clock import utcnow
 from app.platform.db import UnitOfWork
 from app.platform.errors import (
     AppError,
+    Forbidden,
     NotImplementedYet,
     PreconditionRequired,
     ServiceUnavailable,
+    Unauthorized,
 )
 from app.platform.settings import Settings
 
@@ -51,13 +56,51 @@ def _sessions(request: Request) -> async_sessionmaker[AsyncSession]:
     return sessions
 
 
+def delegation_token(request: Request) -> str | None:
+    """The `pda1.` bearer token of the request, or None when it carries none."""
+    scheme, _, value = request.headers.get("Authorization", "").partition(" ")
+    value = value.strip()
+    if scheme.lower() == "bearer" and value.startswith(TOKEN_PREFIX):
+        return value
+    return None
+
+
+async def _token_principal(request: Request, settings: Settings, token: str) -> Principal:
+    """The assistant's principal: the token's user, with their *live* role from the database.
+
+    Never memoised across requests, and looked up inside the token's own tenant so a token
+    of tenant A cannot resolve a user of tenant B.
+    """
+    secret = settings.assistant_token_secret.get_secret_value().encode("utf-8")
+    claims = verify_token(token, secret, int(utcnow().timestamp())) if secret else None
+    if claims is None:
+        raise Unauthorized("assistant.token_invalid")
+    async with UnitOfWork(_sessions(request), claims.tenant_id) as uow:
+        user = await IdentityService.principal_for_id(uow, claims.user_id)
+    if user is None:
+        raise Unauthorized("assistant.token_invalid")
+    return Principal(
+        user_id=user.user_id,
+        tenant_id=user.tenant_id,
+        role=user.role,
+        via="assistant",
+        conversation_id=claims.conversation_id,
+    )
+
+
 async def get_principal(
     request: Request, settings: Annotated[Settings, Depends(get_settings_dep)]
 ) -> Principal:
-    """AUTH_MODE=dev: the configured user of the configured tenant; session: 501 (EX2)."""
+    """A delegation token (any auth mode), else AUTH_MODE=dev: the configured user of the
+    configured tenant; session: 501 (EX2)."""
     cached: Principal | None = getattr(request.state, "principal", None)
     if cached is not None:
         return cached
+    token = delegation_token(request)
+    if token is not None:
+        delegated = await _token_principal(request, settings, token)
+        request.state.principal = delegated
+        return delegated
     if settings.auth_mode == "session":
         raise NotImplementedYet("auth.not_implemented")
     ttl = settings.principal_cache_ttl_seconds
@@ -79,6 +122,22 @@ async def get_principal(
     if ttl > 0:
         request.app.state.principal_memo = (time.monotonic_ns(), principal)
     return principal
+
+
+async def require_assistant_scope(request: Request, settings: SettingsDep) -> None:
+    """Router dependency: a request carrying a delegation token must be on the allow-list.
+
+    Requests without a token are untouched (no principal is resolved here, so health probes
+    stay free of the database).
+    """
+    if delegation_token(request) is None:
+        return
+    principal = await get_principal(request, settings)
+    if principal.via != "assistant":
+        return
+    path = request.url.path.removeprefix(request.scope.get("root_path", ""))
+    if not is_allowed(request.method, path):
+        raise Forbidden("assistant.scope_denied", detail=f"{request.method} {path}")
 
 
 async def get_uow(

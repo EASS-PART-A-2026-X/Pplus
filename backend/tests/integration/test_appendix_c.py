@@ -9,6 +9,7 @@ calls in this module cover exactly the Appendix C (status, code) pairs.
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from typing import Any
 from uuid import UUID
@@ -17,6 +18,7 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.modules.assistant.token import DelegationClaims, mint_token
 from app.modules.catalog.schemas import ItemOut
 from app.modules.documents.schemas import DocumentOutT
 from app.platform.db import UnitOfWork
@@ -388,6 +390,21 @@ async def test_idempotency_required(client: httpx.AsyncClient) -> None:
     )
     for r in (missing, invalid):
         assert_problem(r, 428, "idempotency.required")
+
+
+async def test_assistant_token_invalid(client: httpx.AsyncClient) -> None:
+    r = await client.get("/api/v1/me", headers={"Authorization": "Bearer pda1.bad.token"})
+    assert_problem(r, 401, "assistant.token_invalid")
+
+
+async def test_assistant_scope_denied(client: httpx.AsyncClient) -> None:
+    me = (await client.get("/api/v1/me")).json()
+    claims = DelegationClaims(
+        UUID(me["id"]), UUID(me["tenant"]["id"]), "owner", uuid7(), int(time.time()) + 60
+    )
+    token = mint_token(claims, b"test-assistant-secret-0123456789")
+    r = await client.get("/api/v1/audit", headers={"Authorization": f"Bearer {token}"})
+    assert_problem(r, 403, "assistant.scope_denied")
 
 
 async def test_auth_not_implemented(client_factory: ClientFactory) -> None:
