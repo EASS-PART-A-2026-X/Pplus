@@ -198,6 +198,8 @@ curl .../api/v1/items/<id>   # the record is still there
 
 `make restart-check` runs this whole procedure as a script (create an item, `compose down`, `compose up`, read it back) and exits non-zero on any mismatch. It expects the stack to be up and seeded (`make up && make seed`) and prints `restart-check: OK` on success.
 
+`python scripts/stack_smoke.py` is the end-to-end check of the assistant: it starts the full stack (api, ai-service, mcp-server) under its own compose project `pplus-smoke` (separate ports, volume and image tags, so a running `pplus` stack is untouched), approves an assistant stock adjustment, and checks the outage and secret-isolation behaviour. It needs Docker and runs in CI as the `stack-smoke` job; see [`docs/runbook-assistant.md`](docs/runbook-assistant.md).
+
 > [!WARNING]
 > **`make down-volumes` is the only command that destroys data.** It removes the `pplus_pgdata` volume and everything in it, after printing a warning.
 
@@ -330,7 +332,7 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `ASSISTANT_ACTION_TTL_SECONDS` | `600` | How long a proposed action card can be approved before `assistant.action_expired`. |
 | `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over. |
 | `PREVIEW_SECRET` | `change-me-preview` | Secret shared by ai-service and mcp-server for the out-of-band preview call; `make env-check` fails if empty. |
-| `AI_MODE` | `test` | ai-service model: `test` (deterministic test model, no Ollama; scripted prompts arrive with the stack smoke, Task 17b) or `real` (local Ollama); see [`docs/runbook-assistant.md`](docs/runbook-assistant.md). |
+| `AI_MODE` | `test` | ai-service model: `test` (scripted deterministic model, no Ollama: "כמה" searches items and answers, "הוסף" proposes `adjust_stock` of +1) or `real` (local Ollama); see [`docs/runbook-assistant.md`](docs/runbook-assistant.md). |
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container. |
 | `CHAT_MODEL` | `qwen3:8b` | Chat model the ai-service asks Ollama for. |
 | `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower). |

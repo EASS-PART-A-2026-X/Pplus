@@ -30,6 +30,7 @@ def test_jobs_present() -> None:
         "openapi",
         "ai-service",
         "mcp-server",
+        "stack-smoke",
     }
 
 
@@ -45,6 +46,7 @@ def test_every_uv_sync_is_frozen_and_cache_keys_on_lock() -> None:
     default_wd = data["defaults"]["run"]["working-directory"]
     assert default_wd == "backend"
     checked = 0
+    no_uv = {"lock-check", "stack-smoke"}  # stdlib-only jobs: nothing to cache
     for name, job in data["jobs"].items():
         wd = job.get("defaults", {}).get("run", {}).get("working-directory", default_wd)
         for step in job["steps"]:
@@ -53,7 +55,9 @@ def test_every_uv_sync_is_frozen_and_cache_keys_on_lock() -> None:
                 # Each job keys its cache on the lock file of the project it syncs.
                 assert f"{wd}/uv.lock" in glob.split(), name
                 checked += 1
-    assert checked == len(data["jobs"]) - 1  # every job but lock-check sets up uv
+    assert checked == len(data["jobs"]) - len(no_uv)  # every other job sets up uv
+    for name in no_uv:
+        assert not any("setup-uv" in s.get("uses", "") for s in data["jobs"][name]["steps"])
 
 
 def test_lock_workflow_is_manual_and_uses_public_pypi() -> None:
@@ -87,3 +91,9 @@ def test_test_job_opts_in_to_truncate() -> None:
     steps = _load()["jobs"]["test"]["steps"]
     envs = [s.get("env", {}) for s in steps]
     assert any(e.get("TEST_DATABASE_ALLOW_TRUNCATE") == "1" for e in envs)
+
+
+def test_stack_smoke_runs_the_script_from_the_repo_root() -> None:
+    job = _load()["jobs"]["stack-smoke"]
+    assert job["defaults"]["run"]["working-directory"] == "."
+    assert any("scripts/stack_smoke.py" in s.get("run", "") for s in job["steps"])

@@ -1,0 +1,146 @@
+"""The AI_MODE=test scripted model: scripts, real ids, and the full approval round trip."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+from uuid import UUID
+
+from fastmcp import FastMCP
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
+from pydantic_ai.models.function import AgentInfo
+
+from app.main import create_app
+from app.runner import resume_turn, run_turn
+from app.schemas import (
+    ApprovalRequired,
+    ChatRequest,
+    Decision,
+    Done,
+    ResumeRequest,
+)
+from app.scripted_model import REASON_CODE, SEARCH_QUERY, build_scripted_model, respond
+from tests.stubs import make_services, make_settings, mcp_transport, preview_transport
+
+ITEM_ID = "0190a1b2-0000-7000-8000-0000000000b1"
+INFO = AgentInfo(
+    function_tools=[],
+    allow_text_output=True,
+    output_tools=[],
+    model_settings=None,
+    model_request_parameters=None,  # type: ignore[arg-type]
+    instructions=None,
+)
+
+
+def _msgs(*messages: ModelMessage) -> list[ModelMessage]:
+    return list(messages)
+
+
+def _prompt(text: str) -> ModelRequest:
+    return ModelRequest(parts=[UserPromptPart(text)])
+
+
+def _search_result(items: list[dict[str, Any]]) -> ModelRequest:
+    content = json.dumps({"items": items, "has_more": False})
+    return ModelRequest(parts=[ToolReturnPart("search_items", content, tool_call_id="c0")])
+
+
+def test_unknown_prompts_get_a_canned_text_answer() -> None:
+    reply = respond([_prompt("שלום")], INFO)
+    assert [type(p) for p in reply.parts] == [TextPart]
+
+
+def test_how_many_searches_then_answers() -> None:
+    first = respond([_prompt("כמה שקיות יש?")], INFO)
+    (call,) = first.parts
+    assert isinstance(call, ToolCallPart)
+    assert (call.tool_name, call.args) == ("search_items", {"query": SEARCH_QUERY})
+    found = [{"id": ITEM_ID, "name_he": "שקית", "on_hand": "7"}]
+    msgs = _msgs(_prompt("כמה שקיות יש?"), first, _search_result(found))
+    (answer,) = respond(msgs, INFO).parts
+    assert isinstance(answer, TextPart)
+    assert "7" in answer.content
+
+
+def test_add_picks_the_first_real_item_and_a_valid_reason() -> None:
+    other = "0190a1b2-0000-7000-8000-0000000000b2"
+    found = [{"id": ITEM_ID, "name_he": "א"}, {"id": other, "name_he": "ב"}]
+    msgs = _msgs(_prompt("הוסף 1"), ModelResponse(parts=[]), _search_result(found))
+    (call,) = respond(msgs, INFO).parts
+    assert isinstance(call, ToolCallPart)
+    assert call.tool_name == "adjust_stock"
+    assert call.args == {"item_id": ITEM_ID, "delta": "1", "reason_code": REASON_CODE}
+    UUID(str(call.args_as_dict()["item_id"]))  # a real id, not a placeholder
+
+
+def test_add_with_no_search_results_says_so_instead_of_writing() -> None:
+    msgs = _msgs(_prompt("הוסף 1"), ModelResponse(parts=[]), _search_result([]))
+    (reply,) = respond(msgs, INFO).parts
+    assert isinstance(reply, TextPart)
+
+
+def test_a_new_prompt_forgets_earlier_tool_results() -> None:
+    old = _msgs(_prompt("הוסף 1"), ModelResponse(parts=[]), _search_result([{"id": ITEM_ID}]))
+    (call,) = respond([*old, _prompt("כמה?")], INFO).parts
+    assert isinstance(call, ToolCallPart)
+    assert call.tool_name == "search_items"
+
+
+def _stub_backend_tools() -> FastMCP:
+    server = FastMCP("stub")
+
+    @server.tool(annotations={"readOnlyHint": True}, meta={"label_he": "חיפוש פריטים"})
+    async def search_items(query: str) -> dict[str, Any]:
+        """Search."""
+        return {"items": [{"id": ITEM_ID, "name_he": query, "on_hand": "3"}], "has_more": False}
+
+    @server.tool(annotations={"readOnlyHint": False}, meta={"label_he": "התאמת מלאי"})
+    async def adjust_stock(item_id: str, delta: str, reason_code: str) -> dict[str, Any]:
+        """Adjust."""
+        assert (item_id, delta, reason_code) == (ITEM_ID, "1", REASON_CODE)
+        return {"ok": True, "document_number": "ADJ-1", "invalidates": ["stock"]}
+
+    return server
+
+
+async def test_add_round_trip_through_the_agent_with_approval() -> None:
+    async with mcp_transport(_stub_backend_tools()) as t:
+        services = make_services(t, build_scripted_model(), preview=preview_transport())
+        events = [
+            e
+            async for e in run_turn(ChatRequest(history=[], message="הוסף 1", token="t"), services)
+        ]
+        paused = events[-1]
+        assert isinstance(paused, ApprovalRequired)
+        (action,) = paused.actions
+        assert action.tool == "adjust_stock"
+        assert action.args == {"item_id": ITEM_ID, "delta": "1", "reason_code": REASON_CODE}
+        resume = ResumeRequest(
+            history=paused.new_messages,
+            token="t",
+            decisions=[
+                Decision(
+                    tool_call_id=action.tool_call_id,
+                    approved=True,
+                    conversation_id=UUID("0190a1b2-0000-7000-8000-0000000000aa"),
+                    bound_versions={},
+                )
+            ],
+        )
+        final = [e async for e in resume_turn(resume, services)][-1]
+    assert isinstance(final, Done)
+    assert final.invalidates == ["stock"]
+
+
+def test_test_mode_app_uses_the_scripted_model_without_ollama() -> None:
+    app = create_app(make_settings(ai_mode="test"))
+    assert app.state.services.model.model_name == "scripted-test"

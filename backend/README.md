@@ -275,7 +275,7 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `ASSISTANT_MAX_TURNS_PER_DAY` | `500` | Per-user daily cap on assistant messages (UTC day; decision batches do not count); beyond it 429 `assistant.daily_limit` |
 | `ASSISTANT_HISTORY_TURNS` | `12` | Most recent turns of a conversation sent to the model as history |
 | `PREVIEW_SECRET` | `change-me-preview` | Secret shared by ai-service and mcp-server (compose interpolation only); `make env-check` fails if empty |
-| `AI_MODE` | `test` | ai-service model: `test` or `real` (local Ollama); the scripted test model arrives with the stack smoke (Task 17b) |
+| `AI_MODE` | `test` | ai-service model: `test` (scripted model, no Ollama) or `real` (local Ollama) |
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container |
 | `CHAT_MODEL` | `qwen3:8b` | Chat model ai-service asks Ollama for |
 | `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower) |

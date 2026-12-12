@@ -2,6 +2,9 @@
 # Configuration comes from backend/.env (copy backend/.env.example). Paths in `env_file` are
 # relative to this file, so the stack behaves the same from the repo root
 # (`docker compose -f compose.yaml up`) and from backend/ (`make up`, `-f ../compose.yaml`).
+# A second stack (the CI stack smoke, `scripts/stack_smoke.py`) runs side by side under another
+# project name (`docker compose -p`): BACKEND_ENV_FILE, DB_PORT, API_PORT, PGDATA_VOLUME and
+# IMAGE_TAG move every host-visible name away from the defaults below.
 # Package-mirror build secrets are optional and not referenced here; to use them pass
 # `docker build --secret id=ca_cert,src=... --secret id=uv_env,src=...` yourself.
 name: pplus
@@ -13,9 +16,9 @@ services:
       POSTGRES_USER: pplus_migrator
       POSTGRES_DB: pplus
     env_file:
-      - ./backend/.env # supplies POSTGRES_PASSWORD
+      - ${BACKEND_ENV_FILE:-./backend/.env} # supplies POSTGRES_PASSWORD
     ports:
-      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
     volumes:
       - pplus_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -32,17 +35,17 @@ services:
       args:
         BASE_REGISTRY: "${BASE_REGISTRY:-}"
         GIT_SHA: "${GIT_SHA:-}"
-    image: pplus-api:local
+    image: pplus-api:${IMAGE_TAG:-local}
     depends_on:
       db:
         condition: service_healthy
     env_file:
-      - ./backend/.env
+      - ${BACKEND_ENV_FILE:-./backend/.env}
     environment:
       RUN_MIGRATIONS: "true"
       AI_SERVICE_URL: http://ai-service:8100
     ports:
-      - "127.0.0.1:8005:8000" # host 8005 (8000 is often taken locally); the container listens on 8000
+      - "127.0.0.1:${API_PORT:-8005}:8000" # host 8005 (8000 is often taken locally); the container listens on 8000
     restart: unless-stopped
 
   # ai-service and mcp-server are internal only (no published ports) and take no env_file, so they
@@ -53,7 +56,7 @@ services:
       context: ./ai-service
       args:
         BASE_REGISTRY: "${BASE_REGISTRY:-}"
-    image: pplus-ai-service:local
+    image: pplus-ai-service:${IMAGE_TAG:-local}
     environment:
       AI_SERVICE_SECRET: ${AI_SERVICE_SECRET:?set in backend/.env}
       PREVIEW_SECRET: ${PREVIEW_SECRET:?set in backend/.env}
@@ -78,7 +81,7 @@ services:
       context: ./mcp-server
       args:
         BASE_REGISTRY: "${BASE_REGISTRY:-}"
-    image: pplus-mcp-server:local
+    image: pplus-mcp-server:${IMAGE_TAG:-local}
     environment:
       PREVIEW_SECRET: ${PREVIEW_SECRET:?set in backend/.env}
       BACKEND_URL: http://api:8000
@@ -91,13 +94,13 @@ services:
     restart: unless-stopped
 
   seed:
-    image: pplus-api:local
+    image: pplus-api:${IMAGE_TAG:-local}
     profiles: ["tools"]
     depends_on:
       api:
         condition: service_healthy
     env_file:
-      - ./backend/.env
+      - ${BACKEND_ENV_FILE:-./backend/.env}
     environment:
       RUN_MIGRATIONS: "false"
     command: ["python", "-m", "app.seed"]
@@ -105,4 +108,4 @@ services:
 
 volumes:
   pplus_pgdata:
-    name: pplus_pgdata # fixed Docker name, independent of the compose project name
+    name: ${PGDATA_VOLUME:-pplus_pgdata} # fixed Docker name, independent of the compose project name

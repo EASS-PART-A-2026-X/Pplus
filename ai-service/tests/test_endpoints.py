@@ -166,7 +166,7 @@ async def test_ollama_client_is_built_once_reused_and_closed_by_lifespan(
 
     monkeypatch.setattr("app.agent.AsyncOpenAI", counting)
     server, _ = build_server()
-    s = make_settings(ollama_url="http://127.0.0.1:9")
+    s = make_settings(ai_mode="real", ollama_url="http://127.0.0.1:9")
     async with mcp_transport(server) as t:
         app = create_app(s, mcp_transport=t, preview_transport=preview_transport())
         async with client(app) as c:

@@ -249,3 +249,17 @@ jobs:
       - run: python3 ../backend/scripts/check_lock.py uv.lock
       - run: uv sync --frozen
       - run: make check
+
+  # Builds the whole compose stack with the scripted AI_MODE=test model and drives the assistant
+  # end to end (scripts/stack_smoke.py, standard library only, so no uv here). It generates its
+  # own throwaway secrets and runs under its own compose project.
+  stack-smoke:
+    needs: lock-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/stack_smoke.py
