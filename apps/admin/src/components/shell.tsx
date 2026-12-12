@@ -212,7 +212,7 @@ export function Shell() {
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onShortcuts={openHelp} />
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
       <GuideLayer />
-      {!focusMode && !assistantOpen && <AssistantLauncher variant="floating" onClick={toggleAssistant} open={assistantOpen} />}
+      {!focusMode && <AssistantLauncher variant="floating" onClick={toggleAssistant} open={assistantOpen} />}
       {(assistantEver) && (
         <Suspense fallback={null}>
           <AssistantPanel open={assistantOpen} onOpenChange={setAssistantOpen} />

@@ -1,6 +1,7 @@
 import type { Schemas } from '../../api/client';
 
-export type PendingAction = Schemas['PendingActionOut'];
+// TODO(Task 14): `turn` comes with the generated type once PendingActionOut carries it (R36).
+export type PendingAction = Schemas['PendingActionOut'] & { turn?: number };
 export type ConversationSummary = Schemas['ConversationOut'];
 export type ConversationDetail = Schemas['ConversationDetailOut'];
 export type ChatMessage = Schemas['ChatMessageOut'];

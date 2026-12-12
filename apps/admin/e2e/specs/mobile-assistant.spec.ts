@@ -54,4 +54,54 @@ test.describe('assistant on a phone', () => {
     await expect(sheet).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'פתח את העוזר' })).toBeVisible();
   });
+
+  const apart = (a: { x: number; y: number; width: number; height: number }, b: typeof a) =>
+    a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+
+  test('on a page with its own FAB the launcher stacks above it, not on it', async ({ app, page }) => {
+    await app.goto(`/items/${ID.bag7590}`);
+    const fab = page.locator('[data-page-fab]');
+    await expect(fab).toBeVisible();
+    const launcher = page.getByRole('button', { name: 'פתח את העוזר' });
+    await expect(launcher).toBeVisible();
+    const [f, l] = [(await fab.boundingBox())!, (await launcher.boundingBox())!];
+    expect(apart(f, l)).toBe(true);
+    expect(l.y + l.height).toBeLessThanOrEqual(f.y);
+  });
+
+  test('with rows selected the launcher clears the selection bar', async ({ app, page }) => {
+    await app.goto('/items');
+    await page.getByRole('checkbox', { name: 'בחר שקית אשפה 75×90 ס״מ' }).check();
+    await page.getByRole('checkbox', { name: 'בחר שקית אשפה 50×60 ס״מ' }).check();
+    const bar = page.getByRole('toolbar', { name: 'פעולות על הבחירה' });
+    await expect(bar).toBeVisible();
+    await page.waitForTimeout(400);
+    const launcher = page.getByRole('button', { name: 'פתח את העוזר' });
+    const [b, l] = [(await bar.boundingBox())!, (await launcher.boundingBox())!];
+    expect(apart(b, l)).toBe(true);
+  });
+
+  test('the sheet is modal: Tab stays inside it, the page is inert, and closing returns focus to the launcher', async ({ app, api, page }) => {
+    await stubAssistant(page, api);
+    await app.goto('/today');
+    const launcher = page.getByRole('button', { name: 'פתח את העוזר' });
+    await launcher.focus();
+    await page.keyboard.press('Enter');
+    const sheet = page.getByRole('dialog', { name: 'העוזר' });
+    await expect(sheet).toBeVisible();
+    await expect(launcher).toHaveAttribute('aria-expanded', 'true');
+    const inside = () => page.evaluate(() => !!document.activeElement?.closest('[role=dialog][aria-label="העוזר"]'));
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Shift+Tab');
+      expect(await inside()).toBe(true);
+    }
+    for (let i = 0; i < 12; i++) {
+      await page.keyboard.press('Tab');
+      expect(await inside()).toBe(true);
+    }
+    expect(await page.evaluate(() => document.querySelector('main')!.closest('[inert]') !== null)).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(sheet).toHaveCount(0);
+    await expect(launcher).toBeFocused();
+  });
 });

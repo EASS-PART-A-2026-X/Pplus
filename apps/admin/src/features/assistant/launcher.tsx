@@ -4,7 +4,8 @@ import { Kbd } from '@/components/ui';
 
 /**
  * Opens the assistant. `bar` sits in the top bar (desktop); `floating` is the phone's round button
- * above the tab bar, at the same offset the page FAB uses so the two never fight for the corner.
+ * above the tab bar. Where a page FAB (`data-page-fab`) or the selection bar (`data-bulk-bar`) takes the
+ * corner, index.css stacks the button above it instead of on it.
  */
 export function AssistantLauncher({
   variant,
@@ -25,7 +26,6 @@ export function AssistantLauncher({
         data-assistant-launcher="floating"
         className={cx(
           'no-print anim-pop fixed end-4 bottom-[calc(68px+env(safe-area-inset-bottom)+12px)] z-30 inline-flex size-12 items-center justify-center rounded-full bg-bag text-on-accent shadow-float transition-colors hover:bg-bag-hover md:hidden',
-          open && 'hidden',
         )}
       >
         <Sparkles className="size-5" aria-hidden />

@@ -37,7 +37,7 @@ function Bubble({ role, text }: { role: 'user' | 'assistant'; text: string }) {
 /** The tool calls of the running turn, live. */
 export function StepList({ steps, hint }: { steps: Step[]; hint: boolean }) {
   return (
-    <div aria-live="polite" className="flex flex-col gap-1.5 text-[13.5px] text-ink-2">
+    <div className="flex flex-col gap-1.5 text-[13.5px] text-ink-2">
       {steps.length > 0 && (
         <ul aria-label="התקדמות" className="flex flex-col gap-1.5">
           {steps.map((s, i) => (

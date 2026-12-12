@@ -321,3 +321,79 @@ describe('pageContext', () => {
     expect(pageContext('/items/new')).toEqual({ route: '/items/new' });
   });
 });
+
+describe('fix round 1', () => {
+  const conv = { id: 'c1', title: null, created_at: '2026-12-12T08:00:00Z' };
+
+  it('the decision carries the turn of the card (R36), not the message count', async () => {
+    conversations = [conv];
+    detailBody.messages = [{ role: 'user', text: 'x', at: '2026-12-12T08:00:00Z' }];
+    detailBody.pending = [card('x1', { turn: 7 })];
+    fetchMock.mockImplementation(() => Promise.resolve(sse(['done', { text: 'ok', invalidates: [] }])));
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'אשר x1' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).turn).toBe(7);
+  });
+
+  it('a finished turn does not pull focus from a page field', async () => {
+    conversations = [conv];
+    const live = liveStream();
+    fetchMock.mockResolvedValue(live.res);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <input aria-label="שדה בעמוד" />
+          <AssistantPanel open onOpenChange={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await userEvent.type(await screen.findByRole('textbox', { name: 'הודעה לעוזר' }), 'שלום');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    screen.getByRole('textbox', { name: 'שדה בעמוד' }).focus();
+    act(() => live.push(['done', { text: 'ok', invalidates: [] }]));
+    act(() => live.close());
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'הודעה לעוזר' })).toBeEnabled());
+    expect(screen.getByRole('textbox', { name: 'שדה בעמוד' })).toHaveFocus();
+  });
+
+  it('a failed create keeps the draft and offers a retry', async () => {
+    post.mockResolvedValueOnce({
+      data: undefined,
+      error: { code: 'assistant.unavailable' },
+      response: new Response(null, { status: 503 }),
+    });
+    fetchMock.mockResolvedValue(sse(['done', { text: 'ok', invalidates: [] }]));
+    renderPanel();
+    const box = await screen.findByRole('textbox', { name: 'הודעה לעוזר' });
+    await userEvent.type(box, 'שלום');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('העוזר אינו זמין כרגע');
+    expect(screen.getByRole('textbox', { name: 'הודעה לעוזר' })).toHaveValue('שלום');
+    await userEvent.click(screen.getByRole('button', { name: 'נסו שוב' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).text).toBe('שלום');
+  });
+
+  it('announces step labels and the final reply in one polite live region', async () => {
+    conversations = [conv];
+    const live = liveStream();
+    fetchMock.mockResolvedValue(live.res);
+    renderPanel();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'הודעה לעוזר' }), 'שלום');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    act(() => live.push(['tool_start', { tool: 'a', label_he: 'בודק מלאי' }]));
+    const region = panelBox().querySelector('[role="status"][aria-live="polite"]')!;
+    await waitFor(() => expect(region).toHaveTextContent('בודק מלאי'));
+    detailBody = { ...detailBody, messages: [
+      { role: 'user', text: 'שלום', at: '2026-12-12T08:00:00Z' },
+      { role: 'assistant', text: 'יש 30 קרטונים', at: '2026-12-12T08:00:02Z' },
+    ] };
+    act(() => live.push(['done', { text: 'יש 30 קרטונים', invalidates: [] }]));
+    act(() => live.close());
+    await waitFor(() => expect(region).toHaveTextContent('יש 30 קרטונים'));
+  });
+});

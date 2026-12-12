@@ -9,7 +9,7 @@ import { ActionCard } from './action-card';
 import { useConversation, useConversations, useDecideActions, useSendMessage } from './hooks';
 import { EmptyPrompts, ErrorNotice, MessageList, StepList, useSlowStart } from './messages';
 import { pageContext } from './page-context';
-import type { ConversationSummary, PageContext } from './types';
+import type { ConversationSummary, PageContext, PendingAction } from './types';
 
 /** Desktop: a drawer on inline-end that stays mounted across routes. Phone (< 768 px): a full-screen sheet. */
 export function AssistantPanel({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
@@ -28,6 +28,9 @@ export function AssistantPanel({ open, onOpenChange }: { open: boolean; onOpenCh
     wasOpen.current = open;
   }, [open]);
 
+  const box = useRef<HTMLElement | null>(null);
+  useModalSheet(box, phone && open);
+
   if (!ever) return null;
   const close = () => onOpenChange(false);
   const onKeyDown = (e: KeyboardEvent) => {
@@ -35,11 +38,13 @@ export function AssistantPanel({ open, onOpenChange }: { open: boolean; onOpenCh
       e.stopPropagation();
       close();
     }
+    if (e.key === 'Tab' && phone) wrapTab(e, e.currentTarget as HTMLElement);
   };
   const shared = {
     'aria-label': 'העוזר',
     hidden: !open,
     onKeyDown,
+    ref: box as React.Ref<never>,
     'data-assistant-panel': phone ? 'sheet' : 'drawer',
     className: cx(
       'no-print fixed z-50 flex-col bg-paper',
@@ -57,6 +62,42 @@ export function AssistantPanel({ open, onOpenChange }: { open: boolean; onOpenCh
   ) : (
     <aside {...shared}>{body}</aside>
   );
+}
+
+const FOCUSABLE = 'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+/** Tab at the last control goes to the first (and Shift+Tab the other way): the sheet is modal. */
+function wrapTab(e: KeyboardEvent, root: HTMLElement) {
+  const items = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter((el) => el.getClientRects().length > 0);
+  if (items.length === 0) return;
+  const first = items[0]!;
+  const last = items[items.length - 1]!;
+  const a = document.activeElement;
+  if (e.shiftKey && (a === first || !root.contains(a))) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && (a === last || !root.contains(a))) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
+/** While the phone sheet is open everything else on the page is inert (no Tab, no screen-reader reach). */
+function useModalSheet(ref: { current: HTMLElement | null }, active: boolean) {
+  useEffect(() => {
+    const el = ref.current;
+    if (!active || !el) return;
+    const marked: Element[] = [];
+    for (let node: Element = el; node.parentElement; node = node.parentElement) {
+      for (const sib of node.parentElement.children) {
+        if (sib !== node && !sib.hasAttribute('inert') && sib.tagName !== 'SCRIPT') {
+          sib.setAttribute('inert', '');
+          marked.push(sib);
+        }
+      }
+    }
+    return () => marked.forEach((m) => m.removeAttribute('inert'));
+  }, [ref, active]);
 }
 
 function Body({ open, phone, onClose }: { open: boolean; phone: boolean; onClose: () => void }) {
@@ -134,14 +175,16 @@ function Starter({
 }) {
   const [text, setText] = useState('');
   const [error, setError] = useState<{ code: string; message?: string } | null>(null);
-  const create = async (t: string) => {
+  const create = async (t: string): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
       const c = await unwrap(api.POST('/api/v1/assistant/conversations'));
       onCreated(c.id, t);
+      return true;
     } catch (e) {
       setError(e instanceof ApiError ? { code: e.code, message: e.problem?.message_he } : { code: 'assistant.network' });
+      return false;
     } finally {
       setBusy(false);
     }
@@ -151,10 +194,10 @@ function Starter({
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <div className="flex flex-col gap-4">
           <EmptyPrompts onPick={setText} />
-          {error && <ErrorNotice code={error.code} messageHe={error.message} />}
+          {error && <ErrorNotice code={error.code} messageHe={error.message} busy={busy} onRetry={() => void create(text.trim())} />}
         </div>
       </div>
-      <Composer open={open} value={text} onChange={setText} disabled={busy} onSend={(t) => void create(t).then(() => setText(''))} />
+      <Composer open={open} value={text} onChange={setText} disabled={busy} onSend={(t) => void create(t).then((ok) => ok && setText(''))} />
     </>
   );
 }
@@ -174,7 +217,9 @@ function Conversation({
 }) {
   const detail = useConversation(id);
   const messages = useMemo(() => detail.data?.messages ?? [], [detail.data]);
-  const turn = messages.filter((m) => m.role === 'user').length;
+  const open_ = (detail.data?.pending ?? []).filter((a) => a.status === 'pending');
+  // TODO(R36): remove the fallback once Task 14 lands (PendingActionOut.turn)
+  const turn = (open_[0] as PendingAction | undefined)?.turn ?? messages.filter((m) => m.role === 'user').length;
   const sender = useSendMessage(id);
   const decide = useDecideActions(id, turn);
   const busy = sender.busy || decide.busy;
@@ -219,11 +264,28 @@ function Conversation({
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, steps.length, cards.length, failed, sent]);
 
+  const [announce, setAnnounce] = useState('');
+  const lastStep = steps[steps.length - 1]?.label_he;
+  useEffect(() => {
+    if (streaming && lastStep) setAnnounce(lastStep);
+  }, [streaming, lastStep]);
+  const lastMsg = messages[messages.length - 1];
+  const seen = useRef<number | null>(null);
+  const loaded = !detail.isPending;
+  useEffect(() => {
+    if (!loaded) return;
+    if (seen.current !== null && messages.length > seen.current && lastMsg?.role === 'assistant') setAnnounce(lastMsg.text);
+    seen.current = messages.length;
+  }, [loaded, messages.length, lastMsg]);
+
   const showSent = sent !== null && messages.length <= sent.base;
   const empty = messages.length === 0 && !showSent && cards.length === 0 && !streaming;
 
   return (
     <>
+      <div role="status" aria-live="polite" className="sr-only">
+        {announce}
+      </div>
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto p-4">
         <div className="flex flex-col gap-4">
           {detail.isPending && <Skeleton className="h-10 w-3/4" />}
@@ -308,8 +370,14 @@ function Composer({
   onSend: (text: string) => void;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  // On opening: always. When a turn ends: only if focus was in the panel (a disabled composer drops it to body), never from the page.
   useEffect(() => {
-    if (open && !disabled) ref.current?.focus();
+    if (open) ref.current?.focus();
+  }, [open]);
+  useEffect(() => {
+    if (!open || disabled) return;
+    const a = document.activeElement;
+    if (!a || a === document.body || ref.current?.closest('[data-assistant-panel]')?.contains(a)) ref.current?.focus();
   }, [open, disabled]);
   const submit = () => {
     const t = value.trim();
