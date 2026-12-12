@@ -292,13 +292,14 @@ describe('stream lifecycle', () => {
     const { res } = hangingResponse();
     fetchMock.mockResolvedValue(res);
     const { wrapper } = setup();
-    const { result } = renderHook(() => useSendMessage('c1'), { wrapper });
+    const { result, unmount } = renderHook(() => useSendMessage('c7'), { wrapper });
     act(() => {
       void result.current.send('a');
       void result.current.send('b');
     });
     await waitFor(() => expect(result.current.streaming).toBe(true));
     expect(fetchMock).toHaveBeenCalledTimes(1);
+    unmount();
   });
 
   it('double-click on a lone card sends one POST', async () => {
@@ -339,5 +340,44 @@ describe('stream lifecycle', () => {
     await act(async () => r2.result.current.choose('u1', true));
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[1]![1].headers['Idempotency-Key']).toBe(fetchMock.mock.calls[0]![1].headers['Idempotency-Key']);
+  });
+
+  it('approval_required is a terminal event: no error, and a decide turn ending in it clears its key', async () => {
+    get.mockResolvedValue(detail(['t1']));
+    fetchMock.mockImplementation(() => Promise.resolve(sse(['approval_required', { actions: [card('n1')] }])));
+    const { client, wrapper } = setup();
+    const spy = vi.spyOn(client, 'invalidateQueries');
+    const { result } = renderHook(() => useSendMessage('c9'), { wrapper });
+    await act(async () => {
+      await result.current.send('x');
+    });
+    expect(result.current.error).toBeUndefined();
+    expect(result.current.pending).toHaveLength(1);
+    expect(spy.mock.calls.map((c) => (c[0] as { queryKey: unknown[] }).queryKey)).toContainEqual(['assistant', 'conversation', 'c9']);
+
+    const d = renderHook(() => useDecideActions('c9', 2), { wrapper });
+    await waitFor(() => expect(d.result.current.cardCount).toBe(1));
+    await act(async () => d.result.current.choose('t1', true));
+    await act(async () => d.result.current.choose('t1', true));
+    expect(d.result.current.error).toBeUndefined();
+    const keys = fetchMock.mock.calls.slice(1).map((c) => c[1].headers['Idempotency-Key']);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).not.toBe(keys[0]); // key was cleared after the first succeeded
+  });
+
+  it('a send and a decision cannot stream at once for one conversation', async () => {
+    get.mockResolvedValue(detail(['t1']));
+    const { res } = hangingResponse();
+    fetchMock.mockResolvedValue(res);
+    const { wrapper } = setup();
+    const s = renderHook(() => useSendMessage('c8'), { wrapper });
+    const d = renderHook(() => useDecideActions('c8', 1), { wrapper });
+    await waitFor(() => expect(d.result.current.cardCount).toBe(1));
+    act(() => {
+      void s.result.current.send('a');
+    });
+    await act(async () => d.result.current.choose('t1', true));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    s.unmount();
   });
 });

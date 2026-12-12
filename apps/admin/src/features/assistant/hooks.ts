@@ -53,6 +53,14 @@ function applyInvalidation(qc: QueryClient, tags: readonly string[]) {
 const errorCode = (e: unknown) => (e instanceof ProblemError ? e.code : 'assistant.network');
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
 
+/** One in-flight flag per conversation, shared by send and decide: the backend runs one turn at a time. */
+const guards = new Map<string, { current: boolean }>();
+const guardFor = (id: string) => {
+  let g = guards.get(id);
+  if (!g) guards.set(id, (g = { current: false }));
+  return g;
+};
+
 type RunResult = 'ok' | 'failed' | 'ignored';
 
 /** Runs a stream and folds its events into steps/error state; shared by send and decide. */
@@ -65,7 +73,7 @@ function useTurnStream(conversationId: string) {
   const [pending, setPending] = useState<PendingAction[]>([]);
 
   const terminal = useRef(false);
-  const inFlight = useRef(false);
+  const inFlight = guardFor(conversationId); // shared by send and decide of this conversation
   const controller = useRef<AbortController | null>(null);
   // Closing the panel stops reading; the server keeps processing the turn by design.
   useEffect(() => () => controller.current?.abort(), []);
@@ -83,6 +91,7 @@ function useTurnStream(conversationId: string) {
           });
           break;
         case 'approval_required':
+          terminal.current = true; // a stream ends with exactly one of done / approval_required / error
           setPending(e.actions);
           void qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
           break;
