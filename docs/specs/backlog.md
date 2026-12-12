@@ -169,7 +169,7 @@ Phases, one per session, each ending with `make check` green and its Done-when v
 - `audit_log.conversation_id` has no FK: the audit trail outlives conversations.
 - FK names are explicit in models and migration and kept under PostgreSQL's 63-character limit (`fk_<table>_conversation`, `fk_<table>_tenant_id_tenant`). Check-constraint names are written without the `ck_<table>_` prefix in the migration because Alembic applies the naming convention (0011's names end up doubled; left as they are).
 
-- Task 4 deviation: the brief said `make env-check` should also refuse an empty `AI_SERVICE_SECRET`; `env-check` only checks that `.env` exists and must not fail local dev, so the secret is enforced only by the production settings validator (READMEs say so).
+- Task 4 deviation (reverted by Task 17a): `make env-check` originally only checked that `.env` exists. Task 17a made it refuse an empty or missing `ASSISTANT_TOKEN_SECRET`, `AI_SERVICE_SECRET` and `PREVIEW_SECRET`, and `.env.example` now ships `change-me-*` placeholders for them. Existing `backend/.env` files must add the three variables.
 - Task 13 replaced the two synthetic stream-code tests (`assistant.turn_limit`, `assistant.model_unavailable`) in `test_appendix_c.py` with real streams through the router.
 
 ### Task 12: ai_client

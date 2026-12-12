@@ -1,0 +1,63 @@
+# Assistant runbook
+
+Operating the chat assistant: `api` (backend) -> `ai-service` -> `mcp-server` -> `api`, with Ollama on the host. `ai-service` and `mcp-server` are internal to the compose network. The backend does not depend on them: when either is down, CRUD, posting and `/readyz` keep working and only the assistant degrades.
+
+## Start
+
+```bash
+cd backend
+cp .env.example .env   # first time; set PREVIEW_SECRET, AI_SERVICE_SECRET, ASSISTANT_TOKEN_SECRET (openssl rand -hex 32)
+make up                # waits for the health checks of api, ai-service and mcp-server
+```
+
+`make env-check` fails when any of the three secrets is missing or empty. `ASSISTANT_TOKEN_SECRET` goes to `api` only; `PREVIEW_SECRET` goes to ai-service and mcp-server; `AI_SERVICE_SECRET` goes to api and ai-service.
+
+## Modes
+
+| `AI_MODE` | Model | Use |
+| --- | --- | --- |
+| `test` (default) | Deterministic test model, no Ollama (the scripted prompts arrive with the stack smoke, Task 17b) | CI, stack smoke |
+| `real` | Local Ollama (`CHAT_MODEL`, default `qwen3:8b`) | Real use |
+
+## Switching to a real model
+
+1. Install Ollama on the host and pull the model once: `ollama pull qwen3:8b`.
+2. Limit memory use: start Ollama with `OLLAMA_MAX_LOADED_MODELS=1` (the receipt scan uses a second model, `qwen2.5vl:7b`; with one slot the models swap instead of competing for RAM/VRAM) and set `OLLAMA_KEEP_ALIVE` (for example `30m`) so the model stays loaded between questions. Cold load takes 10-20 s and the first turn is slower; the UI shows "model loading".
+3. Make Ollama reachable from the container: `OLLAMA_HOST=0.0.0.0:11434` on the host if it only listens on loopback. ai-service reaches it via `OLLAMA_URL` (default `http://host.docker.internal:11434`; compose maps `host.docker.internal` to the host gateway on Linux).
+4. In `backend/.env` set `AI_MODE=real` (optionally `CHAT_MODEL`, `CHAT_THINK=true` for reasoning, which is slower), then `make up` again to recreate ai-service.
+5. Check: `docker compose -f ../compose.yaml --env-file .env ps` shows ai-service `healthy`; ask the assistant something in the panel.
+
+Only the local `ollama` provider is allowed; a remote provider needs personal-data masking first (FR-AI-09, deferred to the cloud phase).
+
+## Limits
+
+Turn timeout 90 s; at most 8 tool calls per turn; pending actions expire after 600 s; the delegation token lives 180 s; execution lease 100 s; circuit breaker opens after 5 consecutive failures for 60 s; 500 turns per tenant per day (`ASSISTANT_MAX_TURNS_PER_DAY`); the last 12 turns are sent as history (`ASSISTANT_HISTORY_TURNS`).
+
+## Symptoms and fixes
+
+| Code (HTTP status in the problem body) | Symptom | Fix |
+| --- | --- | --- |
+| `assistant.unavailable` | "The assistant is unavailable right now". ai-service or mcp-server is down, unreachable, or the breaker is open (5 failures, 60 s). | `docker compose ps`; `docker compose logs ai-service mcp-server`; restart the one that is unhealthy (`make up`). After 60 s the breaker half-opens and admits one probe call; it closes only if that probe succeeds, otherwise it stays open for another 60 s. Check `AI_SERVICE_URL=http://ai-service:8100` and that `AI_SERVICE_SECRET` is identical for api and ai-service. `/readyz` reports `ai_service: down`; the rest of the API still works. |
+| `assistant.model_unavailable` | ai-service is up but the model call failed. | `AI_MODE=real`: is Ollama running, `ollama list` has `qwen3:8b`, `OLLAMA_HOST` listens beyond loopback, `OLLAMA_URL` is right, host firewall allows port 11434. Memory pressure: `OLLAMA_MAX_LOADED_MODELS=1`. Or switch to `AI_MODE=test`. |
+| `assistant.token_invalid` | A tool call is rejected by the backend: the delegation token is expired (180 s), malformed or signed with another key. | Retry the message (a fresh token is minted per turn). If it persists, `ASSISTANT_TOKEN_SECRET` changed while turns were in flight, or the clocks differ; restart `api`. |
+| `assistant.scope_denied` | The assistant tried an endpoint outside its allow-list (or a write without an approved action). | Expected for out-of-scope requests; nothing was changed. If a legitimate tool is blocked, the mcp-server and backend allow-list (`scope.py`) are out of step: redeploy both. |
+| `assistant.action_expired` | The user approved a card older than 600 s. | Nothing was written. Ask the assistant to propose the action again. Tune with `ASSISTANT_ACTION_TTL_SECONDS`. |
+| `assistant.action_not_pending` | The card was already approved, rejected or superseded (a new message cancels open cards). | Reload the conversation to see its outcome; re-approving with the same idempotency key never posts twice. |
+| `assistant.batch_incomplete` | The decision omitted some of the cards proposed in one turn. | Decide all cards of the batch together (the UI does this). For API clients, send every pending action id. |
+| `assistant.turn_in_progress` | A second message was sent while the previous turn is still running. | Wait for the turn to finish or time out (90 s); then resend. A stuck turn is sealed by the timeout. |
+| `assistant.turn_limit` | The model needed more than 8 tool calls for one answer. | Ask a narrower question. If it loops, check the model (`CHAT_THINK=false`, a larger model) and the `ai_call` rows. |
+| `assistant.daily_limit` | 429: the tenant used its daily turns. | Wait for the next UTC day or raise `ASSISTANT_MAX_TURNS_PER_DAY` and restart `api`. |
+| `assistant.conversation_not_found` | 404 on a conversation id (wrong tenant, deleted, typo). | Start a new conversation; ids are tenant-scoped. |
+
+## Health and logs
+
+```bash
+docker compose -f ../compose.yaml --env-file .env ps
+docker compose -f ../compose.yaml --env-file .env logs -f ai-service mcp-server
+```
+
+ai-service: `GET /health` on 8100. mcp-server: `GET /health` on 8200. Neither is published to the host. Every model call is recorded in the backend's `ai_call` table (model, prompt version, tokens, latency, outcome).
+
+## Secrets
+
+Never put `DATABASE_URL`, `POSTGRES_PASSWORD` or `ASSISTANT_TOKEN_SECRET` into the ai-service or mcp-server environment. Compose gives those two services only the variables they need through `environment:`; verify with `docker compose -f compose.yaml --env-file backend/.env config`.

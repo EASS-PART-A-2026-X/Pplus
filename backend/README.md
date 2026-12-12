@@ -44,7 +44,7 @@ make install        # uv sync
 cp .env.example .env
 ```
 
-`.env` is git-ignored. Targets that use compose first run `make env-check`, which fails with a clear message when `.env` is missing. Change before first use:
+`.env` is git-ignored. Targets that use compose first run `make env-check`, which fails with a clear message when `.env` is missing or when `ASSISTANT_TOKEN_SECRET`, `AI_SERVICE_SECRET` or `PREVIEW_SECRET` is missing or empty (this includes `make down` and `make logs`, so older `.env` files must add the three). Change before first use:
 
 - `POSTGRES_PASSWORD` and the password inside `MIGRATION_DATABASE_URL` (they must match).
 - The password inside `DATABASE_URL` (the `pplus_app` runtime role). Migration 0001 creates `pplus_app` with this password, so change it **only before the first `make up`**; afterwards the role already exists with the old one.
@@ -53,10 +53,10 @@ The defaults use host `db` (the compose service name). To run on the host instea
 
 ## Run locally or with Docker Compose
 
-Compose (db + api; migrations run on api start):
+Compose (db + api + ai-service + mcp-server; migrations run on api start; `AI_MODE=test` by default so no Ollama is needed):
 
 ```bash
-make up             # docker compose -f ../compose.yaml --env-file .env up -d --build --wait api
+make up             # docker compose -f ../compose.yaml --env-file .env up -d --build --wait api ai-service mcp-server
 make logs           # follow api logs
 make down           # stop containers; the pplus_pgdata volume survives
 ```
@@ -72,7 +72,7 @@ make db-down        # stop the db service
 
 Interactive docs: <http://localhost:8005/api/v1/docs>. Health: `/api/v1/health` (liveness), `/api/v1/readyz` (database and migrations ready).
 
-Without make: `uv run uvicorn app.main:app --reload --port 8005`, `docker compose -f ../compose.yaml --env-file .env up -d --build --wait api`.
+Without make: `uv run uvicorn app.main:app --reload --port 8005`, `docker compose -f ../compose.yaml --env-file .env up -d --build --wait api ai-service mcp-server`.
 
 ## Database roles and migrations
 
@@ -266,13 +266,18 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `SCAN_MODEL` | `qwen2.5vl:7b` | Vision model that reads the delivery note; pull it once with `ollama pull qwen2.5vl:7b` |
 | `SCAN_TIMEOUT_SECONDS` | `120` | How long a scan may take before it fails with 503 |
 | `SCAN_MAX_IMAGE_BYTES` | `8000000` | Largest accepted image; bigger bodies get 400 `request.malformed` |
-| `ASSISTANT_TOKEN_SECRET` | (unset) | HMAC key for the assistant delegation token; required when `APP_ENV=production`, empty means no token can be issued or accepted |
+| `ASSISTANT_TOKEN_SECRET` | `change-me-assistant-token` | HMAC key for the assistant delegation token; `api` only (never passed to ai-service or mcp-server); `make env-check` fails if empty |
 | `ASSISTANT_TOKEN_TTL_SECONDS` | `180` | Lifetime of one delegation token |
 | `AI_SERVICE_URL` | `http://ai-service:8100` | Base URL of the ai-service the assistant streams turns from |
-| `AI_SERVICE_SECRET` | (unset) | Shared secret sent to ai-service; required when `APP_ENV=production` (enforced at startup; `make env-check` does not check it) |
+| `AI_SERVICE_SECRET` | `change-me-ai-service` | Shared secret sent to ai-service; `api` reads it through `env_file`, ai-service gets it through compose interpolation; `make env-check` fails if empty |
 | `AI_SERVICE_TIMEOUT_SECONDS` | `90` | How long one assistant turn may run before it is abandoned |
 | `ASSISTANT_MAX_TURNS_PER_DAY` | `500` | Per-user daily cap on assistant messages (UTC day; decision batches do not count); beyond it 429 `assistant.daily_limit` |
 | `ASSISTANT_HISTORY_TURNS` | `12` | Most recent turns of a conversation sent to the model as history |
+| `PREVIEW_SECRET` | `change-me-preview` | Secret shared by ai-service and mcp-server (compose interpolation only); `make env-check` fails if empty |
+| `AI_MODE` | `test` | ai-service model: `test` or `real` (local Ollama); the scripted test model arrives with the stack smoke (Task 17b) |
+| `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container |
+| `CHAT_MODEL` | `qwen3:8b` | Chat model ai-service asks Ollama for |
+| `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower) |
 | `ASSISTANT_ACTION_TTL_SECONDS` | `600` | How long a proposed action card can be approved before `assistant.action_expired` |
 | `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over |
 | `GIT_SHA` | (empty) | Build revision reported by `/health`; leave unset to keep the image's build-time value |

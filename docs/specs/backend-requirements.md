@@ -307,14 +307,14 @@ Priority: **M** = must, **S** = should, **C** = could. Verification: **T** = aut
 | ID | Requirement | P | Rel | Ver |
 | --- | --- | --- | --- | --- |
 | FR-AI-01 | All language-model calls shall be made by a separate AI service exposing a versioned HTTP API with Pydantic request/response schemas published as OpenAPI; the backend shall validate every response against the same schemas. | M | R3 | T/I |
-| FR-AI-02 | **Delivery-note extraction:** given image(s) and the tenant's candidate item list, the AI service shall return a `ReceiptDraft` (supplier guess, delivery-note number, date, lines with raw text, candidate items with scores, quantity, unit, confidence, warnings). | M | R3 | T |
-| FR-AI-03 | The model shall only choose items from candidates supplied by the backend; any line below the tenant's minimum confidence, or unmatched, shall be flagged and never auto-matched. | M | R3 | T |
-| FR-AI-04 | The raw AI output shall be stored immutably on the draft document for audit and evaluation. | M | R3 | T |
-| FR-AI-05 | If the AI service fails or times out (60 s), the receipt shall still open as a manual draft with the photo attached and a visible reason. | M | R3 | T |
+| FR-AI-02 | **Replaced in EX3 by the chat assistant** (delivery-note extraction stays with the backend's receipt scan, `SCAN_*`; see `docs/superpowers/specs/2026-12-11-ex3-ai-chat-design.md`). Original: **Delivery-note extraction:** given image(s) and the tenant's candidate item list, the AI service shall return a `ReceiptDraft` (supplier guess, delivery-note number, date, lines with raw text, candidate items with scores, quantity, unit, confidence, warnings). | M | R3 | T |
+| FR-AI-03 | **Replaced in EX3:** the assistant's tools return only tenant data through the backend API as the user, and writes need an approved card. Original: The model shall only choose items from candidates supplied by the backend; any line below the tenant's minimum confidence, or unmatched, shall be flagged and never auto-matched. | M | R3 | T |
+| FR-AI-04 | **Replaced in EX3:** every assistant turn and model call is recorded in `message` / `ai_call`. Original: The raw AI output shall be stored immutably on the draft document for audit and evaluation. | M | R3 | T |
+| FR-AI-05 | **Replaced in EX3:** if ai-service or the model fails, the chat shows `assistant.unavailable` / `assistant.model_unavailable` and the rest of the backend is unaffected (timeout 90 s, circuit breaker). Original: If the AI service fails or times out (60 s), the receipt shall still open as a manual draft with the photo attached and a visible reason. | M | R3 | T |
 | FR-AI-06 | The backend shall continue to serve all non-AI functions (CRUD, posting, public API) while the AI service is down. | M | R3 | T |
 | FR-AI-07 | Each AI call shall be logged with agent, model, prompt version, tokens, latency, cost estimate and outcome. | M | R3 | T |
-| FR-AI-08 | A per-tenant daily AI budget shall be enforced; jobs past budget are refused and `ai.budget_exhausted` is emitted. | S | R3 | T |
-| FR-AI-09 | Personal data (phone numbers, emails) shall be masked before any text is sent to a model. | M | R3 | T |
+| FR-AI-08 | **EX3: turn cap.** A per-tenant daily limit on assistant turns (`ASSISTANT_MAX_TURNS_PER_DAY`, default 500) and at most 8 tool calls per turn are enforced (`assistant.daily_limit`, `assistant.turn_limit`); a money budget returns with a paid provider. | S | R3 | T |
+| FR-AI-09 | **Deferred to the cloud phase:** EX3 uses only a local Ollama model, and any non-local provider is rejected by configuration until masking exists. Personal data (phone numbers, emails) shall be masked before any text is sent to a model. | M | R3 | T |
 | FR-AI-10 | Structured-output validation failures shall be retried at most twice with the validation error fed back. | M | R3 | T |
 | FR-AI-11 | The AI service shall be runnable against a free local model and against a deterministic test model selected by configuration. | M | R3 | D |
 | FR-AI-12 | AI results are advisory: nothing produced by the AI service shall be written to the ledger, sent to a customer or submitted to a tender without a human command. | M | R3 | I/T |
@@ -405,7 +405,7 @@ Priority: **M** = must, **S** = should, **C** = could. Verification: **T** = aut
 
 | ID | Requirement | P | Rel |
 | --- | --- | --- | --- |
-| IF-AI-01 | Endpoints: `POST /v1/extract/delivery-note` and `GET /health` (R3). Future phase: `classify/tender`, `extract/tender`, `match/tender-narrative`, `summarise/clarification`, `triage/lead`. | M | R3 |
+| IF-AI-01 | Endpoints (EX3 extract: the chat-turn streaming endpoints and `GET /health`; the delivery-note endpoint is replaced, see FR-AI-02). Original: `POST /v1/extract/delivery-note` and `GET /health` (R3). Future phase: `classify/tender`, `extract/tender`, `match/tender-narrative`, `summarise/clarification`, `triage/lead`. | M | R3 |
 | IF-AI-02 | The AI service is stateless: no database, no file storage. Inputs (text, image bytes or short-lived URLs, candidate lists) are supplied per request. | M | R3 |
 | IF-AI-03 | Every response includes `agent`, `prompt_version`, `model`, `usage` (tokens) and `latency_ms`. | M | R3 |
 | IF-AI-04 | The backend authenticates to the AI service with a shared secret header; the AI service is not exposed outside the Compose network. | M | R3 |
@@ -523,7 +523,7 @@ Priority: **M** = must, **S** = should, **C** = could. Verification: **T** = aut
 | QA-AI-01 | Each agent has an evaluation dataset (≥ 20 synthetic or anonymised cases for EX3; target 30 tender booklets for the extractor) with expected outputs, stored in the repository. | R3 | I |
 | QA-AI-02 | An evaluation run records date, model, configuration, prompt version and per-field results, and labels whether a real or deterministic model was used. | R3 | D |
 | QA-AI-03 | Tender extractor targets: dates ≥ 98 % exact, amounts ≥ 95 %, threshold-condition recall ≥ 90 %, quote-verification pass rate ≥ 97 %. | R4 | A |
-| QA-AI-04 | Delivery-note extractor target: ≥ 90 % of lines with correct item and quantity on the evaluation set; 0 % auto-matched below the confidence threshold. | R3 | A |
+| QA-AI-04 | **Replaced in EX3** by the assistant eval set (`ai-service/evals`). Original: Delivery-note extractor target: ≥ 90 % of lines with correct item and quantity on the evaluation set; 0 % auto-matched below the confidence threshold. | R3 | A |
 | QA-AI-05 | A prompt or model change that regresses below target is blocked from merging. | R4 | T |
 
 ---

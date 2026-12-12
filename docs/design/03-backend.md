@@ -59,7 +59,7 @@ Source research: `docs/research/מחקר בקנד למערכת ניהול מלא
                     └──────────────┘
 ```
 
-Three application services: the frontends, this backend, and `ai-service`. Data flows user → frontend → backend → AI service; the AI service never calls back into the backend and never reads the database.
+Three application services: the frontends, this backend, and `ai-service`. Data flows user → frontend → backend → AI service; the AI service never reads the database and calls the backend only through `mcp-server`, as the user, within the assistant scope (a short-lived delegation token with an endpoint allow-list; writes only after the user approves a card).
 
 - **No Redis, no broker in v1.** Postgres handles the outbox, the job queue (`FOR UPDATE SKIP LOCKED`) and rate-limit counters. Add Redis only if measured.
 - Modules communicate through Python interfaces and domain events on the outbox, never by importing each other's ORM models. `ledger` exposes `post_moves(...)`; `documents` calls it inside its own transaction.
@@ -365,6 +365,8 @@ Webhooks (advanced): subscriptions on outbox event types, HMAC-signed, retried w
 All model calls run in **`ai-service`**, a separate FastAPI application. Each agent is a `pydantic_ai.Agent` with a typed `output_type`, explicit `deps`, a system prompt stored as a versioned file, and an eval set. Models are configured by name in the AI service's settings (primary: a strong text model; vision: a vision-capable model); the provider is swappable, a free local model (Ollama) works for real runs, and `AI_MODE=test` swaps every agent to a deterministic `TestModel`/`FunctionModel`.
 
 **Scope.** EX3 ships one agent, `DeliveryNoteExtractor`. The tender agents, `LeadTriage` and `SuggestionWriter` are a **future phase** (decided 2026-11-07); their rows below are kept as design.
+
+**EX3 chat assistant (rule relaxed).** The EX3 agent is the chat assistant, not the extractor. The original "AI service never calls back" rule is relaxed to: the AI service calls the backend only through the internal `mcp-server`, as the user, within the assistant scope (a 180 s delegation token limited to an endpoint allow-list; every write waits for an approved card). It still has no database and no storage. See `docs/superpowers/specs/2026-12-11-ex3-ai-chat-design.md` and `docs/runbook-assistant.md`.
 
 **Contract.** One endpoint per agent under `/v1/` (`extract/delivery-note`, `triage/lead`, `classify/tender`, `extract/tender`, `match/tender-narrative`, `summarise/clarification`, `write/suggestion`), plus `GET /health`. Request and response bodies are Pydantic models published as OpenAPI; the backend's `ai_client/schemas.py` mirrors them and a contract test fails CI on drift. Every response carries `agent`, `prompt_version`, `model`, `usage` and `latency_ms`.
 
