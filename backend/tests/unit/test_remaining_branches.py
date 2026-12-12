@@ -112,14 +112,18 @@ async def test_unhandled_error_after_the_response_started_is_reraised() -> None:
 # --- app lifecycle -----------------------------------------------------------------------------
 
 
-async def test_lifespan_disposes_the_engine_on_shutdown() -> None:
+async def test_lifespan_disposes_the_engine_and_closes_the_ai_client_on_shutdown() -> None:
     app = FastAPI()
     engine = MagicMock()
     engine.dispose = AsyncMock()
     app.state.engine = engine
+    app.state.ai_client = MagicMock()
+    app.state.ai_client.aclose = AsyncMock()
     async with main._lifespan(app):
         engine.dispose.assert_not_awaited()
+        app.state.ai_client.aclose.assert_not_awaited()
     engine.dispose.assert_awaited_once()
+    app.state.ai_client.aclose.assert_awaited_once()
 
 
 def test_ai_client_package_imports() -> None:

@@ -16,6 +16,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.ai_client.client import AiServiceClient
 from app.ai_client.receipt_scan import ReceiptScanner
 from app.modules.assistant.scope import is_allowed
 from app.modules.assistant.token import TOKEN_PREFIX, verify_token
@@ -172,6 +173,14 @@ def get_receipt_scanner(request: Request) -> ReceiptScanner:
 
 
 ReceiptScannerDep = Annotated[ReceiptScanner, Depends(get_receipt_scanner)]
+
+
+def get_ai_client(request: Request) -> AiServiceClient:
+    client: AiServiceClient = request.app.state.ai_client
+    return client
+
+
+AiClientDep = Annotated[AiServiceClient, Depends(get_ai_client)]
 
 
 def require_capability(cap: Capability) -> Callable[..., Awaitable[None]]:

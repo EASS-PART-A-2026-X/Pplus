@@ -10,6 +10,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 import app.modules.registry as _model_registry  # noqa: F401  # registers every model
+from app.ai_client.client import AiServiceClient
 from app.ai_client.receipt_scan import OllamaReceiptScanner
 from app.api.errors import install_error_handlers
 from app.api.middleware import (
@@ -29,6 +30,7 @@ from app.platform.version import app_version
 @asynccontextmanager
 async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
+    await app.state.ai_client.aclose()
     await app.state.engine.dispose()
 
 
@@ -57,6 +59,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # A local vision model; tests replace `app.state.receipt_scanner` with a fake (no AI calls).
     app.state.receipt_scanner = OllamaReceiptScanner(
         settings.scan_ollama_url, settings.scan_model, settings.scan_timeout_seconds
+    )
+    # One client (and one circuit breaker) per process; tests replace it with a stub transport.
+    app.state.ai_client = AiServiceClient(
+        settings.ai_service_url,
+        settings.ai_service_secret.get_secret_value(),
+        settings.ai_service_timeout_seconds,
     )
 
     # Compress JSON bodies (item/move pages are large and repetitive); tiny responses skip it.

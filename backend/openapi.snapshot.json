@@ -5039,6 +5039,18 @@
       },
       "ReadyResponse": {
         "properties": {
+          "checks": {
+            "additionalProperties": {
+              "enum": [
+                "ok",
+                "down"
+              ],
+              "type": "string"
+            },
+            "description": "Informational checks that never fail readiness. `ai_service` is `down` when the assistant's ai-service does not answer GET /health within 1.5 s.",
+            "title": "Checks",
+            "type": "object"
+          },
           "status": {
             "description": "Always 'ready' on a 200.",
             "title": "Status",
@@ -12291,7 +12303,7 @@
     },
     "/api/v1/readyz": {
       "get": {
-        "description": "200 only when the database answers SELECT 1 and alembic_version equals the migration head bundled with this build; otherwise 503 `not_ready` naming the check.",
+        "description": "200 only when the database answers SELECT 1 and alembic_version equals the migration head bundled with this build; otherwise 503 `not_ready` naming the check. The ai-service is reported under `checks` and never fails readiness.",
         "operationId": "readyz_api_v1_readyz_get",
         "responses": {
           "200": {

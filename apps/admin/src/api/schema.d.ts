@@ -805,7 +805,7 @@ export interface paths {
         };
         /**
          * Readiness probe
-         * @description 200 only when the database answers SELECT 1 and alembic_version equals the migration head bundled with this build; otherwise 503 `not_ready` naming the check.
+         * @description 200 only when the database answers SELECT 1 and alembic_version equals the migration head bundled with this build; otherwise 503 `not_ready` naming the check. The ai-service is reported under `checks` and never fails readiness.
          */
         get: operations["readyz_api_v1_readyz_get"];
         put?: never;
@@ -3065,6 +3065,13 @@ export interface components {
         };
         /** ReadyResponse */
         ReadyResponse: {
+            /**
+             * Checks
+             * @description Informational checks that never fail readiness. `ai_service` is `down` when the assistant's ai-service does not answer GET /health within 1.5 s.
+             */
+            checks?: {
+                [key: string]: "ok" | "down";
+            };
             /**
              * Status
              * @description Always 'ready' on a 200.
