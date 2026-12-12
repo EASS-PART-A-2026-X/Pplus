@@ -13,7 +13,7 @@ from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelResponse
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from app.agent import build_mcp
+from app.agent import build_mcp, build_ollama_model
 from app.runner import (
     BATCH_CANCELLED_TEXT,
     FIXED_FAILURE_TEXT,
@@ -244,14 +244,18 @@ async def test_model_api_error_yields_model_unavailable() -> None:
 async def test_real_connection_refused_to_ollama_yields_model_unavailable() -> None:
     server, _ = build_server()
     s = make_settings(ollama_url="http://127.0.0.1:9", turn_timeout_seconds=60)
-    async with mcp_transport(server) as t:
-        services = Services(
-            settings=s,
-            mcp_transport=t,
-            preview_client=httpx2.AsyncClient(transport=preview_transport()),
-            model=None,
-        )
-        events = await collect(run_turn(chat(), services))
+    model, openai_client = build_ollama_model(s)
+    try:
+        async with mcp_transport(server) as t:
+            services = Services(
+                settings=s,
+                mcp_transport=t,
+                preview_client=httpx2.AsyncClient(transport=preview_transport()),
+                model=model,
+            )
+            events = await collect(run_turn(chat(), services))
+    finally:
+        await openai_client.close()
     assert isinstance(events[-1], ErrorEvent)
     assert events[-1].code == "assistant.model_unavailable"
 
@@ -392,7 +396,7 @@ async def test_resume_rejection_does_not_execute() -> None:
     assert calls == []
 
 
-async def test_failed_write_is_reported_not_invalidated() -> None:
+async def test_failed_write_reports_error_code_and_partial_invalidates() -> None:
     server, _ = build_server()
     model = scripted([("failing_write", {"name": "x"})], "נכשל")
     async with mcp_transport(server) as t:
@@ -459,7 +463,6 @@ async def test_concurrent_turns_do_not_share_tokens() -> None:
 
 async def test_connect_timeout_to_ollama_is_model_unavailable_not_turn_limit() -> None:
     server, _ = build_server()
-    s = make_settings(ollama_url="http://10.255.255.1:11434")
 
     def slow_connect(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         try:
@@ -468,6 +471,6 @@ async def test_connect_timeout_to_ollama_is_model_unavailable_not_turn_limit() -
             raise ModelAPIError("qwen3:8b", "Connection error.") from exc
 
     async with mcp_transport(server) as t:
-        events = await collect(run_turn(chat(), make_services(t, FunctionModel(slow_connect), s)))
+        events = await collect(run_turn(chat(), make_services(t, FunctionModel(slow_connect))))
     assert isinstance(events[-1], ErrorEvent)
     assert events[-1].code == "assistant.model_unavailable"

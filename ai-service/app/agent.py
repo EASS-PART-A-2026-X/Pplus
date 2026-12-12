@@ -94,24 +94,30 @@ def _page_instruction(ctx: RunContext[RunDeps]) -> str:
     return f"המשתמש צופה כעת בפריט {page.entity_id} (סוג: {page.entity}, נתיב: {page.route})."
 
 
+def build_ollama_model(settings: Settings) -> tuple[Model, AsyncOpenAI]:
+    """The local Ollama chat model plus its OpenAI client.
+
+    Build this ONCE per app and close the client at shutdown: it owns an HTTP connection pool.
+    """
+    client = AsyncOpenAI(
+        base_url=f"{settings.ollama_url}/v1",
+        api_key="ollama",
+        max_retries=0,
+        timeout=float(settings.turn_timeout_seconds),
+        http_client=httpx2.AsyncClient(trust_env=False),
+    )
+    model = OpenAIChatModel(
+        settings.chat_model,
+        provider=OllamaProvider(openai_client=client),
+        settings=ModelSettings(extra_body={"think": settings.chat_think}),
+    )
+    return model, client
+
+
 def build_agent(
-    settings: Settings, mcp: MCPToolset[RunDeps], model: Model | None = None
+    settings: Settings, mcp: MCPToolset[RunDeps], model: Model
 ) -> Agent[RunDeps, str | DeferredToolRequests]:
-    """Build the agent. Tests inject `model`; otherwise the local Ollama model is used."""
-    if model is None:
-        model = OpenAIChatModel(
-            settings.chat_model,
-            provider=OllamaProvider(
-                openai_client=AsyncOpenAI(
-                    base_url=f"{settings.ollama_url}/v1",
-                    api_key="ollama",
-                    max_retries=0,
-                    timeout=float(settings.turn_timeout_seconds),
-                    http_client=httpx2.AsyncClient(trust_env=False),
-                )
-            ),
-            settings=ModelSettings(extra_body={"think": settings.chat_think}),
-        )
+    """Build the agent around a long-lived `model` (see `build_ollama_model`)."""
     prompt = (PROMPTS_DIR / f"{settings.prompt_version}.md").read_text(encoding="utf-8")
     agent: Agent[RunDeps, str | DeferredToolRequests] = Agent(
         model,

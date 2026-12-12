@@ -11,7 +11,9 @@ from uuid import uuid4
 
 import httpx
 import pydantic_ai
+import pytest
 from fastapi import FastAPI
+from openai import AsyncOpenAI
 from pydantic_ai import _version_check
 
 from app.main import create_app
@@ -149,3 +151,32 @@ async def test_lifespan_closes_owned_clients() -> None:
     async with client(app):
         assert not services.preview_client.is_closed
     assert services.preview_client.is_closed
+
+
+async def test_ollama_client_is_built_once_reused_and_closed_by_lifespan(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    created: list[Any] = []
+    real = AsyncOpenAI
+
+    def counting(*args: Any, **kwargs: Any) -> Any:
+        c = real(*args, **kwargs)
+        created.append(c)
+        return c
+
+    monkeypatch.setattr("app.agent.AsyncOpenAI", counting)
+    server, _ = build_server()
+    s = make_settings(ollama_url="http://127.0.0.1:9")
+    async with mcp_transport(server) as t:
+        app = create_app(s, mcp_transport=t, preview_transport=preview_transport())
+        async with client(app) as c:
+            for _ in range(2):  # two runs against a refused Ollama
+                r = await c.post(
+                    "/v1/chat",
+                    json={"history": [], "message": "x", "token": "t"},
+                    headers=HEADERS,
+                )
+                assert "assistant.model_unavailable" in r.text
+            assert len(created) == 1
+            assert not created[0].is_closed()
+        assert created[0].is_closed()

@@ -75,12 +75,12 @@ def apply_runtime_env() -> None:
 
 @dataclass
 class Services:
-    """Long-lived, app-owned collaborators. `model` is only set by tests."""
+    """Long-lived, app-owned collaborators (closed by the app lifespan)."""
 
     settings: Settings
     mcp_transport: httpx2.AsyncBaseTransport
     preview_client: httpx2.AsyncClient
-    model: Model | None = None
+    model: Model
 
 
 class PreviewUnavailableError(Exception):

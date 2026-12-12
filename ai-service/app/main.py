@@ -11,6 +11,7 @@ from fastapi import Depends, FastAPI, Request
 from pydantic_ai.models import Model
 from sse_starlette import EventSourceResponse, ServerSentEvent
 
+from app.agent import build_ollama_model
 from app.auth import require_secret
 from app.runner import Event, Services, apply_runtime_env, resume_turn, run_turn
 from app.schemas import ChatRequest, ResumeRequest
@@ -43,6 +44,9 @@ def create_app(
     # One long-lived transport (connection pool) shared by all MCP runs; closed at shutdown.
     own_transport = mcp_transport is None
     shared = mcp_transport if mcp_transport is not None else httpx2.AsyncHTTPTransport()
+    openai_client = None
+    if model is None:
+        model, openai_client = build_ollama_model(cfg)
     preview_client = httpx2.AsyncClient(
         transport=preview_transport,
         timeout=httpx2.Timeout(float(cfg.turn_timeout_seconds)),
@@ -55,6 +59,8 @@ def create_app(
             yield
         finally:
             await preview_client.aclose()
+            if openai_client is not None:
+                await openai_client.close()
             if own_transport:
                 await shared.aclose()
 

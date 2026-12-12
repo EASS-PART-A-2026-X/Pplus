@@ -22,7 +22,7 @@ from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from app.agent import RunDeps, build_agent, build_mcp
+from app.agent import RunDeps, build_agent, build_mcp, build_ollama_model
 from app.context import TOKEN, ExecHeaders, add_headers
 from app.schemas import PageContext
 from app.settings import Settings
@@ -376,8 +376,10 @@ async def test_add_headers_without_context_adds_nothing() -> None:
 async def test_default_model_is_local_ollama() -> None:
     s = make_settings(chat_model="qwen3:8b", ollama_url="http://ollama:11434")
     mcp, client = build_mcp(s, httpx2.AsyncHTTPTransport())
-    agent = build_agent(s, mcp)
+    model, openai_client = build_ollama_model(s)
+    agent = build_agent(s, mcp, model)
     await client.aclose()
+    await openai_client.close()
     assert agent.model.model_name == "qwen3:8b"  # type: ignore[union-attr]
 
 
