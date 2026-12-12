@@ -34,7 +34,7 @@ package = false
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-src = ["app", "tests"]
+src = ["app", "tests", "evals"]
 
 [tool.ruff.lint]
 select = ["E","F","W","I","N","UP","B","A","C4","DTZ","T10","T20","SIM","PTH","RUF","ERA","PL","ASYNC","S","ANN","TRY","PERF","FBT","ISC","PIE","RET","ARG","TID"]
@@ -44,14 +44,14 @@ ignore = ["ANN401","PLR0913","TRY003","S101","FBT001","FBT002"]
 "tests/**" = ["S","PLR2004","ANN","ARG"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app"]
+known-first-party = ["app", "evals"]
 required-imports = ["from __future__ import annotations"]
 
 [tool.mypy]
 strict = true
 plugins = ["pydantic.mypy"]
 warn_unreachable = true
-files = ["app", "tests", "scripts"]
+files = ["app", "tests", "scripts", "evals"]
 
 [[tool.mypy.overrides]]
 module = "tests.*"
