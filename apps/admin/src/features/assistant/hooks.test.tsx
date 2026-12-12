@@ -494,7 +494,7 @@ describe('executing cards', () => {
     expect(result.current.choices).toEqual({ p1: false });
   });
 
-  it('resending a lapsed card sends the same decisions with a fresh key', async () => {
+  it('resending a lapsed card sends the same decisions; a failed try is retried with the same key', async () => {
     get.mockResolvedValue(
       detailWith([
         card('a', 6, { status: 'executing', decision: 'approve', executing_until: past() }),
@@ -510,7 +510,52 @@ describe('executing cards', () => {
     const bodies = fetchMock.mock.calls.map((c) => JSON.parse(c[1].body));
     const want = { turn: 6, decisions: [{ tool_call_id: 'a', approved: true }, { tool_call_id: 'b', approved: false }] };
     expect(bodies).toEqual([want, want]);
+    expect(fetchMock.mock.calls[1]![1].headers['Idempotency-Key']).toBe(fetchMock.mock.calls[0]![1].headers['Idempotency-Key']);
+  });
+
+  it('a key used before the batch lapsed is dropped once when it lapses', async () => {
+    get.mockResolvedValue(detail(['a'], 6));
+    fetchMock.mockRejectedValueOnce(new TypeError('net')).mockResolvedValueOnce(sse(['done', { text: 'ok', invalidates: [] }]));
+    const { client, wrapper } = setup();
+    const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
+    await waitFor(() => expect(result.current.cardCount).toBe(1));
+    await act(async () => result.current.choose('a', true)); // network failure keeps the key
+    get.mockResolvedValue(detailWith([card('a', 6, { status: 'executing', decision: 'approve', executing_until: past() })]));
+    await act(async () => void (await client.refetchQueries({ queryKey: ['assistant', 'conversation', 'c1'] })));
+    await waitFor(() => expect(result.current.cards[0]!.status).toBe('executing'));
+    await act(async () => result.current.choose('a', true));
     expect(fetchMock.mock.calls[1]![1].headers['Idempotency-Key']).not.toBe(fetchMock.mock.calls[0]![1].headers['Idempotency-Key']);
+  });
+
+  it('a card the server settled during the lease disappears instead of showing as lapsed', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      get.mockResolvedValueOnce(detailWith([card('a', 2, { status: 'executing', decision: 'approve', executing_until: new Date(Date.now() + 5000).toISOString() })]));
+      get.mockResolvedValue(detailWith([]));
+      const { wrapper } = setup();
+      const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
+      await waitFor(() => expect(result.current.cards).toHaveLength(1));
+      expect(result.current.isLeased(result.current.cards[0]!)).toBe(true);
+      await act(async () => void vi.advanceTimersByTime(5100));
+      await waitFor(() => expect(result.current.cards).toHaveLength(0));
+      expect(result.current.anyLapsed).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('polls while a card is leased', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      get.mockResolvedValue(detailWith([card('a', 2, { status: 'executing', decision: 'approve', executing_until: new Date(Date.now() + 60_000).toISOString() })]));
+      const { wrapper } = setup();
+      renderHook(() => useDecideActions('c1'), { wrapper });
+      await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
+      await act(async () => void vi.advanceTimersByTime(10_100));
+      await waitFor(() => expect(get.mock.calls.length).toBeGreaterThanOrEqual(2));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('re-renders when the lease lapses', async () => {
@@ -521,7 +566,9 @@ describe('executing cards', () => {
       const { result } = renderHook(() => useDecideActions('c1'), { wrapper });
       await waitFor(() => expect(result.current.cards).toHaveLength(1));
       expect(result.current.cardCount).toBe(0);
+      const before = get.mock.calls.length;
       await act(async () => void vi.advanceTimersByTime(5100));
+      await waitFor(() => expect(get.mock.calls.length).toBeGreaterThan(before)); // the lapse looks at the server again
       expect(result.current.cardCount).toBe(1);
       expect(result.current.isLapsed(result.current.cards[0]!)).toBe(true);
     } finally {

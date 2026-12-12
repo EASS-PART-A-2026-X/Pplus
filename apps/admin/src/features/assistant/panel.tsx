@@ -30,11 +30,11 @@ export function AssistantPanel({ open, onOpenChange }: { open: boolean; onOpenCh
       const target =
         o instanceof HTMLElement && o !== document.body && o.isConnected
           ? o
-          : [...document.querySelectorAll<HTMLElement>('[data-assistant-launcher]')].find((l) => getComputedStyle(l).display !== 'none');
+          : document.querySelector<HTMLElement>(`[data-assistant-launcher='${phone ? 'floating' : 'bar'}']`);
       target?.focus();
     }
     wasOpen.current = open;
-  }, [open]);
+  }, [open, phone]);
 
   const box = useRef<HTMLElement | null>(null);
   useModalSheet(box, phone && open);
@@ -182,7 +182,7 @@ function Starter({
   onCreated: (id: string, text: string) => void;
 }) {
   const [text, setText] = useState('');
-  const [error, setError] = useState<{ code: string; message?: string } | null>(null);
+  const [error, setError] = useState<{ code: string; message?: string; text: string } | null>(null);
   const create = async (t: string): Promise<boolean> => {
     setBusy(true);
     setError(null);
@@ -191,7 +191,7 @@ function Starter({
       onCreated(c.id, t);
       return true;
     } catch (e) {
-      setError(e instanceof ApiError ? { code: e.code, message: e.problem?.message_he } : { code: 'assistant.network' });
+      setError(e instanceof ApiError ? { code: e.code, message: e.problem?.message_he, text: t } : { code: 'assistant.network', text: t });
       return false;
     } finally {
       setBusy(false);
@@ -202,10 +202,7 @@ function Starter({
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
         <div className="flex flex-col gap-4">
           <EmptyPrompts onPick={setText} />
-          {error && <ErrorNotice code={error.code} messageHe={error.message} busy={busy} onRetry={() => {
-              const t = text.trim();
-              if (t) void create(t); // the draft may have been cleared since the failure
-            }} />}
+          {error && <ErrorNotice code={error.code} messageHe={error.message} busy={busy} onRetry={() => void create(error.text)} />}
         </div>
       </div>
       <Composer open={open} value={text} onChange={setText} disabled={busy} onSend={(t) => void create(t).then((ok) => ok && setText(''))} />
@@ -348,7 +345,7 @@ function Conversation({
             </div>
           )}
           {streaming && <StepList steps={steps} hint={slow} />}
-          {failed && !streaming && (
+          {failed && !streaming && !(last === 'decide' && failed === 'assistant.action_not_pending' && decide.cards.length === 0) && (
             <ErrorNotice
               code={failed}
               messageHe={failedMessage}

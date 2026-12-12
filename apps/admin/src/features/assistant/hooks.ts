@@ -13,6 +13,7 @@ export const INVALIDATION: Record<string, readonly unknown[][]> = {
   partners: [[...qk.customers], [...qk.suppliers]],
 };
 
+const LEASE_POLL_MS = 10_000;
 const conversationsKey = ['assistant', 'conversations'] as const;
 const conversationKey = (id: string) => ['assistant', 'conversation', id] as const;
 
@@ -27,6 +28,11 @@ export function useConversation(id: string | undefined) {
   return useQuery({
     queryKey: conversationKey(id ?? ''),
     enabled: !!id,
+    // While a decision is being executed the server settles it on its own: look again so a finished card goes away.
+    refetchInterval: (q) => {
+      const d = q.state.data as ConversationDetail | undefined;
+      return d?.pending.some((a) => a.status === 'executing') ? LEASE_POLL_MS : false;
+    },
     queryFn: () =>
       unwrap(
         api.GET('/api/v1/assistant/conversations/{conversation_id}', { params: { path: { conversation_id: id ?? '' } } }),
@@ -196,12 +202,19 @@ export function useSendMessage(conversationId: string) {
   return { send, retry, steps, streaming, busy, error, errorMessage, pending };
 }
 
-/** True while the lease of an `executing` card still runs (the server is applying that decision). */
-const leased = (a: PendingAction, now: number) =>
-  a.status === 'executing' && !!a.executing_until && Date.parse(a.executing_until) > now;
+/**
+ * An `executing` card is leased while the lease runs, and also until the data was fetched after the lease end:
+ * the server may have finished it (or the client clock may be off), so only a fresh read can call it lapsed.
+ */
+const leased = (a: PendingAction, now: number, fetchedAt: number) => {
+  if (a.status !== 'executing' || !a.executing_until) return false;
+  const until = Date.parse(a.executing_until);
+  return until > now || fetchedAt < until;
+};
 
-/** Re-renders the caller when the next lease lapses, so a card the server gave up on becomes decidable again. */
-function useLeaseClock(cards: PendingAction[]) {
+/** When the next lease ends, look at the server again and re-render with what it says. */
+function useLeaseClock(conversationId: string, cards: PendingAction[]) {
+  const qc = useQueryClient();
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const next = cards.reduce<number>((m, a) => {
     const t = a.executing_until ? Date.parse(a.executing_until) : NaN;
@@ -209,18 +222,21 @@ function useLeaseClock(cards: PendingAction[]) {
   }, Infinity);
   useEffect(() => {
     if (next === Infinity) return;
-    const t = setTimeout(bump, Math.max(0, next - Date.now()) + 20);
+    const t = setTimeout(() => {
+      bump();
+      void qc.refetchQueries({ queryKey: [...conversationKey(conversationId)] });
+    }, Math.max(0, next - Date.now()) + 20);
     return () => clearTimeout(t);
-  }, [next]);
+  }, [next, qc, conversationId]);
 }
 
 export function useDecideActions(conversationId: string) {
-  const { data } = useConversation(conversationId);
+  const { data, dataUpdatedAt } = useConversation(conversationId);
   const cards = (data?.pending ?? []).filter((a) => a.status === 'pending' || a.status === 'executing');
-  useLeaseClock(cards);
+  useLeaseClock(conversationId, cards);
   const now = Date.now();
-  const isLeased = (a: PendingAction) => leased(a, now);
-  /** An executing card whose lease ran out: the server does not know whether it finished, so it can be resent as it was. */
+  const isLeased = (a: PendingAction) => leased(a, now, dataUpdatedAt);
+  /** An executing card whose lease ran out and the server still lists it: it can be resent as it was. */
   const isLapsed = (a: PendingAction) => a.status === 'executing' && !isLeased(a);
   const decidable = cards.filter((a) => !isLeased(a));
   const turn = decidable[0]?.turn ?? 0;
@@ -235,15 +251,15 @@ export function useDecideActions(conversationId: string) {
   const [submitting, setSubmitting] = useState(false);
   // R37: the server replays the stored outcome for a repeated key and rejects another decision set under it.
   // So the key is reused only when the run ended without a terminal event (a lost `done` is recovered by the
-  // replay); after an `error` event or a problem response, and for a lapsed batch, the next send gets a new one.
+  // replay); after an `error` event or a problem response, the next send gets a new one.
   const keyed = useRef<{ sig: string; key: string } | null>(null);
   const path = `/api/v1/assistant/conversations/${conversationId}/actions`;
 
   const send = useCallback(
-    async (decisions: Decision[], fresh: boolean) => {
+    async (decisions: Decision[]) => {
       if (inFlight.current) return;
       const sig = JSON.stringify([turn, decisions]);
-      if (fresh || keyed.current?.sig !== sig) keyed.current = { sig, key: crypto.randomUUID() };
+      if (keyed.current?.sig !== sig) keyed.current = { sig, key: crypto.randomUUID() };
       const body: DecisionsIn = { turn, decisions };
       setSubmitting(true);
       try {
@@ -260,13 +276,17 @@ export function useDecideActions(conversationId: string) {
     decidable.map((a) => ({ tool_call_id: a.tool_call_id, approved: c[a.tool_call_id] as boolean }));
   const allDecided = decidable.length > 0 && decidable.every((a) => choices[a.tool_call_id] !== undefined);
   const anyLapsed = decidable.some(isLapsed);
+  // The batch just lapsed: a key from an earlier try would replay an outcome of the old lease, so start a new one (once).
+  useEffect(() => {
+    if (anyLapsed) keyed.current = null;
+  }, [anyLapsed]);
 
   const choose = (toolCallId: string, approved: boolean) => {
     if (decidable.length === 1) {
       // A lone card has nothing to batch: the click is the decision.
       const next = { [toolCallId]: approved };
       setPicked(next);
-      void send(toDecisions(next), anyLapsed);
+      void send(toDecisions(next));
       return;
     }
     setPicked((c) => ({ ...c, [toolCallId]: approved }));
@@ -276,7 +296,7 @@ export function useDecideActions(conversationId: string) {
   };
   const submit = async () => {
     if (!allDecided || submitting) return;
-    await send(toDecisions(choices), anyLapsed);
+    await send(toDecisions(choices));
   };
 
   return {

@@ -426,7 +426,7 @@ describe('executing cards (R31)', () => {
       const c = await screen.findByRole('group', { name: 'עדכון מלאי x1' });
       expect(within(c).getByText('הפעולה בביצוע')).toBeInTheDocument();
       await act(async () => void vi.advanceTimersByTime(4200));
-      expect(within(c).getByText('הפעולה לא הושלמה. אפשר לאשר שוב.')).toBeInTheDocument();
+      await waitFor(() => expect(within(c).getByText('הפעולה לא הושלמה. אפשר לאשר שוב.')).toBeInTheDocument());
       expect(within(c).getByRole('button', { name: 'אשר x1' })).toBeEnabled();
     } finally {
       vi.useRealTimers();
@@ -435,7 +435,20 @@ describe('executing cards (R31)', () => {
 });
 
 describe('review follow-ups', () => {
-  it('the Starter retry does nothing with an empty draft', async () => {
+  it('a 409 action_not_pending on resend refetches and leaves no banner once the card is gone', async () => {
+    conversations = [{ id: 'c1', title: null, created_at: '2026-12-12T08:00:00Z' }];
+    detailBody.pending = [card('x1', { status: 'executing', decision: 'approve', executing_until: new Date(Date.now() - 1000).toISOString() })];
+    fetchMock.mockImplementation(() => {
+      detailBody = { ...detailBody, pending: [] }; // the server had finished it
+      return Promise.resolve(new Response(JSON.stringify({ code: 'assistant.action_not_pending' }), { status: 409 }));
+    });
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'אשר x1' }));
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'עדכון מלאי x1' })).not.toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('the Starter retry resends the failed text even if the draft was cleared', async () => {
     post.mockResolvedValueOnce({ data: undefined, error: { code: 'assistant.unavailable' }, response: new Response(null, { status: 503 }) });
     renderPanel();
     const box = await screen.findByRole('textbox', { name: 'הודעה לעוזר' });
@@ -445,7 +458,7 @@ describe('review follow-ups', () => {
     await userEvent.clear(screen.getByRole('textbox', { name: 'הודעה לעוזר' }));
     const calls = post.mock.calls.length;
     await userEvent.click(screen.getByRole('button', { name: 'נסו שוב' }));
-    expect(post.mock.calls.length).toBe(calls);
+    await waitFor(() => expect(post.mock.calls.length).toBe(calls + 1));
   });
 
   it('a repeated step label is announced again', async () => {
@@ -471,7 +484,7 @@ describe('review follow-ups', () => {
     const ui = (o: boolean) => (
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={['/today']}>
-          <AssistantLauncher variant="floating" onClick={() => {}} open={o} />
+          <AssistantLauncher variant="bar" onClick={() => {}} open={o} />
           <AssistantPanel open={o} onOpenChange={onOpenChange} />
         </MemoryRouter>
       </QueryClientProvider>
@@ -480,6 +493,6 @@ describe('review follow-ups', () => {
     const r = render(ui(false));
     r.rerender(ui(true)); // opened without the launcher having focus
     r.rerender(ui(false));
-    await waitFor(() => expect(screen.getByRole('button', { name: 'פתח את העוזר' })).toHaveFocus());
+    await waitFor(() => expect(document.querySelector('[data-assistant-launcher="bar"]')).toHaveFocus());
   });
 });
