@@ -225,3 +225,119 @@ describe('useDecideActions', () => {
     );
   });
 });
+
+describe('stream lifecycle', () => {
+  /** A response whose body never ends until the test enqueues/closes; records cancellation. */
+  function hangingResponse() {
+    const state = { cancelled: false, fail: () => {} };
+    const res = new Response(
+      new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(enc.encode('event: tool_start\ndata: {"tool":"t","label_he":"x"}\n\n'));
+          state.fail = () => c.error(new DOMException('aborted', 'AbortError')); // what a real fetch body does
+        },
+        cancel() {
+          state.cancelled = true;
+        },
+      }),
+      { status: 200 },
+    );
+    return { res, state };
+  }
+
+  it('unmount mid-stream aborts the fetch and sets no error', async () => {
+    const { res, state } = hangingResponse();
+    let signal: AbortSignal | undefined;
+    fetchMock.mockImplementation((_u: string, init: RequestInit) => {
+      signal = init.signal ?? undefined;
+      signal?.addEventListener('abort', () => state.fail());
+      return Promise.resolve(res);
+    });
+    const { wrapper } = setup();
+    const { result, unmount } = renderHook(() => useSendMessage('c1'), { wrapper });
+    let p: Promise<void>;
+    act(() => {
+      p = result.current.send('x');
+    });
+    await waitFor(() => expect(result.current.steps).toHaveLength(1));
+    unmount();
+    expect(signal?.aborted).toBe(true);
+    await p!;
+    expect(result.current.error).toBeUndefined();
+  });
+
+  it('a stream ending without done/error is assistant.network, with no invalidation', async () => {
+    fetchMock.mockResolvedValue(sse(['tool_start', { tool: 't', label_he: 'x' }]));
+    const { client, wrapper } = setup();
+    const spy = vi.spyOn(client, 'invalidateQueries');
+    const { result } = renderHook(() => useSendMessage('c1'), { wrapper });
+    await act(async () => {
+      await result.current.send('x');
+    });
+    expect(result.current.error).toBe('assistant.network');
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('keeps the server Hebrew message of an error event', async () => {
+    fetchMock.mockResolvedValue(sse(['error', { code: 'assistant.unavailable', message_he: 'העוזר לא זמין', message_en: 'b' }]));
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useSendMessage('c1'), { wrapper });
+    await act(async () => {
+      await result.current.send('x');
+    });
+    expect(result.current.errorMessage).toBe('העוזר לא זמין');
+  });
+
+  it('ignores a send while streaming', async () => {
+    const { res } = hangingResponse();
+    fetchMock.mockResolvedValue(res);
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useSendMessage('c1'), { wrapper });
+    act(() => {
+      void result.current.send('a');
+      void result.current.send('b');
+    });
+    await waitFor(() => expect(result.current.streaming).toBe(true));
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('double-click on a lone card sends one POST', async () => {
+    get.mockResolvedValue(detail(['t1']));
+    fetchMock.mockResolvedValue(sse(['done', { text: 'ok', invalidates: [] }]));
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useDecideActions('c1', 3), { wrapper });
+    await waitFor(() => expect(result.current.cardCount).toBe(1));
+    await act(async () => {
+      result.current.choose('t1', true);
+      result.current.choose('t1', true);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('submit called twice in one render sends one POST; a failed lone decision retries with the same key', async () => {
+    get.mockResolvedValue(detail(['t1', 't2']));
+    fetchMock.mockResolvedValue(sse(['done', { text: 'ok', invalidates: [] }]));
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useDecideActions('c1', 3), { wrapper });
+    await waitFor(() => expect(result.current.cardCount).toBe(2));
+    act(() => result.current.chooseAll(true));
+    await act(async () => {
+      void result.current.submit();
+      void result.current.submit();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // lone card: failure then retry of the same decision reuses the key
+    get.mockResolvedValue(detail(['u1']));
+    fetchMock.mockReset();
+    fetchMock
+      .mockRejectedValueOnce(new TypeError('net'))
+      .mockResolvedValueOnce(sse(['done', { text: 'ok', invalidates: [] }]));
+    const r2 = renderHook(() => useDecideActions('c2', 5), { wrapper });
+    await waitFor(() => expect(r2.result.current.cardCount).toBe(1));
+    await act(async () => r2.result.current.choose('u1', true));
+    await act(async () => r2.result.current.choose('u1', true));
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1]![1].headers['Idempotency-Key']).toBe(fetchMock.mock.calls[0]![1].headers['Idempotency-Key']);
+  });
+});

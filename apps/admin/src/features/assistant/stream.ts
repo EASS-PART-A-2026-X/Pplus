@@ -74,6 +74,7 @@ export async function* postStream(
   const reader = res.body.getReader();
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
+  let finished = false;
   try {
     for (;;) {
       const { done, value } = await reader.read();
@@ -87,9 +88,12 @@ export async function* postStream(
       }
       if (done) break;
     }
+    finished = true;
     const tail = parseFrame(buffer);
     if (tail) yield tail;
   } finally {
+    // Left early (consumer stopped or aborted): free the connection instead of just unlocking it.
+    if (!finished) await reader.cancel().catch(() => undefined);
     reader.releaseLock();
   }
 }

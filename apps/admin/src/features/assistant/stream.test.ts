@@ -98,4 +98,22 @@ describe('postStream', () => {
     const [e] = await collect(postStream('/p', {}, 'k'));
     expect(e).toMatchObject({ type: 'error', code: 'assistant.unavailable' });
   });
+
+  it('cancels the body reader when the consumer stops early', async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(enc.encode('event: tool_end\ndata: {"tool":"x","ok":true}\n\n'));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body, { status: 200 })));
+    for await (const e of postStream('/p', {}, 'k')) {
+      expect(e.type).toBe('tool_end');
+      break;
+    }
+    expect(cancelled).toBe(true);
+  });
 });
