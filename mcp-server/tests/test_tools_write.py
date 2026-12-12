@@ -22,6 +22,7 @@ DOC = "018f0000-0000-7000-8000-000000000050"
 PARTNER = "018f0000-0000-7000-8000-000000000031"
 LOC_A = "018f0000-0000-7000-8000-000000000041"
 LOC_B = "018f0000-0000-7000-8000-000000000042"
+REVERSAL = "018f0000-0000-7000-8000-000000000051"
 CAT = "018f0000-0000-7000-8000-000000000100"
 CONV = UUID("018f0000-0000-7000-8000-0000000000c1")
 HEAVY_BAG = "שקית 50×60 ״כבדה״"  # noqa: RUF001
@@ -300,11 +301,19 @@ async def test_reverse_document_sends_no_body_and_no_version(
     out = await call(
         "reverse_document",
         {"document_id": DOC},
-        {("POST", f"/api/v1/documents/{DOC}/reverse"): doc_json(1, "ADJ-0009")},
+        {
+            ("POST", f"/api/v1/documents/{DOC}/reverse"): {
+                "id": REVERSAL,
+                "display_number": "ADJ-0009",
+                "version": 1,
+            }
+        },
     )
     assert recorded[0].content == b""
     assert out["ok"] is True
+    assert out["id"] == REVERSAL
     assert out["document_number"] == "ADJ-0009"
+    assert out["reversed_document_id"] == DOC
 
 
 @pytest.mark.parametrize("name", ["publish_item", "unpublish_item"])
@@ -504,3 +513,58 @@ def test_validators_unit() -> None:
         validation.validate_lines([validation.LineArg(item_id=UUID(ITEM), qty=Decimal(0))])
     assert validation.dec_str(Decimal("1E+3")) == "1000"
     assert validation.dec_str(Decimal("-5")) == "-5"
+
+
+async def test_post_timeout_after_create_reports_the_draft(call: Any) -> None:
+    def boom(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow")
+
+    out = await call(
+        "create_receipt",
+        {
+            "supplier_id": PARTNER,
+            "lines": [{"item_id": ITEM, "qty": "1", "uom_code": "unit"}],
+            "post": True,
+        },
+        {
+            ("POST", "/api/v1/receipts"): doc_json(1, "RCP-0005"),
+            ("GET", "/api/v1/tenant/rules"): RULE_OFF,
+            ("POST", f"/api/v1/documents/{DOC}/post"): boom,
+        },
+    )
+    assert out["ok"] is False
+    assert out["id"] == DOC
+    assert out["document_number"] == "RCP-0005"
+    assert out["error"]["code"] == "backend.unavailable"
+    assert out["invalidates"] == ["documents"]
+
+
+async def test_non_json_reply_after_create_reports_the_draft(call: Any) -> None:
+    out = await call(
+        "create_receipt",
+        {
+            "supplier_id": PARTNER,
+            "lines": [{"item_id": ITEM, "qty": "1", "uom_code": "unit"}],
+            "post": True,
+        },
+        {
+            ("POST", "/api/v1/receipts"): doc_json(1, "RCP-0006"),
+            ("GET", "/api/v1/tenant/rules"): httpx.Response(200, content=b"<html>"),
+        },
+    )
+    assert out["error"]["code"] == "backend.unavailable"
+    assert out["id"] == DOC
+
+
+async def test_write_tool_without_execution_context_makes_no_backend_call(
+    make_http: Factory, monkeypatch: pytest.MonkeyPatch, recorded: list[httpx.Request]
+) -> None:
+    http = make_http({("POST", "/api/v1/items"): {"id": ITEM, "version": 1}})
+    monkeypatch.setattr(tools_write, "client_from_request", lambda: BackendClient(http, "t", None))
+    async with Client(mcp) as client:
+        with pytest.raises(ToolError):
+            await client.call_tool(
+                "create_item",
+                {"sku": "A", "name_he": "א", "category_id": CAT, "base_uom_code": "unit"},
+            )
+    assert recorded == []

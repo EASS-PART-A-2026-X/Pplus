@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
+import httpx
 from pydantic import BaseModel, ConfigDict
 
 from app.backend import BackendClient, BackendError, client_from_request
@@ -82,6 +83,14 @@ def _failed(exc: BackendError) -> dict[str, Any]:
     return _result([], ok=False, error=exc)
 
 
+_UNAVAILABLE = BackendError(
+    503,
+    "backend.unavailable",
+    "השרת לא הגיב; הטיוטה נשמרה אך ייתכן שלא נרשמה",
+    "backend did not answer; the draft was saved but may not have been posted",
+)
+
+
 def _bound_version(client: BackendClient, entity_id: UUID) -> int:
     ctx = client.ctx
     if ctx is None or str(entity_id) not in ctx.bound_versions:
@@ -142,6 +151,9 @@ async def _create_and_maybe_post(
         )
     except BackendError as exc:
         return _result(["documents"], draft, ok=False, error=exc)
+    except (httpx.HTTPError, ValueError):
+        # The draft exists; timeout or garbage reply: it may or may not have been posted.
+        return _result(["documents"], draft, ok=False, error=_UNAVAILABLE)
     return _result(posted_invalidates, doc)
 
 
@@ -316,6 +328,10 @@ async def _document_command(document_id: UUID, command: str, *, versioned: bool)
         doc = await client.post(f"/api/v1/documents/{document_id}/{command}", body, step=0)
     except BackendError as exc:
         return _failed(exc)
+    if command == "reverse":
+        out = _result(["stock", "documents"], doc)
+        out["reversed_document_id"] = str(document_id)
+        return out
     return _result(["stock", "documents"], doc, doc_id=str(document_id))
 
 
