@@ -1,0 +1,12 @@
+{
+  "available": "10000.000",
+  "available_display": "10",
+  "base_uom_code": "unit",
+  "display_uom_code": "carton",
+  "item_id": "018f0000-0000-7000-8000-000000000001",
+  "locations": [],
+  "on_hand": "12000.000",
+  "on_hand_display": "12",
+  "reserved": "2000.000",
+  "reserved_display": "2"
+}
