@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import { qk } from '../../api/hooks';
@@ -54,12 +54,35 @@ const errorCode = (e: unknown) => (e instanceof ProblemError ? e.code : 'assista
 const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
 
 /** One in-flight flag per conversation, shared by send and decide: the backend runs one turn at a time. */
-const guards = new Map<string, { current: boolean }>();
+type Guard = { current: boolean; subs: Set<() => void> };
+const guards = new Map<string, Guard>();
 const guardFor = (id: string) => {
   let g = guards.get(id);
-  if (!g) guards.set(id, (g = { current: false }));
+  if (!g) guards.set(id, (g = { current: false, subs: new Set() }));
   return g;
 };
+const setInFlight = (g: Guard, value: boolean) => {
+  g.current = value;
+  g.subs.forEach((f) => f());
+};
+
+/** Test-only: forget every conversation's in-flight state (a test that leaves a stream hanging would leak it). */
+export function resetAssistantGuards() {
+  guards.clear();
+}
+
+/** True while any turn (message or decision batch) of this conversation streams, from this or another panel instance. */
+export function useConversationBusy(conversationId: string): boolean {
+  const g = guardFor(conversationId);
+  const subscribe = useCallback(
+    (fn: () => void) => {
+      g.subs.add(fn);
+      return () => void g.subs.delete(fn);
+    },
+    [g],
+  );
+  return useSyncExternalStore(subscribe, () => g.current);
+}
 
 type RunResult = 'ok' | 'failed' | 'ignored';
 
@@ -114,7 +137,7 @@ function useTurnStream(conversationId: string) {
   const run = useCallback(
     async (path: string, body: unknown, key: string): Promise<RunResult> => {
       if (inFlight.current) return 'ignored';
-      inFlight.current = true;
+      setInFlight(inFlight, true);
       controller.current?.abort();
       const ctl = new AbortController();
       controller.current = ctl;
@@ -136,7 +159,7 @@ function useTurnStream(conversationId: string) {
         if (!isAbort(e) && !ctl.signal.aborted) setError(errorCode(e));
         return 'failed';
       } finally {
-        inFlight.current = false;
+        setInFlight(inFlight, false);
         if (controller.current === ctl) controller.current = null;
         if (!ctl.signal.aborted) setStreaming(false);
       }
@@ -144,11 +167,12 @@ function useTurnStream(conversationId: string) {
     [onEvent],
   );
 
-  return { steps, streaming, error, errorMessage, pending, run, inFlight };
+  const busy = useConversationBusy(conversationId);
+  return { steps, streaming, error, errorMessage, pending, run, inFlight, busy };
 }
 
 export function useSendMessage(conversationId: string) {
-  const { steps, streaming, error, errorMessage, pending, run, inFlight } = useTurnStream(conversationId);
+  const { steps, streaming, error, errorMessage, pending, run, inFlight, busy } = useTurnStream(conversationId);
   // One key per send; a retry of the same send reuses it so the server replays instead of duplicating.
   const last = useRef<{ body: { text: string; page?: PageContext }; key: string } | null>(null);
   const path = `/api/v1/assistant/conversations/${conversationId}/messages`;
@@ -165,13 +189,13 @@ export function useSendMessage(conversationId: string) {
     if (last.current) await run(path, last.current.body, last.current.key);
   }, [run, path]);
 
-  return { send, retry, steps, streaming, error, errorMessage, pending };
+  return { send, retry, steps, streaming, busy, error, errorMessage, pending };
 }
 
 export function useDecideActions(conversationId: string, turn: number) {
   const { data } = useConversation(conversationId);
   const cards = (data?.pending ?? []).filter((a) => a.status === 'pending');
-  const { steps, streaming, error, errorMessage, run, inFlight } = useTurnStream(conversationId);
+  const { steps, streaming, error, errorMessage, run, inFlight, busy } = useTurnStream(conversationId);
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const [submitting, setSubmitting] = useState(false);
   // The key belongs to one exact decision set: a retry of it reuses the key, a changed set gets a new one.
@@ -222,7 +246,9 @@ export function useDecideActions(conversationId: string, turn: number) {
     choices,
     submit,
     submitting: submitting || streaming,
-    canSubmit: allDecided && !submitting && !streaming,
+    canSubmit: allDecided && !submitting && !streaming && !busy,
+    busy,
+    cards,
     cardCount: cards.length,
     steps,
     error,

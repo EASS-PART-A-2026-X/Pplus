@@ -9,7 +9,7 @@ vi.mock('../../api/client', async (importOriginal) => {
   return { ...actual, api: { GET: get, POST: vi.fn(), PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn(), use: vi.fn() } };
 });
 
-import { INVALIDATION, useConversation, useDecideActions, useSendMessage } from './hooks';
+import { INVALIDATION, resetAssistantGuards, useConversation, useDecideActions, useSendMessage } from './hooks';
 import { qk } from '../../api/hooks';
 
 const enc = new TextEncoder();
@@ -52,7 +52,10 @@ beforeEach(() => {
   fetchMock = vi.fn();
   vi.stubGlobal('fetch', fetchMock);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetAssistantGuards();
+});
 
 describe('INVALIDATION', () => {
   it('maps tags to existing query keys', () => {
@@ -379,5 +382,24 @@ describe('stream lifecycle', () => {
     await act(async () => d.result.current.choose('t1', true));
     expect(fetchMock).toHaveBeenCalledTimes(1);
     s.unmount();
+  });
+});
+
+describe('busy (shared in-flight state)', () => {
+  it('is true for every hook of the conversation while a turn streams, false after', async () => {
+    get.mockResolvedValue(detail(['t1']));
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(new ReadableStream<Uint8Array>({ start() {} }), { status: 200 })));
+    const { wrapper } = setup();
+    const s = renderHook(() => useSendMessage('cb1'), { wrapper });
+    const d = renderHook(() => useDecideActions('cb1', 1), { wrapper });
+    expect(s.result.current.busy).toBe(false);
+    act(() => {
+      void s.result.current.send('a');
+    });
+    await waitFor(() => expect(d.result.current.busy).toBe(true));
+    expect(s.result.current.busy).toBe(true);
+    expect(d.result.current.canSubmit).toBe(false);
+    s.unmount();
+    d.unmount();
   });
 });

@@ -1,0 +1,37 @@
+/** Hebrew copy of the assistant panel (Task 16 brief; the codes are the backend's, see Appendix C). */
+
+export const PROMPTS = [
+  'כמה יחידות יש במלאי מהפריט הזה?',
+  'מה מתחת למינימום?',
+  'תכין קבלה מהספק הרגיל לפריטים שמתחת למינימום',
+] as const;
+
+export const LOADING_MODEL = 'המודל נטען… (בפעם הראשונה זה עשוי לקחת עד 20 שניות)';
+/** Shown when no event arrives within this long after a turn starts. */
+export const LOADING_AFTER_MS = 3000;
+
+export const SUPERSEDED = 'בוטל — נשלחה הודעה חדשה';
+
+const ERRORS: Record<string, string> = {
+  'assistant.unavailable': 'העוזר אינו זמין כרגע. שאר המערכת פועלת כרגיל.',
+  'assistant.model_unavailable': 'המודל המקומי אינו פועל. הפעילו את Ollama ונסו שוב.',
+  'assistant.action_expired': 'פג תוקף הפעולה. בקשו שוב.',
+  'assistant.daily_limit': 'הגעתם למכסת השיחות היומית.',
+  'assistant.turn_in_progress': 'העוזר עדיין עובד על הבקשה הקודמת. נסו שוב בעוד רגע.',
+  'assistant.network': 'החיבור לעוזר נקטע. נסו שוב.',
+};
+
+const GENERIC = 'העוזר לא הצליח לענות. נסו שוב.';
+
+/** A known code has our copy; an unknown one shows the server's own Hebrew message when it sent one. */
+export function errorText(code: string, messageHe?: string): string {
+  return ERRORS[code] ?? messageHe ?? GENERIC;
+}
+
+/** Errors where sending the same message again can help. */
+export const RETRYABLE = new Set([
+  'assistant.unavailable',
+  'assistant.model_unavailable',
+  'assistant.turn_in_progress',
+  'assistant.network',
+]);
