@@ -171,3 +171,10 @@ Phases, one per session, each ending with `make check` green and its Done-when v
 
 - Task 4 deviation: the brief said `make env-check` should also refuse an empty `AI_SERVICE_SECRET`; `env-check` only checks that `.env` exists and must not fail local dev, so the secret is enforced only by the production settings validator (READMEs say so).
 - TODO Task 13: replace the two synthetic stream-code tests (`assistant.turn_limit`, `assistant.model_unavailable`) in `backend/tests/integration/test_appendix_c.py` with assertions on a real stream through the router.
+
+### Task 12: ai_client
+
+- The circuit breaker clock is `Callable[[], int]` in whole seconds (default `time.monotonic_ns() // 10**9`), not `Callable[[], float]`: `tests/unit/test_no_floats.py` forbids the `float` token in `app/`. `allow()` stays; `acquire()` returns a `Permit` so only the half-open probe holder can resolve the probe.
+- The two Hebrew strings stored in conversation history (`ASSISTANT_SUPERSEDED_TEXT`, `ASSISTANT_SEAL_TEXT`) live in `app/platform/messages.py`, the only module allowed to hold Hebrew; `app/ai_client/schemas.py` imports them. They must equal `SUPERSEDED_TEXT` / `SEAL_TEXT` in `ai-service/app/schemas.py` (the contract test compares the built messages with the ai-service fixtures).
+- Event contract: the ai-service OpenAPI snapshot holds only the 4 request models. `ai-service/tests/test_event_schemas.py` pins the other 10 (`ToolResult`, `PreviewLine`, `Preview`, `PendingOut`, `CallMeta`, `ToolStart`, `ToolEnd`, `ApprovalRequired`, `Done`, `ErrorEvent`) in `ai-service/tests/fixtures/event_schemas.json`; regenerate with `UPDATE_EVENT_SCHEMAS=1 uv run pytest tests/test_event_schemas.py` (set `PYTHONUTF8=1` on Windows). The backend contract test compares all 14 models against the snapshot and that fixture.
+- The httpx read timeout is per read, not a turn budget; Task 13 must enforce the 90 s turn budget itself.

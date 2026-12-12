@@ -2,15 +2,18 @@
 
 A turn is one POST whose response is a server-sent-event stream (`event:`/`data:` frames, one
 JSON model per frame). Transport failures and 5xx responses count against the breaker; an
-`error` event from the service does not (the service is up and answered). The read timeout is
-the whole-turn budget (`ai_service_timeout_seconds`), so a model that is still loading its
-weights is waited for, not failed.
+`error` event from the service does not (the service is up and answered). Success is recorded
+as soon as a terminal event (`approval_required`, `done`, `error`) is parsed, before it is
+yielded. The httpx read timeout (`ai_service_timeout_seconds`) applies to each read, not to the
+whole turn, so a model that is still loading its weights is waited for, not failed; the overall
+turn budget is enforced by the caller (the assistant service).
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator
+from contextlib import aclosing
 from typing import Any, Final
 
 import httpx
@@ -91,13 +94,15 @@ class AiServiceClient:
     async def chat(self, req: ChatRequest) -> AsyncGenerator[AiEvent]:
         """Stream a turn; one retry on a failed connect (the request never reached the service)."""
         retry_on = (httpx.ConnectError, httpx.ConnectTimeout)
-        async for event in self._stream("/v1/chat", req, retry_on):
-            yield event
+        async with aclosing(self._stream("/v1/chat", req, retry_on)) as events:
+            async for event in events:
+                yield event
 
     async def resume(self, req: ResumeRequest) -> AsyncGenerator[AiEvent]:
         """Stream the continuation after decisions; never retried on a timeout (writes may run)."""
-        async for event in self._stream("/v1/chat/resume", req, (httpx.ConnectError,)):
-            yield event
+        async with aclosing(self._stream("/v1/chat/resume", req, (httpx.ConnectError,))) as events:
+            async for event in events:
+                yield event
 
     async def health(self) -> bool:
         """Liveness of the service; never raises and never touches the breaker."""
@@ -111,32 +116,39 @@ class AiServiceClient:
     async def _stream(
         self, path: str, req: BaseModel, retry_on: tuple[type[httpx.TransportError], ...]
     ) -> AsyncGenerator[AiEvent]:
-        if not self.breaker.allow():
+        permit = self.breaker.acquire()
+        if permit is None:
             raise _unavailable()
-        verdict = False
+        resolved = False  # the breaker has had its verdict for this call
+        yielded = False
         try:
             for attempt in (1, 2):
                 try:
-                    async for event in self._once(path, req):
-                        yield event
+                    async with aclosing(self._once(path, req)) as events:
+                        async for event in events:
+                            yielded = True
+                            if isinstance(event, _TERMINAL):
+                                # The service answered: record it before the caller can stop.
+                                self.breaker.record_success(permit)
+                                resolved = True
+                            yield event
                 except retry_on as exc:
-                    if attempt == 1:
+                    if attempt == 1 and not yielded:
                         log.warning("ai_service_retry", path=path, error=type(exc).__name__)
                         continue
                     raise
-                self.breaker.record_success()
-                verdict = True
                 return
         except _Rejected as exc:
             raise _unavailable() from exc
         except (httpx.HTTPError, _ProtocolError) as exc:
-            self.breaker.record_failure()
-            verdict = True
+            if not resolved:
+                self.breaker.record_failure(permit)
+                resolved = True
             log.warning("ai_service_failed", path=path, error=type(exc).__name__)
             raise _unavailable() from exc
         finally:
-            if not verdict:
-                self.breaker.release_probe()
+            if not resolved:
+                self.breaker.release_probe(permit)
 
     async def _once(self, path: str, req: BaseModel) -> AsyncGenerator[AiEvent]:
         body = req.model_dump(mode="json")
@@ -148,15 +160,14 @@ class AiServiceClient:
                 # Our own request was refused (bad secret, schema drift): a bug, not an outage.
                 log.error("ai_service_rejected", path=path, status=response.status_code)
                 raise _Rejected
-            terminal = False
             async for data in _frames(response.aiter_lines()):
                 try:
                     event: AiEvent = _EVENT_ADAPTER.validate_json(data)
                 except ValidationError as exc:
                     msg = "unparseable event"
                     raise _ProtocolError(msg) from exc
-                terminal = terminal or isinstance(event, _TERMINAL)
                 yield event
-            if not terminal:
-                msg = "stream ended without a terminal event"
-                raise _ProtocolError(msg)
+                if isinstance(event, _TERMINAL):
+                    return  # the turn is over; anything after it is ignored
+            msg = "stream ended without a terminal event"
+            raise _ProtocolError(msg)

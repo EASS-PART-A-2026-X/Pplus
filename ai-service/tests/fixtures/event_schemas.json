@@ -1,0 +1,783 @@
+{
+  "ApprovalRequired": {
+    "$defs": {
+      "CallMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "const": "assistant",
+            "title": "Agent",
+            "type": "string"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "prompt_version": {
+            "title": "Prompt Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "prompt_version",
+          "model",
+          "input_tokens",
+          "output_tokens",
+          "latency_ms"
+        ],
+        "title": "CallMeta",
+        "type": "object"
+      },
+      "PendingOut": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "additionalProperties": true,
+            "title": "Args",
+            "type": "object"
+          },
+          "preview": {
+            "$ref": "#/$defs/Preview"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "tool_call_id": {
+            "title": "Tool Call Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool_call_id",
+          "tool",
+          "args",
+          "preview"
+        ],
+        "title": "PendingOut",
+        "type": "object"
+      },
+      "Preview": {
+        "additionalProperties": false,
+        "properties": {
+          "bound_versions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Bound Versions",
+            "type": "object"
+          },
+          "confirm_label_he": {
+            "title": "Confirm Label He",
+            "type": "string"
+          },
+          "invalidates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Invalidates",
+            "type": "array"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/$defs/PreviewLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "title_en": {
+            "title": "Title En",
+            "type": "string"
+          },
+          "title_he": {
+            "title": "Title He",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title_he",
+          "title_en",
+          "lines",
+          "bound_versions",
+          "invalidates",
+          "confirm_label_he"
+        ],
+        "title": "Preview",
+        "type": "object"
+      },
+      "PreviewLine": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          },
+          "label_he": {
+            "title": "Label He",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label_he"
+        ],
+        "title": "PreviewLine",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "actions": {
+        "items": {
+          "$ref": "#/$defs/PendingOut"
+        },
+        "title": "Actions",
+        "type": "array"
+      },
+      "meta": {
+        "$ref": "#/$defs/CallMeta"
+      },
+      "new_messages": {
+        "items": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "title": "New Messages",
+        "type": "array"
+      },
+      "type": {
+        "const": "approval_required",
+        "default": "approval_required",
+        "title": "Type",
+        "type": "string"
+      }
+    },
+    "required": [
+      "new_messages",
+      "actions",
+      "meta"
+    ],
+    "title": "ApprovalRequired",
+    "type": "object"
+  },
+  "CallMeta": {
+    "additionalProperties": false,
+    "properties": {
+      "agent": {
+        "const": "assistant",
+        "title": "Agent",
+        "type": "string"
+      },
+      "input_tokens": {
+        "title": "Input Tokens",
+        "type": "integer"
+      },
+      "latency_ms": {
+        "title": "Latency Ms",
+        "type": "integer"
+      },
+      "model": {
+        "title": "Model",
+        "type": "string"
+      },
+      "output_tokens": {
+        "title": "Output Tokens",
+        "type": "integer"
+      },
+      "prompt_version": {
+        "title": "Prompt Version",
+        "type": "string"
+      }
+    },
+    "required": [
+      "agent",
+      "prompt_version",
+      "model",
+      "input_tokens",
+      "output_tokens",
+      "latency_ms"
+    ],
+    "title": "CallMeta",
+    "type": "object"
+  },
+  "Done": {
+    "$defs": {
+      "CallMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "const": "assistant",
+            "title": "Agent",
+            "type": "string"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "prompt_version": {
+            "title": "Prompt Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "prompt_version",
+          "model",
+          "input_tokens",
+          "output_tokens",
+          "latency_ms"
+        ],
+        "title": "CallMeta",
+        "type": "object"
+      },
+      "ToolResult": {
+        "additionalProperties": false,
+        "properties": {
+          "document_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Document Number"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Error Code"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "tool_call_id": {
+            "title": "Tool Call Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool_call_id",
+          "ok"
+        ],
+        "title": "ToolResult",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "invalidates": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Invalidates",
+        "type": "array"
+      },
+      "meta": {
+        "$ref": "#/$defs/CallMeta"
+      },
+      "new_messages": {
+        "items": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "title": "New Messages",
+        "type": "array"
+      },
+      "results": {
+        "items": {
+          "$ref": "#/$defs/ToolResult"
+        },
+        "title": "Results",
+        "type": "array"
+      },
+      "text": {
+        "title": "Text",
+        "type": "string"
+      },
+      "type": {
+        "const": "done",
+        "default": "done",
+        "title": "Type",
+        "type": "string"
+      }
+    },
+    "required": [
+      "new_messages",
+      "text",
+      "invalidates",
+      "results",
+      "meta"
+    ],
+    "title": "Done",
+    "type": "object"
+  },
+  "ErrorEvent": {
+    "$defs": {
+      "CallMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "agent": {
+            "const": "assistant",
+            "title": "Agent",
+            "type": "string"
+          },
+          "input_tokens": {
+            "title": "Input Tokens",
+            "type": "integer"
+          },
+          "latency_ms": {
+            "title": "Latency Ms",
+            "type": "integer"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "output_tokens": {
+            "title": "Output Tokens",
+            "type": "integer"
+          },
+          "prompt_version": {
+            "title": "Prompt Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent",
+          "prompt_version",
+          "model",
+          "input_tokens",
+          "output_tokens",
+          "latency_ms"
+        ],
+        "title": "CallMeta",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "code": {
+        "enum": [
+          "assistant.model_unavailable",
+          "assistant.turn_limit",
+          "assistant.unavailable"
+        ],
+        "title": "Code",
+        "type": "string"
+      },
+      "meta": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/CallMeta"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null
+      },
+      "type": {
+        "const": "error",
+        "default": "error",
+        "title": "Type",
+        "type": "string"
+      }
+    },
+    "required": [
+      "code"
+    ],
+    "title": "ErrorEvent",
+    "type": "object"
+  },
+  "PendingOut": {
+    "$defs": {
+      "Preview": {
+        "additionalProperties": false,
+        "properties": {
+          "bound_versions": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Bound Versions",
+            "type": "object"
+          },
+          "confirm_label_he": {
+            "title": "Confirm Label He",
+            "type": "string"
+          },
+          "invalidates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Invalidates",
+            "type": "array"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/$defs/PreviewLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "title_en": {
+            "title": "Title En",
+            "type": "string"
+          },
+          "title_he": {
+            "title": "Title He",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title_he",
+          "title_en",
+          "lines",
+          "bound_versions",
+          "invalidates",
+          "confirm_label_he"
+        ],
+        "title": "Preview",
+        "type": "object"
+      },
+      "PreviewLine": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          },
+          "label_he": {
+            "title": "Label He",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label_he"
+        ],
+        "title": "PreviewLine",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "args": {
+        "additionalProperties": true,
+        "title": "Args",
+        "type": "object"
+      },
+      "preview": {
+        "$ref": "#/$defs/Preview"
+      },
+      "tool": {
+        "title": "Tool",
+        "type": "string"
+      },
+      "tool_call_id": {
+        "title": "Tool Call Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "tool_call_id",
+      "tool",
+      "args",
+      "preview"
+    ],
+    "title": "PendingOut",
+    "type": "object"
+  },
+  "Preview": {
+    "$defs": {
+      "PreviewLine": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          },
+          "label_he": {
+            "title": "Label He",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label_he"
+        ],
+        "title": "PreviewLine",
+        "type": "object"
+      }
+    },
+    "additionalProperties": false,
+    "properties": {
+      "bound_versions": {
+        "additionalProperties": {
+          "type": "integer"
+        },
+        "title": "Bound Versions",
+        "type": "object"
+      },
+      "confirm_label_he": {
+        "title": "Confirm Label He",
+        "type": "string"
+      },
+      "invalidates": {
+        "items": {
+          "type": "string"
+        },
+        "title": "Invalidates",
+        "type": "array"
+      },
+      "lines": {
+        "items": {
+          "$ref": "#/$defs/PreviewLine"
+        },
+        "title": "Lines",
+        "type": "array"
+      },
+      "title_en": {
+        "title": "Title En",
+        "type": "string"
+      },
+      "title_he": {
+        "title": "Title He",
+        "type": "string"
+      }
+    },
+    "required": [
+      "title_he",
+      "title_en",
+      "lines",
+      "bound_versions",
+      "invalidates",
+      "confirm_label_he"
+    ],
+    "title": "Preview",
+    "type": "object"
+  },
+  "PreviewLine": {
+    "additionalProperties": false,
+    "properties": {
+      "after": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "After"
+      },
+      "before": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Before"
+      },
+      "label_he": {
+        "title": "Label He",
+        "type": "string"
+      }
+    },
+    "required": [
+      "label_he"
+    ],
+    "title": "PreviewLine",
+    "type": "object"
+  },
+  "ToolEnd": {
+    "additionalProperties": false,
+    "properties": {
+      "ok": {
+        "title": "Ok",
+        "type": "boolean"
+      },
+      "tool": {
+        "title": "Tool",
+        "type": "string"
+      },
+      "type": {
+        "const": "tool_end",
+        "default": "tool_end",
+        "title": "Type",
+        "type": "string"
+      }
+    },
+    "required": [
+      "tool",
+      "ok"
+    ],
+    "title": "ToolEnd",
+    "type": "object"
+  },
+  "ToolResult": {
+    "additionalProperties": false,
+    "properties": {
+      "document_number": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Document Number"
+      },
+      "error_code": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Error Code"
+      },
+      "ok": {
+        "title": "Ok",
+        "type": "boolean"
+      },
+      "tool_call_id": {
+        "title": "Tool Call Id",
+        "type": "string"
+      }
+    },
+    "required": [
+      "tool_call_id",
+      "ok"
+    ],
+    "title": "ToolResult",
+    "type": "object"
+  },
+  "ToolStart": {
+    "additionalProperties": false,
+    "properties": {
+      "label_he": {
+        "title": "Label He",
+        "type": "string"
+      },
+      "tool": {
+        "title": "Tool",
+        "type": "string"
+      },
+      "type": {
+        "const": "tool_start",
+        "default": "tool_start",
+        "title": "Type",
+        "type": "string"
+      }
+    },
+    "required": [
+      "tool",
+      "label_he"
+    ],
+    "title": "ToolStart",
+    "type": "object"
+  }
+}

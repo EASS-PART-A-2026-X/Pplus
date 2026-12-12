@@ -14,6 +14,7 @@ from app.ai_client.schemas import seal_reply, superseded_return, user_prompt
 AI_SERVICE = Path(__file__).resolve().parents[3] / "ai-service"
 SNAPSHOT = AI_SERVICE / "openapi.snapshot.json"
 FIXTURES = AI_SERVICE / "tests" / "fixtures"
+EVENT_SCHEMAS = FIXTURES / "event_schemas.json"
 AT = datetime(2026, 12, 11, 10, 0, 0, tzinfo=UTC)
 
 BUILT: dict[str, dict[str, Any]] = {
@@ -46,6 +47,12 @@ def _rebase(node: Any) -> Any:
     return node
 
 
+def _event_schemas() -> dict[str, Any]:
+    """Native pydantic schemas of the event models (ai-service `tests/test_event_schemas.py`)."""
+    out: dict[str, Any] = json.loads(EVENT_SCHEMAS.read_text(encoding="utf-8"))
+    return out
+
+
 MIRRORED = [
     name
     for name in _snapshot_schemas()
@@ -54,11 +61,34 @@ MIRRORED = [
 ]
 
 
+def _mirror_models() -> set[str]:
+    return {
+        n
+        for n, obj in vars(schemas).items()
+        if isinstance(obj, type)
+        and issubclass(obj, BaseModel)
+        and obj.__module__ == schemas.__name__
+        and n != "Strict"
+    }
+
+
 def test_snapshot_models_are_all_mirrored() -> None:
     framework = {"HTTPValidationError", "ValidationError"}
     missing = {n for n in _snapshot_schemas() if n not in MIRRORED and n not in framework}
     assert not missing
     assert {"ChatRequest", "ResumeRequest", "Decision", "PageContext"} <= set(MIRRORED)
+
+
+def test_every_mirror_model_is_pinned_by_the_snapshot_or_the_event_fixture() -> None:
+    pinned = set(MIRRORED) | set(_event_schemas())
+    assert _mirror_models() == pinned
+    assert len(pinned) == 14
+
+
+@pytest.mark.parametrize("name", sorted(_event_schemas()))
+def test_event_model_schema_equals_ai_service_fixture(name: str) -> None:
+    mirror: type[BaseModel] = getattr(schemas, name)
+    assert mirror.model_json_schema() == _event_schemas()[name]
 
 
 @pytest.mark.parametrize("name", MIRRORED)

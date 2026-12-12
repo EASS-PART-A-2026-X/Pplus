@@ -69,3 +69,40 @@ def test_default_clock_is_monotonic() -> None:
     b = CircuitBreaker()
     b.record_failure()
     assert b.allow()
+
+
+def test_only_the_probe_holder_can_resolve_the_probe() -> None:
+    clock = Clock()
+    b = CircuitBreaker(threshold=1, open_seconds=60, now=clock)
+    old = b.acquire()  # admitted while closed, still in flight
+    assert old is not None
+    b.record_failure()  # another call opens the circuit
+    clock.t += 60
+    probe = b.acquire()
+    assert probe is not None
+    assert b.acquire() is None
+    # The older call ends during the probe: it must not free the slot or decide the probe.
+    b.release_probe(old)
+    assert b.acquire() is None
+    b.record_failure(old)
+    b.record_success(old)
+    assert b.acquire() is None
+    b.record_success(probe)
+    assert b.acquire() is not None
+
+
+def test_failed_probe_reopens_only_for_its_holder() -> None:
+    clock = Clock()
+    b = CircuitBreaker(threshold=1, open_seconds=60, now=clock)
+    b.record_failure()
+    clock.t += 60
+    probe = b.acquire()
+    assert probe is not None
+    b.release_probe(probe)
+    again = b.acquire()
+    assert again is not None
+    b.record_failure(probe)  # stale permit of a released probe
+    assert b.acquire() is None  # the new probe still holds the slot
+    b.record_failure(again)
+    clock.t += 59
+    assert b.acquire() is None

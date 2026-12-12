@@ -3,12 +3,13 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
 import pytest
 
-from app.ai_client.breaker import CircuitBreaker
+from app.ai_client.breaker import CircuitBreaker, Permit
 from app.ai_client.client import AiServiceClient
 from app.ai_client.schemas import (
     ApprovalRequired,
@@ -105,19 +106,30 @@ async def collect(it: AsyncIterator[Any]) -> list[Any]:
     return [e async for e in it]
 
 
-async def test_chat_parses_all_five_event_types_and_sends_secret() -> None:
+@pytest.mark.parametrize(
+    ("index", "kind"),
+    [(0, ToolStart), (1, ToolEnd), (2, ApprovalRequired), (3, Done), (4, ErrorEvent)],
+)
+async def test_chat_parses_each_event_type_and_sends_secret(index: int, kind: type) -> None:
     seen: list[httpx.Request] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
-        return sse(EVENTS, ping=True)
+        # Non-terminal events are followed by a terminal one; the stream ends at the terminal.
+        tail = [] if index >= 2 else [EVENTS[3]]
+        return sse([EVENTS[index], *tail], ping=True)
 
     events = await collect(make(handler).chat(CHAT))
-    assert [type(e) for e in events] == [ToolStart, ToolEnd, ApprovalRequired, Done, ErrorEvent]
-    assert events[3].text == "שלום"
+    assert isinstance(events[0], kind)
     assert seen[0].url.path == "/v1/chat"
     assert seen[0].headers["X-Service-Secret"] == "s3cret"
     assert json.loads(seen[0].content)["message"] == "hi"
+
+
+async def test_a_whole_turn_streams_in_order_and_stops_at_the_terminal_event() -> None:
+    events = await collect(make(lambda _r: sse(EVENTS)).chat(CHAT))
+    assert [type(e) for e in events] == [ToolStart, ToolEnd, ApprovalRequired]
+    assert events[2].actions[0].preview.lines[0].after == "2"
 
 
 async def test_resume_posts_to_resume_path() -> None:
@@ -277,14 +289,79 @@ async def test_unparseable_event_is_a_failure() -> None:
     assert not breaker.allow()
 
 
-async def test_consumer_leaving_early_neither_opens_nor_closes_the_breaker() -> None:
-    breaker = CircuitBreaker(threshold=1)
+async def test_consumer_leaving_before_a_terminal_event_gives_no_verdict_and_frees_the_probe() -> (
+    None
+):
+    clock = [0]
+    breaker = CircuitBreaker(threshold=1, open_seconds=60, now=lambda: clock[0])
+    breaker.record_failure()
+    clock[0] = 60  # half-open: the next call is the probe
     client = make(lambda _r: sse(EVENTS), breaker=breaker)
     stream = client.chat(CHAT)
-    first = await anext(stream)
-    assert isinstance(first, ToolStart)
+    assert isinstance(await anext(stream), ToolStart)
     await stream.aclose()
+    assert breaker.allow()  # the probe slot was released, the circuit is still open
+
+
+async def test_breaking_right_after_the_terminal_event_records_success() -> None:
+    clock = [0]
+    breaker = CircuitBreaker(threshold=2, open_seconds=60, now=lambda: clock[0])
+    breaker.record_failure()
+    client = make(lambda _r: sse(EVENTS[3:4]), breaker=breaker)
+    async for event in client.chat(CHAT):
+        if isinstance(event, Done):
+            break
+    breaker.record_failure()  # the streak was reset, so one more failure does not open it
     assert breaker.allow()
+
+    # Half-open: a probe that stops at its terminal event closes the circuit.
+    breaker = CircuitBreaker(threshold=1, open_seconds=60, now=lambda: clock[0])
+    breaker.record_failure()
+    clock[0] = 60
+    client = make(lambda _r: sse(EVENTS[3:4]), breaker=breaker)
+    async for event in client.chat(CHAT):
+        if isinstance(event, Done):
+            break
+    assert breaker.allow()
+    assert breaker.allow()  # closed, not a single-probe state
+
+
+@pytest.mark.parametrize("terminal", [EVENTS[2], EVENTS[4]])
+async def test_every_terminal_event_type_records_success(terminal: dict[str, Any]) -> None:
+    breaker = CircuitBreaker(threshold=2)
+    breaker.record_failure()
+    client = make(lambda _r: sse([terminal]), breaker=breaker)
+    stream = client.chat(CHAT)
+    await anext(stream)
+    await stream.aclose()
+    breaker.record_failure()
+    assert breaker.allow()
+
+
+async def test_events_after_the_terminal_event_are_ignored() -> None:
+    body = frame(EVENTS[3]) + "event: done\ndata: {garbage\n\n"
+    events = await collect(make(lambda _r: httpx.Response(200, content=body.encode())).chat(CHAT))
+    assert len(events) == 1
+
+
+async def test_no_repost_after_an_event_was_yielded() -> None:
+    calls = 0
+
+    class _CutAfterFirst(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield frame(EVENTS[0]).encode("utf-8")
+            raise httpx.ConnectError("reset")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(200, stream=_CutAfterFirst())
+
+    stream = make(handler).chat(CHAT)
+    assert isinstance(await anext(stream), ToolStart)
+    with pytest.raises(ServiceUnavailable):
+        await anext(stream)
+    assert calls == 1
 
 
 class _SlowStream(httpx.AsyncByteStream):
@@ -298,17 +375,75 @@ class _SlowStream(httpx.AsyncByteStream):
         yield frame(EVENTS[3]).encode("utf-8")
 
 
-async def test_slow_first_event_succeeds_and_breaker_stays_closed() -> None:
-    # Review Focus 5: a cold model start is not a failure. (Scaled: 0.3 s stands in for 20 s;
-    # the client's read timeout is the configured 90 s, asserted below.)
-    breaker = CircuitBreaker(threshold=1)
-    client = make(
-        lambda _r: httpx.Response(200, stream=_SlowStream(0.3)), breaker=breaker, timeout=90
-    )
-    events = await collect(client.chat(CHAT))
+def test_http_client_timeouts_are_the_configured_ones() -> None:
+    t = make(lambda _r: httpx.Response(200), timeout=90)._http.timeout
+    assert (t.connect, t.read, t.write, t.pool) == (5, 90, 90, 90)
+
+
+class _CountingBreaker(CircuitBreaker):
+    def __init__(self) -> None:
+        super().__init__()
+        self.failures = 0
+        self.successes = 0
+
+    def record_failure(self, permit: Permit | None = None) -> None:
+        self.failures += 1
+        super().record_failure(permit)
+
+    def record_success(self, permit: Permit | None = None) -> None:
+        self.successes += 1
+        super().record_success(permit)
+
+
+@asynccontextmanager
+async def _slow_ai_service(delay: float) -> AsyncIterator[str]:
+    """A real socket that answers a turn only after `delay` seconds (model loading)."""
+
+    async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            head = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1").lower()
+            length = int(head.split("content-length:")[1].split("\r\n")[0])
+            await reader.readexactly(length)
+            await asyncio.sleep(delay)
+            body = frame(EVENTS[3]).encode("utf-8")
+            writer.write(
+                b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\n"
+                b"connection: close\r\ncontent-length: " + str(len(body)).encode() + b"\r\n\r\n"
+            )
+            writer.write(body)
+            await writer.drain()
+        except (asyncio.CancelledError, ConnectionError, asyncio.IncompleteReadError):
+            pass
+        finally:
+            writer.close()
+
+    server = await asyncio.start_server(handle, "127.0.0.1", 0)
+    try:
+        yield f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+    finally:
+        server.close()
+
+
+async def test_slow_first_event_within_the_read_timeout_succeeds_without_a_failure() -> None:
+    # Review Focus 5 (scaled: read timeout 1 s, first frame after 0.5 s).
+    breaker = _CountingBreaker()
+    async with _slow_ai_service(0.5) as url:
+        client = AiServiceClient(url, "s", 1, breaker=breaker)
+        events = await collect(client.chat(CHAT))
+        await client.aclose()
     assert isinstance(events[0], Done)
+    assert (breaker.failures, breaker.successes) == (0, 1)
     assert breaker.allow()
-    assert client.read_timeout == 90
+
+
+async def test_first_event_after_the_read_timeout_fails_with_exactly_one_breaker_failure() -> None:
+    breaker = _CountingBreaker()
+    async with _slow_ai_service(1.5) as url:
+        client = AiServiceClient(url, "s", 1, breaker=breaker)
+        with pytest.raises(ServiceUnavailable):
+            await collect(client.chat(CHAT))
+        await client.aclose()
+    assert (breaker.failures, breaker.successes) == (1, 0)
 
 
 async def test_secret_header_omitted_when_unset() -> None:
