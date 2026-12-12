@@ -17,12 +17,8 @@ from app.settings import Settings
 
 
 def make_settings(**kw: Any) -> Settings:
-    return Settings(
-        preview_secret="psec",
-        ai_service_secret="s3cret",
-        ai_mode="test",
-        **kw,
-    )
+    kw.setdefault("ai_mode", "test")
+    return Settings(preview_secret="psec", ai_service_secret="s3cret", **kw)
 
 
 def build_server() -> tuple[FastMCP, list[dict[str, Any]]]:

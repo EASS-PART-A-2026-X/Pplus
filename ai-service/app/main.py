@@ -15,6 +15,7 @@ from app.agent import build_ollama_model
 from app.auth import require_secret
 from app.runner import Event, Services, apply_runtime_env, resume_turn, run_turn
 from app.schemas import ChatRequest, ResumeRequest
+from app.scripted_model import build_scripted_model
 from app.settings import Settings
 
 
@@ -45,7 +46,9 @@ def create_app(
     own_transport = mcp_transport is None
     shared = mcp_transport if mcp_transport is not None else httpx2.AsyncHTTPTransport()
     openai_client = None
-    if model is None:
+    if model is None and cfg.ai_mode == "test":
+        model = build_scripted_model()
+    elif model is None:
         model, openai_client = build_ollama_model(cfg)
     preview_client = httpx2.AsyncClient(
         transport=preview_transport,

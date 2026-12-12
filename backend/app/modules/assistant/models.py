@@ -98,6 +98,8 @@ class Turn(Base, IdMixin, TimestampMixin):
     conversation_id: Mapped[UUID] = mapped_column()
     turn: Mapped[int] = mapped_column(Integer)
     kind: Mapped[str] = mapped_column(Text)
+    # The user's message for kind='message'; for kind='decision' turns it holds the
+    # decision-set fingerprint instead (the replay/mismatch check), not user text.
     user_text: Mapped[str | None] = mapped_column(Text)
     client_key: Mapped[UUID] = mapped_column()
     status: Mapped[str] = mapped_column(Text)
