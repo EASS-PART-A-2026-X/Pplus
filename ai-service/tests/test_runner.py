@@ -474,3 +474,26 @@ async def test_connect_timeout_to_ollama_is_model_unavailable_not_turn_limit() -
         events = await collect(run_turn(chat(), make_services(t, FunctionModel(slow_connect))))
     assert isinstance(events[-1], ErrorEvent)
     assert events[-1].code == "assistant.model_unavailable"
+
+
+async def test_resume_that_proposes_more_writes_reports_the_executed_results() -> None:
+    server, calls = build_server()
+    model = scripted(
+        [("adjust_stock", {"item": "i1", "qty": "5"})],
+        [("create_item", {"name": "n"})],
+    )
+    async with mcp_transport(server) as t:
+        services = make_services(t, model)
+        paused = (await collect(run_turn(chat(), services)))[0]
+        assert isinstance(paused, ApprovalRequired)
+        assert paused.results == []
+        cid = paused.actions[0].tool_call_id
+        events = await collect(
+            resume_turn(resume_req(paused.new_messages, [decision(cid, {"i": 2})]), services)
+        )
+    again = events[-1]
+    assert isinstance(again, ApprovalRequired)
+    assert [(r.tool_call_id, r.ok, r.document_number) for r in again.results] == [
+        (cid, True, "ADJ-7")
+    ]
+    assert [c["tool"] for c in calls] == ["adjust_stock"]

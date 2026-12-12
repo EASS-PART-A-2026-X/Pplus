@@ -317,6 +317,7 @@ class _Turn:
                             if isinstance(p, Preview)
                         ],
                         meta=self.meta(),
+                        results=self.results,
                     )
                 )
                 return

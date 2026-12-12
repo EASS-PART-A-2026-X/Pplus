@@ -106,6 +106,8 @@ class ApprovalRequired(Strict):
     new_messages: list[dict[str, Any]]
     actions: list[PendingOut]
     meta: CallMeta
+    # Writes executed earlier in this same run (a resume that proposes more writes).
+    results: list[ToolResult] = []
 
 
 class Done(Strict):

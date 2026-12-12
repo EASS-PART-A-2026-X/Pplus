@@ -155,6 +155,49 @@
         ],
         "title": "PreviewLine",
         "type": "object"
+      },
+      "ToolResult": {
+        "additionalProperties": false,
+        "properties": {
+          "document_number": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Document Number"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Error Code"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "tool_call_id": {
+            "title": "Tool Call Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool_call_id",
+          "ok"
+        ],
+        "title": "ToolResult",
+        "type": "object"
       }
     },
     "additionalProperties": false,
@@ -175,6 +218,14 @@
           "type": "object"
         },
         "title": "New Messages",
+        "type": "array"
+      },
+      "results": {
+        "default": [],
+        "items": {
+          "$ref": "#/$defs/ToolResult"
+        },
+        "title": "Results",
         "type": "array"
       },
       "type": {
