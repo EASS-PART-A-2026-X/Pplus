@@ -1,4 +1,4 @@
-# Local stack: db, api and (profile "tools") the seed one-shot.
+# Local stack: db, api, ai-service, mcp-server and (profile "tools") the seed one-shot.
 # Configuration comes from backend/.env (copy backend/.env.example). Paths in `env_file` are
 # relative to this file, so the stack behaves the same from the repo root
 # (`docker compose -f compose.yaml up`) and from backend/ (`make up`, `-f ../compose.yaml`).
@@ -40,8 +40,54 @@ services:
       - ./backend/.env
     environment:
       RUN_MIGRATIONS: "true"
+      AI_SERVICE_URL: http://ai-service:8100
     ports:
       - "127.0.0.1:8005:8000" # host 8005 (8000 is often taken locally); the container listens on 8000
+    restart: unless-stopped
+
+  # ai-service and mcp-server are internal only (no published ports) and take no env_file, so they
+  # never see DATABASE_URL, POSTGRES_PASSWORD or ASSISTANT_TOKEN_SECRET. `api` does not depend on
+  # them: the backend stays up when either is down.
+  ai-service:
+    build:
+      context: ./ai-service
+      args:
+        BASE_REGISTRY: "${BASE_REGISTRY:-}"
+    image: pplus-ai-service:local
+    environment:
+      AI_SERVICE_SECRET: ${AI_SERVICE_SECRET}
+      PREVIEW_SECRET: ${PREVIEW_SECRET}
+      AI_MODE: ${AI_MODE:-test}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      CHAT_MODEL: ${CHAT_MODEL:-qwen3:8b}
+      CHAT_THINK: ${CHAT_THINK:-false}
+      MCP_URL: http://mcp-server:8200/mcp
+      MCP_PREVIEW_URL: http://mcp-server:8200/internal/preview
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8100/health').status==200 else 1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+
+  mcp-server:
+    build:
+      context: ./mcp-server
+      args:
+        BASE_REGISTRY: "${BASE_REGISTRY:-}"
+    image: pplus-mcp-server:local
+    environment:
+      PREVIEW_SECRET: ${PREVIEW_SECRET}
+      BACKEND_URL: http://api:8000
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8200/health').status==200 else 1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
     restart: unless-stopped
 
   seed:

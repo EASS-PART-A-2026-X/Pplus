@@ -53,10 +53,10 @@ The defaults use host `db` (the compose service name). To run on the host instea
 
 ## Run locally or with Docker Compose
 
-Compose (db + api; migrations run on api start):
+Compose (db + api + ai-service + mcp-server; migrations run on api start; `AI_MODE=test` by default so no Ollama is needed):
 
 ```bash
-make up             # docker compose -f ../compose.yaml --env-file .env up -d --build --wait api
+make up             # docker compose -f ../compose.yaml --env-file .env up -d --build --wait api ai-service mcp-server
 make logs           # follow api logs
 make down           # stop containers; the pplus_pgdata volume survives
 ```
@@ -72,7 +72,7 @@ make db-down        # stop the db service
 
 Interactive docs: <http://localhost:8005/api/v1/docs>. Health: `/api/v1/health` (liveness), `/api/v1/readyz` (database and migrations ready).
 
-Without make: `uv run uvicorn app.main:app --reload --port 8005`, `docker compose -f ../compose.yaml --env-file .env up -d --build --wait api`.
+Without make: `uv run uvicorn app.main:app --reload --port 8005`, `docker compose -f ../compose.yaml --env-file .env up -d --build --wait api ai-service mcp-server`.
 
 ## Database roles and migrations
 
@@ -255,10 +255,10 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `SCAN_MODEL` | `qwen2.5vl:7b` | Vision model that reads the delivery note; pull it once with `ollama pull qwen2.5vl:7b` |
 | `SCAN_TIMEOUT_SECONDS` | `120` | How long a scan may take before it fails with 503 |
 | `SCAN_MAX_IMAGE_BYTES` | `8000000` | Largest accepted image; bigger bodies get 400 `request.malformed` |
-| `ASSISTANT_TOKEN_SECRET` | (unset) | HMAC key for the assistant delegation token; required when `APP_ENV=production`, empty means no token can be issued or accepted |
+| `ASSISTANT_TOKEN_SECRET` | `change-me-assistant-token` | HMAC key for the assistant delegation token; `api` only (never passed to ai-service or mcp-server); `make env-check` fails if empty |
 | `ASSISTANT_TOKEN_TTL_SECONDS` | `180` | Lifetime of one delegation token |
 | `AI_SERVICE_URL` | `http://ai-service:8100` | Base URL of the ai-service the assistant streams turns from |
-| `AI_SERVICE_SECRET` | (unset) | Shared secret sent to ai-service; required when `APP_ENV=production` (enforced at startup; `make env-check` does not check it) |
+| `AI_SERVICE_SECRET` | `change-me-ai-service` | Shared secret sent to ai-service (compose passes it to both); `make env-check` fails if empty |
 | `AI_SERVICE_TIMEOUT_SECONDS` | `90` | How long one assistant turn may run before it is abandoned |
 | `ASSISTANT_MAX_TURNS_PER_DAY` | `500` | Per-tenant daily cap on assistant turns; beyond it 429 `assistant.daily_limit` |
 | `ASSISTANT_HISTORY_TURNS` | `12` | Most recent turns of a conversation sent to the model as history |

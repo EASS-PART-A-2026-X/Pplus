@@ -209,3 +209,39 @@ jobs:
           python-version: "3.12"
       - run: uv sync --frozen
       - run: make openapi-check
+
+  ai-service:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ai-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            ai-service/pyproject.toml
+            ai-service/uv.lock
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - run: make check
+
+  mcp-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mcp-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            mcp-server/pyproject.toml
+            mcp-server/uv.lock
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - run: make check

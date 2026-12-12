@@ -50,6 +50,9 @@ COMPOSE = docker compose -f ../compose.yaml --env-file .env
 
 env-check:
 	@test -f .env || { echo "backend/.env is missing: copy .env.example to .env first" >&2; exit 1; }
+	@for v in ASSISTANT_TOKEN_SECRET AI_SERVICE_SECRET PREVIEW_SECRET; do \
+		grep -Eq "^$$v=[^[:space:]#]" .env || { echo "backend/.env: $$v is missing or empty (see .env.example)" >&2; exit 1; }; \
+	done
 
 db-up: env-check
 	$(COMPOSE) up -d --wait db
@@ -82,7 +85,7 @@ openapi-check:
 	uv run python scripts/openapi_snapshot.py --check
 
 up: env-check
-	$(COMPOSE) up -d --build --wait api
+	$(COMPOSE) up -d --build --wait api ai-service mcp-server
 
 down: env-check
 	$(COMPOSE) down

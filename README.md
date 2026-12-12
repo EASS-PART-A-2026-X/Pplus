@@ -72,7 +72,7 @@ From a fresh clone, these steps bring up the database, the API with starter data
 ```bash
 cd backend
 cp .env.example .env     # placeholder values; edit the passwords before the first `make up`
-make up                  # builds the image, starts db + api, applies migrations
+make up                  # builds the images, starts db + api + ai-service + mcp-server, applies migrations
 make seed                # tenant, admin user, locations, units, items, partners, opening balance
 ```
 
@@ -144,6 +144,18 @@ The container waits for the database (`DB_WAIT_TIMEOUT`, default 60 s) and runs 
 
 </details>
 
+## AI assistant
+
+The admin app has a chat panel backed by three services. The backend owns conversations, pending actions and a short-lived scoped token; the stateless [`ai-service/`](ai-service/) (Pydantic AI on a local Ollama model) streams the turns; the internal [`mcp-server/`](mcp-server/) gives it tools that call the backend REST API as the user. Writes are only proposed as cards and run after the user approves. `ai-service` and `mcp-server` publish no ports and see none of the database or token secrets; the backend keeps working when either is down.
+
+```bash
+cd backend
+cp .env.example .env     # set the three assistant secrets (PREVIEW_SECRET, AI_SERVICE_SECRET, ASSISTANT_TOKEN_SECRET)
+make up                  # db + api + ai-service + mcp-server; AI_MODE=test needs no Ollama
+```
+
+To use a real local model set `AI_MODE=real`, run `ollama pull qwen3:8b` and see [`docs/runbook-assistant.md`](docs/runbook-assistant.md) for Ollama settings and a symptom-to-fix table for every assistant error code. Each service has its own `make check` (`ai-service/`, `mcp-server/`), run by CI.
+
 ## Run the tests
 
 No test calls the network, an AI model or a paid API.
@@ -176,7 +188,7 @@ Data lives in the named Docker volume `pplus_pgdata`. Stopping or removing conta
 
 ```bash
 cd backend
-make up                  # db + api, migrations applied
+make up                  # db + api + ai-service + mcp-server, migrations applied
 make seed                # starter data
 curl -X POST ...         # create a record (see the API tour), note its id
 make down                # containers stop; volume pplus_pgdata survives
@@ -308,15 +320,20 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `SCAN_MODEL` | `qwen2.5vl:7b` | The vision model (`ollama pull qwen2.5vl:7b` once). |
 | `SCAN_TIMEOUT_SECONDS` | `120` | How long one model call may take. |
 | `SCAN_MAX_IMAGE_BYTES` | `8000000` | The largest image accepted; larger bodies get `400 request.malformed`. |
-| `ASSISTANT_TOKEN_SECRET` | (unset) | HMAC key for the assistant's delegation token; required when `APP_ENV=production`, empty means no token can be issued or accepted. |
+| `ASSISTANT_TOKEN_SECRET` | `change-me-assistant-token` | HMAC key for the assistant's delegation token; only `api` receives it; `make env-check` fails if empty. |
 | `ASSISTANT_TOKEN_TTL_SECONDS` | `180` | Lifetime of one delegation token. |
 | `AI_SERVICE_URL` | `http://ai-service:8100` | Base URL of the ai-service the assistant streams turns from. |
-| `AI_SERVICE_SECRET` | (unset) | Shared secret sent to ai-service; required when `APP_ENV=production` (enforced at startup; `make env-check` does not check it). |
+| `AI_SERVICE_SECRET` | `change-me-ai-service` | Shared secret sent to ai-service; `make env-check` fails if empty. |
 | `AI_SERVICE_TIMEOUT_SECONDS` | `90` | How long one assistant turn may run before it is abandoned. |
 | `ASSISTANT_MAX_TURNS_PER_DAY` | `500` | Per-tenant daily cap on assistant turns; beyond it 429 `assistant.daily_limit`. |
 | `ASSISTANT_HISTORY_TURNS` | `12` | Most recent turns of a conversation sent to the model as history. |
 | `ASSISTANT_ACTION_TTL_SECONDS` | `600` | How long a proposed action card can be approved before `assistant.action_expired`. |
 | `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over. |
+| `PREVIEW_SECRET` | `change-me-preview` | Secret shared by ai-service and mcp-server for the out-of-band preview call; `make env-check` fails if empty. |
+| `AI_MODE` | `test` | ai-service model: `test` (scripted, no Ollama) or `real` (local Ollama); see [`docs/runbook-assistant.md`](docs/runbook-assistant.md). |
+| `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container. |
+| `CHAT_MODEL` | `qwen3:8b` | Chat model the ai-service asks Ollama for. |
+| `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower). |
 
 **Tests**
 
@@ -340,7 +357,7 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 ```text
 README.md            this file (course-facing)
 CLAUDE.md            binding conventions for AI-assisted work
-compose.yaml         db + api (+ seed one-shot under the "tools" profile)
+compose.yaml         db + api + ai-service + mcp-server (+ seed one-shot under the "tools" profile)
 backend/             FastAPI app, Alembic migrations, tests, Dockerfile, Makefile
 apps/admin/          warehouse UI (React + Vite), Vitest and Playwright suites
 apps/web/            public landing page (Next.js)
