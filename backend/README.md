@@ -255,6 +255,8 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `SCAN_MODEL` | `qwen2.5vl:7b` | Vision model that reads the delivery note; pull it once with `ollama pull qwen2.5vl:7b` |
 | `SCAN_TIMEOUT_SECONDS` | `120` | How long a scan may take before it fails with 503 |
 | `SCAN_MAX_IMAGE_BYTES` | `8000000` | Largest accepted image; bigger bodies get 400 `request.malformed` |
+| `ASSISTANT_TOKEN_SECRET` | (unset) | HMAC key for the assistant delegation token; required when `APP_ENV=production`, empty means no token can be issued or accepted |
+| `ASSISTANT_TOKEN_TTL_SECONDS` | `180` | Lifetime of one delegation token |
 | `GIT_SHA` | (empty) | Build revision reported by `/health`; leave unset to keep the image's build-time value |
 | `BASE_REGISTRY` | (empty) | Registry prefix for base images, must end with `/`; read by compose interpolation |
 | `TEST_DATABASE_URL` | (unset) | Opt-in external test database (migrator role); see [Tests](#tests) |

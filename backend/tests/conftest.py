@@ -426,6 +426,7 @@ def app_settings(pg: PgUrls, **overrides: Any) -> Settings:
         "database_url": pg.app_url,
         "migration_database_url": pg.migrator_url,
         "db_pool_size": 2,
+        "assistant_token_secret": "test-assistant-secret-0123456789",
     }
     values.update(overrides)
     return Settings(_env_file=None, **values)

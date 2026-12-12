@@ -308,6 +308,8 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `SCAN_MODEL` | `qwen2.5vl:7b` | The vision model (`ollama pull qwen2.5vl:7b` once). |
 | `SCAN_TIMEOUT_SECONDS` | `120` | How long one model call may take. |
 | `SCAN_MAX_IMAGE_BYTES` | `8000000` | The largest image accepted; larger bodies get `400 request.malformed`. |
+| `ASSISTANT_TOKEN_SECRET` | (unset) | HMAC key for the assistant's delegation token; required when `APP_ENV=production`, empty means no token can be issued or accepted. |
+| `ASSISTANT_TOKEN_TTL_SECONDS` | `180` | Lifetime of one delegation token. |
 
 **Tests**
 

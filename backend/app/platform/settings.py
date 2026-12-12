@@ -32,11 +32,20 @@ class Settings(BaseSettings):
     scan_model: str = "qwen2.5vl:7b"
     scan_timeout_seconds: int = 120
     scan_max_image_bytes: int = 8_000_000
+    assistant_token_secret: SecretStr = SecretStr("")
+    assistant_token_ttl_seconds: int = 180
 
     @model_validator(mode="after")
     def _refuse_dev_auth_in_production(self) -> Self:
         if self.auth_mode == "dev" and self.app_env == "production":
             msg = "AUTH_MODE=dev is not allowed when APP_ENV=production"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _require_assistant_secret_in_production(self) -> Self:
+        if self.app_env == "production" and not self.assistant_token_secret.get_secret_value():
+            msg = "ASSISTANT_TOKEN_SECRET must be set when APP_ENV=production"
             raise ValueError(msg)
         return self
 
