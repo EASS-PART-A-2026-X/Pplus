@@ -141,6 +141,7 @@ async def test_detail_renders_text_only_and_pending_cards(client: httpx.AsyncCli
     (card,) = detail["pending"]
     assert card["tool"] == "adjust_stock"
     assert card["status"] == "pending"
+    assert isinstance(card["turn"], int)
     assert card["preview"]["title_he"] == "אישור"
     assert card["invalidates"] == ["items"]
     assert "bound_versions" not in card["preview"]
@@ -256,6 +257,7 @@ async def test_approval_turn_persists_pending_actions(
     assert [e["event"] for e in events] == ["approval_required"]
     streamed = events[0]["data"]["actions"]
     assert [a["tool"] for a in streamed] == ["adjust_stock", "create_item"]
+    assert [a["turn"] for a in streamed] == [1, 1]
     assert "new_messages" not in events[0]["data"]
 
     actions = await _actions(migrator_engine, cid)
@@ -579,7 +581,7 @@ async def test_stale_decision_turn_is_failed_not_sealed_and_its_actions_supersed
     assert_valid_history(_contents(stored))
 
 
-async def test_an_executing_action_still_under_lease_is_not_superseded(
+async def test_a_message_during_a_live_lease_is_refused_and_leaves_the_action(
     client: httpx.AsyncClient,
     frozen_clock: datetime,
     migrator_engine: AsyncEngine,
@@ -605,8 +607,9 @@ async def test_an_executing_action_still_under_lease_is_not_superseded(
                 executing_until=frozen_clock + timedelta(seconds=50),
             )
         )
-    install(client, reply)
-    await send(client, cid)
+    fake = install(client, reply)
+    assert_problem(await send(client, cid), 409, "assistant.turn_in_progress")
+    assert fake.chats == []
     (action,) = await _actions(migrator_engine, cid)
     assert action["status"] == "executing"
 

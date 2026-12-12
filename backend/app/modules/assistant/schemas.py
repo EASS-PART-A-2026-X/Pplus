@@ -26,6 +26,22 @@ class MessageIn(BaseModel):
     page: PageContext | None = None
 
 
+class DecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tool_call_id: Annotated[str, Field(min_length=1, max_length=200)]
+    approved: bool
+
+
+class DecisionsIn(BaseModel):
+    """The user's approve/deny answers for every open action card of one turn."""
+
+    model_config = ConfigDict(extra="forbid", json_schema_extra=examples_for("DecisionsIn"))
+
+    turn: Annotated[int, Field(ge=1)]
+    decisions: Annotated[list[DecisionIn], Field(max_length=50)]
+
+
 class ConversationOut(Out):
     id: UUID
     title: str | None
@@ -41,6 +57,7 @@ class PreviewOut(Out):
 
 class PendingActionOut(Out):
     id: UUID
+    turn: int
     tool_call_id: str
     tool: str
     preview: PreviewOut

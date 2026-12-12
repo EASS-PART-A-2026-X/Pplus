@@ -416,5 +416,20 @@
         "entity_id": null
       }
     }
+  ],
+  "DecisionsIn": [
+    {
+      "turn": 1,
+      "decisions": [
+        {
+          "tool_call_id": "call_1",
+          "approved": true
+        },
+        {
+          "tool_call_id": "call_2",
+          "approved": false
+        }
+      ]
+    }
   ]
 }

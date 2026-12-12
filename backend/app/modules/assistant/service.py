@@ -17,12 +17,16 @@ from app.ai_client.schemas import (
     ApprovalRequired,
     CallMeta,
     ChatRequest,
+    Decision,
     Done,
     ErrorEvent,
+    ResumeRequest,
+    ToolResult,
     seal_reply,
     superseded_return,
     user_prompt,
 )
+from app.modules.assistant.actions import LEASE_SECONDS, can_start
 from app.modules.assistant.history import MessageRow, trim_to_turns
 from app.modules.assistant.models import AiCall, Conversation, PendingAction, Turn
 from app.modules.assistant.repo import AssistantRepo
@@ -30,6 +34,7 @@ from app.modules.assistant.schemas import (
     ChatMessageOut,
     ConversationDetailOut,
     ConversationOut,
+    DecisionsIn,
     MessageIn,
     PendingActionOut,
     PreviewOut,
@@ -105,6 +110,7 @@ def _preview_out(preview: dict[str, Any]) -> PreviewOut:
 def action_out(row: PendingAction) -> PendingActionOut:
     return PendingActionOut(
         id=row.id,
+        turn=row.turn,
         tool_call_id=row.tool_call_id,
         tool=row.tool,
         preview=_preview_out(row.preview),
@@ -222,6 +228,69 @@ def render_messages(rows: list[Any]) -> list[ChatMessageOut]:
     return out
 
 
+def _mint(principal: Principal, conversation_id: UUID, now: datetime, settings: Settings) -> str:
+    claims = DelegationClaims(
+        user_id=principal.user_id,
+        tenant_id=principal.tenant_id,
+        role=principal.role,
+        conversation_id=conversation_id,
+        exp=int(now.timestamp()) + settings.assistant_token_ttl_seconds,
+    )
+    try:
+        return mint_token(claims, settings.assistant_token_secret.get_secret_value().encode())
+    except ValueError as exc:  # no secret configured: the assistant cannot run
+        raise ServiceUnavailable(_UNAVAILABLE, check="assistant_token_secret") from exc
+
+
+def _wanted(approved: bool) -> str:
+    return "approve" if approved else "deny"
+
+
+def _outcome_of(result: ToolResult | None) -> dict[str, Any]:
+    if result is None:  # approved, yet the run reported nothing about it
+        return {"ok": False, "error_code": None, "document_number": None}
+    return result.model_dump(mode="json", exclude={"tool_call_id"})
+
+
+def _settle_batch(batch: list[PendingAction], results: list[ToolResult]) -> None:
+    """Make the rows of a finished decision batch terminal (the only place that does)."""
+    by_call = {r.tool_call_id: r for r in results}
+    for row in batch:
+        if row.decision == "deny":
+            row.status = "denied"
+            continue
+        result = by_call.get(row.tool_call_id)
+        row.status = "completed" if result is not None and result.ok else "failed"
+        row.outcome = _outcome_of(result)
+
+
+def _check_batch(
+    rows: list[PendingAction], body: DecisionsIn, now: datetime
+) -> list[PendingAction]:
+    """The open rows of the turn if `body` decides exactly them and each may start; else raise."""
+    open_rows = [r for r in rows if r.status in ("pending", "executing")]
+    ids = [d.tool_call_id for d in body.decisions]
+    requested = set(ids)
+    open_ids = {r.tool_call_id for r in open_rows}
+    if len(ids) != len(requested):
+        raise Unprocessable("assistant.batch_incomplete")
+    if not requested or requested != open_ids:
+        known = {r.tool_call_id for r in rows}
+        if requested and requested <= known and requested - open_ids:
+            raise Conflict("assistant.action_not_pending")
+        raise Unprocessable("assistant.batch_incomplete")
+    verdicts = [can_start(r.status, r.executing_until, r.expires_at, now) for r in open_rows]
+    if "expired" in verdicts:
+        raise Conflict("assistant.action_expired")
+    wanted = {d.tool_call_id: _wanted(d.approved) for d in body.decisions}
+    # A retry cannot change a decision that is already stored.
+    if "not_pending" in verdicts or any(
+        r.decision is not None and r.decision != wanted[r.tool_call_id] for r in open_rows
+    ):
+        raise Conflict("assistant.action_not_pending")
+    return open_rows
+
+
 class AssistantService:
     # ---- conversations ----------------------------------------------------------------
 
@@ -306,6 +375,10 @@ class AssistantService:
         for turn in running:
             await _fail_stale(session, conv, turn, now)
 
+        # Actions still executing under their lease belong to a batch that may yet run.
+        if await AssistantRepo.has_live_lease(session, conversation_id, now):
+            raise Conflict("assistant.turn_in_progress")
+
         midnight = datetime(now.year, now.month, now.day, tzinfo=UTC)
         used = await AssistantRepo.count_message_turns_since(session, p.user_id, midnight)
         if used >= settings.assistant_max_turns_per_day:
@@ -344,23 +417,106 @@ class AssistantService:
             for m in await AssistantRepo.messages(session, conversation_id)
         ]
         history = trim_to_turns(rows, settings.assistant_history_turns)
-        claims = DelegationClaims(
-            user_id=p.user_id,
-            tenant_id=p.tenant_id,
-            role=p.role,
-            conversation_id=conversation_id,
-            exp=int(now.timestamp()) + settings.assistant_token_ttl_seconds,
-        )
-        try:
-            token = mint_token(claims, settings.assistant_token_secret.get_secret_value().encode())
-        except ValueError as exc:  # no secret configured: the assistant cannot run
-            raise ServiceUnavailable(_UNAVAILABLE, check="assistant_token_secret") from exc
+        token = _mint(p, conversation_id, now, settings)
         return Started(
             turn_id=turn_row.id,
             principal=p,
             conversation_id=conversation_id,
             kind="message",
             request=ChatRequest(history=history, message=body.text, page=body.page, token=token),
+        )
+
+    @staticmethod
+    async def start_decisions(
+        uow: UnitOfWork,
+        actor: Actor,
+        conversation_id: UUID,
+        key: UUID,
+        body: DecisionsIn,
+        *,
+        settings: Settings,
+    ) -> TurnStart:
+        """Open a decision turn: every action of the batch is leased (`executing`) together.
+
+        Nothing becomes terminal here; `finish_turn` settles the rows, so a retry after a
+        failed resume finds the whole batch again.
+        """
+        session = uow.session
+        p = actor.principal
+        conv = await AssistantRepo.get_conversation(session, conversation_id, lock=True)
+        if conv is None or conv.user_id != p.user_id:
+            raise _not_found()
+        now = utcnow()
+        stale_before = now - timedelta(
+            seconds=settings.ai_service_timeout_seconds + _STALE_MARGIN_SECONDS
+        )
+
+        existing = await AssistantRepo.turn_by_key(session, conversation_id, key)
+        if existing is not None:
+            if existing.kind != "decision":
+                raise Unprocessable("idempotency.mismatch")
+            if existing.status == "running":
+                if existing.started_at > stale_before:
+                    raise Conflict("assistant.turn_in_progress")
+                await _fail_stale(session, conv, existing, now)
+            return Replay(
+                existing.final_event or stream_error(_UNAVAILABLE).model_dump(mode="json")
+            )
+
+        running = await AssistantRepo.running_turns(session, conversation_id)
+        live = [t for t in running if t.started_at > stale_before]
+        if any(t.kind == "message" for t in live):
+            raise Conflict("assistant.turn_in_progress")
+
+        # The state of the actions decides first (so a second batch for rows that are already
+        # leased is `not_pending`), the live decision turn after.
+        rows = await AssistantRepo.actions_of_turn(session, conversation_id, body.turn)
+        open_rows = _check_batch(rows, body, now)
+        wanted = {d.tool_call_id: _wanted(d.approved) for d in body.decisions}
+        if live or await AssistantRepo.has_live_lease(session, conversation_id, now):
+            raise Conflict("assistant.turn_in_progress")
+        for turn in running:  # a crashed producer: its turn is failed (a decision is never sealed)
+            await _fail_stale(session, conv, turn, now)
+
+        lease = now + timedelta(seconds=LEASE_SECONDS)
+        for row in open_rows:
+            row.status = "executing"
+            row.decision = wanted[row.tool_call_id]
+            row.executing_until = lease
+            row.decision_key = key
+        turn_row = await AssistantRepo.add_turn(
+            session,
+            Turn(
+                tenant_id=conv.tenant_id,
+                conversation_id=conversation_id,
+                turn=body.turn,
+                kind="decision",
+                client_key=key,
+                status="running",
+                started_at=now,
+            ),
+        )
+        stored = [
+            MessageRow(m.turn, m.seq, m.content)
+            for m in await AssistantRepo.messages(session, conversation_id)
+        ]
+        history = trim_to_turns(stored, settings.assistant_history_turns)
+        decisions = [
+            Decision(
+                tool_call_id=r.tool_call_id,
+                approved=r.decision == "approve",
+                conversation_id=conversation_id,
+                bound_versions=dict(r.bound_versions) if r.decision == "approve" else {},
+            )
+            for r in open_rows
+        ]
+        token = _mint(p, conversation_id, now, settings)
+        return Started(
+            turn_id=turn_row.id,
+            principal=p,
+            conversation_id=conversation_id,
+            kind="decision",
+            request=ResumeRequest(history=history, decisions=decisions, token=token),
         )
 
     @staticmethod
@@ -392,6 +548,11 @@ class AssistantService:
             if turn.status != "running":
                 return turn.final_event or stream_error(_UNAVAILABLE).model_dump(mode="json")
             now = utcnow()
+            batch = (
+                await AssistantRepo.batch_actions(session, turn.conversation_id, turn.client_key)
+                if turn.kind == "decision"
+                else []
+            )
             event: dict[str, Any]
             call: CallOutcome
             error_code: str | None = None
@@ -405,6 +566,7 @@ class AssistantService:
                         turn=turn.turn,
                         contents=outcome.new_messages,
                     )
+                    _settle_batch(batch, outcome.results)
                     event = StreamDone(
                         text=outcome.text, invalidates=outcome.invalidates
                     ).model_dump(mode="json")
@@ -417,6 +579,7 @@ class AssistantService:
                         turn=turn.turn,
                         contents=outcome.new_messages,
                     )
+                    _settle_batch(batch, outcome.results)
                     expires = now + timedelta(seconds=settings.assistant_action_ttl_seconds)
                     rows = [
                         PendingAction(

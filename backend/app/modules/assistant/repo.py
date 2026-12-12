@@ -160,6 +160,50 @@ class AssistantRepo:
         return list(await session.scalars(stmt))
 
     @staticmethod
+    async def actions_of_turn(
+        session: AsyncSession, conversation_id: UUID, turn: int
+    ) -> list[PendingAction]:
+        """Every action of logical turn `turn`, locked: the rows a decision batch settles."""
+        stmt = (
+            select(PendingAction)
+            .where(PendingAction.conversation_id == conversation_id, PendingAction.turn == turn)
+            .order_by(PendingAction.created_at, PendingAction.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        return list(await session.scalars(stmt))
+
+    @staticmethod
+    async def has_live_lease(session: AsyncSession, conversation_id: UUID, now: datetime) -> bool:
+        """Is any action of the conversation being executed under a lease that has not lapsed?"""
+        stmt = (
+            select(func.count())
+            .select_from(PendingAction)
+            .where(
+                PendingAction.conversation_id == conversation_id,
+                PendingAction.status == "executing",
+                PendingAction.executing_until > now,
+            )
+        )
+        return bool(await session.scalar(stmt))
+
+    @staticmethod
+    async def batch_actions(
+        session: AsyncSession, conversation_id: UUID, decision_key: UUID
+    ) -> list[PendingAction]:
+        """The `executing` rows of the decision batch that was started with `decision_key`."""
+        stmt = (
+            select(PendingAction)
+            .where(
+                PendingAction.conversation_id == conversation_id,
+                PendingAction.decision_key == decision_key,
+                PendingAction.status == "executing",
+            )
+            .order_by(PendingAction.created_at, PendingAction.id)
+        )
+        return list(await session.scalars(stmt))
+
+    @staticmethod
     async def pending_actions(session: AsyncSession, conversation_id: UUID) -> list[PendingAction]:
         stmt = (
             select(PendingAction)

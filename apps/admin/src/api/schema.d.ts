@@ -176,6 +176,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assistant/conversations/{conversation_id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide the approval cards of a paused turn and stream the result
+         * @description Applies the user's approve/deny decisions for **every** open action of one turn as a single batch: the actions are leased for 100 s and the assistant resumes, executing the approved writes. A partial batch is 422 `assistant.batch_incomplete`; a card older than its TTL is 409 `assistant.action_expired`; an action that is already decided or leased is 409 `assistant.action_not_pending`; a running turn is 409 `assistant.turn_in_progress`. After a failed resume the actions stay leased: retry once the lease has lapsed (the same decisions, a new `Idempotency-Key`). Requires `Idempotency-Key`; a repeated key of a finished batch replays its last event. Decision batches never count toward the daily cap. Send `Accept: text/event-stream`.
+         */
+        post: operations["decide_actions_api_v1_assistant_conversations__conversation_id__actions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assistant/conversations/{conversation_id}/messages": {
         parameters: {
             query?: never;
@@ -1861,6 +1881,36 @@ export interface components {
             /** Tax Id */
             tax_id?: string | null;
         };
+        /** DecisionIn */
+        DecisionIn: {
+            /** Approved */
+            approved: boolean;
+            /** Tool Call Id */
+            tool_call_id: string;
+        };
+        /**
+         * DecisionsIn
+         * @description The user's approve/deny answers for every open action card of one turn.
+         * @example {
+         *       "decisions": [
+         *         {
+         *           "approved": true,
+         *           "tool_call_id": "call_1"
+         *         },
+         *         {
+         *           "approved": false,
+         *           "tool_call_id": "call_2"
+         *         }
+         *       ],
+         *       "turn": 1
+         *     }
+         */
+        DecisionsIn: {
+            /** Decisions */
+            decisions: components["schemas"]["DecisionIn"][];
+            /** Turn */
+            turn: number;
+        };
         /** Dock */
         "Dock-Input": {
             /** Id */
@@ -3031,6 +3081,8 @@ export interface components {
             tool: string;
             /** Tool Call Id */
             tool_call_id: string;
+            /** Turn */
+            turn: number;
         };
         /** PreviewLine */
         PreviewLine: {
@@ -4799,6 +4851,71 @@ export interface operations {
             };
             /** @description Validation failed (`validation.failed` or a domain rule code). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    decide_actions_api_v1_assistant_conversations__conversation_id__actions_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable. Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionsIn"];
+            };
+        };
+        responses: {
+            /** @description A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, then exactly one of `done {text, invalidates}`, `approval_required {actions}` or `error {code, message_he, message_en}`. A repeated `Idempotency-Key` of a finished turn replays that last event alone. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": string;
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
                 headers: {
                     [name: string]: unknown;
                 };

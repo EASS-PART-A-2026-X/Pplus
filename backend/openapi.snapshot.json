@@ -1493,6 +1493,67 @@
         "title": "CustomerPatch",
         "type": "object"
       },
+      "DecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "tool_call_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Tool Call Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool_call_id",
+          "approved"
+        ],
+        "title": "DecisionIn",
+        "type": "object"
+      },
+      "DecisionsIn": {
+        "additionalProperties": false,
+        "description": "The user's approve/deny answers for every open action card of one turn.",
+        "examples": [
+          {
+            "decisions": [
+              {
+                "approved": true,
+                "tool_call_id": "call_1"
+              },
+              {
+                "approved": false,
+                "tool_call_id": "call_2"
+              }
+            ],
+            "turn": 1
+          }
+        ],
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionIn"
+            },
+            "maxItems": 50,
+            "title": "Decisions",
+            "type": "array"
+          },
+          "turn": {
+            "minimum": 1.0,
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "decisions"
+        ],
+        "title": "DecisionsIn",
+        "type": "object"
+      },
       "Dock-Input": {
         "additionalProperties": false,
         "properties": {
@@ -4830,10 +4891,15 @@
           "tool_call_id": {
             "title": "Tool Call Id",
             "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
           }
         },
         "required": [
           "id",
+          "turn",
           "tool_call_id",
           "tool",
           "preview",
@@ -8885,6 +8951,111 @@
           }
         },
         "summary": "Get a conversation",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/conversations/{conversation_id}/actions": {
+      "post": {
+        "description": "Applies the user's approve/deny decisions for **every** open action of one turn as a single batch: the actions are leased for 100 s and the assistant resumes, executing the approved writes. A partial batch is 422 `assistant.batch_incomplete`; a card older than its TTL is 409 `assistant.action_expired`; an action that is already decided or leased is 409 `assistant.action_not_pending`; a running turn is 409 `assistant.turn_in_progress`. After a failed resume the actions stay leased: retry once the lease has lapsed (the same decisions, a new `Idempotency-Key`). Requires `Idempotency-Key`; a repeated key of a finished batch replays its last event. Decision batches never count toward the daily cap. Send `Accept: text/event-stream`.",
+        "operationId": "decide_actions_api_v1_assistant_conversations__conversation_id__actions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable. Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable. Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, then exactly one of `done {text, invalidates}`, `approval_required {actions}` or `error {code, message_he, message_en}`. A repeated `Idempotency-Key` of a finished turn replays that last event alone."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Decide the approval cards of a paused turn and stream the result",
         "tags": [
           "assistant"
         ]

@@ -1,0 +1,536 @@
+"""EX3 Task 14: deciding approval actions (batch, lease, resume)."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncGenerator
+from datetime import datetime, timedelta
+from typing import Any
+from uuid import UUID
+
+import httpx
+import pytest
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from app.ai_client.client import AiServiceClient
+from app.ai_client.schemas import (
+    AiEvent,
+    ChatRequest,
+    ErrorEvent,
+    ResumeRequest,
+    ToolEnd,
+    ToolResult,
+)
+from app.modules.assistant.history import MessageRow, trim_to_turns
+from app.platform.clock import set_clock
+from tests.conftest import FROZEN_T0, ClientFactory, key
+from tests.helpers import assert_problem, assert_stream_error, fetch
+from tests.integration.assistant_support import (
+    SSE_HEADERS,
+    FakeAi,
+    app_of,
+    approval,
+    assert_valid_history,
+    call_response,
+    decide,
+    done,
+    install,
+    names,
+    new_conversation,
+    resume_done,
+    resume_raising,
+    send,
+    sse,
+    tool_returns,
+)
+
+BASE = "/api/v1/assistant/conversations"
+LEASE_LAPSED = FROZEN_T0 + timedelta(seconds=101)
+EXPIRED = FROZEN_T0 + timedelta(seconds=601)
+
+
+@pytest.fixture(autouse=True)
+def _frozen(frozen_clock: datetime) -> None:
+    """Every test runs on the frozen clock so leases and expiry are exact."""
+
+
+def proposing(*ids: str) -> Any:
+    """A chat script: "הצע" proposes one `adjust_stock` write per id, anything else answers."""
+
+    async def script(req: ChatRequest) -> AsyncGenerator[AiEvent]:
+        if req.message == "הצע":
+            yield approval(req, *[("adjust_stock", i) for i in ids])
+        else:
+            yield done(req)
+
+    return script
+
+
+async def _actions(engine: AsyncEngine, cid: str) -> list[dict[str, Any]]:
+    return await fetch(
+        engine,
+        "SELECT * FROM assistant_pending_action WHERE conversation_id = :c ORDER BY tool_call_id",
+        c=UUID(cid),
+    )
+
+
+async def _turns(engine: AsyncEngine, cid: str) -> list[dict[str, Any]]:
+    return await fetch(
+        engine,
+        "SELECT * FROM assistant_turn WHERE conversation_id = :c ORDER BY started_at, id",
+        c=UUID(cid),
+    )
+
+
+async def _messages(engine: AsyncEngine, cid: str) -> list[dict[str, Any]]:
+    return await fetch(
+        engine,
+        "SELECT * FROM assistant_message WHERE conversation_id = :c ORDER BY turn, seq",
+        c=UUID(cid),
+    )
+
+
+async def _calls(engine: AsyncEngine, cid: str) -> list[dict[str, Any]]:
+    return await fetch(
+        engine,
+        "SELECT * FROM ai_call WHERE conversation_id = :c ORDER BY created_at, id",
+        c=UUID(cid),
+    )
+
+
+def _statuses(rows: list[dict[str, Any]]) -> dict[str, str]:
+    return {r["tool_call_id"]: r["status"] for r in rows}
+
+
+async def _resume_started(fake: FakeAi) -> None:
+    async with asyncio.timeout(10):
+        await fake.resume_called.wait()
+
+
+async def _setup(client: httpx.AsyncClient, *ids: str) -> tuple[str, FakeAi]:
+    cid = await new_conversation(client)
+    fake = install(client, proposing(*ids))
+    assert names(await send(client, cid, "הצע"))[-1] == "approval_required"
+    return cid, fake
+
+
+# --- the happy path ------------------------------------------------------------------------------
+
+
+async def test_approving_streams_done_and_completes_the_row(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1")
+    r = await decide(client, cid, 1, {"c1": True})
+    assert r.headers["content-type"].startswith("text/event-stream")
+    events = sse(r)
+    assert events[-1]["event"] == "done"
+    assert events[-1]["data"] == {"type": "done", "text": "בוצע", "invalidates": ["items"]}
+
+    (row,) = await _actions(migrator_engine, cid)
+    assert (row["status"], row["decision"]) == ("completed", "approve")
+    assert row["outcome"]["ok"] is True
+    assert row["executing_until"] is not None
+    (request,) = fake.resumes
+    assert [(d.tool_call_id, d.approved, d.bound_versions) for d in request.decisions] == [
+        ("c1", True, {"item": 3})
+    ]
+    assert request.decisions[0].conversation_id == UUID(cid)
+    assert request.token.startswith("pda1.")
+    last = request.history[-1]  # the paused tool call, answered by the decision
+    assert [p["tool_call_id"] for p in last["parts"] if p["part_kind"] == "tool-call"] == ["c1"]
+
+    *_, decision_turn = await _turns(migrator_engine, cid)
+    assert (decision_turn["kind"], decision_turn["status"], decision_turn["turn"]) == (
+        "decision",
+        "done",
+        1,
+    )
+    assert decision_turn["final_event"] == events[-1]["data"]
+    assert [c["outcome"] for c in await _calls(migrator_engine, cid)] == ["ok", "ok"]
+    detail = (await client.get(f"{BASE}/{cid}")).json()
+    assert detail["pending"] == []
+    assert detail["messages"][-1]["text"] == "בוצע"
+
+
+async def test_a_failed_result_marks_the_row_failed(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1", "c2")
+
+    async def script(req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+        yield resume_done(req, ok={"c1": True, "c2": False})
+
+    fake.resume_script = script
+    assert names(await decide(client, cid, 1, {"c1": True, "c2": True}))[-1] == "done"
+    rows = await _actions(migrator_engine, cid)
+    assert _statuses(rows) == {"c1": "completed", "c2": "failed"}
+    assert rows[1]["outcome"]["ok"] is False
+
+
+async def test_a_denied_action_is_denied_only_after_done(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1")
+    seen: list[Any] = []
+
+    async def script(req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+        seen.append(await _actions(migrator_engine, cid))
+        yield ToolEnd(tool="adjust_stock", ok=True)
+        yield resume_done(req)
+
+    fake.resume_script = script
+    assert names(await decide(client, cid, 1, {"c1": False}))[-1] == "done"
+    (during,) = seen
+    assert [(a["status"], a["decision"]) for a in during] == [("executing", "deny")]
+    (request,) = fake.resumes
+    assert [(d.tool_call_id, d.approved, d.bound_versions) for d in request.decisions] == [
+        ("c1", False, {})
+    ]
+    (row,) = await _actions(migrator_engine, cid)
+    assert (row["status"], row["decision"]) == ("denied", "deny")
+
+
+async def test_decision_messages_are_stored_under_the_actions_turn(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, _ = await _setup(client, "c1")
+    assert names(await decide(client, cid, 1, {"c1": True}))[-1] == "done"
+    assert names(await send(client, cid, "עוד"))[-1] == "done"
+    stored = await _messages(migrator_engine, cid)
+    assert [m["turn"] for m in stored] == [1, 1, 1, 1, 2, 2]
+    assert_valid_history([m["content"] for m in stored])
+    rows = [MessageRow(m["turn"], m["seq"], m["content"]) for m in stored]
+    # The call (written when the card was proposed) and its return stay together at the
+    # trim boundary: the last turn alone, or both turns.
+    assert [m["turn"] for m in stored if m["turn"] == 2] == [2, 2]
+    assert_valid_history(trim_to_turns(rows, 1))
+    assert_valid_history(trim_to_turns(rows, 2))
+    assert len(trim_to_turns(rows, 2)) == 6
+
+
+async def test_a_decision_turn_may_propose_more_actions(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1")
+
+    async def script(req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+        more = approval(ChatRequest(history=[], message="x", token="t"), ("adjust_stock", "c9"))
+        yield more.model_copy(
+            update={
+                "new_messages": [tool_returns(["c1"]), call_response(("adjust_stock", "c9"))],
+                "results": [ToolResult(tool_call_id="c1", ok=True)],
+            }
+        )
+
+    fake.resume_script = script
+    events = sse(await decide(client, cid, 1, {"c1": True}))
+    assert events[-1]["event"] == "approval_required"
+    rows = await _actions(migrator_engine, cid)
+    assert _statuses(rows) == {"c1": "completed", "c9": "pending"}
+    assert rows[1]["turn"] == 1
+    # The new card is decided in its own batch.
+    fake.resume_script = None
+    assert names(await decide(client, cid, 1, {"c9": True}))[-1] == "done"
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "completed", "c9": "completed"}
+
+
+async def test_the_same_key_after_completion_replays(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1")
+    headers = {**key(), **SSE_HEADERS}
+    first = sse(await decide(client, cid, 1, {"c1": True}, headers=headers))
+    again = sse(await decide(client, cid, 1, {"c1": True}, headers=headers))
+    assert [e["event"] for e in again] == ["done"]
+    assert again[0]["data"] == first[-1]["data"]
+    assert len(fake.resumes) == 1
+    assert len(await _turns(migrator_engine, cid)) == 2
+
+
+async def test_a_key_of_a_message_turn_is_a_mismatch(client: httpx.AsyncClient) -> None:
+    cid, _ = await _setup(client, "c1")
+    message_key = {"Idempotency-Key": "00000000-0000-7000-8000-000000000001"}
+    await send(client, cid, "אחרת", headers={**message_key, **SSE_HEADERS})
+    r = await decide(client, cid, 2, {"c1": True}, headers={**message_key, **SSE_HEADERS})
+    assert r.status_code == 422
+
+
+# --- batch rules ---------------------------------------------------------------------------------
+
+
+async def test_a_partial_batch_is_incomplete(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1", "c2")
+    assert_problem(await decide(client, cid, 1, {"c1": True}), 422, "assistant.batch_incomplete")
+    assert fake.resumes == []
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "pending", "c2": "pending"}
+
+
+@pytest.mark.parametrize(
+    "decisions",
+    [{"c1": True, "zzz": True}, {"zzz": True}, {}],
+)
+async def test_unknown_or_missing_decisions_are_incomplete(
+    client: httpx.AsyncClient, decisions: dict[str, bool]
+) -> None:
+    cid, _ = await _setup(client, "c1")
+    assert_problem(await decide(client, cid, 1, decisions), 422, "assistant.batch_incomplete")
+
+
+async def test_a_duplicated_decision_is_incomplete(client: httpx.AsyncClient) -> None:
+    cid, _ = await _setup(client, "c1", "c2")
+    r = await client.post(
+        f"{BASE}/{cid}/actions",
+        json={
+            "turn": 1,
+            "decisions": [
+                {"tool_call_id": "c1", "approved": True},
+                {"tool_call_id": "c1", "approved": True},
+            ],
+        },
+        headers={**key(), **SSE_HEADERS},
+    )
+    assert_problem(r, 422, "assistant.batch_incomplete")
+
+
+async def test_the_wrong_turn_is_incomplete(client: httpx.AsyncClient) -> None:
+    cid, _ = await _setup(client, "c1")
+    assert_problem(await decide(client, cid, 7, {"c1": True}), 422, "assistant.batch_incomplete")
+
+
+async def test_deciding_a_finished_action_again_is_not_pending(client: httpx.AsyncClient) -> None:
+    cid, fake = await _setup(client, "c1")
+    assert names(await decide(client, cid, 1, {"c1": True}))[-1] == "done"
+    assert_problem(await decide(client, cid, 1, {"c1": True}), 409, "assistant.action_not_pending")
+    assert len(fake.resumes) == 1
+
+
+async def test_two_concurrent_batches_one_wins(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1")
+    gate = asyncio.Event()
+
+    async def script(req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+        await gate.wait()
+        yield resume_done(req)
+
+    fake.resume_script = script
+    first = asyncio.create_task(decide(client, cid, 1, {"c1": True}))
+    await _resume_started(fake)
+    second = await decide(client, cid, 1, {"c1": True})
+    assert_problem(second, 409, "assistant.action_not_pending")
+    gate.set()
+    assert names(await first)[-1] == "done"
+    assert len(fake.resumes) == 1
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "completed"}
+
+
+async def test_another_users_or_missing_conversation_is_not_found(
+    client: httpx.AsyncClient,
+) -> None:
+    r = await decide(client, "00000000-0000-7000-8000-000000000009", 1, {"c1": True})
+    assert_problem(r, 404, "assistant.conversation_not_found")
+
+
+async def test_a_batch_needs_its_key_and_a_valid_body(client: httpx.AsyncClient) -> None:
+    cid, _ = await _setup(client, "c1")
+    no_key = await client.post(
+        f"{BASE}/{cid}/actions",
+        json={"turn": 1, "decisions": [{"tool_call_id": "c1", "approved": True}]},
+        headers=SSE_HEADERS,
+    )
+    assert no_key.status_code == 428
+    bad = await client.post(
+        f"{BASE}/{cid}/actions",
+        json={"turn": 1, "decisions": [{"tool_call_id": "c1"}]},
+        headers={**key(), **SSE_HEADERS},
+    )
+    assert bad.status_code == 422
+
+
+# --- the lease -----------------------------------------------------------------------------------
+
+
+async def test_a_resume_timeout_leaves_the_row_executing_and_a_retry_works(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1")
+    fake.resume_script = resume_raising(httpx.ReadTimeout("slow"))
+    assert_stream_error(sse(await decide(client, cid, 1, {"c1": True})), "assistant.unavailable")
+    (row,) = await _actions(migrator_engine, cid)
+    assert row["status"] == "executing"
+    assert row["executing_until"] == FROZEN_T0 + timedelta(seconds=100)
+    assert [t["status"] for t in await _turns(migrator_engine, cid)] == [
+        "awaiting_approval",
+        "failed",
+    ]
+    # Nothing was sealed: the paused tool call is still unanswered, by design.
+    assert len(await _messages(migrator_engine, cid)) == 2
+    (_, call) = await _calls(migrator_engine, cid)
+    assert call["outcome"] == "timeout"
+    # The lease is still live: a second try is refused ...
+    assert_problem(await decide(client, cid, 1, {"c1": True}), 409, "assistant.action_not_pending")
+    # ... and works once it has lapsed, with the same tool_call_id (so the MCP keys repeat).
+    set_clock(lambda: LEASE_LAPSED)
+    fake.resume_script = None
+    assert names(await decide(client, cid, 1, {"c1": True}))[-1] == "done"
+    first, second = fake.resumes
+    assert [d.tool_call_id for d in first.decisions] == [d.tool_call_id for d in second.decisions]
+    assert first.token != "" and second.token != ""
+    (row,) = await _actions(migrator_engine, cid)
+    assert row["status"] == "completed"
+
+
+async def test_an_error_event_without_messages_leaves_the_rows_executing(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1")
+
+    async def script(req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+        yield ErrorEvent(code="assistant.model_unavailable")
+
+    fake.resume_script = script
+    assert_stream_error(
+        sse(await decide(client, cid, 1, {"c1": True})), "assistant.model_unavailable"
+    )
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "executing"}
+    assert len(await _messages(migrator_engine, cid)) == 2
+
+
+async def test_mixed_batch_retry(client: httpx.AsyncClient, migrator_engine: AsyncEngine) -> None:
+    cid, fake = await _setup(client, "c1", "c2")
+    fake.resume_script = resume_raising(httpx.ReadTimeout("slow"))
+    decisions = {"c1": True, "c2": False}
+    assert_stream_error(sse(await decide(client, cid, 1, decisions)), "assistant.unavailable")
+    rows = await _actions(migrator_engine, cid)
+    assert _statuses(rows) == {"c1": "executing", "c2": "executing"}
+    assert [r["decision"] for r in rows] == ["approve", "deny"]
+    set_clock(lambda: LEASE_LAPSED)
+    fake.resume_script = None
+    assert names(await decide(client, cid, 1, decisions))[-1] == "done"
+    retry = fake.resumes[-1]
+    assert {d.tool_call_id: (d.approved, d.bound_versions) for d in retry.decisions} == {
+        "c1": (True, {"item": 3}),
+        "c2": (False, {}),
+    }
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "completed", "c2": "denied"}
+
+
+async def test_a_retry_that_changes_a_decision_is_refused(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1", "c2")
+    fake.resume_script = resume_raising(httpx.ReadTimeout("slow"))
+    sse(await decide(client, cid, 1, {"c1": True, "c2": False}))
+    set_clock(lambda: LEASE_LAPSED)
+    r = await decide(client, cid, 1, {"c1": False, "c2": False})
+    assert_problem(r, 409, "assistant.action_not_pending")
+    assert len(fake.resumes) == 1
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "executing", "c2": "executing"}
+
+
+async def test_all_denied_retry_does_not_wedge_the_conversation(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1", "c2")
+    fake.resume_script = resume_raising(httpx.ReadTimeout("slow"))
+    decisions = {"c1": False, "c2": False}
+    assert_stream_error(sse(await decide(client, cid, 1, decisions)), "assistant.unavailable")
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "executing", "c2": "executing"}
+    set_clock(lambda: LEASE_LAPSED)
+    fake.resume_script = None
+    assert names(await decide(client, cid, 1, decisions))[-1] == "done"
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "denied", "c2": "denied"}
+    assert names(await send(client, cid, "המשך"))[-1] == "done"
+    assert_valid_history(fake.chats[-1].history)
+
+
+async def test_a_new_message_waits_for_a_live_lease_then_supersedes(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1")
+    fake.resume_script = resume_raising(httpx.ReadTimeout("slow"))
+    sse(await decide(client, cid, 1, {"c1": True}))
+    assert_problem(await send(client, cid, "עוד"), 409, "assistant.turn_in_progress")
+    assert len(fake.chats) == 1
+    set_clock(lambda: LEASE_LAPSED)
+    assert names(await send(client, cid, "עוד"))[-1] == "done"
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "superseded"}
+    assert_valid_history(fake.chats[-1].history)
+    assert_valid_history([m["content"] for m in await _messages(migrator_engine, cid)])
+
+
+async def test_a_stale_failed_decision_turn_is_retried_after_the_lease(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    """A crashed decision producer: the turn is still `running`, its rows executing."""
+    cid, fake = await _setup(client, "c1")
+    gate = asyncio.Event()
+
+    async def script(req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+        await gate.wait()
+        yield resume_done(req)
+
+    fake.resume_script = script
+    hung = asyncio.create_task(decide(client, cid, 1, {"c1": True}))
+    await _resume_started(fake)
+    # 101 s: the lease has lapsed but the producer is within its budget: still in progress.
+    set_clock(lambda: LEASE_LAPSED)
+    assert_problem(await decide(client, cid, 1, {"c1": True}), 409, "assistant.turn_in_progress")
+    # 125 s: the producer is presumed dead; its turn is failed (never sealed) and the batch runs.
+    set_clock(lambda: FROZEN_T0 + timedelta(seconds=125))
+    fake.resume_script = None
+    assert names(await decide(client, cid, 1, {"c1": True}))[-1] == "done"
+    turns = await _turns(migrator_engine, cid)
+    assert [(t["kind"], t["status"]) for t in turns] == [
+        ("message", "awaiting_approval"),
+        ("decision", "failed"),
+        ("decision", "done"),
+    ]
+    gate.set()
+    await hung
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "completed"}
+
+
+# --- expiry and the daily cap --------------------------------------------------------------------
+
+
+async def test_approving_an_old_card_is_expired(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1")
+    set_clock(lambda: EXPIRED)
+    assert_problem(await decide(client, cid, 1, {"c1": True}), 409, "assistant.action_expired")
+    assert fake.resumes == []
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "pending"}
+    assert len(await _turns(migrator_engine, cid)) == 1
+    # The card is not a pending one for the next message: it is superseded, history stays valid.
+    assert names(await send(client, cid, "עוד"))[-1] == "done"
+    assert_valid_history(fake.chats[-1].history)
+
+
+async def test_approving_does_not_count_toward_the_daily_cap(
+    client_factory: ClientFactory,
+) -> None:
+    client = client_factory(assistant_max_turns_per_day=1)
+    cid, _ = await _setup(client, "c1")
+    assert names(await decide(client, cid, 1, {"c1": True}))[-1] == "done"
+    assert_problem(await send(client, cid, "עוד"), 429, "assistant.daily_limit")
+
+
+async def test_a_message_turn_timeout_with_the_real_client_is_logged(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    cid = await new_conversation(client)
+    app_of(client).state.ai_client = AiServiceClient(
+        "http://ai.test", "s", 90, transport=httpx.MockTransport(refuse)
+    )
+    assert_stream_error(sse(await send(client, cid, "שלום")), "assistant.unavailable")
+    (call,) = await _calls(migrator_engine, cid)
+    assert call["outcome"] == "timeout"

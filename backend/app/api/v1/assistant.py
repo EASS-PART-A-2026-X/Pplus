@@ -23,6 +23,7 @@ from app.api.v1.docs import KEYED, problems
 from app.modules.assistant.schemas import (
     ConversationDetailOut,
     ConversationOut,
+    DecisionsIn,
     MessageIn,
     RelayEvent,
     Replay,
@@ -134,6 +135,42 @@ async def send_message(
     # model works.
     async with UnitOfWork(sessions, actor.principal.tenant_id) as uow:
         start = await AssistantService.start_turn(
+            uow, actor, conversation_id, key, body, settings=settings
+        )
+    if isinstance(start, Replay):
+        return EventSourceResponse(_replay(start.final_event), headers=_STREAM_HEADERS)
+    return EventSourceResponse(_relay(runner.start(start)), headers=_STREAM_HEADERS)
+
+
+@router.post(
+    "/conversations/{conversation_id}/actions",
+    response_class=EventSourceResponse,
+    summary="Decide the approval cards of a paused turn and stream the result",
+    description=(
+        "Applies the user's approve/deny decisions for **every** open action of one turn as a "
+        "single batch: the actions are leased for 100 s and the assistant resumes, executing "
+        "the approved writes. A partial batch is 422 `assistant.batch_incomplete`; a card "
+        "older than its TTL is 409 `assistant.action_expired`; an action that is already "
+        "decided or leased is 409 `assistant.action_not_pending`; a running turn is 409 "
+        "`assistant.turn_in_progress`. After a failed resume the actions stay leased: retry "
+        "once the lease has lapsed (the same decisions, a new `Idempotency-Key`). Requires "
+        "`Idempotency-Key`; a repeated key of a finished batch replays its last event. "
+        "Decision batches never count toward the daily cap. Send `Accept: text/event-stream`."
+    ),
+    responses={**_STREAM_RESPONSE, **problems(404, 409, 422, 428)},
+)
+async def decide_actions(
+    conversation_id: UUID,
+    body: DecisionsIn,
+    *,
+    actor: ActorDep,
+    key: IdempotencyKeyDep,
+    sessions: SessionsDep,
+    settings: SettingsDep,
+    runner: TurnRunnerDep,
+) -> EventSourceResponse:
+    async with UnitOfWork(sessions, actor.principal.tenant_id) as uow:
+        start = await AssistantService.start_decisions(
             uow, actor, conversation_id, key, body, settings=settings
         )
     if isinstance(start, Replay):

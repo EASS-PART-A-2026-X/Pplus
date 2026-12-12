@@ -192,3 +192,14 @@ Phases, one per session, each ending with `make check` green and its Done-when v
 - `ai_call` has no `user_id`, so the daily cap joins `assistant_turn` to `assistant_conversation.user_id`.
 - Starlette 1.x already leaves `text/event-stream` responses out of gzip; `SseAwareGZipMiddleware` is kept as the brief specifies (decided from the request's `Accept`, and unit-tested against a type that is otherwise compressed).
 - `TurnRunner.drain(timeout)` takes an `int` (the `float` token is banned in `app/`); `shutdown(drain_timeout=5)` is the only caller-tunable knob. Task 14's decision turns reuse `TurnRunner.start` with a `Started` whose `request` is a `ResumeRequest`; `finish_turn` already skips sealing for `kind='decision'` but does not yet mark pending actions completed/failed (Task 14).
+
+### Task 14: deciding actions
+
+- R30: a new message and a new decision batch are both `409 assistant.turn_in_progress` while any action of the conversation is `executing` with `executing_until > now` (added to `start_turn`).
+- R33: `ApprovalRequired` gained `results: list[ToolResult] = []` (ai-service and the backend mirror), so a decision turn that ends in another card still settles the approved rows from real results. A missing result for an approved row settles it `failed`.
+- R34: `start_decisions` checks the action state (`batch_incomplete`, `action_expired`, `action_not_pending`) before the live decision turn, so two concurrent batches give `assistant.action_not_pending`; a live message turn is still `turn_in_progress`.
+- The lease length (100 s) is the constant `LEASE_SECONDS` in `actions.py`, not an env var.
+- A repeated key of a **failed** decision batch replays its error (like a message); a retry needs a new key. A key of a message turn is `422 idempotency.mismatch`. The body of a replayed key is not compared.
+- A decision set naming only already-settled actions is `action_not_pending`; one naming unknown ids, duplicates or a different turn is `batch_incomplete`. A retry whose decision differs from the stored one is `action_not_pending`.
+- `GET /conversations/{id}` lists only `pending` cards, so leased cards disappear from the detail while their batch runs.
+- The ci guard `test_every_uv_sync_is_frozen_and_cache_keys_on_lock` now requires each job's cache glob to name its own `*/uv.lock` (ai-service, mcp-server) instead of `backend/uv.lock` everywhere; backend jobs are still pinned.

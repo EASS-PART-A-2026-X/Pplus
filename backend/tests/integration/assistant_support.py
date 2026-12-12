@@ -25,6 +25,7 @@ from app.ai_client.schemas import (
     PreviewLine,
     ResumeRequest,
     ToolEnd,
+    ToolResult,
     ToolStart,
     user_prompt,
 )
@@ -43,16 +44,19 @@ META = CallMeta(
 SSE_HEADERS = {"Accept": "text/event-stream"}
 
 Script = Callable[[ChatRequest], AsyncGenerator[AiEvent]]
+ResumeScript = Callable[[ResumeRequest], AsyncGenerator[AiEvent]]
 
 
 class FakeAi:
     """Stands in for `AiServiceClient`: `script(request)` yields the events of each chat."""
 
-    def __init__(self, script: Script) -> None:
+    def __init__(self, script: Script, resume_script: ResumeScript | None = None) -> None:
         self.script = script
+        self.resume_script = resume_script
         self.chats: list[ChatRequest] = []
         self.resumes: list[ResumeRequest] = []
         self.closed = False
+        self.resume_called = asyncio.Event()
 
     async def chat(self, req: ChatRequest) -> AsyncGenerator[AiEvent]:
         self.chats.append(req)
@@ -61,12 +65,71 @@ class FakeAi:
 
     async def resume(self, req: ResumeRequest) -> AsyncGenerator[AiEvent]:
         self.resumes.append(req)
-        events: list[AiEvent] = []
-        for event in events:
+        self.resume_called.set()
+        script = self.resume_script or default_resume
+        async for event in script(req):
             yield event
 
     async def aclose(self) -> None:
         self.closed = True
+
+
+def tool_returns(ids: list[str], at: datetime = AT) -> dict[str, Any]:
+    """A request answering the paused tool calls `ids`."""
+    return {
+        "kind": "request",
+        "parts": [
+            {
+                "part_kind": "tool-return",
+                "tool_name": "adjust_stock",
+                "tool_call_id": i,
+                "content": "{}",
+            }
+            for i in ids
+        ],
+        "timestamp": at.isoformat(),
+    }
+
+
+def resume_done(
+    req: ResumeRequest,
+    *,
+    ok: dict[str, bool] | None = None,
+    text: str = "בוצע",
+    invalidates: list[str] | None = None,
+) -> Done:
+    """The answer of a resume: every decision answered, one result per approved call."""
+    ok = ok or {}
+    return Done(
+        new_messages=[tool_returns([d.tool_call_id for d in req.decisions]), text_response(text)],
+        text=text,
+        invalidates=["items"] if invalidates is None else invalidates,
+        results=[
+            ToolResult(
+                tool_call_id=d.tool_call_id,
+                ok=ok.get(d.tool_call_id, True),
+                error_code=None if ok.get(d.tool_call_id, True) else "stock.negative",
+            )
+            for d in req.decisions
+            if d.approved
+        ],
+        meta=META,
+    )
+
+
+async def default_resume(req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+    yield resume_done(req)
+
+
+def resume_raising(exc: Exception | None) -> ResumeScript:
+    """A resume script that fails with `exc` before yielding anything."""
+
+    async def script(req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+        if exc is not None:
+            raise exc
+        yield resume_done(req)
+
+    return script
 
 
 def raising(exc: Exception | None) -> Script:
@@ -225,3 +288,21 @@ async def live_server(app: FastAPI) -> AsyncIterator[str]:
     finally:
         server.should_exit = True
         await task
+
+
+async def decide(
+    client: httpx.AsyncClient,
+    conversation_id: str,
+    turn: int,
+    decisions: dict[str, bool],
+    *,
+    headers: dict[str, str] | None = None,
+) -> httpx.Response:
+    return await client.post(
+        f"/api/v1/assistant/conversations/{conversation_id}/actions",
+        json={
+            "turn": turn,
+            "decisions": [{"tool_call_id": i, "approved": a} for i, a in decisions.items()],
+        },
+        headers=headers if headers is not None else {**key(), **SSE_HEADERS},
+    )
