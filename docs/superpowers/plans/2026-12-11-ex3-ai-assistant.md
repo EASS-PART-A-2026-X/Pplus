@@ -28,9 +28,11 @@
 
 1. **Hebrew item names with quotes/geresh and RTL marks** (`שקית 50×60 ״כבדה״`) in tool args and previews — must round-trip unchanged and match `search_items`. Test in Task 6.
 2. **Model calls a write tool with a non-existent id or a Decimal string like `"1,000"`/`"-0"`** — the preview fails, no card is offered, and the model gets a tool error to explain. Test in Task 8.
-3. **User closes the panel / loses network mid-stream** — the backend must still persist the turn's outcome (post-stream block runs on client disconnect) so reopening shows the result, not a hung turn. Test in Task 14.
-4. **A conversation's open cards after the token or the action TTL expired, then the user re-approves** — `assistant.action_expired`, not a 500 and not a write. Test in Task 15.
-5. **Ollama cold start (model loading, 10–20 s) on the first turn** — must not trip the circuit breaker or the 90 s timeout as a failure; the UI shows "model loading". Test in Task 13 (slow stub, one call, breaker stays closed).
+3. **User closes the panel / loses network mid-stream** — the backend must still persist the turn's outcome (post-stream block runs on client disconnect) so reopening shows the result, not a hung turn. Test in Task 13.
+4. **Open cards older than the action TTL (600 s), then the user approves** — `assistant.action_expired`, not a 500 and not a write. (The 180 s token never expires a card: `start_decisions` mints a fresh token.) Test in Task 14.
+5. **Ollama cold start (model loading, 10–20 s) on the first turn** — must not trip the circuit breaker or the 90 s timeout as a failure; the UI shows "model loading". Test in Task 12 (slow stub, one call, breaker stays closed).
+
+**History invariant (pinned by tests in Tasks 13–14):** the stored history of a conversation is always valid model input — every `ToolCallPart` has a matching `ToolReturnPart` before the next user prompt, and the message list never holds two consecutive user prompts. Every failure path (timeout, Ollama down, breaker open, crash) must leave it valid.
 
 ---
 
@@ -125,6 +127,7 @@ def test_garbage(): assert verify_token("Bearer x", S, now=0) is None and verify
   - `ASSISTANT_ALLOWED: Final[frozenset[tuple[str, str]]]` — (method, route path template) pairs: every `GET` under `/api/v1` except `/admin/*`, `/assistant/*`, `/audit`; plus `POST /items`, `PATCH /items/{item_id}`, `POST /items/{item_id}/publish`, `POST /items/{item_id}/unpublish`, `POST /adjustments`, `POST /receipts`, `POST /shipments`, `POST /transfers`, `POST /documents/{document_id}/approve|post|cancel|reverse`, `POST /customers`, `POST /suppliers`, `POST /customers/{customer_id}/notes`, `POST /suppliers/{supplier_id}/notes`.
   - `async def require_assistant_scope(request: Request, principal: PrincipalDep) -> None` — raises `Forbidden("assistant.scope_denied")` when `principal.via == "assistant"` and `(request.method, request.scope["route"].path)` is not allowed.
   - Invalid/expired token → `Unauthorized("assistant.token_invalid")`. Token user missing or inactive → same.
+  - `Principal.role` comes from the **live DB user**, not `claims.role` (a demoted user's open token loses the role at once).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -138,6 +141,8 @@ async def test_token_cannot_recurse(client, seed_user)         # GET /assistant/
 async def test_token_can_adjust(client, seed_user, item)       # POST /adjustments (+Idempotency-Key) -> 201
 async def test_audit_row_records_assistant(client, seed_user, item)  # PATCH item via token; audit payload has via=assistant + conversation_id
 async def test_no_token_unchanged(client)                      # existing dev-mode path still 200
+async def test_role_from_db_not_claims(client, seed_user)      # token claims role=owner, DB says admin -> Principal.role == "admin"
+def test_allow_list_matches_real_routes(app)                   # every ASSISTANT_ALLOWED (method, path) exists in app.routes (with /api/v1 prefix)
 ```
 
 - [ ] **Step 2: Run** `uv run pytest tests/integration/test_assistant_principal.py -v` — Expected: FAIL
@@ -156,8 +161,9 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
 - Produces (SQLAlchemy, `Base, IdMixin, TimestampMixin`, all with `tenant_id` FK):
   - `Conversation` `assistant_conversation`: `user_id` (tenant-scoped FK to `user`), `title: str | None`, `turn_count: int = 0`.
   - `Message` `assistant_message`: `conversation_id` FK cascade, `turn: int`, `seq: int`, `content: dict` (JSONB, opaque Pydantic AI message), `client_key: UUID | None`; unique `(conversation_id, seq)`; unique `(conversation_id, client_key)` where not null.
-  - `Turn` `assistant_turn`: `conversation_id`, `turn: int`, `client_key: UUID`, `status` CHECK in `('running','awaiting_approval','done','failed')`, `final_event: dict | None` (JSONB, replayed on key reuse), `started_at`, `finished_at`; unique `(conversation_id, client_key)`.
-  - `PendingAction` `assistant_pending_action`: `conversation_id`, `turn: int`, `tool_call_id: str`, `tool: str`, `args: dict`, `preview: dict`, `bound_versions: dict`, `invalidates: list[str]`, `status` CHECK in `('pending','executing','completed','failed','denied','superseded')`, `expires_at`, `executing_until: datetime | None`, `outcome: dict | None`, `decision_key: UUID | None`; unique `(conversation_id, tool_call_id)`.
+  - `Turn` `assistant_turn` — one row per **request** (a message or a decision batch): `conversation_id`, `turn: int` (the logical turn it belongs to), `kind` CHECK in `('message','decision')`, `client_key: UUID`, `status` CHECK in `('running','awaiting_approval','done','failed')`, `final_event: dict | None` (JSONB, replayed on key reuse), `started_at`, `finished_at`; unique `(conversation_id, client_key)`. A `decision` row reuses the `turn` number of the message turn whose tool calls it resolves.
+  - `PendingAction` `assistant_pending_action`: `conversation_id`, `turn: int`, `tool_call_id: str`, `tool: str`, `args: dict`, `preview: dict`, `bound_versions: dict`, `invalidates: list[str]`, `status` CHECK in `('pending','executing','completed','failed','denied','superseded')`, `decision` CHECK in `('approve','deny')` nullable, `expires_at`, `executing_until: datetime | None`, `outcome: dict | None`, `decision_key: UUID | None`; unique `(conversation_id, tool_call_id)`.
+  - `Conversation` row is the per-conversation lock (`SELECT … FOR UPDATE` in Tasks 13–14).
   - `AiCall` `ai_call`: `conversation_id | None`, `agent`, `prompt_version | None`, `model | None`, `input_tokens | None`, `output_tokens | None`, `latency_ms`, `outcome` CHECK in `('ok','timeout','error','circuit_open','model_unavailable')`, `error_code | None`.
 
 - [ ] **Step 1: Write the failing tests** — RLS: a row inserted under tenant A is invisible under tenant B for each of the five tables; `downgrade` then `upgrade` round-trips (extend the pattern in `test_migrations.py`); the unique `(conversation_id, client_key)` rejects a duplicate.
@@ -193,12 +199,13 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
 **Interfaces:**
 - Produces:
   - `Settings`: `backend_url: str = "http://api:8000"`, `preview_secret: SecretStr` (shared with ai-service), `port: int = 8200`.
+  - FastMCP runs **stateless**: `mcp.http_app(path="/mcp", stateless_http=True)` — no MCP session state is shared between requests or tenants; every request carries its own headers.
   - `@dataclass(frozen=True) class ExecContext: conversation_id: UUID; tool_call_id: str; bound_versions: dict[str, int]`
   - `ASSISTANT_NS: Final = UUID("6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b")`
   - `def idem_key(ctx: ExecContext, step: int) -> UUID` → `uuid5(ASSISTANT_NS, f"{ctx.conversation_id}:{ctx.tool_call_id}:{step}")`
   - `class BackendClient: __init__(self, http: httpx.AsyncClient, token: str, ctx: ExecContext | None)`; `async get(path, params=None) -> Any`; `async post(path, body, *, step: int) -> Any`; `async patch(path, body, *, step: int) -> Any`. Mutating calls raise `RuntimeError` when `ctx is None` (a write without execution context must not happen). Non-2xx → `BackendError(status: int, code: str, message_he: str, message_en: str)`.
   - `def client_from_request() -> BackendClient` — reads `Authorization`, `X-Assistant-Conversation-Id`, `X-Assistant-Tool-Call-Id`, `X-Assistant-Bound-Versions` (JSON) via `fastmcp.server.dependencies.get_http_headers()`.
-  - `mcp = FastMCP("pplus")`; `app = mcp.http_app(path="/mcp")`.
+  - `mcp = FastMCP("pplus")`; `app = mcp.http_app(path="/mcp", stateless_http=True)`.
 
 - [ ] **Step 1: Write failing tests:** bearer forwarded; `idem_key` deterministic and different per step; `post` sends `Idempotency-Key` = `str(idem_key(ctx, step))`; write without ctx raises; problem+json → `BackendError` with code and both messages.
 - [ ] **Step 2: Run** `cd mcp-server && uv run pytest -v` — FAIL. **Step 3:** implement. **Step 4:** `make check` green.
@@ -232,7 +239,8 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
 - Produces tools, `annotations={"readOnlyHint": False}`, `meta={"label_he": …, "invalidates": [...]}`:
   `create_item(sku, name_he, base_uom, name_en=None, category_id=None, reorder_point: Decimal | None = None)` → `["items"]`; `update_item(item_id, fields: ItemPatch)` → `["items"]` (sends `version` from `ctx.bound_versions[str(item_id)]`); `publish_item(item_id)`, `unpublish_item(item_id)` → `["items"]`; `adjust_stock(item_id, delta: Decimal, reason_code: str, note: str | None = None)` → `["stock","documents","items"]`; `create_receipt(supplier_id, lines: list[LineArg], post: bool = False)`, `create_shipment(customer_id, lines, post=False)`, `create_transfer(from_location_id, to_location_id, lines, post=False)` → `["stock","documents"]`; `approve_document(document_id)`, `post_document(document_id)`, `cancel_document(document_id)`, `reverse_document(document_id)` → `["stock","documents"]`; `create_partner(kind, name, tax_id=None, phone=None, email=None)` → `["partners"]`; `add_partner_note(kind, partner_id, text)` → `["partners"]`.
   - `LineArg = {item_id: UUID, qty: Decimal, uom: str | None}`.
-  - Every write tool returns `{"ok": bool, "document_number"?: str, "id"?: str, "error"?: {"code","message_he"}}`.
+  - Every write tool returns `{"ok": bool, "document_number"?: str, "id"?: str, "error"?: {"code","message_he"}, "invalidates": list[str]}`. `invalidates` reflects what **actually changed**: a composite that created a draft and then failed to post still returns `["documents"]`; a call that changed nothing returns `[]`.
+  - Argument validation (shared with Task 8): every Decimal must be `is_finite()`; `adjust_stock.delta != 0`; every line `qty > 0`; `reorder_point >= 0`.
 - Composite flow (`create_*` with `post=True`, `adjust_stock`): step 0 = create draft; if the tenant rule `require_approval_before_post` (read via `GET /tenant/rules`) is on → step 1 `/approve`, step 2 `/post`; else step 1 `/post`. The version for approve/post is the one returned by the previous step.
 - **Partial failure:** if create succeeded and a later step fails, return `ok: false`, the draft's number and id, and the error. Do not cancel the draft.
 - Version-bound tools (`update_item`, `approve_document`, `post_document`, `cancel_document` on an existing document) read the version from `ctx.bound_versions`; a missing entry raises `RuntimeError` (preview always binds it). `reverse_document` sends no version.
@@ -240,7 +248,7 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
 - [ ] **Step 1: Write failing tests:**
   - `adjust_stock` posts the draft then `/post`, with keys `idem_key(ctx,0)` and `idem_key(ctx,1)`.
   - With the approval rule on: `create_shipment(post=True)` calls create → approve → post.
-  - Partial failure: post returns 422 `stock.negative`, so the result has `ok=False`, the draft number, `error.code == "stock.negative"`, and no cancel call is made.
+  - Partial failure: post returns 422 `stock.negative`, so the result has `ok=False`, the draft number, `error.code == "stock.negative"`, `invalidates == ["documents"]`, and no cancel call is made.
   - `update_item` sends the bound version, and a backend 409 surfaces `version.conflict`.
   - Replay: the same ctx twice sends identical keys (a mock that returns `Idempotency-Replayed` is fine).
   - `mcp.get_tools()` shows 14 write tools, all `readOnlyHint=False`, each with a non-empty `invalidates`.
@@ -266,7 +274,7 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
   - `post_document` binds `{document_id: version}`.
   - `update_item` binds the item version.
   - `create_shipment(post=True)` with the approval rule on → `confirm_label_he == "אישור ורישום"`.
-  - **Review Focus 2:** an unknown item id → 422 `not_found`; `delta="1,000"` → 422 `validation.failed`; `delta="-0"` → 422.
+  - **Review Focus 2:** an unknown item id → 422 `not_found`; `delta="1,000"` → 422 `validation.failed`; `delta="-0"` and `delta="0"` → 422 (zero delta); `delta="NaN"` / `"Infinity"` → 422 (not finite); a line with `qty="0"` → 422.
   - A wrong secret → 403.
   - No tool name starts with `preview_`.
 - [ ] **Step 2–4:** FAIL → implement → PASS + `make check`.
@@ -287,10 +295,12 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
 - `Settings`: `ai_mode: Literal["real","test"] = "test"`, `ollama_url: str = "http://host.docker.internal:11434"`, `chat_model: str = "qwen3:8b"`, `chat_think: bool = False`, `provider: Literal["ollama"] = "ollama"`, `mcp_url: str = "http://mcp-server:8200/mcp"`, `mcp_preview_url: str = "http://mcp-server:8200/internal/preview"`, `preview_secret: SecretStr`, `service_secret: SecretStr`, `turn_timeout_seconds: int = 90`, `max_tool_calls: int = 8`, `prompt_version: str = "assistant.v1"`. `provider` other than `ollama` fails validation ("masking required before a non-local provider", §7) — the literal enforces it, and a test asserts the message.
 - `schemas.py` (all `extra="forbid"`):
   - `PageContext {route: str, entity: Literal["item","document","customer","supplier"] | None, entity_id: UUID | None}`
-  - `ChatRequest {history: list[dict], message: str (1..4000), page: PageContext | None, supersede: list[str] = [], token: str}`
+  - `ChatRequest {history: list[dict], message: str (1..4000), page: PageContext | None, token: str}` — no `supersede` field: the backend persists superseded tool returns itself (Task 13), so the history it sends is always valid.
   - `Decision {tool_call_id: str, approved: bool, conversation_id: UUID, bound_versions: dict[str,int]}`
+  - `ToolResult {tool_call_id: str, ok: bool, error_code: str | None, document_number: str | None}`
+  - `def superseded_return(tool_call_id: str) -> dict` (in `app/schemas.py`, exported for the backend mirror): the JSON of a `ModelRequest` holding one `ToolReturnPart(tool_name=…, tool_call_id=…, content="הפעולה בוטלה: נשלחה הודעה חדשה")`. The backend copy lives in `backend/app/ai_client/schemas.py`; the contract test (Task 12) asserts both produce JSON that `ModelMessagesTypeAdapter` accepts (run inside ai-service's tests against a fixture file the backend test also reads).
   - `ResumeRequest {history: list[dict], decisions: list[Decision], token: str}`
-  - Events (SSE `event:` name = model's `type`): `ToolStart {type:"tool_start", tool, label_he}`, `ToolEnd {type:"tool_end", tool, ok: bool}`, `ApprovalRequired {type:"approval_required", new_messages: list[dict], actions: list[PendingOut{tool_call_id, tool, args, preview: Preview}], meta: CallMeta}`, `Done {type:"done", new_messages: list[dict], text: str, invalidates: list[str], meta: CallMeta}`, `ErrorEvent {type:"error", code: Literal["assistant.model_unavailable","assistant.turn_limit","assistant.unavailable"], meta: CallMeta | None}`
+  - Events (SSE `event:` name = model's `type`): `ToolStart {type:"tool_start", tool, label_he}`, `ToolEnd {type:"tool_end", tool, ok: bool}`, `ApprovalRequired {type:"approval_required", new_messages: list[dict], actions: list[PendingOut{tool_call_id, tool, args, preview: Preview}], meta: CallMeta}`, `Done {type:"done", new_messages: list[dict], text: str, invalidates: list[str], results: list[ToolResult], meta: CallMeta}`, `ErrorEvent {type:"error", code: Literal["assistant.model_unavailable","assistant.turn_limit","assistant.unavailable"], meta: CallMeta | None}`
   - `CallMeta {agent: "assistant", prompt_version, model, input_tokens: int, output_tokens: int, latency_ms: int}`
   - `Preview` mirrors Task 8's model.
 - `require_secret` dependency: `X-Service-Secret` must equal `service_secret` (constant-time) → else 401.
@@ -312,7 +322,7 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
   - `@dataclass class ExecHeaders: conversation_id: UUID; tool_call_id: str; bound_versions: dict[str,int]`
   - `async def add_headers(request: httpx.Request) -> None` — httpx request event hook. It sets `Authorization: Bearer {TOKEN}` and, when `EXEC_CTX` is set, the three `X-Assistant-*` headers. Each tool call runs in its own task, so contextvars isolate concurrent calls.
 - `agent.py`:
-  - `def build_mcp(settings, http: httpx.AsyncClient) -> MCPServerStreamableHTTP` with `process_tool_call=_set_exec_ctx`. The hook looks up the call's `tool_call_id` in a per-run `dict[str, ExecHeaders]` (passed via `RunContext.deps`), sets `EXEC_CTX` for the duration of that call, then calls `call_tool`.
+  - `def build_mcp(settings, http: httpx.AsyncClient) -> MCPServerStreamableHTTP` with `process_tool_call=_set_exec_ctx`. **A new MCP toolset is built per run** (only the `httpx.AsyncClient` pool is shared) and entered with `async with` inside the run, so its background tasks inherit that run's `TOKEN`/`EXEC_CTX` and nothing is shared between users. The hook looks up the call's `tool_call_id` in a per-run `dict[str, ExecHeaders]` (passed via `RunContext.deps`), sets `EXEC_CTX` for the duration of that call, then calls `call_tool`.
   - `def build_agent(settings, mcp) -> Agent[RunDeps, str | DeferredToolRequests]`. Toolset: `mcp.approval_required(lambda ctx, tool_def, args: not tool_def.metadata.get("readOnlyHint", False))` (or the equivalent `ApprovalRequiredToolset` construction in the installed version). Model: `OpenAIChatModel(settings.chat_model, provider=OllamaProvider(base_url=f"{settings.ollama_url}/v1"))` with `ModelSettings(extra_body={"think": settings.chat_think})`. In `ai_mode="test"` the caller injects a `FunctionModel`. `usage_limits=UsageLimits(tool_calls_limit=settings.max_tool_calls)`.
   - `@dataclass class RunDeps: exec_by_call: dict[str, ExecHeaders]; page: PageContext | None`
   - The system prompt is loaded from `prompts/{prompt_version}.md`, plus a dynamic instruction rendering `page` ("המשתמש צופה כעת בפריט {id}").
@@ -325,6 +335,7 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
   - Two approved writes run concurrently (stub tools `await anyio.sleep(0.05)`), and each sees its own tool-call id.
   - `tool_calls_limit` exceeded raises `UsageLimitExceeded`.
   - The page context appears in the instructions.
+  - **Multi-user isolation:** two parallel runs with different tokens (tenant A, tenant B), each calling tools several times with sleeps in between. The stub records `(Authorization, X-Assistant-Tool-Call-Id)` per call, and every call carries its own run's token, with zero bleed.
 - [ ] **Step 2–4:** FAIL → implement → PASS + `make check`.
 - [ ] **Step 5: Commit** `feat(ai-service): assistant agent with approval and per-call context`
 
@@ -337,9 +348,8 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
 **Interfaces:**
 - `async def run_turn(req: ChatRequest, deps: Services) -> AsyncIterator[Event]` and `async def resume_turn(req: ResumeRequest, deps: Services) -> AsyncIterator[Event]`
   - Uses `agent.iter(...)`. On each `CallToolsNode`, emits `ToolStart`/`ToolEnd` using the tool's `label_he` meta.
-  - On `DeferredToolRequests` output: for each call, POST the preview endpoint (with token + preview secret). A call whose preview fails gets an immediate `ToolDenied(message=<preview error message_he>)` and the agent is resumed once so the model explains. Otherwise emit `ApprovalRequired`.
-  - On text output, emit `Done` with `invalidates` = the union of the `invalidates` meta of write tools executed this run.
-  - `supersede`: before the run, append one `ModelRequest` holding a `ToolReturnPart(tool_call_id=id, content="הפעולה בוטלה: נשלחה הודעה חדשה")` per id to the deserialized history. Test that this history validates.
+  - On `DeferredToolRequests` output: POST the preview endpoint for every call (with token + preview secret). If **all** previews succeed, emit `ApprovalRequired`. If **any** fails, the whole batch is denied: failed calls get `ToolDenied(<preview error message_he>)`, the others get `ToolDenied("בוטל יחד עם פעולה לא תקינה באותה בקשה")`, and the agent is resumed so the model explains. That preview-retry happens **at most once** per turn; if the model again requests a write whose preview fails, everything is denied and the run ends with a fixed `Done` text, `"לא הצלחתי להכין את הפעולה. נסו לנסח מחדש."`.
+  - On text output, emit `Done` with `invalidates` = the union of the `invalidates` **returned by** write tools executed this run, and `results` = one `ToolResult` per executed write tool.
   - Timeout `turn_timeout_seconds` → `ErrorEvent("assistant.turn_limit")`. Ollama connection refused / 404 model → `ErrorEvent("assistant.model_unavailable")`. MCP unreachable → `ErrorEvent("assistant.unavailable")`.
   - History in/out uses `ModelMessagesTypeAdapter` (JSON mode).
 - Routes: `POST /v1/chat`, `POST /v1/chat/resume` → `EventSourceResponse`, `Depends(require_secret)`.
@@ -348,7 +358,9 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
   - Event order for a read-only turn: tool_start, tool_end, done.
   - A write turn: approval_required with the preview fetched (stub preview endpoint).
   - A preview 422 leads to a denied call and a `done` explaining it.
-  - The supersede history validates and the run completes.
+  - A mixed batch (two writes, one preview fails): both are denied, neither executes, and the model explains.
+  - A second broken write after the retry: the run ends with the fixed text and no third model call.
+  - A history containing a `superseded_return(...)` message validates and the run completes.
   - A timeout yields `assistant.turn_limit`.
   - Connection refused yields `assistant.model_unavailable`.
   - `meta` is filled.
@@ -364,7 +376,7 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
 - Test: `backend/tests/unit/test_breaker.py`, `backend/tests/unit/test_ai_client.py`, `backend/tests/unit/test_ai_contract.py`
 
 **Interfaces:**
-- `schemas.py` mirrors the Task 9 models (copy and keep in sync). `test_ai_contract.py` loads `../ai-service/openapi.snapshot.json` and asserts every model's JSON schema equals the backend mirror's `model_json_schema()` for the same name.
+- `schemas.py` mirrors the Task 9 models (copy and keep in sync), including `superseded_return`. `test_ai_contract.py` loads `../ai-service/openapi.snapshot.json` and asserts every model's JSON schema equals the backend mirror's `model_json_schema()` for the same name. It also asserts the backend's `superseded_return("call_1")` equals the fixture `../ai-service/tests/fixtures/superseded_return.json`, which ai-service's own test validates with `ModelMessagesTypeAdapter`.
 - `class CircuitBreaker: __init__(self, threshold=5, open_seconds=60, now: Callable[[], float] = time.monotonic)`; `allow() -> bool`; `record_success()`; `record_failure()`. Half-open: after `open_seconds` one call is allowed; success closes, failure re-opens.
 - `class AiServiceClient: async def chat(req: ChatRequest) -> AsyncIterator[AiEvent]`; `async def resume(req: ResumeRequest) -> AsyncIterator[AiEvent]`.
   - Breaker open → raise `ServiceUnavailable("assistant.unavailable", check="ai_service")` without calling.
@@ -392,22 +404,24 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
 - Test: `backend/tests/unit/test_history.py`, `backend/tests/integration/test_assistant_messages.py` (stub ai-service via `app.state.ai_client` replaced by a fake yielding scripted events)
 
 **Interfaces:**
-- `history.py`: `def trim_to_turns(rows: list[MessageRow], keep_turns: int) -> list[dict]`. It keeps whole turns only, the last `keep_turns`, ordered by `(turn, seq)`. A tool call and its return are always in the same turn, which is the reason trimming is by turn.
+- `history.py`: `def trim_to_turns(rows: list[MessageRow], keep_turns: int) -> list[dict]`. It keeps whole **logical** turns only, the last `keep_turns`, ordered by `(turn, seq)`. A tool call and its return share a logical turn: messages produced by a decision batch (Task 14) and superseded returns are stored under the `turn` of the message turn whose calls they resolve. As a guard, the first kept message must be a user prompt; if it isn't, drop leading messages until one is.
+- `def seal_failed_turn(...)` (in `service.py`): when a message turn fails before any `new_messages` arrive, it stores one assistant message `"לא הצלחתי לענות הפעם."` (a plain `ModelResponse` text part) under that turn. Stored history therefore never has two consecutive user prompts.
 - Routes:
   - `POST /assistant/conversations` (IdempotencyDep, 201 `ConversationOut{id,title,created_at}`)
   - `GET /assistant/conversations` (the user's last 20)
   - `GET /assistant/conversations/{id}` (`ConversationDetailOut{id,title,messages: list[ChatMessageOut{role: "user"|"assistant", text, at}], pending: list[PendingActionOut]}`). It renders text from stored messages and never returns raw tool payloads.
   - `POST /assistant/conversations/{id}/messages` (`Idempotency-Key` header **required**, body `MessageIn{text: str 1..4000, page: PageContext | None}`) → `text/event-stream`.
 - `AssistantService.start_turn(uow, actor, conversation_id, key, body) -> TurnStart` — a short UoW that:
-  1. checks ownership (404 `assistant.conversation_not_found`);
-  2. on a key already used for a finished turn, returns `Replay(final_event)`; while that turn is `running` → 409 `assistant.turn_in_progress`;
-  3. applies the daily cap: count of `assistant_turn` rows by the user since UTC midnight ≥ `assistant_max_turns_per_day` → 429 `assistant.daily_limit`;
-  4. marks open `pending` actions `superseded` and collects their tool_call_ids;
-  5. inserts the `assistant_turn` row (`running`) and the user message;
-  6. loads the trimmed history;
-  7. mints a token (`conversation_id`, TTL 180 s).
+  1. locks the conversation row (`SELECT … FOR UPDATE`) and checks ownership (404 `assistant.conversation_not_found`);
+  2. on a key already used for a finished turn, returns `Replay(final_event)`;
+  3. **serializes the conversation**: any `assistant_turn` in this conversation with `status='running'` and `started_at > now - (ai_service_timeout_seconds + 30 s)` → 409 `assistant.turn_in_progress` (whatever its key). A `running` turn older than that is **stale**: mark it `failed`, apply `seal_failed_turn`, and continue;
+  4. applies the daily cap: count of `assistant_turn` rows with `kind='message'` by the user since UTC midnight ≥ `assistant_max_turns_per_day` → 429 `assistant.daily_limit`. Decision batches never count;
+  5. marks open `pending` actions `superseded`, and **in the same UoW** stores one `superseded_return(tool_call_id)` message per action under that action's `turn`. The stored history is valid before the new turn even starts, so a failed turn can't leave dangling tool calls;
+  6. inserts the `assistant_turn` row (`kind='message'`, `running`, `turn = conversation.turn_count + 1`), increments `turn_count`, and stores the user message;
+  7. loads the trimmed history;
+  8. mints a token (`conversation_id`, TTL 180 s).
 - `AssistantService.finish_turn(sessions, principal, turn_id, outcome: Done | ApprovalRequired | ErrorEvent | Interrupted, meta) -> None` — a separate short UoW:
-  - appends `new_messages`;
+  - appends `new_messages` (or, on `ErrorEvent`/`Interrupted` without messages, applies `seal_failed_turn`);
   - on approval, inserts the pending actions (`expires_at = now + 600 s`, preview, bound_versions, invalidates);
   - sets the turn's status and `final_event`;
   - writes the `ai_call` row (`outcome` from the event, or `timeout`/`error`/`circuit_open` from exceptions).
@@ -418,13 +432,17 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
   - A happy read turn streams tool_start, tool_end, done; the messages and turn are persisted and an `ai_call` row is `ok`.
   - An approval turn persists pending actions with `expires_at` = now+600 s (frozen clock via `set_clock`).
   - The same `Idempotency-Key` after completion replays a single `done` event, and while running returns 409 `assistant.turn_in_progress`.
+  - **Two tabs:** two concurrent sends with different keys produce one stream and one 409 `assistant.turn_in_progress`, and no `(conversation_id, seq)` collision.
+  - **Stale turn:** a `running` turn with `started_at` 121 s ago (frozen clock) is marked `failed` and sealed, and the new message proceeds.
   - A missing key → 428 `idempotency.required`.
-  - A new message with open actions marks them `superseded` and sends `supersede=[ids]` to the stub.
-  - The 501st turn of the day → 429 `assistant.daily_limit`.
+  - A new message with open actions marks them `superseded` and stores their `superseded_return` messages **before** calling the stub.
+  - **Supersede then fail:** the stub raises ReadTimeout after superseding. The next message's history (captured by the stub) passes the history invariant: every tool call answered, no two consecutive user prompts.
+  - The 501st message turn of the day → 429 `assistant.daily_limit`; decision batches don't count toward it.
   - A stub raising ReadTimeout → stream `error` `assistant.unavailable`, turn `failed`, `ai_call.outcome == "timeout"`.
   - Breaker open → `ai_call.outcome == "circuit_open"`.
   - No DB connection is checked out while the stub is mid-stream (assert `engine.pool.checkedout() == 0` inside the stub).
   - **Review Focus 3:** the client disconnects after the first event, yet the turn is persisted as `done` once the stub finishes.
+  - A failed turn with no messages stores the sealing assistant message, so two consecutive user prompts never appear.
   - Another user's conversation → 404.
 - [ ] **Step 2–4:** FAIL → implement → PASS + `make check` + `make openapi-snapshot` (drop the Task 4 xfails these now satisfy).
 - [ ] **Step 5: Commit** `feat(assistant): conversations and streaming message turns`
@@ -439,15 +457,16 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
 - `actions.py`:
   - `def can_start(status: str, executing_until: datetime | None, expires_at: datetime, now: datetime) -> Literal["ok","expired","not_pending"]`. Rules: expired if `now >= expires_at` (checked first); ok if `pending`, or `executing` with `executing_until <= now`; else not_pending.
 - Route `POST /assistant/conversations/{id}/actions` (`Idempotency-Key` required), body `DecisionsIn{turn: int, decisions: list[{tool_call_id: str, approved: bool}]}` → SSE.
-- `AssistantService.start_decisions(uow, actor, conversation_id, key, body)` — a short UoW with `SELECT … FOR UPDATE` on all the turn's actions in status `pending`/`executing`:
+- `AssistantService.start_decisions(uow, actor, conversation_id, key, body)` — a short UoW that locks the conversation row, then `SELECT … FOR UPDATE` on all the turn's actions in status `pending`/`executing`:
   1. a repeated `decision_key` on a finished batch → `Replay`;
-  2. the decision set must equal the set of the turn's open actions, else 422 `assistant.batch_incomplete`;
-  3. any `can_start` = expired → 409 `assistant.action_expired`; = not_pending → 409 `assistant.action_not_pending`;
-  4. approved rows → `executing`, `executing_until = now + 100 s`, `decision_key = key`; denied rows → `denied`;
-  5. inserts a new `assistant_turn` (`running`);
-  6. mints a token;
-  7. builds the `ResumeRequest` with each approved action's `bound_versions`.
-- `finish_turn` (extended): approved rows → `completed`/`failed` from the tool results in `new_messages`. The ai-service `Done.meta` is not enough, so `Done` also carries `results: list[{tool_call_id, ok, error_code?, document_number?}]`; add this field to Task 9's `Done` and the mirror.
+  2. the same serialization rule as `start_turn` (a live `running` turn → 409 `assistant.turn_in_progress`; a stale one → failed + sealed);
+  3. the decision set must equal the set of the turn's open actions, else 422 `assistant.batch_incomplete`;
+  4. any `can_start` = expired → 409 `assistant.action_expired`; = not_pending → 409 `assistant.action_not_pending`;
+  5. **every** row of the batch (approved and denied alike) → `executing`, with `decision` set, `executing_until = now + 100 s`, `decision_key = key`. Nothing becomes terminal yet, so a retry after a timeout finds the whole batch again, including all-denied batches;
+  6. inserts an `assistant_turn` with `kind='decision'`, `running`, and the **same `turn` number** as the actions. The returned messages are stored under that turn, so a tool call and its return never split across turns;
+  7. mints a token;
+  8. builds the `ResumeRequest` from every row's stored `decision`, with each approved action's `bound_versions`. On a retry, the stored decisions win over the request body when they differ → 409 `assistant.action_not_pending`.
+- `finish_turn` (extended): only here do rows become terminal. Approved rows → `completed`/`failed` from `Done.results`; denied rows → `denied`. On an error without messages, the rows **stay `executing`** (the lease lapses and the user can retry); nothing is sealed, because the tool calls are still unanswered by design.
 - The `done` relay includes `invalidates`.
 
 - [ ] **Step 1: Write failing tests:**
@@ -457,7 +476,11 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
     - Two concurrent `POST /actions` with different keys: exactly one 200 stream, the other 409 `assistant.action_not_pending`.
     - Resume ReadTimeout leaves the row `executing`. At +101 s (frozen clock) re-approving succeeds, and the stub receives the same `tool_call_id`, so mcp keys repeat.
     - A partial batch (2 open, 1 decided) → 422 `assistant.batch_incomplete`.
-    - A denied action → `denied`, and resume is called with `approved=False`.
+    - A denied action → resume is called with `approved=False`, and the row is `denied` only after `done`.
+    - **Mixed batch retry:** one approved and one denied, resume ReadTimeout, then both rows are `executing`. At +101 s the same decisions are re-sent, resume receives both decisions, and both rows end terminal.
+    - **All-denied retry:** two denied, resume ReadTimeout, then a retry at +101 s works and the conversation isn't wedged (the next message's history passes the invariant).
+    - Decision messages are stored under the actions' `turn`, and `trim_to_turns` at the 12-turn boundary keeps call and return together.
+    - Approving doesn't count toward the daily cap (at 500 message turns, approval still works).
     - **Review Focus 4:** at +601 s, approving → 409 `assistant.action_expired` and no resume call.
     - The same decision key after completion replays.
 - [ ] **Step 2–4:** FAIL → implement → PASS + `make check` + snapshot (drop the remaining Task 4 xfails).
@@ -478,7 +501,7 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
 - `async function* postStream(path: string, body: unknown, idempotencyKey: string, signal?: AbortSignal): AsyncGenerator<AssistantEvent>` — `fetch` POST with `Accept: text/event-stream`. It parses `event:`/`data:` frames across chunk boundaries. A non-2xx JSON problem throws `ProblemError(code)`.
 - `useConversations()`, `useConversation(id)` (TanStack Query).
 - `useSendMessage(conversationId)` → `{send(text, page), steps: Step[], streaming: boolean, error?: string}`. It generates the idempotency key once per send (`crypto.randomUUID()`) and reuses it on retry.
-- `useDecideActions(conversationId, turn)` → `{choose(toolCallId, approved), chooseAll(approved), choices, submitting}`. It submits automatically when every card has a choice.
+- `useDecideActions(conversationId, turn)` → `{choose(toolCallId, approved), chooseAll(approved), choices, submit(), submitting}`. With **one** card, `choose` submits at once. With **two or more**, choices can be changed freely, and nothing is sent until `submit()` (the "שלח החלטות" button, enabled once every card has a choice). `chooseAll` only fills the choices.
 - `INVALIDATION: Record<string, readonly unknown[][]>` maps the tags `items`/`stock`/`documents`/`partners` to the existing query keys used in `api/hooks.ts`. It is applied on `done`.
 
 - [ ] **Step 1: Write failing Vitest tests:**
@@ -486,7 +509,8 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
   - Hebrew UTF-8 split mid-character (use `TextDecoder` with `stream: true`).
   - A 409 problem → `ProblemError('assistant.turn_in_progress')`.
   - The send retry reuses the key.
-  - Deciding 1 of 2 cards does not submit; the 2nd does, with both decisions.
+  - A single card: `choose` submits immediately.
+  - Two cards: deciding both doesn't submit; changing one is allowed; `submit()` sends both current choices; `submit` is disabled while a card is undecided.
   - `done` with `["stock"]` invalidates the stock keys.
 - [ ] **Step 2–4:** FAIL → implement → PASS (`npm run test:vitest`, `npm run typecheck`).
 - [ ] **Step 5: Commit** `feat(admin): assistant stream client and hooks`
@@ -495,14 +519,14 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
 
 **Files:**
 - Create: `apps/admin/src/features/assistant/panel.tsx`, `messages.tsx`, `action-card.tsx`, `launcher.tsx`, `copy.ts`, and their `*.test.tsx`
-- Modify: `apps/admin/src/components/shell.tsx` (mount `<AssistantLauncher/>` + `<AssistantPanel/>` once), `apps/admin/src/components/shortcuts.tsx` (register the toggle shortcut, Ctrl+J unless taken)
+- Modify: `apps/admin/src/components/shell.tsx` (mount `<AssistantLauncher/>` + `<AssistantPanel/>` once), `apps/admin/src/components/shortcuts.tsx` (register the toggle shortcut **Alt+J**; Ctrl+J is the browser's Downloads shortcut)
 - Test: `apps/admin/e2e/assistant.spec.ts` (Playwright, desktop + mobile projects, `page.route` stubs for the SSE endpoints)
 
 **Interfaces:**
 - `AssistantPanel`: desktop drawer anchored `inset-inline-end`, ≥ 380 px, stays mounted across route changes. Phone (< 768 px): full-screen sheet.
 - `AssistantLauncher`: header button (desktop). On phone, a floating button positioned above the tab bar using the same offset variable the tab bar uses.
 - Page context: derived from the router location (`/items/:id` → `{entity:'item', entity_id}`, `/documents/:id`, `/customers/:id`, `/suppliers/:id`).
-- `ActionCard`: preview title, before → after lines via the existing `numbers`/`bidi` components, buttons `confirm_label_he` / `בטל`. When there are ≥ 2 cards, "אשר הכול" / "בטל הכול".
+- `ActionCard`: preview title, before → after lines via the existing `numbers`/`bidi` components, buttons `confirm_label_he` / `בטל`. When there are ≥ 2 cards: the buttons toggle the card's choice (with a visible selected state), plus "אשר הכול" / "בטל הכול" and a primary **"שלח החלטות"** button.
 - `copy.ts` (exact Hebrew):
   - empty-state prompts: `"כמה יחידות יש במלאי מהפריט הזה?"`, `"מה מתחת למינימום?"`, `"תכין קבלה מהספק הרגיל לפריטים שמתחת למינימום"`
   - errors by code: `assistant.unavailable` → `"העוזר אינו זמין כרגע. שאר המערכת פועלת כרגיל."`; `assistant.model_unavailable` → `"המודל המקומי אינו פועל. הפעילו את Ollama ונסו שוב."`; `assistant.action_expired` → `"פג תוקף הפעולה. בקשו שוב."`; `assistant.daily_limit` → `"הגעתם למכסת השיחות היומית."`
@@ -510,8 +534,8 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
   - superseded card label: `"בוטל — נשלחה הודעה חדשה"`.
 
 - [ ] **Step 1: Write failing tests:**
-  - Vitest: the empty state shows 3 prompts; steps render `label_he` live; a card shows before/after; "אשר הכול" appears only with ≥ 2 cards; the loading text appears after 3 s without events; each error code maps to its copy.
-  - Playwright, desktop: open with Ctrl+J, send, approve the card, then the item page's stock refreshes (stubbed GET returns the new value).
+  - Vitest: the empty state shows 3 prompts; steps render `label_he` live; a card shows before/after; "אשר הכול" and "שלח החלטות" appear only with ≥ 2 cards; Alt+J toggles the panel and Ctrl+J does not; the loading text appears after 3 s without events; each error code maps to its copy.
+  - Playwright, desktop: open with Alt+J, send, approve the card, then the item page's stock refreshes (stubbed GET returns the new value).
   - Playwright, mobile (375×812): the launcher's bounding box doesn't overlap the last list row's actions on `/items` scrolled to the end (reuse the loop's assertion helper); the sheet is full screen; axe has no violations.
 - [ ] **Step 2–4:** FAIL → implement → PASS (`npm run test:vitest`, `npm run test:e2e -- assistant`, `npm run typecheck`).
 - [ ] **Step 5: Commit** `feat(admin): assistant chat panel`
@@ -528,6 +552,11 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
   - add `mcp-server` (build `./mcp-server`, `BACKEND_URL=http://api:8000`, internal only)
   - give the `api` env `AI_SERVICE_URL`
   - add `extra_hosts: ["host.docker.internal:host-gateway"]` on ai-service
+  - **secrets**, all read from `backend/.env` via `env_file` and documented in each `.env.example`:
+    - `ASSISTANT_TOKEN_SECRET` goes to `api` only; mcp-server never verifies tokens, the backend does.
+    - `AI_SERVICE_SECRET` goes to `api` and `ai-service` (ai-service reads it as `SERVICE_SECRET`).
+    - `PREVIEW_SECRET` goes to `ai-service` and `mcp-server`.
+    - `make env-check` fails if any of the three is empty when `AI_MODE=real`.
 - Modify: `.github/workflows/ci.yml` (jobs `ai-service` and `mcp-server` running `make check`; job `stack-smoke` running compose with `AI_MODE=test` + `scripts/stack_smoke.py`)
 - Create: `scripts/stack_smoke.py` (repo root)
 - Create: `backend/tests/integration/test_assistant_outage.py`
@@ -555,6 +584,7 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
 - Case mix: 12 read, 10 write, 4 ambiguous, 4 multi-step; 26 Hebrew, 4 English.
 - `run.py --model qwen3:8b --think off|on --stack http://localhost:8005`:
   - Each case runs through the backend's real `/assistant` API (full stack, `AI_MODE=real`). Write cases are approved automatically and then checked.
+  - **State isolation:** the DB is reset to the seed before each of the four runs and before every write or multi-step case. `run.py --reset-cmd "make -C backend reseed"` calls a new backend target, `reseed`, that truncates tenant data and re-runs the seed against the compose DB; add it to the Makefile help and README. Read cases run on the fresh seed without resets between them. Every case starts from identical data across models, so comparisons stay valid.
   - It records per case: pass/fail per expectation, tool calls seen, latency.
   - It writes `evals/results/{date}-{model}-{think}.json` and a markdown summary: date, model, think, prompt_version, `real` label, pass rates per kind, p50/p95 latency.
   - It also writes a `deterministic` run with `AI_MODE=test` to prove the harness works in CI (`make eval-test`, no Ollama).
@@ -570,5 +600,5 @@ async def test_no_token_unchanged(client)                      # existing dev-mo
 ## Notes for the executor
 
 - **Plan-level deviation from the spec (§7):** the spec says mcp-server tools are "tested against the real backend ASGI app + Postgres". mcp-server is a separate project and cannot import the backend's test fixtures, so its unit tests use `httpx.MockTransport`, and the real-backend path is covered end to end by `scripts/stack_smoke.py` in CI (Task 17). Log this in `docs/specs/backlog.md` in Task 17.
-- Task 14 extends Task 9's `Done` model with `results`. Update the ai-service snapshot and the backend mirror in the same commit, and the contract test will tell you if you forget one.
+- Any change to an ai-service schema means updating the ai-service snapshot and the backend mirror in the same commit; the contract test (Task 12) fails if you forget one.
 - Pydantic AI and FastMCP APIs move quickly. If a name in this plan (`approval_required`, `process_tool_call`, `custom_route`, `get_http_headers`, `OllamaProvider`) differs in the locked version, use the locked version's equivalent and keep the behaviour the tests pin.

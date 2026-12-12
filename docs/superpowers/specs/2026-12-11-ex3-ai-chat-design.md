@@ -1,6 +1,6 @@
 # EX3 — AI chat assistant ("עוזר") — design
 
-Date: 2026-12-11 · Status: reviewed three times, awaiting approval · Deadline: EX3, Mon 11 Jan 2027
+Date: 2026-12-11 · Status: approved 2026-12-11; amended 2026-12-12 after plan review · Deadline: EX3, Mon 11 Jan 2027
 
 Decisions are marked *(user)* when the owner made them and *(Claude's call)* when they were proposed and not overruled.
 
@@ -65,7 +65,7 @@ apps/admin ──HTTP/SSE──▶ backend /api/v1/assistant/*   (conversations,
                         backend REST API (unchanged rules)
 ```
 
-Compose gains `ai-service` and `mcp-server`, both internal-only. Backend readiness reports but does not fail on them.
+Compose gains `ai-service` and `mcp-server`, both internal-only. mcp-server runs stateless (no MCP sessions shared across requests), and ai-service builds its MCP toolset per run, so no user's token or context can reach another user's tool call. Backend readiness reports but does not fail on them.
 
 ### 5.1 Identity: the scoped delegation token
 
@@ -80,15 +80,18 @@ Compose gains `ai-service` and `mcp-server`, both internal-only. Backend readine
 - Backend tables (RLS ENABLE+FORCE, UUIDv7, timestamps): `assistant_conversation` (id, tenant_id, user_id, title), `assistant_message` (conversation_id, seq, content JSONB = Pydantic AI `ModelMessage` via `ModelMessagesTypeAdapter`), `assistant_pending_action` (§5.3).
 - Each turn the backend sends ai-service the stored history, the new user message and **page context** (current route + id of the item/document on screen).
 - **Trimming happens only on user-turn boundaries** — never between a `ToolCallPart` and its `ToolReturnPart` — or the model API rejects the history.
-- **A new message while cards are open**: the backend first resolves every open pending action as denied with a synthetic tool return "superseded by a new message", then sends the new message. The input is never locked *(Claude's call)*.
+- **A new message while cards are open**: in the same transaction that marks the open actions `superseded`, the backend **stores** a synthetic tool return ("superseded by a new message") for each, then sends the new message. The input is never locked *(Claude's call)*.
+- **History invariant**: stored history is always valid model input. Every tool call is answered before the next user prompt, and no two user prompts are consecutive (a turn that fails before any reply stores a short "couldn't answer" assistant message). Messages from a decision batch are stored under the **same logical turn** as the tool calls they resolve, so trimming by turn never splits a call from its return.
+- **One request at a time per conversation**: the conversation row is locked when a turn or decision batch starts; a second concurrent request (another tab) gets 409 `assistant.turn_in_progress`. A `running` turn older than timeout + 30 s is treated as crashed: marked failed and sealed.
+- The daily cap counts **user messages only**; approving cards never counts.
 
 ### 5.3 The approval loop
 
 1. The model calls a write tool → the agent run stops with `DeferredToolRequests` (every non-read-only MCP tool is wrapped to require approval).
-2. ai-service calls mcp-server's **internal preview endpoint** for each request. Previews are **not** registered as agent tools: the model sees only the ~20 agent tools *(Claude's call)*. A preview returns a deterministic Hebrew + English description (item names, current and resulting balance, document numbers) and the **bound versions** of every versioned entity the action touches (documents, and items for `update_item`). It never contains model-written text. If a preview fails, the action is not offered.
+2. ai-service calls mcp-server's **internal preview endpoint** for each request. If any preview in the batch fails, the whole batch is denied and the model explains (at most one such retry per turn). Previews are **not** registered as agent tools: the model sees only the ~20 agent tools *(Claude's call)*. A preview returns a deterministic Hebrew + English description (item names, current and resulting balance, document numbers) and the **bound versions** of every versioned entity the action touches (documents, and items for `update_item`). It never contains model-written text. If a preview fails, the action is not offered.
 3. ai-service returns messages + requests + previews; the backend stores one `assistant_pending_action` row each (conversation_id, tool_call_id, tool, args, preview, bound_versions, expires_at = created + 10 min, status `pending`).
-4. The admin shows a card per action, each with אשר / בטל, plus "אשר הכול" / "בטל הכול" when there are several. **Decisions are sent as one batch per turn**: the client collects a choice for every card of the paused turn and sends them together once the last card is decided (with one card, that is the first tap). `POST /actions` with a partial batch → 422 `assistant.batch_incomplete`, because `DeferredToolResults` needs a decision for every pending call *(Claude's call)*.
-5. `POST /assistant/conversations/{id}/actions` → the backend, in one short transaction with `SELECT … FOR UPDATE`, moves every row of the batch to `executing` with a **lease** `executing_until = now + 100 s`. Allowed from `pending`, or from `executing` whose lease has passed (a timed-out or crashed resume), while `now < expires_at`. A row still under lease, or `completed`/`failed`/`denied` → 409 `assistant.action_not_pending`; past `expires_at` → 409 `assistant.action_expired`. A real double tap still gets 409; a retry after a timeout replays *(Claude's call: the lease also covers a backend crash, which a `timed_out` transition would not)*.
+4. The admin shows a card per action, each with אשר / בטל, plus "אשר הכול" / "בטל הכול" when there are several. **Decisions are sent as one batch per turn**: with one card, the tap sends it; with several, the user sets a choice per card (changeable) and sends them with "שלח החלטות". `POST /actions` with a partial batch → 422 `assistant.batch_incomplete`, because `DeferredToolResults` needs a decision for every pending call *(Claude's call)*.
+5. `POST /assistant/conversations/{id}/actions` → the backend, in one short transaction with `SELECT … FOR UPDATE`, moves every row of the batch — **approved and denied alike**, storing each row's decision — to `executing` with a **lease** `executing_until = now + 100 s`; rows become `completed` / `failed` / `denied` only when the resume finishes, so a retry after a timeout always finds the whole batch. Allowed from `pending`, or from `executing` whose lease has passed (a timed-out or crashed resume), while `now < expires_at`. A row still under lease, or `completed`/`failed`/`denied` → 409 `assistant.action_not_pending`; past `expires_at` → 409 `assistant.action_expired`. A real double tap still gets 409; a retry after a timeout replays *(Claude's call: the lease also covers a backend crash, which a `timed_out` transition would not)*.
 6. The backend calls `/v1/chat/resume` with the history, the decisions, and for each approved action its **execution context**: `tool_call_id`, `conversation_id`, `bound_versions`.
 7. ai-service resumes with `DeferredToolResults`. For each approved tool it sends the execution context to mcp-server as MCP request headers (`X-Assistant-Conversation-Id`, `X-Assistant-Tool-Call-Id`, `X-Assistant-Bound-Versions`) — so the model never supplies a version and never sees these values. **The headers are set per tool call**, through Pydantic AI's `process_tool_call` hook and a `contextvars` value read by the MCP client's per-request header hook — never by mutating shared client state, because "אשר הכול" can run several tools concurrently against one MCP client.
 8. mcp-server derives each backend call's key as `uuid5(ASSISTANT_NS, f"{conversation_id}:{tool_call_id}:{step}")` and sends bound versions where the endpoint takes one. A changed entity returns the backend's `409 version.conflict`; the model tells the user.
@@ -141,7 +144,7 @@ Task-shaped, Hebrew descriptions, Pydantic-typed args, Decimal quantities as str
 
 ### 5.7 Admin UI
 
-- **Desktop**: drawer anchored to `inset-inline-end`, opened from a header button and a shortcut, stays open while navigating.
+- **Desktop**: drawer anchored to `inset-inline-end`, opened from a header button and Alt+J (Ctrl+J is the browser's Downloads), stays open while navigating.
 - **Phone**: full-screen sheet from a floating button above the tab bar (must not cover the last row's actions).
 - Live step list from the progress events ("מחפש פריט…", "בודק מלאי…"), then the answer; action cards (§5.3); conversation list (recent 20); new conversation.
 - States: loading, empty (3 example prompts using real capabilities), AI unavailable banner, model loading (first call after idle can take ~10–20 s), action expired / superseded, error.
