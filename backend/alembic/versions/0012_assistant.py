@@ -58,16 +58,14 @@ def _stamps() -> list[sa.Column[object]]:
     ]
 
 
-def _conversation_fk(table: str, *, nullable: bool) -> sa.Column[object]:
-    return sa.Column(
-        "conversation_id",
-        sa.Uuid(),
-        sa.ForeignKey(
-            "assistant_conversation.id",
-            name=f"fk_{table}_conversation_id",
-            ondelete="SET NULL" if nullable else "CASCADE",
-        ),
-        nullable=nullable,
+def _conversation_fk(table: str) -> sa.ForeignKeyConstraint:
+    """Tenant-composite FK to the conversation: an FK check bypasses RLS, so a single-column
+    FK would let tenant B point at (and cascade from) tenant A's conversation."""
+    return sa.ForeignKeyConstraint(
+        ["tenant_id", "conversation_id"],
+        ["assistant_conversation.tenant_id", "assistant_conversation.id"],
+        name=f"fk_{table}_conversation",
+        ondelete="CASCADE",
     )
 
 
@@ -86,6 +84,7 @@ def _create_tables() -> None:
             ondelete="CASCADE",
         ),
         sa.PrimaryKeyConstraint("id", name="pk_assistant_conversation"),
+        sa.UniqueConstraint("tenant_id", "id", name="uq_assistant_conversation_tenant_id_id"),
     )
     op.create_index(
         "ix_assistant_conversation_tenant_id_user_id",
@@ -96,11 +95,12 @@ def _create_tables() -> None:
     op.create_table(
         "assistant_message",
         *_base_columns("assistant_message"),
-        _conversation_fk("assistant_message", nullable=False),
+        sa.Column("conversation_id", sa.Uuid(), nullable=False),
         sa.Column("turn", sa.Integer(), nullable=False),
         sa.Column("seq", sa.Integer(), nullable=False),
         sa.Column("content", JSONB(), nullable=False),
         *_stamps(),
+        _conversation_fk("assistant_message"),
         sa.PrimaryKeyConstraint("id", name="pk_assistant_message"),
         sa.UniqueConstraint("conversation_id", "seq", name="uq_assistant_message_conversation_seq"),
     )
@@ -108,7 +108,7 @@ def _create_tables() -> None:
     op.create_table(
         "assistant_turn",
         *_base_columns("assistant_turn"),
-        _conversation_fk("assistant_turn", nullable=False),
+        sa.Column("conversation_id", sa.Uuid(), nullable=False),
         sa.Column("turn", sa.Integer(), nullable=False),
         sa.Column("kind", sa.Text(), nullable=False),
         sa.Column("user_text", sa.Text(), nullable=True),
@@ -123,6 +123,7 @@ def _create_tables() -> None:
             "status IN ('running', 'awaiting_approval', 'done', 'failed')",
             name="status",
         ),
+        _conversation_fk("assistant_turn"),
         sa.PrimaryKeyConstraint("id", name="pk_assistant_turn"),
         sa.UniqueConstraint("conversation_id", "client_key", name="uq_assistant_turn_client_key"),
     )
@@ -130,7 +131,7 @@ def _create_tables() -> None:
     op.create_table(
         "assistant_pending_action",
         *_base_columns("assistant_pending_action"),
-        _conversation_fk("assistant_pending_action", nullable=False),
+        sa.Column("conversation_id", sa.Uuid(), nullable=False),
         sa.Column("turn", sa.Integer(), nullable=False),
         sa.Column("tool_call_id", sa.Text(), nullable=False),
         sa.Column("tool", sa.Text(), nullable=False),
@@ -153,6 +154,7 @@ def _create_tables() -> None:
             "decision IS NULL OR decision IN ('approve', 'deny')",
             name="decision",
         ),
+        _conversation_fk("assistant_pending_action"),
         sa.PrimaryKeyConstraint("id", name="pk_assistant_pending_action"),
         sa.UniqueConstraint(
             "conversation_id", "tool_call_id", name="uq_assistant_pending_action_tool_call"
@@ -162,7 +164,7 @@ def _create_tables() -> None:
     op.create_table(
         "ai_call",
         *_base_columns("ai_call"),
-        _conversation_fk("ai_call", nullable=True),
+        sa.Column("conversation_id", sa.Uuid(), nullable=True),
         sa.Column("agent", sa.Text(), nullable=False),
         sa.Column("prompt_version", sa.Text(), nullable=True),
         sa.Column("model", sa.Text(), nullable=True),
@@ -178,8 +180,17 @@ def _create_tables() -> None:
         ),
         sa.PrimaryKeyConstraint("id", name="pk_ai_call"),
     )
+    # PG15+: SET NULL only the nullable column, never tenant_id (alembic cannot express it).
+    op.execute(
+        "ALTER TABLE ai_call ADD CONSTRAINT fk_ai_call_conversation"
+        " FOREIGN KEY (tenant_id, conversation_id)"
+        " REFERENCES assistant_conversation (tenant_id, id) ON DELETE SET NULL (conversation_id)"
+    )
+    op.create_index(
+        "ix_ai_call_tenant_id_conversation_id", "ai_call", ["tenant_id", "conversation_id"]
+    )
 
-    for table in _TABLES[1:]:
+    for table in _TABLES[1:4]:
         op.create_index(f"ix_{table}_tenant_id", table, ["tenant_id"])
 
 
