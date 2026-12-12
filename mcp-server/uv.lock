@@ -821,6 +821,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "structlog" },
+    { name = "tzdata" },
 ]
 
 [package.dev-dependencies]
@@ -841,6 +842,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2" },
     { name = "pydantic-settings" },
     { name = "structlog" },
+    { name = "tzdata" },
 ]
 
 [package.metadata.requires-dev]

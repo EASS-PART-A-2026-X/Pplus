@@ -282,8 +282,8 @@ def test_harness_rejects_missing_required_query_param() -> None:
         "parameters": [{"name": "q", "in": "query", "required": True, "schema": {"type": "string"}}]
     }
     with pytest.raises(ConformanceError, match="required query parameter 'q'"):
-        _check_query(operation, httpx.Request("GET", "http://api/x"))
-    _check_query(operation, httpx.Request("GET", "http://api/x?q=1"))
+        _check_query({"components": {}}, operation, httpx.Request("GET", "http://api/x"))
+    _check_query({"components": {}}, operation, httpx.Request("GET", "http://api/x?q=1"))
 
 
 def test_harness_rejects_missing_required_idempotency_header() -> None:

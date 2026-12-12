@@ -73,7 +73,9 @@ def _query_schema_value(raw: str, schema: dict[str, Any]) -> Any:
     return raw
 
 
-def _check_query(operation: dict[str, Any], request: httpx.Request) -> None:
+def _check_query(
+    snapshot: dict[str, Any], operation: dict[str, Any], request: httpx.Request
+) -> None:
     declared = {p["name"]: p for p in operation.get("parameters", []) if p["in"] == "query"}
     for name in request.url.params:
         if name not in declared:
@@ -84,9 +86,11 @@ def _check_query(operation: dict[str, Any], request: httpx.Request) -> None:
             msg = f"required query parameter {name!r} is missing"
             raise ConformanceError(msg)
     for name, raw in request.url.params.items():
-        value = _query_schema_value(raw, declared[name]["schema"])
+        schema = dict(declared[name]["schema"])
+        schema["components"] = snapshot["components"]  # a `$ref` query schema resolves against it
+        value = _query_schema_value(raw, schema)
         try:
-            jsonschema.validate(value, declared[name]["schema"], format_checker=FORMAT_CHECKER)
+            jsonschema.validate(value, schema, format_checker=FORMAT_CHECKER)
         except jsonschema.ValidationError as exc:
             msg = f"query parameter {name!r}={raw!r} violates its schema: {exc.message}"
             raise ConformanceError(msg) from exc
@@ -133,7 +137,7 @@ def backend_mock(responses: Responses) -> httpx.MockTransport:
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         _, operation = _match_operation(snapshot, request.method, path)
-        _check_query(operation, request)
+        _check_query(snapshot, operation, request)
         _check_headers(operation, request)
         _check_body(snapshot, operation, request)
         responder = responses.get((request.method, path))
