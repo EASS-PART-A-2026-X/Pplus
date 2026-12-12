@@ -13,6 +13,7 @@ from __future__ import annotations
 import hmac
 import inspect
 import json
+import re
 from collections.abc import Awaitable, Callable
 from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
@@ -36,6 +37,8 @@ from app.validation import (
     validate_reorder_point,
 )
 
+# Same pattern as the backend's UomCode (catalog/schemas.py): keeps model text out of URL paths.
+_UOM_CODE = re.compile(r"^[a-z_]{1,16}$")
 CONFIRM = "אשר"
 CONFIRM_POST = "אישור ורישום"
 
@@ -155,6 +158,8 @@ class _Lookup:
             raise
 
     async def uom(self, code: str) -> dict[str, Any]:
+        if not _UOM_CODE.fullmatch(code):
+            raise _invalid("קוד יחידת המידה אינו תקין")
         if code not in self._uoms:
             path = f"/api/v1/uoms/{quote(code, safe='')}"
             self._uoms[code] = await self.by_id(path, "יחידת המידה")

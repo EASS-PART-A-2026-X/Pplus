@@ -639,4 +639,14 @@ async def test_unit_code_is_escaped_in_the_path(
         )
     assert resp.status_code == 422
     assert not any(p.endswith(b"/categories/x") for p in raw)
-    assert b"/api/v1/uoms/..%2Fcategories%2Fx" in raw
+    assert not any(b"/uoms" in p for p in raw)  # rejected by the pattern, never requested
+
+
+@pytest.mark.parametrize("code", [".", "..", "../x", "UNIT", "a" * 17, "a b", ""])
+async def test_malformed_unit_code_is_rejected_before_any_request(
+    post: Call, recorded: list[httpx.Request], code: str
+) -> None:
+    resp = await post("create_item", {**CREATE_ITEM, "base_uom_code": code}, CREATE_ITEM_OK)
+    assert resp.status_code == 422
+    assert resp.json()["code"] == "validation.failed"
+    assert not [r for r in recorded if "/uoms" in r.url.path]
