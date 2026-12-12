@@ -77,7 +77,7 @@ def _decode_claims(body: str) -> DelegationClaims | None:
 
 def verify_token(token: str, secret: bytes, now: int) -> DelegationClaims | None:
     """The claims if the token is genuine and unexpired at ``now``, else None."""
-    if not secret or not token.startswith(TOKEN_PREFIX):
+    if not secret or not token.isascii() or not token.startswith(TOKEN_PREFIX):
         return None
     body, dot, signature = token.removeprefix(TOKEN_PREFIX).partition(".")
     if (

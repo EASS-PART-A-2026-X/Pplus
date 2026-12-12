@@ -81,6 +81,8 @@ def test_garbage() -> None:
     assert verify_token("pda1.x.y", S, now=0) is None
     assert verify_token("pda1.x", S, now=0) is None
     assert verify_token("", S, now=0) is None
+    assert verify_token("pda1.é.x", S, now=0) is None
+    assert verify_token("pda1.x.é", S, now=0) is None
 
 
 def test_empty_secret_never_verifies() -> None:
