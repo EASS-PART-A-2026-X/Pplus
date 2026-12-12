@@ -145,14 +145,14 @@ class AssistantRepo:
     async def open_actions(
         session: AsyncSession, conversation_id: UUID, now: datetime
     ) -> list[PendingAction]:
-        """Every `pending` action and every `executing` one whose lease has passed."""
+        """Every `pending` action and every `executing` one whose lease has lapsed (`<= now`)."""
         stmt = (
             select(PendingAction)
             .where(
                 PendingAction.conversation_id == conversation_id,
                 or_(
                     PendingAction.status == "pending",
-                    (PendingAction.status == "executing") & (PendingAction.executing_until < now),
+                    (PendingAction.status == "executing") & (PendingAction.executing_until <= now),
                 ),
             )
             .order_by(PendingAction.turn, PendingAction.created_at, PendingAction.id)
@@ -204,12 +204,13 @@ class AssistantRepo:
         return list(await session.scalars(stmt))
 
     @staticmethod
-    async def pending_actions(session: AsyncSession, conversation_id: UUID) -> list[PendingAction]:
+    async def visible_actions(session: AsyncSession, conversation_id: UUID) -> list[PendingAction]:
+        """The cards a client shows: `pending`, and `executing` (leased or lapsed)."""
         stmt = (
             select(PendingAction)
             .where(
                 PendingAction.conversation_id == conversation_id,
-                PendingAction.status == "pending",
+                PendingAction.status.in_(("pending", "executing")),
             )
             .order_by(PendingAction.created_at, PendingAction.id)
         )

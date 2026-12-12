@@ -153,7 +153,9 @@ async def send_message(
         "older than its TTL is 409 `assistant.action_expired`; an action that is already "
         "decided or leased is 409 `assistant.action_not_pending`; a running turn is 409 "
         "`assistant.turn_in_progress`. After a failed resume the actions stay leased: retry "
-        "once the lease has lapsed (the same decisions, a new `Idempotency-Key`). Requires "
+        "with the same decisions and a new `Idempotency-Key` once the lease has lapsed (100 s "
+        "after a timeout, about 120 s after a backend crash mid-resume). The same key replays the "
+        "stored error, and with other decisions is 422 `idempotency.mismatch`. Requires "
         "`Idempotency-Key`; a repeated key of a finished batch replays its last event. "
         "Decision batches never count toward the daily cap. Send `Accept: text/event-stream`."
     ),

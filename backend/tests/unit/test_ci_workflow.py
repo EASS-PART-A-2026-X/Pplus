@@ -41,16 +41,19 @@ def test_every_uv_sync_is_frozen_and_cache_keys_on_lock() -> None:
     exports = re.findall(r"uv export.*", text)
     assert exports
     assert all("--frozen" in e for e in exports)
-    steps = [s for job in _load()["jobs"].values() for s in job["steps"]]
-    globs = [
-        s["with"]["cache-dependency-glob"]
-        for s in steps
-        if "cache-dependency-glob" in s.get("with", {})
-    ]
-    assert globs
-    # Every job's cache keys on its own project's lock file (backend/, ai-service/, ...).
-    assert all(re.search(r"^\S+/uv\.lock$", g, re.MULTILINE) for g in globs)
-    assert sum("backend/uv.lock" in g for g in globs) >= 7
+    data = _load()
+    default_wd = data["defaults"]["run"]["working-directory"]
+    assert default_wd == "backend"
+    checked = 0
+    for name, job in data["jobs"].items():
+        wd = job.get("defaults", {}).get("run", {}).get("working-directory", default_wd)
+        for step in job["steps"]:
+            glob = step.get("with", {}).get("cache-dependency-glob")
+            if glob is not None:
+                # Each job keys its cache on the lock file of the project it syncs.
+                assert f"{wd}/uv.lock" in glob.split(), name
+                checked += 1
+    assert checked == len(data["jobs"]) - 1  # every job but lock-check sets up uv
 
 
 def test_lock_workflow_is_manual_and_uses_public_pypi() -> None:

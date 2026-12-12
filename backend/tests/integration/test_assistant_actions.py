@@ -21,7 +21,6 @@ from app.ai_client.schemas import (
     ToolEnd,
     ToolResult,
 )
-from app.modules.assistant.history import MessageRow, trim_to_turns
 from app.platform.clock import set_clock
 from tests.conftest import FROZEN_T0, ClientFactory, key
 from tests.helpers import assert_problem, assert_stream_error, fetch
@@ -43,6 +42,7 @@ from tests.integration.assistant_support import (
     sse,
     tool_returns,
 )
+from tests.integration.test_assistant_messages import prompts_of
 
 BASE = "/api/v1/assistant/conversations"
 LEASE_LAPSED = FROZEN_T0 + timedelta(seconds=101)
@@ -200,13 +200,33 @@ async def test_decision_messages_are_stored_under_the_actions_turn(
     stored = await _messages(migrator_engine, cid)
     assert [m["turn"] for m in stored] == [1, 1, 1, 1, 2, 2]
     assert_valid_history([m["content"] for m in stored])
-    rows = [MessageRow(m["turn"], m["seq"], m["content"]) for m in stored]
-    # The call (written when the card was proposed) and its return stay together at the
-    # trim boundary: the last turn alone, or both turns.
-    assert [m["turn"] for m in stored if m["turn"] == 2] == [2, 2]
-    assert_valid_history(trim_to_turns(rows, 1))
-    assert_valid_history(trim_to_turns(rows, 2))
-    assert len(trim_to_turns(rows, 2)) == 6
+
+
+async def test_history_trim_keeps_a_call_and_its_return_together(
+    client_factory: ClientFactory, migrator_engine: AsyncEngine
+) -> None:
+    """With `assistant_history_turns=1` only the last logical turn is sent, whole."""
+    client = client_factory(assistant_history_turns=1)
+    cid = await new_conversation(client)
+    fake = install(client, proposing("c1"))
+    assert names(await send(client, cid, "ראשון"))[-1] == "done"
+    assert names(await send(client, cid, "הצע"))[-1] == "approval_required"
+    assert names(await decide(client, cid, 2, {"c1": True}))[-1] == "done"
+    (resume,) = fake.resumes
+    # Turn 1 is trimmed away; turn 2 arrives as its prompt and the paused call.
+    assert prompts_of(resume.history) == 1
+    assert resume.history[0]["parts"][0]["content"] == "הצע"
+    assert resume.history[-1]["parts"][0]["tool_call_id"] == "c1"
+    assert names(await send(client, cid, "אחרון"))[-1] == "done"
+    history = fake.chats[-1].history  # turn 2 whole: prompt, call, return, answer
+    assert_valid_history(history)
+    assert prompts_of(history) == 1
+    assert [p["part_kind"] for m in history for p in m["parts"]] == [
+        "user-prompt",
+        "tool-call",
+        "tool-return",
+        "text",
+    ]
 
 
 async def test_a_decision_turn_may_propose_more_actions(
@@ -534,3 +554,90 @@ async def test_a_message_turn_timeout_with_the_real_client_is_logged(
     assert_stream_error(sse(await send(client, cid, "שלום")), "assistant.unavailable")
     (call,) = await _calls(migrator_engine, cid)
     assert call["outcome"] == "timeout"
+
+
+# --- R37: boundaries, visibility and the key contract ------------------------------------------
+
+
+async def test_a_message_at_exactly_the_lease_end_keeps_the_history_valid(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1")
+    fake.resume_script = resume_raising(httpx.ReadTimeout("slow"))
+    sse(await decide(client, cid, 1, {"c1": True}))
+    set_clock(lambda: FROZEN_T0 + timedelta(seconds=99))
+    assert_problem(await send(client, cid, "עוד"), 409, "assistant.turn_in_progress")
+    set_clock(lambda: FROZEN_T0 + timedelta(seconds=100))  # `executing_until <= now`: lapsed
+    assert names(await send(client, cid, "עוד"))[-1] == "done"
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "superseded"}
+    assert_valid_history(fake.chats[-1].history)
+    assert_valid_history([m["content"] for m in await _messages(migrator_engine, cid)])
+
+
+async def test_the_detail_shows_leased_cards_and_a_resend_with_a_new_key_runs(
+    client: httpx.AsyncClient,
+) -> None:
+    cid, fake = await _setup(client, "c1", "c2")
+    fake.resume_script = resume_raising(httpx.ReadTimeout("slow"))
+    sse(await decide(client, cid, 1, {"c1": True, "c2": False}))
+    cards = {c["tool_call_id"]: c for c in (await client.get(f"{BASE}/{cid}")).json()["pending"]}
+    assert {i: (c["status"], c["decision"], c["turn"]) for i, c in cards.items()} == {
+        "c1": ("executing", "approve", 1),
+        "c2": ("executing", "deny", 1),
+    }
+    lease_end = (FROZEN_T0 + timedelta(seconds=100)).isoformat().replace("+00:00", "Z")
+    assert cards["c1"]["executing_until"] == lease_end
+    # Both before and after the lease lapses the cards stay visible; the same decisions then run.
+    set_clock(lambda: FROZEN_T0 + timedelta(seconds=121))
+    again = (await client.get(f"{BASE}/{cid}")).json()["pending"]
+    assert [c["decision"] for c in again] == ["approve", "deny"]
+    fake.resume_script = None
+    sent = {c["tool_call_id"]: c["decision"] == "approve" for c in again}
+    assert names(await decide(client, cid, again[0]["turn"], sent))[-1] == "done"
+    assert (await client.get(f"{BASE}/{cid}")).json()["pending"] == []
+
+
+async def test_a_pending_card_has_no_decision_yet(client: httpx.AsyncClient) -> None:
+    cid, _ = await _setup(client, "c1")
+    (card,) = (await client.get(f"{BASE}/{cid}")).json()["pending"]
+    assert (card["status"], card["decision"], card["executing_until"]) == ("pending", None, None)
+
+
+async def test_the_key_contract_after_a_failed_batch(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1")
+    fake.resume_script = resume_raising(httpx.ReadTimeout("slow"))
+    headers = {**key(), **SSE_HEADERS}
+    assert_stream_error(
+        sse(await decide(client, cid, 1, {"c1": True}, headers=headers)), "assistant.unavailable"
+    )
+    # The same key replays the stored error without calling the ai-service ...
+    set_clock(lambda: LEASE_LAPSED)
+    replay = sse(await decide(client, cid, 1, {"c1": True}, headers=headers))
+    assert_stream_error(replay, "assistant.unavailable")
+    assert len(fake.resumes) == 1
+    # ... another decision under it is a mismatch ...
+    assert_problem(
+        await decide(client, cid, 1, {"c1": False}, headers=headers), 422, "idempotency.mismatch"
+    )
+    assert_problem(
+        await decide(client, cid, 2, {"c1": True}, headers=headers), 422, "idempotency.mismatch"
+    )
+    # ... and a new key runs, with the same tool_call_ids (so the MCP keys repeat).
+    fake.resume_script = None
+    assert names(await decide(client, cid, 1, {"c1": True}))[-1] == "done"
+    first, second = fake.resumes
+    assert [d.tool_call_id for d in first.decisions] == [d.tool_call_id for d in second.decisions]
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "completed"}
+
+
+async def test_the_decision_order_does_not_matter_for_a_reused_key(
+    client: httpx.AsyncClient,
+) -> None:
+    cid, fake = await _setup(client, "c1", "c2")
+    headers = {**key(), **SSE_HEADERS}
+    first = sse(await decide(client, cid, 1, {"c1": True, "c2": False}, headers=headers))
+    again = sse(await decide(client, cid, 1, {"c2": False, "c1": True}, headers=headers))
+    assert again[0]["data"] == first[-1]["data"]
+    assert len(fake.resumes) == 1

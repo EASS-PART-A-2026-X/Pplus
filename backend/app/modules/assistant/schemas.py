@@ -64,6 +64,10 @@ class PendingActionOut(Out):
     invalidates: list[str]
     status: str
     expires_at: datetime
+    # Set once a batch has leased the card: lets a client show it as running and, after the
+    # lease lapses (`executing_until`), resend the same decisions with a new key.
+    decision: Literal["approve", "deny"] | None = None
+    executing_until: datetime | None = None
 
 
 class ChatMessageOut(Out):

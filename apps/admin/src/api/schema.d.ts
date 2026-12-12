@@ -187,7 +187,7 @@ export interface paths {
         put?: never;
         /**
          * Decide the approval cards of a paused turn and stream the result
-         * @description Applies the user's approve/deny decisions for **every** open action of one turn as a single batch: the actions are leased for 100 s and the assistant resumes, executing the approved writes. A partial batch is 422 `assistant.batch_incomplete`; a card older than its TTL is 409 `assistant.action_expired`; an action that is already decided or leased is 409 `assistant.action_not_pending`; a running turn is 409 `assistant.turn_in_progress`. After a failed resume the actions stay leased: retry once the lease has lapsed (the same decisions, a new `Idempotency-Key`). Requires `Idempotency-Key`; a repeated key of a finished batch replays its last event. Decision batches never count toward the daily cap. Send `Accept: text/event-stream`.
+         * @description Applies the user's approve/deny decisions for **every** open action of one turn as a single batch: the actions are leased for 100 s and the assistant resumes, executing the approved writes. A partial batch is 422 `assistant.batch_incomplete`; a card older than its TTL is 409 `assistant.action_expired`; an action that is already decided or leased is 409 `assistant.action_not_pending`; a running turn is 409 `assistant.turn_in_progress`. After a failed resume the actions stay leased: retry with the same decisions and a new `Idempotency-Key` once the lease has lapsed (100 s after a timeout, about 120 s after a backend crash mid-resume). The same key replays the stored error, and with other decisions is 422 `idempotency.mismatch`. Requires `Idempotency-Key`; a repeated key of a finished batch replays its last event. Decision batches never count toward the daily cap. Send `Accept: text/event-stream`.
          */
         post: operations["decide_actions_api_v1_assistant_conversations__conversation_id__actions_post"];
         delete?: never;
@@ -3062,6 +3062,10 @@ export interface components {
         PaymentTerms: "immediate" | "net30" | "net45" | "net60" | "net90";
         /** PendingActionOut */
         PendingActionOut: {
+            /** Decision */
+            decision?: ("approve" | "deny") | null;
+            /** Executing Until */
+            executing_until?: string | null;
             /**
              * Expires At
              * Format: date-time

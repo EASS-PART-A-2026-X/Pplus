@@ -9,6 +9,7 @@ each tool call is answered before the next user prompt and no two prompts are co
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, Final, Literal
@@ -117,6 +118,8 @@ def action_out(row: PendingAction) -> PendingActionOut:
         invalidates=list(row.invalidates),
         status=row.status,
         expires_at=row.expires_at,
+        decision=row.decision,
+        executing_until=row.executing_until,
     )
 
 
@@ -242,6 +245,11 @@ def _mint(principal: Principal, conversation_id: UUID, now: datetime, settings: 
         raise ServiceUnavailable(_UNAVAILABLE, check="assistant_token_secret") from exc
 
 
+def _fingerprint(body: DecisionsIn) -> str:
+    """The decision set of a batch, order-free: stored on its turn to detect a reused key."""
+    return json.dumps(sorted([d.tool_call_id, d.approved] for d in body.decisions))
+
+
 def _wanted(approved: bool) -> str:
     return "approve" if approved else "deny"
 
@@ -325,7 +333,7 @@ class AssistantService:
                 messages.append(
                     ChatMessageOut(role="user", text=turn.user_text, at=turn.started_at)
                 )
-        pending = await AssistantRepo.pending_actions(session, conversation_id)
+        pending = await AssistantRepo.visible_actions(session, conversation_id)
         return ConversationDetailOut(
             id=conv.id,
             title=conv.title,
@@ -453,7 +461,10 @@ class AssistantService:
 
         existing = await AssistantRepo.turn_by_key(session, conversation_id, key)
         if existing is not None:
-            if existing.kind != "decision":
+            if existing.kind != "decision" or (
+                existing.turn,
+                existing.user_text,
+            ) != (body.turn, _fingerprint(body)):
                 raise Unprocessable("idempotency.mismatch")
             if existing.status == "running":
                 if existing.started_at > stale_before:
@@ -491,6 +502,7 @@ class AssistantService:
                 conversation_id=conversation_id,
                 turn=body.turn,
                 kind="decision",
+                user_text=_fingerprint(body),
                 client_key=key,
                 status="running",
                 started_at=now,
