@@ -1,0 +1,399 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const get = vi.hoisted(() => vi.fn());
+const post = vi.hoisted(() => vi.fn());
+vi.mock('../../api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../api/client')>();
+  return { ...actual, api: { GET: get, POST: post, PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn(), use: vi.fn() } };
+});
+
+import { AssistantPanel } from './panel';
+import { AssistantLauncher } from './launcher';
+import { errorText, PROMPTS } from './copy';
+import { pageContext } from './page-context';
+import { resetAssistantGuards } from './hooks';
+
+const enc = new TextEncoder();
+const frames = (...f: Array<[string, unknown]>) => f.map(([ev, d]) => `event: ${ev}\ndata: ${JSON.stringify(d)}\n\n`).join('');
+const sse = (...f: Array<[string, unknown]>) => new Response(frames(...f), { status: 200 });
+/** A stream the test feeds by hand. */
+function liveStream() {
+  let ctl!: ReadableStreamDefaultController<Uint8Array>;
+  const res = new Response(new ReadableStream<Uint8Array>({ start: (c) => void (ctl = c) }), { status: 200 });
+  return {
+    res,
+    push: (...f: Array<[string, unknown]>) => ctl.enqueue(enc.encode(frames(...f))),
+    close: () => ctl.close(),
+  };
+}
+
+const card = (id: string, extra: Record<string, unknown> = {}) => ({
+  id: `a-${id}`,
+  tool_call_id: id,
+  tool: 'adjust_stock',
+  preview: {
+    title_he: `עדכון מלאי ${id}`,
+    title_en: 't',
+    lines: [{ label_he: 'כמות במלאי', before: '30', after: '25' }],
+    confirm_label_he: `אשר ${id}`,
+  },
+  invalidates: ['stock'],
+  status: 'pending',
+  expires_at: '2026-12-12T10:00:00Z',
+  ...extra,
+});
+
+let conversations: unknown[] = [];
+let detailBody: { id: string; title: null; messages: unknown[]; pending: unknown[] };
+const ok = (data: unknown) => ({ data, error: undefined, response: new Response(null, { status: 200 }) });
+
+let fetchMock: ReturnType<typeof vi.fn>;
+beforeEach(() => {
+  conversations = [];
+  detailBody = { id: 'c1', title: null, messages: [], pending: [] };
+  get.mockReset();
+  post.mockReset();
+  get.mockImplementation((path: string) =>
+    Promise.resolve(path.endsWith('/conversations') ? ok(conversations) : ok(detailBody)),
+  );
+  post.mockImplementation(() => Promise.resolve({ data: { id: 'c1', title: null, created_at: '2026-12-12T08:00:00Z' }, error: undefined, response: new Response(null, { status: 201 }) }));
+  fetchMock = vi.fn();
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetAssistantGuards();
+});
+
+function renderPanel(path = '/today', open = true) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const onOpenChange = vi.fn();
+  const ui = (o: boolean) => (
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
+        <AssistantPanel open={o} onOpenChange={onOpenChange} />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const r = render(ui(open));
+  return { ...r, onOpenChange, rerenderOpen: (o: boolean) => r.rerender(ui(o)) };
+}
+
+const panelBox = () => screen.getByRole('complementary', { name: 'העוזר' });
+
+describe('empty state', () => {
+  it('shows the three prompts; a click fills the composer', async () => {
+    renderPanel();
+    for (const p of PROMPTS) expect(await screen.findByRole('button', { name: p })).toBeInTheDocument();
+    expect(PROMPTS).toHaveLength(3);
+    await userEvent.click(screen.getByRole('button', { name: PROMPTS[1] }));
+    expect(screen.getByRole('textbox', { name: 'הודעה לעוזר' })).toHaveValue(PROMPTS[1]);
+  });
+});
+
+describe('a turn', () => {
+  it('creates the conversation, sends with the page context, and renders steps live', async () => {
+    const live = liveStream();
+    fetchMock.mockResolvedValue(live.res);
+    renderPanel('/items/item-1');
+    const box = await screen.findByRole('textbox', { name: 'הודעה לעוזר' });
+    await userEvent.type(box, 'כמה יש?');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(post).toHaveBeenCalledWith('/api/v1/assistant/conversations');
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('/api/v1/assistant/conversations/c1/messages');
+    expect(JSON.parse(init.body)).toEqual({ text: 'כמה יש?', page: { route: '/items/item-1', entity: 'item', entity_id: 'item-1' } });
+    expect(screen.getByText('כמה יש?')).toBeInTheDocument(); // the user's message is there at once
+    expect(screen.getByRole('textbox', { name: 'הודעה לעוזר' })).toBeDisabled(); // busy
+
+    act(() => live.push(['tool_start', { tool: 'get_stock', label_he: 'בודק מלאי' }]));
+    expect(await screen.findByText('בודק מלאי')).toBeInTheDocument();
+    act(() => live.push(['tool_end', { tool: 'get_stock', ok: true }], ['done', { text: 'יש 30', invalidates: [] }]));
+    act(() => live.close());
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'הודעה לעוזר' })).toBeEnabled());
+  });
+
+  it('shows the model-loading text only after 3 s without an event', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const live = liveStream();
+      fetchMock.mockResolvedValue(live.res);
+      conversations = [{ id: 'c1', title: null, created_at: '2026-12-12T08:00:00Z' }];
+      renderPanel();
+      const box = await screen.findByRole('textbox', { name: 'הודעה לעוזר' });
+      await userEvent.type(box, 'היי');
+      await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+      await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      act(() => void vi.advanceTimersByTime(2500));
+      expect(screen.queryByText(/המודל נטען/)).not.toBeInTheDocument();
+      act(() => void vi.advanceTimersByTime(600));
+      expect(screen.getByText('המודל נטען… (בפעם הראשונה זה עשוי לקחת עד 20 שניות)')).toBeInTheDocument();
+      act(() => live.push(['tool_start', { tool: 'x', label_he: 'עובד' }]));
+      await waitFor(() => expect(screen.queryByText(/המודל נטען/)).not.toBeInTheDocument());
+      act(() => live.close());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('action cards', () => {
+  beforeEach(() => {
+    conversations = [{ id: 'c1', title: null, created_at: '2026-12-12T08:00:00Z' }];
+  });
+  const msgs = [
+    { role: 'user', text: 'הורד 5', at: '2026-12-12T08:00:00Z' },
+    { role: 'assistant', text: 'מכין', at: '2026-12-12T08:00:01Z' },
+  ];
+
+  it('a single card shows before and after, its confirm label and בטל; no batch controls', async () => {
+    detailBody.messages = msgs;
+    detailBody.pending = [card('x1')];
+    renderPanel();
+    const c = await screen.findByRole('group', { name: 'עדכון מלאי x1' });
+    expect(within(c).getByText('כמות במלאי')).toBeInTheDocument();
+    expect(within(c).getByText('30')).toBeInTheDocument();
+    expect(within(c).getByText('25')).toBeInTheDocument();
+    expect(within(c).getByRole('button', { name: 'אשר x1' })).toBeInTheDocument();
+    expect(within(c).getByRole('button', { name: 'בטל' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'אשר הכול' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'שלח החלטות' })).not.toBeInTheDocument();
+  });
+
+  it('a lone confirm posts the decision with the turn (user messages) at once', async () => {
+    detailBody.messages = msgs;
+    detailBody.pending = [card('x1')];
+    fetchMock.mockImplementation(() => Promise.resolve(sse(['done', { text: 'בוצע', invalidates: ['stock'] }])));
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'אשר x1' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe('/api/v1/assistant/conversations/c1/actions');
+    expect(JSON.parse(init.body)).toEqual({ turn: 1, decisions: [{ tool_call_id: 'x1', approved: true }] });
+  });
+
+  it('two cards: toggles with a selected state, אשר הכול / בטל הכול, and a primary שלח החלטות', async () => {
+    detailBody.messages = msgs;
+    detailBody.pending = [card('x1'), card('x2')];
+    fetchMock.mockImplementation(() => Promise.resolve(sse(['done', { text: 'בוצע', invalidates: [] }])));
+    renderPanel();
+    const send = await screen.findByRole('button', { name: 'שלח החלטות' });
+    expect(send).toBeDisabled(); // nothing chosen yet
+    expect(screen.getByRole('button', { name: 'אשר הכול' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'בטל הכול' })).toBeInTheDocument();
+
+    const first = screen.getByRole('group', { name: 'עדכון מלאי x1' });
+    const yes = within(first).getByRole('button', { name: 'אשר x1' });
+    expect(yes).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(yes);
+    expect(yes).toHaveAttribute('aria-pressed', 'true');
+    expect(send).toBeDisabled(); // the second is still open
+    await userEvent.click(within(screen.getByRole('group', { name: 'עדכון מלאי x2' })).getByRole('button', { name: 'בטל' }));
+    expect(send).toBeEnabled();
+    expect(fetchMock).not.toHaveBeenCalled();
+    await userEvent.click(send);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).decisions).toEqual([
+      { tool_call_id: 'x1', approved: true },
+      { tool_call_id: 'x2', approved: false },
+    ]);
+  });
+
+  it('אשר הכול selects every card', async () => {
+    detailBody.messages = msgs;
+    detailBody.pending = [card('x1'), card('x2')];
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'אשר הכול' }));
+    for (const id of ['x1', 'x2'])
+      expect(within(screen.getByRole('group', { name: `עדכון מלאי ${id}` })).getByRole('button', { name: `אשר ${id}` })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'שלח החלטות' })).toBeEnabled();
+  });
+
+  it('a superseded card is labelled and has no buttons', async () => {
+    detailBody.messages = msgs;
+    detailBody.pending = [card('x1', { status: 'superseded' })];
+    renderPanel();
+    const c = await screen.findByRole('group', { name: 'עדכון מלאי x1' });
+    expect(within(c).getByText('בוטל — נשלחה הודעה חדשה')).toBeInTheDocument();
+    expect(within(c).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('card buttons and the composer are disabled while a turn of the conversation streams', async () => {
+    detailBody.messages = msgs;
+    detailBody.pending = [card('x1'), card('x2')];
+    const live = liveStream();
+    fetchMock.mockResolvedValue(live.res);
+    renderPanel();
+    await screen.findByRole('button', { name: 'שלח החלטות' });
+    await userEvent.click(screen.getByRole('button', { name: 'אשר הכול' }));
+    await userEvent.click(screen.getByRole('button', { name: 'שלח החלטות' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    for (const name of ['אשר x1', 'אשר x2', 'אשר הכול', 'בטל הכול', 'שלח החלטות']) {
+      await waitFor(() => expect(screen.getByRole('button', { name })).toBeDisabled());
+    }
+    expect(screen.getByRole('textbox', { name: 'הודעה לעוזר' })).toBeDisabled();
+    act(() => live.push(['done', { text: 'ok', invalidates: [] }]));
+    act(() => live.close());
+  });
+});
+
+describe('errors', () => {
+  it('each code maps to its copy; an unknown code falls back to the server message', () => {
+    expect(errorText('assistant.unavailable')).toBe('העוזר אינו זמין כרגע. שאר המערכת פועלת כרגיל.');
+    expect(errorText('assistant.model_unavailable')).toBe('המודל המקומי אינו פועל. הפעילו את Ollama ונסו שוב.');
+    expect(errorText('assistant.action_expired')).toBe('פג תוקף הפעולה. בקשו שוב.');
+    expect(errorText('assistant.daily_limit')).toBe('הגעתם למכסת השיחות היומית.');
+    expect(errorText('assistant.turn_in_progress')).toBe('העוזר עדיין עובד על הבקשה הקודמת. נסו שוב בעוד רגע.');
+    expect(errorText('assistant.network')).toBe('החיבור לעוזר נקטע. נסו שוב.');
+    expect(errorText('something.new', 'הודעת שרת')).toBe('הודעת שרת');
+  });
+
+  it('a problem response shows its copy with a retry that reuses the same key', async () => {
+    conversations = [{ id: 'c1', title: null, created_at: '2026-12-12T08:00:00Z' }];
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'assistant.model_unavailable' }), { status: 503 }))
+      .mockResolvedValueOnce(sse(['done', { text: 'יש', invalidates: [] }]));
+    renderPanel();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'הודעה לעוזר' }), 'שלום');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('המודל המקומי אינו פועל. הפעילו את Ollama ונסו שוב.');
+    await userEvent.click(screen.getByRole('button', { name: 'נסו שוב' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    expect(fetchMock.mock.calls[1]![1].headers['Idempotency-Key']).toBe(fetchMock.mock.calls[0]![1].headers['Idempotency-Key']);
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+});
+
+describe('panel chrome', () => {
+  it('stays mounted (hidden) when closed after being opened, and closes with Escape and the close button', async () => {
+    const { rerenderOpen, onOpenChange } = renderPanel();
+    const box = await screen.findByRole('textbox', { name: 'הודעה לעוזר' });
+    await userEvent.type(box, 'טיוטה');
+    await userEvent.keyboard('{Escape}');
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    rerenderOpen(false);
+    expect(screen.queryByRole('complementary', { name: 'העוזר' })).not.toBeInTheDocument(); // hidden from the a11y tree
+    rerenderOpen(true);
+    expect(screen.getByRole('textbox', { name: 'הודעה לעוזר' })).toHaveValue('טיוטה'); // state survived
+    await userEvent.click(within(panelBox()).getByRole('button', { name: 'סגור' }));
+    expect(onOpenChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders nothing before the first open', () => {
+    renderPanel('/today', false);
+    expect(get).not.toHaveBeenCalled();
+  });
+
+  it('on a phone it is a modal dialog', async () => {
+    const mm = window.matchMedia;
+    window.matchMedia = ((q: string) => ({ ...mm(q), matches: q.includes('max-width: 767px'), media: q }) as MediaQueryList) as typeof window.matchMedia;
+    try {
+      renderPanel();
+      const d = await screen.findByRole('dialog', { name: 'העוזר' });
+      expect(d).toHaveAttribute('aria-modal', 'true');
+    } finally {
+      window.matchMedia = mm;
+    }
+  });
+});
+
+describe('launcher', () => {
+  it('names the shortcut and calls back', async () => {
+    const onClick = vi.fn();
+    render(<AssistantLauncher variant="bar" onClick={onClick} />);
+    await userEvent.click(screen.getByRole('button', { name: /העוזר/ }));
+    expect(onClick).toHaveBeenCalled();
+  });
+});
+
+describe('pageContext', () => {
+  it('maps entity routes', () => {
+    expect(pageContext('/items/i1')).toEqual({ route: '/items/i1', entity: 'item', entity_id: 'i1' });
+    expect(pageContext('/documents/d1')).toEqual({ route: '/documents/d1', entity: 'document', entity_id: 'd1' });
+    expect(pageContext('/customers/c1')).toEqual({ route: '/customers/c1', entity: 'customer', entity_id: 'c1' });
+    expect(pageContext('/suppliers/s1')).toEqual({ route: '/suppliers/s1', entity: 'supplier', entity_id: 's1' });
+    expect(pageContext('/items')).toEqual({ route: '/items' });
+    expect(pageContext('/items/new')).toEqual({ route: '/items/new' });
+  });
+});
+
+describe('fix round 1', () => {
+  const conv = { id: 'c1', title: null, created_at: '2026-12-12T08:00:00Z' };
+
+  it('the decision carries the turn of the card (R36), not the message count', async () => {
+    conversations = [conv];
+    detailBody.messages = [{ role: 'user', text: 'x', at: '2026-12-12T08:00:00Z' }];
+    detailBody.pending = [card('x1', { turn: 7 })];
+    fetchMock.mockImplementation(() => Promise.resolve(sse(['done', { text: 'ok', invalidates: [] }])));
+    renderPanel();
+    await userEvent.click(await screen.findByRole('button', { name: 'אשר x1' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).turn).toBe(7);
+  });
+
+  it('a finished turn does not pull focus from a page field', async () => {
+    conversations = [conv];
+    const live = liveStream();
+    fetchMock.mockResolvedValue(live.res);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <input aria-label="שדה בעמוד" />
+          <AssistantPanel open onOpenChange={() => {}} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await userEvent.type(await screen.findByRole('textbox', { name: 'הודעה לעוזר' }), 'שלום');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    screen.getByRole('textbox', { name: 'שדה בעמוד' }).focus();
+    act(() => live.push(['done', { text: 'ok', invalidates: [] }]));
+    act(() => live.close());
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'הודעה לעוזר' })).toBeEnabled());
+    expect(screen.getByRole('textbox', { name: 'שדה בעמוד' })).toHaveFocus();
+  });
+
+  it('a failed create keeps the draft and offers a retry', async () => {
+    post.mockResolvedValueOnce({
+      data: undefined,
+      error: { code: 'assistant.unavailable' },
+      response: new Response(null, { status: 503 }),
+    });
+    fetchMock.mockResolvedValue(sse(['done', { text: 'ok', invalidates: [] }]));
+    renderPanel();
+    const box = await screen.findByRole('textbox', { name: 'הודעה לעוזר' });
+    await userEvent.type(box, 'שלום');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('העוזר אינו זמין כרגע');
+    expect(screen.getByRole('textbox', { name: 'הודעה לעוזר' })).toHaveValue('שלום');
+    await userEvent.click(screen.getByRole('button', { name: 'נסו שוב' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    expect(JSON.parse(fetchMock.mock.calls[0]![1].body).text).toBe('שלום');
+  });
+
+  it('announces step labels and the final reply in one polite live region', async () => {
+    conversations = [conv];
+    const live = liveStream();
+    fetchMock.mockResolvedValue(live.res);
+    renderPanel();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'הודעה לעוזר' }), 'שלום');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    act(() => live.push(['tool_start', { tool: 'a', label_he: 'בודק מלאי' }]));
+    const region = panelBox().querySelector('[role="status"][aria-live="polite"]')!;
+    await waitFor(() => expect(region).toHaveTextContent('בודק מלאי'));
+    detailBody = { ...detailBody, messages: [
+      { role: 'user', text: 'שלום', at: '2026-12-12T08:00:00Z' },
+      { role: 'assistant', text: 'יש 30 קרטונים', at: '2026-12-12T08:00:02Z' },
+    ] };
+    act(() => live.push(['done', { text: 'יש 30 קרטונים', invalidates: [] }]));
+    act(() => live.close());
+    await waitFor(() => expect(region).toHaveTextContent('יש 30 קרטונים'));
+  });
+});

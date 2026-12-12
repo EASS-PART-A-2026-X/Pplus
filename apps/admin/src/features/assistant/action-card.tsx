@@ -1,0 +1,101 @@
+import { ArrowLeft, Check, Ban } from 'lucide-react';
+import { BidiText } from '@/components/bidi';
+import { Button } from '@/components/ui';
+import { cx } from '@/lib/cx';
+import { SUPERSEDED } from './copy';
+import type { PendingAction } from './types';
+
+/**
+ * One pending write, as the server previewed it. Alone, the buttons decide at once. With several cards
+ * they toggle the card's choice (`aria-pressed`, a ring and a check) and the panel sends them together.
+ */
+export function ActionCard({
+  action,
+  multi,
+  choice,
+  disabled,
+  onChoose,
+}: {
+  action: PendingAction;
+  multi: boolean;
+  /** true = approved, false = cancelled, undefined = not decided yet. */
+  choice?: boolean;
+  disabled?: boolean;
+  onChoose: (approved: boolean) => void;
+}) {
+  const { preview } = action;
+  const superseded = action.status === 'superseded';
+  return (
+    <section
+      role="group"
+      aria-label={preview.title_he}
+      data-action-card={action.tool_call_id}
+      data-state={superseded ? 'superseded' : choice === undefined ? 'open' : choice ? 'approved' : 'cancelled'}
+      className={cx(
+        'rounded-m border bg-paper p-3.5',
+        superseded ? 'border-line opacity-70' : 'border-line-strong shadow-[0_1px_0_var(--color-line)]',
+      )}
+    >
+      <h3 className="text-[14.5px] font-semibold text-ink">
+        <BidiText text={preview.title_he} />
+      </h3>
+      {preview.lines.length > 0 && (
+        <dl className="mt-2 divide-y divide-line text-[13.5px]">
+          {preview.lines.map((l, i) => (
+            <div key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5">
+              <dt className="text-ink-2">
+                <BidiText text={l.label_he} />
+              </dt>
+              <dd className="flex items-baseline gap-1.5 text-ink">
+                {l.before != null && l.after != null ? (
+                  <>
+                    <span className="tnum text-ink-2 line-through decoration-ink-3/60">
+                      <BidiText text={l.before} />
+                    </span>
+                    <ArrowLeft className="size-3.5 shrink-0 self-center text-ink-3" aria-hidden />
+                    <span className="sr-only">שונה ל</span>
+                    <span className="tnum font-semibold">
+                      <BidiText text={l.after} />
+                    </span>
+                  </>
+                ) : (
+                  <span className="tnum font-medium">
+                    <BidiText text={(l.after ?? l.before) as string} />
+                  </span>
+                )}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {superseded ? (
+        <p className="mt-3 text-[13px] text-ink-2">{SUPERSEDED}</p>
+      ) : (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button
+            variant="primary"
+            size="s"
+            disabled={disabled}
+            aria-pressed={multi ? choice === true : undefined}
+            icon={multi && choice === true ? <Check className="size-4" aria-hidden /> : undefined}
+            className={cx(multi && choice === true && 'ring-2 ring-bag ring-offset-2 ring-offset-paper', multi && choice === false && 'opacity-60')}
+            onClick={() => onChoose(true)}
+          >
+            {preview.confirm_label_he}
+          </Button>
+          <Button
+            variant="secondary"
+            size="s"
+            disabled={disabled}
+            aria-pressed={multi ? choice === false : undefined}
+            icon={multi && choice === false ? <Ban className="size-4" aria-hidden /> : undefined}
+            className={cx(multi && choice === false && 'border-ink bg-mist ring-1 ring-ink')}
+            onClick={() => onChoose(false)}
+          >
+            בטל
+          </Button>
+        </div>
+      )}
+    </section>
+  );
+}

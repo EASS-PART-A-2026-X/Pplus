@@ -1,0 +1,257 @@
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { api, unwrap } from '../../api/client';
+import { qk } from '../../api/hooks';
+import { ProblemError, postStream, type AssistantEvent } from './stream';
+import type { ConversationDetail, ConversationSummary, Decision, DecisionsIn, PageContext, PendingAction, Step } from './types';
+
+/** Backend invalidation tags (the `done` event) to the query keys the admin app already uses. */
+export const INVALIDATION: Record<string, readonly unknown[][]> = {
+  items: [[...qk.items]],
+  stock: [[...qk.items], [...qk.moves], ['ledger-checks']],
+  documents: [[...qk.docs], [...qk.items], [...qk.moves]],
+  partners: [[...qk.customers], [...qk.suppliers]],
+};
+
+const conversationsKey = ['assistant', 'conversations'] as const;
+const conversationKey = (id: string) => ['assistant', 'conversation', id] as const;
+
+export function useConversations() {
+  return useQuery({
+    queryKey: conversationsKey,
+    queryFn: () => unwrap(api.GET('/api/v1/assistant/conversations')) as Promise<ConversationSummary[]>,
+  });
+}
+
+export function useConversation(id: string | undefined) {
+  return useQuery({
+    queryKey: conversationKey(id ?? ''),
+    enabled: !!id,
+    queryFn: () =>
+      unwrap(
+        api.GET('/api/v1/assistant/conversations/{conversation_id}', { params: { path: { conversation_id: id ?? '' } } }),
+      ) as Promise<ConversationDetail>,
+  });
+}
+
+function applyInvalidation(qc: QueryClient, tags: readonly string[]) {
+  const seen = new Set<string>();
+  for (const tag of tags) {
+    for (const key of INVALIDATION[tag] ?? []) {
+      const id = JSON.stringify(key);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      void qc.invalidateQueries({ queryKey: [...key] });
+    }
+  }
+}
+
+/**
+ * `assistant.network` and `unknown` are client-only codes: a dropped connection or a stream that ended
+ * without `done`/`error`, and a non-2xx body that was not a problem document. Others come from the server.
+ */
+const errorCode = (e: unknown) => (e instanceof ProblemError ? e.code : 'assistant.network');
+const isAbort = (e: unknown) => e instanceof DOMException && e.name === 'AbortError';
+
+/** One in-flight flag per conversation, shared by send and decide: the backend runs one turn at a time. */
+type Guard = { current: boolean; subs: Set<() => void> };
+const guards = new Map<string, Guard>();
+const guardFor = (id: string) => {
+  let g = guards.get(id);
+  if (!g) guards.set(id, (g = { current: false, subs: new Set() }));
+  return g;
+};
+const setInFlight = (g: Guard, value: boolean) => {
+  g.current = value;
+  g.subs.forEach((f) => f());
+};
+
+/** Test-only: forget every conversation's in-flight state (a test that leaves a stream hanging would leak it). */
+export function resetAssistantGuards() {
+  guards.clear();
+}
+
+/** True while any turn (message or decision batch) of this conversation streams, from this or another panel instance. */
+export function useConversationBusy(conversationId: string): boolean {
+  const g = guardFor(conversationId);
+  const subscribe = useCallback(
+    (fn: () => void) => {
+      g.subs.add(fn);
+      return () => void g.subs.delete(fn);
+    },
+    [g],
+  );
+  return useSyncExternalStore(subscribe, () => g.current);
+}
+
+type RunResult = 'ok' | 'failed' | 'ignored';
+
+/** Runs a stream and folds its events into steps/error state; shared by send and decide. */
+function useTurnStream(conversationId: string) {
+  const qc = useQueryClient();
+  const [steps, setSteps] = useState<Step[]>([]);
+  const [streaming, setStreaming] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const [errorMessage, setErrorMessage] = useState<string | undefined>();
+  const [pending, setPending] = useState<PendingAction[]>([]);
+
+  const terminal = useRef(false);
+  const inFlight = guardFor(conversationId); // shared by send and decide of this conversation
+  const controller = useRef<AbortController | null>(null);
+  // Closing the panel stops reading; the server keeps processing the turn by design.
+  useEffect(() => () => controller.current?.abort(), []);
+
+  const onEvent = useCallback(
+    (e: AssistantEvent) => {
+      switch (e.type) {
+        case 'tool_start':
+          setSteps((s) => [...s, { tool: e.tool, label_he: e.label_he, status: 'running' }]);
+          break;
+        case 'tool_end':
+          setSteps((s) => {
+            const i = s.findLastIndex((x) => x.tool === e.tool && x.status === 'running');
+            return i === -1 ? s : s.map((x, j) => (j === i ? { ...x, status: e.ok ? 'ok' : 'failed' } : x));
+          });
+          break;
+        case 'approval_required':
+          terminal.current = true; // a stream ends with exactly one of done / approval_required / error
+          setPending(e.actions);
+          void qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
+          break;
+        case 'done':
+          terminal.current = true;
+          applyInvalidation(qc, e.invalidates);
+          void qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
+          void qc.invalidateQueries({ queryKey: [...conversationsKey] });
+          break;
+        case 'error':
+          terminal.current = true;
+          setError(e.code);
+          setErrorMessage(e.message_he);
+          break;
+      }
+    },
+    [qc, conversationId],
+  );
+
+  const run = useCallback(
+    async (path: string, body: unknown, key: string): Promise<RunResult> => {
+      if (inFlight.current) return 'ignored';
+      setInFlight(inFlight, true);
+      controller.current?.abort();
+      const ctl = new AbortController();
+      controller.current = ctl;
+      terminal.current = false;
+      setStreaming(true);
+      setError(undefined);
+      setErrorMessage(undefined);
+      setSteps([]);
+      setPending([]);
+      try {
+        for await (const e of postStream(path, body, key, ctl.signal)) onEvent(e);
+        if (ctl.signal.aborted) return 'failed';
+        if (!terminal.current) {
+          setError('assistant.network');
+          return 'failed';
+        }
+        return 'ok';
+      } catch (e) {
+        if (!isAbort(e) && !ctl.signal.aborted) setError(errorCode(e));
+        return 'failed';
+      } finally {
+        setInFlight(inFlight, false);
+        if (controller.current === ctl) controller.current = null;
+        if (!ctl.signal.aborted) setStreaming(false);
+      }
+    },
+    [onEvent],
+  );
+
+  const busy = useConversationBusy(conversationId);
+  return { steps, streaming, error, errorMessage, pending, run, inFlight, busy };
+}
+
+export function useSendMessage(conversationId: string) {
+  const { steps, streaming, error, errorMessage, pending, run, inFlight, busy } = useTurnStream(conversationId);
+  // One key per send; a retry of the same send reuses it so the server replays instead of duplicating.
+  const last = useRef<{ body: { text: string; page?: PageContext }; key: string } | null>(null);
+  const path = `/api/v1/assistant/conversations/${conversationId}/messages`;
+
+  const send = useCallback(
+    async (text: string, page?: PageContext) => {
+      if (inFlight.current) return;
+      last.current = { body: page ? { text, page } : { text }, key: crypto.randomUUID() };
+      await run(path, last.current.body, last.current.key);
+    },
+    [run, path],
+  );
+  const retry = useCallback(async () => {
+    if (last.current) await run(path, last.current.body, last.current.key);
+  }, [run, path]);
+
+  return { send, retry, steps, streaming, busy, error, errorMessage, pending };
+}
+
+export function useDecideActions(conversationId: string, turn: number) {
+  const { data } = useConversation(conversationId);
+  const cards = (data?.pending ?? []).filter((a) => a.status === 'pending');
+  const { steps, streaming, error, errorMessage, run, inFlight, busy } = useTurnStream(conversationId);
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
+  const [submitting, setSubmitting] = useState(false);
+  // The key belongs to one exact decision set: a retry of it reuses the key, a changed set gets a new one.
+  const keyed = useRef<{ sig: string; key: string } | null>(null);
+  const path = `/api/v1/assistant/conversations/${conversationId}/actions`;
+
+  const send = useCallback(
+    async (decisions: Decision[]) => {
+      if (inFlight.current) return;
+      const sig = JSON.stringify([turn, decisions]);
+      if (keyed.current?.sig !== sig) keyed.current = { sig, key: crypto.randomUUID() };
+      const body: DecisionsIn = { turn, decisions };
+      setSubmitting(true);
+      try {
+        if ((await run(path, body, keyed.current.key)) === 'ok') keyed.current = null;
+      } finally {
+        setSubmitting(false);
+      }
+    },
+    [run, path, turn, inFlight],
+  );
+
+  const toDecisions = (c: Record<string, boolean>): Decision[] =>
+    cards.map((a) => ({ tool_call_id: a.tool_call_id, approved: c[a.tool_call_id] as boolean }));
+  const allDecided = cards.length > 0 && cards.every((a) => choices[a.tool_call_id] !== undefined);
+
+  const choose = (toolCallId: string, approved: boolean) => {
+    if (cards.length === 1) {
+      // A lone card has nothing to batch: the click is the decision.
+      const next = { [toolCallId]: approved };
+      setChoices(next);
+      void send(toDecisions(next));
+      return;
+    }
+    setChoices((c) => ({ ...c, [toolCallId]: approved }));
+  };
+  const chooseAll = (approved: boolean) => {
+    setChoices(Object.fromEntries(cards.map((a) => [a.tool_call_id, approved])));
+  };
+  const submit = async () => {
+    if (!allDecided || submitting) return;
+    await send(toDecisions(choices));
+  };
+
+  return {
+    choose,
+    chooseAll,
+    choices,
+    submit,
+    submitting: submitting || streaming,
+    canSubmit: allDecided && !submitting && !streaming && !busy,
+    busy,
+    cards,
+    cardCount: cards.length,
+    steps,
+    error,
+    errorMessage,
+  };
+}

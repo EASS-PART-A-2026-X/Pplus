@@ -19,7 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { sceneHost } from '@/features/warehouse/scene-host';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router';
 import { useDocuments, useItems } from '@/api/hooks';
 import { usePathEnabled } from '@/lib/capability-gate';
@@ -30,12 +30,16 @@ import { pushRecent } from '@/lib/recent';
 import { GuideButton, GuideLayer } from '@/features/guide/guide';
 import { MoreSheet, TabBadge } from '@/features/shell/mobile-nav';
 import { OfflineBanner } from '@/features/shell/offline-banner';
+import { AssistantLauncher } from '@/features/assistant/launcher';
 import { CommandPalette } from './command-palette';
 import { NotificationsBell } from './notifications';
 import { ShortcutsDialog, useGlobalShortcuts } from './shortcuts';
 import { Kbd } from './ui';
 import { DevStrip, UserMenu } from './user-menu';
 import { DemoFlagsDrawer } from '@/features/demo-flags/drawer';
+
+// The chat panel (and its data hooks) load on the first open, not with every page.
+const AssistantPanel = lazy(() => import('@/features/assistant/panel').then((m) => ({ default: m.AssistantPanel })));
 
 type NavItem = {
   to: string;
@@ -126,6 +130,10 @@ export function Shell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  // Once opened, the panel stays mounted (hidden) so a turn in flight survives closing it.
+  const [assistantEver, setAssistantEver] = useState(false);
+  if (assistantOpen && !assistantEver) setAssistantEver(true);
   const focusMode = useIsFocusMode();
   // Business details this browser kept before phase B1 go to the server once.
   useImportLocalBusiness();
@@ -133,7 +141,8 @@ export function Shell() {
   const location = useLocation();
   const openPalette = useCallback(() => setPaletteOpen(true), []);
   const openHelp = useCallback(() => setHelpOpen(true), []);
-  useGlobalShortcuts({ openPalette, openHelp });
+  const toggleAssistant = useCallback(() => setAssistantOpen((o) => !o), []);
+  useGlobalShortcuts({ openPalette, openHelp, toggleAssistant });
 
   useEffect(() => {
     try {
@@ -189,10 +198,10 @@ export function Shell() {
         </button>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar onSearch={openPalette} onShortcuts={openHelp} />
+      <div className={cx('flex min-w-0 flex-1 flex-col', assistantOpen && 'lg:me-[400px]')}>
+        <TopBar onSearch={openPalette} onShortcuts={openHelp} onAssistant={toggleAssistant} assistantOpen={assistantOpen} />
         <OfflineBanner />
-        <main id="main" className="min-w-0 flex-1 px-4 pt-6 pb-28 sm:px-6 md:px-8 md:pb-12 lg:px-10">
+        <main id="main" className="min-w-0 flex-1 px-4 pt-6 pb-40 sm:px-6 md:px-8 md:pb-12 lg:px-10">
           <Outlet />
         </main>
       </div>
@@ -203,6 +212,12 @@ export function Shell() {
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onShortcuts={openHelp} />
       <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
       <GuideLayer />
+      {!focusMode && <AssistantLauncher variant="floating" onClick={toggleAssistant} open={assistantOpen} />}
+      {(assistantEver) && (
+        <Suspense fallback={null}>
+          <AssistantPanel open={assistantOpen} onOpenChange={setAssistantOpen} />
+        </Suspense>
+      )}
       <DevStrip />
       <DemoFlagsDrawer />
       <SceneParking />
@@ -278,7 +293,17 @@ function NavGroup({ group, first, collapsed }: { group: NavGroupDef; first: bool
   );
 }
 
-function TopBar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: () => void }) {
+function TopBar({
+  onSearch,
+  onShortcuts,
+  onAssistant,
+  assistantOpen,
+}: {
+  onSearch: () => void;
+  onShortcuts: () => void;
+  onAssistant: () => void;
+  assistantOpen: boolean;
+}) {
   const navigate = useNavigate();
   const enabled = usePathEnabled();
   const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform);
@@ -301,6 +326,7 @@ function TopBar({ onSearch, onShortcuts }: { onSearch: () => void; onShortcuts: 
       </button>
       <div className="ms-auto flex items-center gap-1 sm:gap-2">
         <GuideButton />
+        <AssistantLauncher variant="bar" onClick={onAssistant} open={assistantOpen} />
         <NotificationsBell />
         <DM.Root>
           <DM.Trigger asChild>

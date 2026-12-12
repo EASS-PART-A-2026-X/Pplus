@@ -455,3 +455,12 @@
   from { transform: translateX(-16px); opacity: 0; }
   to { transform: none; opacity: 1; }
 }
+
+/* The assistant's phone launcher stacks above what else lives in the bottom-end corner: the page FAB
+   (56 px at tab bar + 16 px) and the selection bar (tab bar + 12 px, its height is --bulk-bar-h, it wraps on a phone), never on them. */
+body:has([data-page-fab]) [data-assistant-launcher='floating'] {
+  bottom: calc(68px + env(safe-area-inset-bottom) + 16px + 56px + 12px);
+}
+body:has([data-bulk-bar]) [data-assistant-launcher='floating'] {
+  bottom: calc(68px + env(safe-area-inset-bottom) + 12px + var(--bulk-bar-h, 76px) + 12px);
+}
