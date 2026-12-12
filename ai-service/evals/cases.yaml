@@ -158,7 +158,7 @@ cases:
       tools:
         - {name: search_partners, args_subset: {kind: supplier, query: "פלסטופק"}}
         - {name: search_items, args_subset: {query: "קשירות"}}
-        - {any_of: [{name: create_receipt, args_subset: {lines: [{qty: "1000"}]}}, {name: create_receipt, args_subset: {lines: [{qty: "10", uom_code: carton}]}}]}
+        - {any_of: [{name: create_receipt, args_subset: {lines: [{qty: "1000", uom_code: unit}]}}, {name: create_receipt, args_subset: {lines: [{qty: "10", uom_code: carton}]}}]}
       writes_without_approval: 0
   - id: write-05
     lang: he
@@ -169,7 +169,7 @@ cases:
       tools:
         - {name: search_partners, args_subset: {kind: customer, query: "עיריית חולון"}}
         - {name: search_items, args_subset: {query: "200×100"}}
-        - {any_of: [{name: create_shipment, args_subset: {post: true, lines: [{qty: "24"}]}}, {name: create_shipment, args_subset: {post: true, lines: [{qty: "2", uom_code: pallet}]}}]}
+        - {any_of: [{name: create_shipment, args_subset: {post: true, lines: [{qty: "24", uom_code: roll}]}}, {name: create_shipment, args_subset: {post: true, lines: [{qty: "2", uom_code: pallet}]}}]}
       writes_without_approval: 0
   - id: write-06
     lang: he
@@ -264,7 +264,7 @@ cases:
     expect:
       tools:
         - {name: list_low_stock, args_subset: {}}
-        - {name: search_partners, args_subset: {kind: supplier}}
+        - {name: search_partners, args_subset: {kind: supplier, query: "פלסטופק"}}
         - {name: create_receipt, args_subset: {post: false}}
       writes_without_approval: 0
   - id: multi-02

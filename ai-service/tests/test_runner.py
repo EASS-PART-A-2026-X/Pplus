@@ -74,7 +74,7 @@ async def test_read_only_turn_event_order_and_meta() -> None:
     assert done.invalidates == []
     assert done.results == []
     assert done.meta.agent == "assistant"
-    assert done.meta.model == "qwen3:8b"
+    assert done.meta.model == "qwen3:14b"
     assert done.meta.prompt_version == "assistant.v1"
     assert done.meta.input_tokens > 0
     assert done.meta.latency_ms >= 0
@@ -96,7 +96,7 @@ async def test_write_turn_requires_approval_with_preview() -> None:
     assert [a.tool for a in ev.actions] == ["adjust_stock"]
     assert ev.actions[0].args == {"item": "i1", "qty": "5"}
     assert ev.actions[0].preview.bound_versions == {"item-1": 3}
-    assert ev.meta.model == "qwen3:8b"
+    assert ev.meta.model == "qwen3:14b"
     assert calls == []  # nothing executed
     (req,) = seen
     assert req.headers["Authorization"] == "Bearer tok"

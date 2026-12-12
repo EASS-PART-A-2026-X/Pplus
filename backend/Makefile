@@ -2,10 +2,10 @@
 # Targets whose phase has not arrived exit 1 with a message.
 .DEFAULT_GOAL := help
 BASE_URL ?= http://localhost:8005
-.PHONY: help install lock dev env-check db-up db-down migrate migration seed seed-local lint type lint-imports coverage-gate test test-fast check	openapi-snapshot openapi-check build up down down-volumes logs restart-check purge
+.PHONY: help install lock dev env-check db-up db-down migrate migration seed seed-local reseed lint type lint-imports coverage-gate test test-fast check	openapi-snapshot openapi-check build up down down-volumes logs restart-check purge
 
 help:
-	@echo "Targets: install lock dev db-up db-down migrate migration seed seed-local lint type test test-fast check"
+	@echo "Targets: install lock dev db-up db-down migrate migration seed seed-local reseed lint type test test-fast check"
 	@echo "         openapi-snapshot openapi-check build up down down-volumes logs restart-check purge"
 
 install:
@@ -72,6 +72,16 @@ migration:
 # Grader path (spec 9.4): runs the compose seed service. Needs `make up` first.
 seed: env-check
 	$(COMPOSE) --profile tools run --rm seed
+
+# EVAL ONLY. Empties every table and re-runs the seed in a PRIVATE compose project (the one
+# `scripts/eval_stack.py` creates; it exports COMPOSE_PROJECT_NAME, BACKEND_ENV_FILE and
+# PGDATA_VOLUME). Refuses to run without them or against the developer's `pplus` project / volume.
+reseed:
+	@[ -n "$(COMPOSE_PROJECT_NAME)" ] && [ "$(COMPOSE_PROJECT_NAME)" != "pplus" ] || { echo "reseed: refused: set COMPOSE_PROJECT_NAME to a private project (not pplus); only the eval stack may be reseeded" >&2; exit 1; }
+	@[ -n "$(PGDATA_VOLUME)" ] && [ "$(PGDATA_VOLUME)" != "pplus_pgdata" ] || { echo "reseed: refused: PGDATA_VOLUME must be the private project's volume, never pplus_pgdata" >&2; exit 1; }
+	@[ -f "$(BACKEND_ENV_FILE)" ] || { echo "reseed: BACKEND_ENV_FILE must point to the private project's env file" >&2; exit 1; }
+	docker compose -p "$(COMPOSE_PROJECT_NAME)" -f ../compose.yaml --env-file "$(BACKEND_ENV_FILE)" exec -T db psql -q -v ON_ERROR_STOP=1 -U pplus_migrator -d pplus < scripts/reseed.sql
+	docker compose -p "$(COMPOSE_PROJECT_NAME)" -f ../compose.yaml --env-file "$(BACKEND_ENV_FILE)" --profile tools run --rm seed
 
 # Runs as DATABASE_URL (pplus_app), never as the migrator; idempotent by natural key.
 seed-local:

@@ -84,11 +84,12 @@ def respond(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
     if not wants_add:
         return _text(f"נמצא {item.get('name_he', '')}: {item.get('on_hand', '0')} יחידות במלאי.")
     if "adjust_stock" not in returns:
-        return _call(
-            "adjust_stock",
-            {"item_id": item["id"], "delta": "1", "reason_code": REASON_CODE},
-        )
-    return _text("בוצע: נוספה יחידה אחת למלאי.")
+        args = {"item_id": item["id"], "delta": "1", "reason_code": REASON_CODE}
+        return _call("adjust_stock", args)
+    # Only claim success when the write actually ran: a denial (a plain-text tool return) or a
+    # failed write ({"ok": false}) must not be reported as done.
+    ran = _as_dict(returns["adjust_stock"]).get("ok") is True
+    return _text("בוצע: נוספה יחידה אחת למלאי." if ran else "הפעולה לא בוצעה; לא נעשה שינוי במלאי.")
 
 
 def build_scripted_model() -> FunctionModel:

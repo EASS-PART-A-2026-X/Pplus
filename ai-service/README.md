@@ -13,7 +13,7 @@ turns to it; tools come from the internal `mcp-server`. Run `make check` before 
 |---|---|---|
 | `AI_MODE` | `test` | `real` or `test` |
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama base URL |
-| `CHAT_MODEL` | `qwen3:8b` | model name |
+| `CHAT_MODEL` | `qwen3:14b` | model name |
 | `CHAT_THINK` | `false` | enable model thinking |
 | `PROVIDER` | `ollama` | only `ollama` (masking is required before a non-local provider) |
 | `MCP_URL` | `http://mcp-server:8200/mcp` | MCP endpoint |

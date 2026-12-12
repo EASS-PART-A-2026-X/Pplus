@@ -125,7 +125,10 @@ Posting, cancelling or deleting the shipment frees its docks.
 ```bash
 make seed           # compose path: runs the seed one-shot service; needs `make up` first
 make seed-local     # uv run python -m app.seed; runs as DATABASE_URL (pplus_app) on the host
+make reseed         # EVAL ONLY: truncate every table and re-seed a private compose project
 ```
+
+`make reseed` exists for the assistant evaluation (`scripts/eval_stack.py`, `ai-service/evals`): it resets the database of the private `pplus-eval` compose project between cases. It refuses to run unless `COMPOSE_PROJECT_NAME`, `PGDATA_VOLUME` and `BACKEND_ENV_FILE` name a private project (the eval script exports them), and always refuses the `pplus` project and the `pplus_pgdata` volume, so your own database is never reset by it.
 
 Seeds the tenant, admin user, locations, units, sample items, customers and a supplier, then posts one opening-balance adjustment (`ADJ-000001`, reason `count_error`) so the item lists and availability show stock on first run; two items (`BAG-50x60-20-LD`, `TIE-300-BLK`) start below their reorder point. Re-running is safe. Existing tenant (by slug): its names, profile, capabilities, rules, business hours and terminology are overwritten with the seed file's values (the file is the source of truth), and the seed users' display name and role are updated; missing default locations and adjustment reasons are added, existing ones untouched. Units (by code), categories (by slug), items (by SKU) and customers and suppliers (by name) are created only when missing; existing ones are skipped and not updated. The opening adjustment is posted only when the tenant has no document with `source = "seed"`; once posted it is never changed (correct stock with a new adjustment). Three trucks come from `app/seed/data/fleet.yaml` (created by plate when missing); every seed item has a `pallet` unit and a net weight. `--only <section>` (repeatable; `tenant`, `uoms`, `categories`, `items`, `partners`, `fleet`, `opening`) seeds a subset.
 
@@ -277,7 +280,7 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `PREVIEW_SECRET` | `change-me-preview` | Secret shared by ai-service and mcp-server (compose interpolation only); `make env-check` fails if empty |
 | `AI_MODE` | `test` | ai-service model: `test` (scripted model, no Ollama) or `real` (local Ollama) |
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container |
-| `CHAT_MODEL` | `qwen3:8b` | Chat model ai-service asks Ollama for |
+| `CHAT_MODEL` | `qwen3:14b` | Chat model ai-service asks Ollama for |
 | `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower) |
 | `ASSISTANT_ACTION_TTL_SECONDS` | `600` | How long a proposed action card can be approved before `assistant.action_expired` |
 | `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over |

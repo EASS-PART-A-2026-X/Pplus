@@ -15,7 +15,7 @@ class Settings(BaseSettings):
 
     ai_mode: Literal["real", "test"] = "test"
     ollama_url: str = "http://host.docker.internal:11434"
-    chat_model: str = "qwen3:8b"
+    chat_model: str = "qwen3:14b"
     chat_think: bool = False
     # Only "ollama": a non-local provider needs PII masking first (spec §7).
     provider: Literal["ollama"] = "ollama"

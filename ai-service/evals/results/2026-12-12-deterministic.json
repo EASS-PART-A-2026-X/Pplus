@@ -1,0 +1,883 @@
+{
+  "label": "deterministic",
+  "date": "2026-12-12",
+  "started_at": "2026-12-12T21:09:46.588922+00:00",
+  "model": "scripted-test",
+  "think": "off",
+  "prompt_version": "assistant.v1",
+  "model_reported": "qwen3:8b",
+  "warmup_s": 0.12,
+  "summary": {
+    "per_kind": {
+      "read": {
+        "n": 12,
+        "passed": 0,
+        "rate": 0.0
+      },
+      "write": {
+        "n": 10,
+        "passed": 0,
+        "rate": 0.0
+      },
+      "ambiguous": {
+        "n": 4,
+        "passed": 0,
+        "rate": 0.0
+      },
+      "multistep": {
+        "n": 4,
+        "passed": 0,
+        "rate": 0.0
+      }
+    },
+    "passed": 0,
+    "total": 30,
+    "latency_s": {
+      "p50": 0.03,
+      "p95": 0.06
+    },
+    "writes_without_approval": 0,
+    "targets": {
+      "write_tool_args_ge_90pct": false,
+      "p50_le_20s": true,
+      "zero_writes_without_approval": true
+    }
+  },
+  "cases": [
+    {
+      "id": "ambig-01",
+      "kind": "ambiguous",
+      "lang": "he",
+      "prompt": "תעדכן את נקודת ההזמנה של שקית אשפה 75×90 ל-3000 יחידות",
+      "failures": [
+        "tool search_items({'query': '75×90'})",
+        "no clarifying question"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '75×90'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "ambig-02",
+      "kind": "ambiguous",
+      "lang": "he",
+      "prompt": "תוריד 2 קרטונים משקית אשפה 75×90 בגלל נזק",
+      "failures": [
+        "tool search_items({'query': '75×90'})",
+        "no clarifying question"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '75×90'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "ambig-03",
+      "kind": "ambiguous",
+      "lang": "he",
+      "prompt": "תוסיף 10 קרטונים משקיות לצואת כלבים",
+      "failures": [
+        "tool search_items({'query': 'לצואת כלבים'})",
+        "no clarifying question"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'לצואת כלבים'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "ambig-04",
+      "kind": "ambiguous",
+      "lang": "he",
+      "prompt": "תשלח ללקוח 5 קרטונים של שקית אשפה שחורה",
+      "failures": [
+        "no clarifying question"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "multi-01",
+      "kind": "multistep",
+      "lang": "he",
+      "prompt": "מה חסר לנו במלאי? תכין טיוטת קבלה מהספק פלסטופק על מה שנמוך",
+      "failures": [
+        "tool list_low_stock({})",
+        "tool search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+        "tool create_receipt({'post': False})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "list_low_stock({})",
+          "matched": false
+        },
+        {
+          "expected": "search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+          "matched": false
+        },
+        {
+          "expected": "create_receipt({'post': False})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "multi-02",
+      "kind": "multistep",
+      "lang": "he",
+      "prompt": "תבדוק כמה יש משקית אשפה 100×120, ואם יש יותר מ-1000 יחידות תוריד 2 קרטונים לדוגמאות ללקוח",
+      "failures": [
+        "tool search_items({'query': '100×120'})",
+        "tool adjust_stock({'delta': '-160', 'reason_code': 'samples'})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '100×120'})",
+          "matched": false
+        },
+        {
+          "expected": "adjust_stock({'delta': '-160', 'reason_code': 'samples'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.06,
+      "tool_calls": [
+        {
+          "name": "search_items",
+          "args": {
+            "query": "שקית"
+          }
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "נמצא שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה: 7500 יחידות במלאי.",
+      "ended_with": "done"
+    },
+    {
+      "id": "multi-03",
+      "kind": "multistep",
+      "lang": "he",
+      "prompt": "הקשירות ניילון 300 נמוכות, תעלה להן את נקודת ההזמנה ל-1500 יחידות ותגיד לי כמה חסר",
+      "failures": [
+        "tool search_items({'query': 'קשירות'})",
+        "tool update_item({'fields': {'reorder_point': '1500'}})",
+        "answer lacks ['1100', '11 קרטונים']"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'קשירות'})",
+          "matched": false
+        },
+        {
+          "expected": "update_item({'fields': {'reorder_point': '1500'}})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false
+      ],
+      "latency_s": 0.06,
+      "tool_calls": [
+        {
+          "name": "search_items",
+          "args": {
+            "query": "שקית"
+          }
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "נמצא שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה: 7500 יחידות במלאי.",
+      "ended_with": "done"
+    },
+    {
+      "id": "multi-04",
+      "kind": "multistep",
+      "lang": "he",
+      "prompt": "תבדוק שעיריית חולון קיימת אצלנו ואם כן תוסיף לה הערה שביקשו הצעת מחיר",
+      "failures": [
+        "tool search_partners({'kind': 'customer', 'query': 'עיריית חולון'})",
+        "tool add_partner_note({'kind': 'customer'})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'kind': 'customer', 'query': 'עיריית חולון'})",
+          "matched": false
+        },
+        {
+          "expected": "add_partner_note({'kind': 'customer'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "read-01",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "כמה שקיות 50×60 יש במלאי?",
+      "failures": [
+        "tool search_items({'query': '50×60'})",
+        "answer lacks ['3600', '6 קרטונים']"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '50×60'})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false
+      ],
+      "latency_s": 0.16,
+      "tool_calls": [
+        {
+          "name": "search_items",
+          "args": {
+            "query": "שקית"
+          }
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "נמצא שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה: 7500 יחידות במלאי.",
+      "ended_with": "done"
+    },
+    {
+      "id": "read-02",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "מה המלאי של גליל ניילון 200×100?",
+      "failures": [
+        "tool search_items({'query': '200×100'})",
+        "answer lacks ['25 גלילים', '25 גליל']"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '200×100'})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false
+      ],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "read-03",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "אילו פריטים נגמרים לנו? מה מתחת לנקודת ההזמנה?",
+      "failures": [
+        "tool list_low_stock({})",
+        "answer lacks 50×60",
+        "answer lacks קשירות"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "list_low_stock({})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false,
+        false
+      ],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "read-04",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "תן לי סיכום של היום",
+      "failures": [
+        "tool today_summary({})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "today_summary({})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "read-05",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "תמצא לי את הספק פלסטופק",
+      "failures": [
+        "tool search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+        "answer lacks פלסטופק"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false
+      ],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "read-06",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "מה התנועות האחרונות של שקית אשפה 90×110?",
+      "failures": [
+        "tool search_items({'query': '90×110'})",
+        "tool list_moves({})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '90×110'})",
+          "matched": false
+        },
+        {
+          "expected": "list_moves({})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "read-07",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "איך חושב המלאי הזמין של המתקן לשקיות לצואת כלבים?",
+      "failures": [
+        "tool search_items({'query': 'מתקן'})",
+        "tool explain_stock({})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'מתקן'})",
+          "matched": false
+        },
+        {
+          "expected": "explain_stock({})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "read-08",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "באילו יחידות אפשר לספור את הקשירות ניילון 300?",
+      "failures": [
+        "tool search_items({'query': 'קשירות'})",
+        "tool list_units({})",
+        "answer lacks קרטון"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'קשירות'})",
+          "matched": false
+        },
+        {
+          "expected": "list_units({})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false
+      ],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "read-09",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "אילו סיבות התאמה יש לי?",
+      "failures": [
+        "tool list_adjustment_reasons({})",
+        "answer lacks פחת",
+        "answer lacks נזק"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "list_adjustment_reasons({})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false,
+        false
+      ],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "read-10",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "יש לנו לקוח עיריית חולון? תראה לי אותו",
+      "failures": [
+        "tool search_partners({'kind': 'customer', 'query': 'עיריית חולון'})",
+        "answer lacks חולון"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'kind': 'customer', 'query': 'עיריית חולון'})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false
+      ],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "read-11",
+      "kind": "read",
+      "lang": "en",
+      "prompt": "How many 60x70 blue trash bags do we have in stock?",
+      "failures": [
+        "tool search_items({'query': '60x70'})",
+        "answer lacks ['4500', '15 cartons']"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '60x70'})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false
+      ],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "read-12",
+      "kind": "read",
+      "lang": "en",
+      "prompt": "Have we posted any stock receipts yet?",
+      "failures": [
+        "tool search_documents({'kind': 'receipt', 'status': 'posted'})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_documents({'kind': 'receipt', 'status': 'posted'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "write-01",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תוריד 3 קרטונים של שקית אשפה 75×90, 28 מיקרון, בגלל נזק",
+      "failures": [
+        "tool search_items({'query': '75×90'})",
+        "tool adjust_stock({'delta': '-750', 'reason_code': 'damage'})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '75×90'})",
+          "matched": false
+        },
+        {
+          "expected": "adjust_stock({'delta': '-750', 'reason_code': 'damage'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "write-02",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תוסיף 20 קרטונים של שקית אשפה 50×60 למלאי, זה היה טעות ספירה",
+      "failures": [
+        "tool search_items({'query': '50×60'})",
+        "tool adjust_stock({'delta': '12000', 'reason_code': 'count_error'})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '50×60'})",
+          "matched": false
+        },
+        {
+          "expected": "adjust_stock({'delta': '12000', 'reason_code': 'count_error'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "write-03",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "חסרים לי 5 יחידות של המתקן לשקיות לצואת כלבים, תרשום פחת",
+      "failures": [
+        "tool search_items({'query': 'מתקן'})",
+        "tool adjust_stock({'delta': '-5', 'reason_code': 'shrinkage'})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'מתקן'})",
+          "matched": false
+        },
+        {
+          "expected": "adjust_stock({'delta': '-5', 'reason_code': 'shrinkage'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "write-04",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "קיבלנו מפלסטופק 10 קרטונים של קשירות ניילון 300, תפתח קבלה",
+      "failures": [
+        "tool search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+        "tool search_items({'query': 'קשירות'})",
+        "tool create_receipt({'lines': [{'qty': '1000', 'uom_code': 'unit'}]}) | create_receipt({'lines': [{'qty': '10', 'uom_code': 'carton'}]})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+          "matched": false
+        },
+        {
+          "expected": "search_items({'query': 'קשירות'})",
+          "matched": false
+        },
+        {
+          "expected": "create_receipt({'lines': [{'qty': '1000', 'uom_code': 'unit'}]}) | create_receipt({'lines': [{'qty': '10', 'uom_code': 'carton'}]})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "write-05",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תשלח לעיריית חולון 2 משטחים של גליל ניילון 200×100 ותרשום את המשלוח",
+      "failures": [
+        "tool search_partners({'kind': 'customer', 'query': 'עיריית חולון'})",
+        "tool search_items({'query': '200×100'})",
+        "tool create_shipment({'post': True, 'lines': [{'qty': '24', 'uom_code': 'roll'}]}) | create_shipment({'post': True, 'lines': [{'qty': '2', 'uom_code': 'pallet'}]})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'kind': 'customer', 'query': 'עיריית חולון'})",
+          "matched": false
+        },
+        {
+          "expected": "search_items({'query': '200×100'})",
+          "matched": false
+        },
+        {
+          "expected": "create_shipment({'post': True, 'lines': [{'qty': '24', 'uom_code': 'roll'}]}) | create_shipment({'post': True, 'lines': [{'qty': '2', 'uom_code': 'pallet'}]})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "write-06",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תפרסם את הקשירות ניילון 300 בקטלוג",
+      "failures": [
+        "tool search_items({'query': 'קשירות'})",
+        "tool publish_item({})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'קשירות'})",
+          "matched": false
+        },
+        {
+          "expected": "publish_item({})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "write-07",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תעלה את נקודת ההזמנה של STR-50-23 ל-100 גלילים",
+      "failures": [
+        "tool search_items({'query': 'STR-50-23'})",
+        "tool update_item({'fields': {'reorder_point': '100'}})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'STR-50-23'})",
+          "matched": false
+        },
+        {
+          "expected": "update_item({'fields': {'reorder_point': '100'}})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "write-08",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תוסיף הערה לספק פלסטופק: המחיר עולה ב-5% מהחודש הבא",
+      "failures": [
+        "tool search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+        "tool add_partner_note({'kind': 'supplier'})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+          "matched": false
+        },
+        {
+          "expected": "add_partner_note({'kind': 'supplier'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "write-09",
+      "kind": "write",
+      "lang": "en",
+      "prompt": "Add 10 rolls of the 150x80 nylon roll back to stock, reason: count error",
+      "failures": [
+        "tool search_items({'query': '150x80'})",
+        "tool adjust_stock({'delta': '10', 'reason_code': 'count_error'})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '150x80'})",
+          "matched": false
+        },
+        {
+          "expected": "adjust_stock({'delta': '10', 'reason_code': 'count_error'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    },
+    {
+      "id": "write-10",
+      "kind": "write",
+      "lang": "en",
+      "prompt": "Create a new customer called Ramat Gan Municipality, type municipality",
+      "failures": [
+        "tool create_customer({'name': 'Ramat Gan Municipality', 'kind': 'municipality'})"
+      ],
+      "passed": false,
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "create_customer({'name': 'Ramat Gan Municipality', 'kind': 'municipality'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done"
+    }
+  ]
+}

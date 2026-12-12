@@ -15,7 +15,7 @@ def make(**kw: object) -> Settings:
 def test_defaults() -> None:
     s = make()
     assert s.ai_mode == "test"
-    assert s.chat_model == "qwen3:8b"
+    assert s.chat_model == "qwen3:14b"
     assert s.turn_timeout_seconds == 90
     assert s.max_tool_calls == 8
     assert s.prompt_version == "assistant.v1"

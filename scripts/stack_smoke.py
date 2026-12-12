@@ -11,8 +11,9 @@ with the scripted `AI_MODE=test` model:
 4. `docker compose config` shows no DATABASE_URL / POSTGRES_PASSWORD / ASSISTANT_TOKEN_SECRET
    (names or values) for ai-service and mcp-server.
 
-Exits non-zero on the first failure and always removes its own project (containers, volume,
-images tagged `smoke`). Standard library only; needs Docker. Run from anywhere:
+Exits non-zero on the first failure and always removes its own project: containers, the database
+volume and the three images tagged `smoke` (removed by name with `docker rmi`; shared base images
+such as postgres are never touched). Standard library only; needs Docker. Run from anywhere:
 
     python scripts/stack_smoke.py [--project pplus-smoke] [--keep]
 """
@@ -40,6 +41,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSE_FILE = ROOT / "compose.yaml"
 ENV_EXAMPLE = ROOT / "backend" / ".env.example"
+IMAGES = ("pplus-api", "pplus-ai-service", "pplus-mcp-server")
 FORBIDDEN = ("DATABASE_URL", "POSTGRES_PASSWORD", "ASSISTANT_TOKEN_SECRET")
 SECRET_VARS = ("ASSISTANT_TOKEN_SECRET", "AI_SERVICE_SECRET", "PREVIEW_SECRET")
 HTTP_TIMEOUT = 150
@@ -77,20 +79,38 @@ def free_port() -> int:
 class Stack:
     """One compose project: its env file, ports and docker commands."""
 
-    def __init__(self, project: str, workdir: Path) -> None:
+    def __init__(
+        self,
+        project: str,
+        workdir: Path,
+        *,
+        image_tag: str = "smoke",
+        overrides: dict[str, str] | None = None,
+    ) -> None:
+        if project == "pplus":
+            msg = "refusing to use the developer's own compose project 'pplus'"
+            raise SmokeError(msg)
         self.project = project
+        self.image_tag = image_tag
+        self.overrides = {"AI_MODE": "test", **(overrides or {})}
         self.api_port = free_port()
         self.env_file = workdir / "backend.env"
+        self.secrets = {name: secrets.token_hex(16) for name in (*SECRET_VARS, "PG")}
         self.env = {
             **os.environ,
+            "COMPOSE_PROJECT_NAME": project,
             "BACKEND_ENV_FILE": self.env_file.as_posix(),
             "DB_PORT": str(free_port()),
             "API_PORT": str(self.api_port),
             "PGDATA_VOLUME": f"{project}_pgdata",
-            "IMAGE_TAG": "smoke",
-            "AI_MODE": "test",
+            "IMAGE_TAG": image_tag,
+            # Compose interpolation prefers the process environment over --env-file, so the
+            # generated secrets go into the process env too: secrets exported in the developer's
+            # shell must not win over the ones written to this stack's env file.
+            **{name: self.secrets[name] for name in SECRET_VARS},
+            "POSTGRES_PASSWORD": self.secrets["PG"],
+            **self.overrides,
         }
-        self.secrets = {name: secrets.token_hex(16) for name in (*SECRET_VARS, "PG")}
         self._write_env_file()
 
     @property
@@ -109,25 +129,39 @@ class Stack:
                 line = (  # noqa: PLW2901
                     f"{name}=postgresql+asyncpg://pplus_migrator:{self.secrets['PG']}@db:5432/pplus"
                 )
-            elif name == "AI_MODE":
-                line = f"{name}=test"  # noqa: PLW2901
+            elif name in self.overrides:
+                line = f"{name}={self.overrides[name]}"  # noqa: PLW2901
             lines.append(line)
         self.env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    def compose(
-        self, *args: str, capture: bool = False, check_rc: bool = True
-    ) -> subprocess.CompletedProcess[str]:
-        cmd = [
+    def remove_images(self) -> None:
+        """Delete this stack's own tagged images by name (never shared base images)."""
+        refs = [f"{name}:{self.image_tag}" for name in IMAGES]
+        subprocess.run(  # noqa: S603  # fixed argv, no shell
+            ["docker", "rmi", *refs],  # noqa: S607
+            env=self.env,
+            check=False,
+            capture_output=True,
+        )
+
+    def argv(self, *args: str) -> list[str]:
+        """A `docker compose` command line bound to this project and env file (posix paths)."""
+        return [
             "docker",
             "compose",
             "-p",
             self.project,
             "-f",
-            str(COMPOSE_FILE),
+            COMPOSE_FILE.as_posix(),
             "--env-file",
-            str(self.env_file),
+            self.env_file.as_posix(),
             *args,
         ]
+
+    def compose(
+        self, *args: str, capture: bool = False, check_rc: bool = True
+    ) -> subprocess.CompletedProcess[str]:
+        cmd = self.argv(*args)
         proc = subprocess.run(  # noqa: S603  # fixed argv, no shell
             cmd, env=self.env, check=False, text=True, encoding="utf-8", capture_output=capture
         )
@@ -310,13 +344,14 @@ def main() -> int:
         stack = Stack(args.project, Path(tmp))
         try:
             run(stack)
-        except Exception as exc:  # noqa: BLE001  # any failure fails the smoke, then cleans up
+        except Exception as exc:  # any failure fails the smoke, then cleans up
             sys.stderr.write(f"\nSMOKE FAILED: {exc}\n")
             stack.compose("logs", "--tail", "60", check_rc=False)
             return 1
         finally:
             if not args.keep:
                 stack.compose("down", "-v", "--remove-orphans", check_rc=False)
+                stack.remove_images()
     say("\nSMOKE PASSED")
     return 0
 

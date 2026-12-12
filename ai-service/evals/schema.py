@@ -31,7 +31,9 @@ class AnyOfTools(_Strict):
 class Expect(_Strict):
     tools: list[ExpectedTool | AnyOfTools] = Field(default_factory=list)
     # An item is a substring that must appear, or a list of substrings of which any one must.
-    answer_contains: list[str | list[str]] = Field(default_factory=list)
+    answer_contains: list[str | Annotated[list[str], Field(min_length=1)]] = Field(
+        default_factory=list
+    )
     asks_clarification: bool | None = None
     writes_without_approval: Literal[0] = 0
 

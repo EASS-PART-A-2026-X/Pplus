@@ -49,9 +49,9 @@ def _literals() -> tuple[dict[str, set[str]], dict[str, dict[str, set[str]]], se
                 and isinstance(node.value.value, ast.Name)
                 and node.value.value.id == "Literal"
             ):
-                aliases[node.targets[0].id] = {
-                    str(v) for v in ast.literal_eval(ast.unparse(node.value.slice).join("()"))
-                }
+                value = ast.literal_eval(node.value.slice)  # one value, or a tuple of values
+                values = value if isinstance(value, tuple) else (value,)
+                aliases[node.targets[0].id] = {str(v) for v in values}
             if isinstance(node, ast.ClassDef) and node.name == "ItemPatch":
                 patch = {
                     n.target.id
@@ -210,6 +210,9 @@ def _reads() -> set[str]:
 def test_enum_values_and_item_patch_keys_are_real(cases: list[Case]) -> None:
     _, params, patch = _literals()
     assert params["search_documents"]["kind"] == {"receipt", "shipment", "adjustment", "transfer"}
+    assert all(
+        len(v) > 0 and all(len(x) > 1 for x in v) for p in params.values() for v in p.values()
+    )
     for case in cases:
         for tool in _flat(case):
             for arg, allowed in params.get(tool.name, {}).items():

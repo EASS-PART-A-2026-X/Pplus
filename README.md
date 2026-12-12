@@ -154,7 +154,7 @@ cp .env.example .env     # set the three assistant secrets (PREVIEW_SECRET, AI_S
 make up                  # db + api + ai-service + mcp-server; AI_MODE=test uses no Ollama
 ```
 
-To use a real local model set `AI_MODE=real`, run `ollama pull qwen3:8b` and see [`docs/runbook-assistant.md`](docs/runbook-assistant.md) for Ollama settings and a symptom-to-fix table for every assistant error code. Each service has its own `make check` (`ai-service/`, `mcp-server/`), run by CI.
+To use a real local model set `AI_MODE=real`, run `ollama pull qwen3:14b` and see [`docs/runbook-assistant.md`](docs/runbook-assistant.md) for Ollama settings and a symptom-to-fix table for every assistant error code. Each service has its own `make check` (`ai-service/`, `mcp-server/`), run by CI.
 
 ## Run the tests
 
@@ -199,6 +199,8 @@ curl .../api/v1/items/<id>   # the record is still there
 `make restart-check` runs this whole procedure as a script (create an item, `compose down`, `compose up`, read it back) and exits non-zero on any mismatch. It expects the stack to be up and seeded (`make up && make seed`) and prints `restart-check: OK` on success.
 
 `python scripts/stack_smoke.py` is the end-to-end check of the assistant: it starts the full stack (api, ai-service, mcp-server) under its own compose project `pplus-smoke` (separate ports, volume and image tags, so a running `pplus` stack is untouched), approves an assistant stock adjustment, and checks the outage and secret-isolation behaviour. It needs Docker and runs in CI as the `stack-smoke` job; see [`docs/runbook-assistant.md`](docs/runbook-assistant.md).
+
+`make eval MODEL=qwen3:8b THINK=off` (and `THINK=on`, `MODEL=qwen3:14b`) in `ai-service/` measures the assistant with the real local model: 30 Hebrew-first cases through the full stack, under its own compose project `pplus-eval` (own ports and volume; your `pplus` stack and `pplus_pgdata` are never touched), with the database reset between write cases. It needs Docker, make, uv and Ollama on the host with the model pulled. `make eval-test` does the same with the scripted model and no Ollama, to prove the harness (its pass rates are meaningless). Results, the comparison and the chosen model default: [`ai-service/evals/README.md`](ai-service/evals/README.md) and `ai-service/evals/results/`.
 
 > [!WARNING]
 > **`make down-volumes` is the only command that destroys data.** It removes the `pplus_pgdata` volume and everything in it, after printing a warning.
@@ -334,7 +336,7 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `PREVIEW_SECRET` | `change-me-preview` | Secret shared by ai-service and mcp-server for the out-of-band preview call; `make env-check` fails if empty. |
 | `AI_MODE` | `test` | ai-service model: `test` (scripted deterministic model, no Ollama: "כמה" searches items and answers, "הוסף" proposes `adjust_stock` of +1) or `real` (local Ollama); see [`docs/runbook-assistant.md`](docs/runbook-assistant.md). |
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container. |
-| `CHAT_MODEL` | `qwen3:8b` | Chat model the ai-service asks Ollama for. |
+| `CHAT_MODEL` | `qwen3:14b` | Chat model the ai-service asks Ollama for. |
 | `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower). |
 
 **Tests**

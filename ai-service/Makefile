@@ -1,9 +1,9 @@
 # Pplus ai-service Makefile. Recipes are POSIX sh (Git-Bash on Windows, /bin/sh on Linux).
 .DEFAULT_GOAL := help
-.PHONY: help install lock dev lint type test check openapi-snapshot openapi-check eval
+.PHONY: help install lock dev lint type test check openapi-snapshot openapi-check eval eval-test
 
 help:
-	@echo "Targets: install lock dev lint type test check openapi-snapshot openapi-check eval"
+	@echo "Targets: install lock dev lint type test check openapi-snapshot openapi-check eval eval-test"
 
 install:
 	uv sync --frozen
@@ -15,8 +15,9 @@ lock:
 dev:
 	uv run uvicorn --factory app.main:create_app --reload --port 8100
 
+# `../scripts` (stack smoke, eval stack) is linted with this service's ruff configuration.
 lint:
-	uv run ruff check . && uv run ruff format --check .
+	uv run ruff check . ../scripts --config pyproject.toml && uv run ruff format --check . ../scripts --config pyproject.toml
 
 type:
 	uv run mypy
@@ -32,6 +33,16 @@ openapi-snapshot:
 openapi-check:
 	uv run python scripts/openapi_snapshot.py --check
 
-# The eval harness arrives with the agent (a later EX3 task).
+# Evaluation set (evals/README.md). Both targets need Docker, make and uv; they build and run a
+# private compose project (`pplus-eval`: own ports, own volume, never your `pplus` stack), reset its
+# database between cases and write evals/results/{date}-{model}-{think}.json and .md.
+# `make eval MODEL=qwen3:8b THINK=off|on` runs the real model through the host's Ollama
+# (`ollama pull` it first; set OLLAMA_MAX_LOADED_MODELS=1 on the Ollama server when comparing models).
+MODEL ?= qwen3:14b
+THINK ?= off
 eval:
-	@echo "eval: not implemented yet" >&2; exit 1
+	uv run python ../scripts/eval_stack.py --mode real --model "$(MODEL)" --think "$(THINK)"
+
+# Deterministic harness check with the scripted model (no Ollama); pass rates are meaningless.
+eval-test:
+	uv run python ../scripts/eval_stack.py --mode test

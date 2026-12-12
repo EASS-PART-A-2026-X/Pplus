@@ -88,6 +88,27 @@ def test_add_with_no_search_results_says_so_instead_of_writing() -> None:
     assert isinstance(reply, TextPart)
 
 
+def _write_return(content: Any) -> ModelRequest:
+    return ModelRequest(parts=[ToolReturnPart("adjust_stock", content, tool_call_id="c1")])
+
+
+def _after_write(content: Any) -> str:
+    found = [{"id": ITEM_ID, "name_he": "א"}]
+    msgs = _msgs(_prompt("הוסף 1"), _search_result(found), _write_return(content))
+    (reply,) = respond(msgs, INFO).parts
+    assert isinstance(reply, TextPart)
+    return reply.content
+
+
+def test_success_is_claimed_only_after_a_write_that_ran() -> None:
+    assert _after_write({"ok": True, "invalidates": []}).startswith("בוצע")
+
+
+def test_a_denied_or_failed_write_is_not_reported_as_done() -> None:
+    assert not _after_write("המשתמש דחה את הפעולה").startswith("בוצע")
+    assert not _after_write({"ok": False, "error": {"code": "x"}}).startswith("בוצע")
+
+
 def test_a_new_prompt_forgets_earlier_tool_results() -> None:
     old = _msgs(_prompt("הוסף 1"), ModelResponse(parts=[]), _search_result([{"id": ITEM_ID}]))
     (call,) = respond([*old, _prompt("כמה?")], INFO).parts

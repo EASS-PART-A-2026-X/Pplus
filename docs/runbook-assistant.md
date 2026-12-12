@@ -17,11 +17,11 @@ make up                # waits for the health checks of api, ai-service and mcp-
 | `AI_MODE` | Model | Use |
 | --- | --- | --- |
 | `test` (default) | Scripted deterministic model, no Ollama: a message with "כמה" runs `search_items` and answers; one with "הוסף" proposes `adjust_stock` (+1 on the first item found) | CI, stack smoke |
-| `real` | Local Ollama (`CHAT_MODEL`, default `qwen3:8b`) | Real use |
+| `real` | Local Ollama (`CHAT_MODEL`, default `qwen3:14b`) | Real use |
 
 ## Switching to a real model
 
-1. Install Ollama on the host and pull the model once: `ollama pull qwen3:8b`.
+1. Install Ollama on the host and pull the model once: `ollama pull qwen3:14b`.
 2. Limit memory use: start Ollama with `OLLAMA_MAX_LOADED_MODELS=1` (the receipt scan uses a second model, `qwen2.5vl:7b`; with one slot the models swap instead of competing for RAM/VRAM) and set `OLLAMA_KEEP_ALIVE` (for example `30m`) so the model stays loaded between questions. Cold load takes 10-20 s and the first turn is slower; the UI shows "model loading".
 3. Make Ollama reachable from the container: `OLLAMA_HOST=0.0.0.0:11434` on the host if it only listens on loopback. ai-service reaches it via `OLLAMA_URL` (default `http://host.docker.internal:11434`; compose maps `host.docker.internal` to the host gateway on Linux).
 4. In `backend/.env` set `AI_MODE=real` (optionally `CHAT_MODEL`, `CHAT_THINK=true` for reasoning, which is slower), then `make up` again to recreate ai-service.
@@ -38,7 +38,7 @@ Turn timeout 90 s; at most 8 tool calls per turn; pending actions expire after 6
 | Code (HTTP status in the problem body) | Symptom | Fix |
 | --- | --- | --- |
 | `assistant.unavailable` | "The assistant is unavailable right now". ai-service or mcp-server is down, unreachable, or the breaker is open (5 failures, 60 s). | from `backend/`: `docker compose -f ../compose.yaml --env-file .env ps` and `... logs ai-service mcp-server` (or `make logs` for the api); restart the one that is unhealthy (`make up`). After 60 s the breaker half-opens and admits one probe call; it closes only if that probe succeeds, otherwise it stays open for another 60 s. Check `AI_SERVICE_URL=http://ai-service:8100` and that `AI_SERVICE_SECRET` is identical for api and ai-service. `/readyz` reports `ai_service: down`; the rest of the API still works. |
-| `assistant.model_unavailable` | ai-service is up but the model call failed. | `AI_MODE=real`: is Ollama running, `ollama list` has `qwen3:8b`, `OLLAMA_HOST` listens beyond loopback, `OLLAMA_URL` is right, host firewall allows port 11434. Memory pressure: `OLLAMA_MAX_LOADED_MODELS=1`. Or switch to `AI_MODE=test`. |
+| `assistant.model_unavailable` | ai-service is up but the model call failed. | `AI_MODE=real`: is Ollama running, `ollama list` has `qwen3:14b`, `OLLAMA_HOST` listens beyond loopback, `OLLAMA_URL` is right, host firewall allows port 11434. Memory pressure: `OLLAMA_MAX_LOADED_MODELS=1`. Or switch to `AI_MODE=test`. |
 | `assistant.token_invalid` | A tool call is rejected by the backend: the delegation token is expired (180 s), malformed or signed with another key. | Retry the message (a fresh token is minted per turn). If it persists, `ASSISTANT_TOKEN_SECRET` changed while turns were in flight, or the clocks differ; restart `api`. |
 | `assistant.scope_denied` | The assistant tried an endpoint outside its allow-list (or a write without an approved action). | Expected for out-of-scope requests; nothing was changed. If a legitimate tool is blocked, the mcp-server and backend allow-list (`scope.py`) are out of step: redeploy both. |
 | `assistant.action_expired` | The user approved a card older than 600 s. | Nothing was written. Ask the assistant to propose the action again. Tune with `ASSISTANT_ACTION_TTL_SECONDS`. |
@@ -60,7 +60,7 @@ ai-service: `GET /health` on 8100. mcp-server: `GET /health` on 8200. Neither is
 
 ## Stack smoke test
 
-`python scripts/stack_smoke.py` (repo root; needs Docker) builds and starts the whole stack with the scripted `AI_MODE=test` model under its own compose project `pplus-smoke`, with its own ports, database volume and image tags, so your running `pplus` stack is untouched. It seeds, asks the assistant "הוסף 1", approves the card, checks that stock rose by exactly 1 and that a replay does not post twice, stops mcp-server and checks the assistant reports an error while `GET /items` stays 200, and checks the secret isolation below. CI runs it as the `stack-smoke` job. `--keep` leaves the stack up; `--project NAME` changes the project name.
+`python scripts/stack_smoke.py` (repo root; needs Docker) builds and starts the whole stack with the scripted `AI_MODE=test` model under its own compose project `pplus-smoke`, with its own ports, database volume and image tags, so your running `pplus` stack is untouched. It seeds, asks the assistant "הוסף 1", approves the card, checks that stock rose by exactly 1 and that a replay does not post twice, stops mcp-server and checks the assistant reports an error while `GET /items` stays 200, and checks the secret isolation below. CI runs it as the `stack-smoke` job. `--keep` leaves the stack up; `--project NAME` changes the project name. On exit it removes the containers, the volume and the three images tagged `smoke`.
 
 ## Secrets
 
