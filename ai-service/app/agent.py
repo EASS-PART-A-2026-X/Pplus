@@ -68,7 +68,10 @@ def build_mcp(
     ids. The caller must `await client.aclose()` after the run (this leaves the transport open).
     """
     client = httpx2.AsyncClient(
-        transport=_SharedTransport(transport), event_hooks={"request": [add_headers]}
+        transport=_SharedTransport(transport),
+        event_hooks={"request": [add_headers]},
+        timeout=httpx2.Timeout(float(settings.turn_timeout_seconds)),
+        trust_env=False,
     )
     mcp: MCPToolset[RunDeps] = MCPToolset(
         settings.mcp_url, http_client=client, process_tool_call=_set_exec_ctx

@@ -120,6 +120,7 @@
             "title": "Entity Id"
           },
           "route": {
+            "maxLength": 200,
             "title": "Route",
             "type": "string"
           }

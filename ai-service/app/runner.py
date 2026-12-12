@@ -1,0 +1,408 @@
+"""Run one assistant turn (or resume a paused one) and stream it as events.
+
+The turn runs in its own task (the producer) that feeds a queue; the generator below only reads
+the queue. The producer owns the turn timeout, the per-run token context variable and the MCP
+client, so a client disconnect (generator closed) cancels everything cleanly.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import time
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from typing import Any, Final, Literal
+
+import httpx2
+import pydantic_ai
+from pydantic_ai import (
+    Agent,
+    DeferredToolRequests,
+    DeferredToolResults,
+    ToolApproved,
+    ToolDenied,
+    UsageLimits,
+)
+from pydantic_ai.exceptions import ModelAPIError, UsageLimitExceeded
+from pydantic_ai.messages import (
+    FunctionToolCallEvent,
+    FunctionToolResultEvent,
+    ModelMessage,
+    ModelMessagesTypeAdapter,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+)
+from pydantic_ai.models import Model
+
+from app.agent import RunDeps, build_agent, build_mcp
+from app.context import TOKEN, ExecHeaders
+from app.schemas import (
+    ApprovalRequired,
+    CallMeta,
+    ChatRequest,
+    Decision,
+    Done,
+    ErrorEvent,
+    PageContext,
+    PendingOut,
+    Preview,
+    ResumeRequest,
+    ToolEnd,
+    ToolResult,
+    ToolStart,
+)
+from app.settings import Settings
+
+Event = ToolStart | ToolEnd | ApprovalRequired | Done | ErrorEvent
+
+FIXED_FAILURE_TEXT: Final = "לא הצלחתי להכין את הפעולה. נסו לנסח מחדש."
+BATCH_CANCELLED_TEXT: Final = "בוטל יחד עם פעולה לא תקינה באותה בקשה"
+USER_DENIED_TEXT: Final = "המשתמש דחה את הפעולה"
+PREVIEW_FAILED_TEXT: Final = "לא ניתן להכין תצוגה מקדימה לפעולה"
+
+
+def apply_runtime_env() -> None:
+    """No outbound calls besides Ollama and the MCP server: no version check, no banner."""
+    os.environ["PYDANTIC_AI_NO_VERSION_CHECK"] = "1"
+    os.environ["PYDANTIC_AI_NO_BANNER"] = "1"
+    pydantic_ai.BANNER_ENABLED = False
+
+
+@dataclass
+class Services:
+    """Long-lived, app-owned collaborators. `model` is only set by tests."""
+
+    settings: Settings
+    mcp_transport: httpx2.AsyncBaseTransport
+    preview_client: httpx2.AsyncClient
+    model: Model | None = None
+
+
+class PreviewUnavailableError(Exception):
+    """The preview endpoint could not be reached or answered unexpectedly."""
+
+
+@dataclass(frozen=True)
+class PreviewFailure:
+    message_he: str
+
+
+def _dump(messages: list[ModelMessage]) -> list[dict[str, Any]]:
+    dumped: list[dict[str, Any]] = ModelMessagesTypeAdapter.dump_python(messages, mode="json")
+    return dumped
+
+
+async def fetch_preview(
+    services: Services, token: str, call: ToolCallPart
+) -> Preview | PreviewFailure:
+    """POST the deterministic preview for one write call. 422 is a failure the model explains."""
+    s = services.settings
+    try:
+        resp = await services.preview_client.post(
+            s.mcp_preview_url,
+            json={"tool": call.tool_name, "args": call.args_as_dict()},
+            headers={
+                "Authorization": f"Bearer {token}",
+                "X-Preview-Secret": s.preview_secret.get_secret_value(),
+            },
+        )
+    except httpx2.HTTPError as exc:
+        raise PreviewUnavailableError(str(exc)) from exc
+    if resp.status_code == 200:  # noqa: PLR2004
+        return Preview.model_validate(resp.json())
+    if resp.status_code == 422:  # noqa: PLR2004
+        try:
+            message = str(resp.json().get("message_he") or PREVIEW_FAILED_TEXT)
+        except ValueError:
+            message = PREVIEW_FAILED_TEXT
+        return PreviewFailure(message)
+    raise PreviewUnavailableError(f"preview endpoint answered {resp.status_code}")
+
+
+def _chain(exc: BaseException) -> list[BaseException]:
+    """The exception, its causes/contexts and members of exception groups."""
+    seen: list[BaseException] = []
+    todo: list[BaseException] = [exc]
+    while todo:
+        e = todo.pop()
+        if any(e is s for s in seen):
+            continue
+        seen.append(e)
+        todo.extend(x for x in (e.__cause__, e.__context__) if x is not None)
+        if isinstance(e, BaseExceptionGroup):
+            todo.extend(e.exceptions)
+    return seen
+
+
+ErrorCode = Literal["assistant.model_unavailable", "assistant.turn_limit", "assistant.unavailable"]
+
+
+def classify_error(exc: BaseException) -> ErrorCode:
+    """Map a failure to an `ErrorEvent` code."""
+    chain = _chain(exc)
+    if any(isinstance(e, TimeoutError | UsageLimitExceeded) for e in chain):
+        return "assistant.turn_limit"
+    if any(isinstance(e, ModelAPIError) for e in chain):
+        return "assistant.model_unavailable"
+    # MCP/preview unreachable, UnexpectedModelBehavior and anything else.
+    return "assistant.unavailable"
+
+
+def _parse_result(content: Any) -> dict[str, Any]:
+    if isinstance(content, dict):
+        return content
+    if isinstance(content, str):
+        try:
+            data = json.loads(content)
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
+    return {}
+
+
+@dataclass
+class _Turn:
+    services: Services
+    token: str
+    page: PageContext | None
+    queue: asyncio.Queue[Event | None]
+    started: float = field(default_factory=time.monotonic)
+    input_tokens: int = 0
+    output_tokens: int = 0
+    preview_retried: bool = False
+    results: list[ToolResult] = field(default_factory=list)
+    invalidates: list[str] = field(default_factory=list)
+
+    def meta(self) -> CallMeta:
+        s = self.services.settings
+        return CallMeta(
+            agent="assistant",
+            prompt_version=s.prompt_version,
+            model=s.chat_model,
+            input_tokens=self.input_tokens,
+            output_tokens=self.output_tokens,
+            latency_ms=int((time.monotonic() - self.started) * 1000),
+        )
+
+    def emit(self, event: Event) -> None:
+        self.queue.put_nowait(event)
+
+    async def agent_run(
+        self,
+        prompt: str | None,
+        history: list[ModelMessage],
+        approvals: DeferredToolResults | None,
+        exec_by_call: dict[str, ExecHeaders],
+    ) -> tuple[str | DeferredToolRequests, list[ModelMessage]]:
+        s = self.services.settings
+        mcp, client = build_mcp(s, self.services.mcp_transport)
+        try:
+            agent = build_agent(s, mcp, model=self.services.model)
+            TOKEN.set(self.token)
+            run_deps = RunDeps(exec_by_call=exec_by_call, page=self.page)
+            async with agent.iter(
+                prompt,
+                deps=run_deps,
+                message_history=history,
+                deferred_tool_results=approvals,
+                usage_limits=UsageLimits(tool_calls_limit=s.max_tool_calls),
+            ) as run:
+                async for node in run:
+                    if Agent.is_call_tools_node(node):
+                        await self._stream_tools(node, run, exec_by_call)
+                usage = run.usage
+                self.input_tokens += usage.input_tokens
+                self.output_tokens += usage.output_tokens
+                result = run.result
+            assert result is not None
+            return result.output, result.all_messages()
+        finally:
+            await client.aclose()
+
+    async def _stream_tools(
+        self, node: Any, run: Any, exec_by_call: dict[str, ExecHeaders]
+    ) -> None:
+        started: set[str] = set()
+        tools = run.ctx.deps.tool_manager.tools or {}
+        async with node.stream(run.ctx) as stream:
+            async for ev in stream:
+                if isinstance(ev, FunctionToolCallEvent):
+                    if ev.args_valid is None:
+                        continue  # deferred for approval, or denied: not executed now
+                    name = ev.part.tool_name
+                    tool = tools.get(name)
+                    read_only = bool(
+                        tool and tool.tool_def.annotations and tool.tool_def.annotations.read_only
+                    )
+                    if not read_only and ev.tool_call_id not in exec_by_call:
+                        continue  # a write awaiting approval is not running
+                    meta = ((tool.tool_def.metadata or {}).get("meta") or {}) if tool else {}
+                    started.add(ev.tool_call_id)
+                    self.emit(ToolStart(tool=name, label_he=str(meta.get("label_he") or name)))
+                elif isinstance(ev, FunctionToolResultEvent) and ev.tool_call_id in started:
+                    part = ev.part
+                    ok = isinstance(part, ToolReturnPart)
+                    data = _parse_result(part.content) if ok else {}
+                    ok = ok and data.get("ok", True) is not False
+                    self.emit(ToolEnd(tool=part.tool_name or "", ok=ok))
+                    if ev.tool_call_id in exec_by_call:
+                        self._record_write(ev.tool_call_id, ok, data)
+
+    def _record_write(self, call_id: str, ok: bool, data: dict[str, Any]) -> None:
+        code = data.get("error_code") or data.get("code")
+        number = data.get("document_number")
+        self.results.append(
+            ToolResult(
+                tool_call_id=call_id,
+                ok=ok,
+                error_code=None if ok or code is None else str(code),
+                document_number=None if number is None else str(number),
+            )
+        )
+        if ok:
+            for tag in data.get("invalidates") or []:
+                if tag not in self.invalidates:
+                    self.invalidates.append(str(tag))
+
+    async def previews(self, calls: list[ToolCallPart]) -> list[Preview | PreviewFailure]:
+        return list(
+            await asyncio.gather(*(fetch_preview(self.services, self.token, c) for c in calls))
+        )
+
+    async def drive(
+        self,
+        prompt: str | None,
+        history: list[ModelMessage],
+        approvals: DeferredToolResults | None,
+        exec_by_call: dict[str, ExecHeaders],
+    ) -> None:
+        base = len(history)
+        while True:
+            output, messages = await self.agent_run(prompt, history, approvals, exec_by_call)
+            if isinstance(output, str):
+                self.emit(
+                    Done(
+                        new_messages=_dump(messages[base:]),
+                        text=output,
+                        invalidates=self.invalidates,
+                        results=self.results,
+                        meta=self.meta(),
+                    )
+                )
+                return
+            calls = list(output.approvals)
+            previews = await self.previews(calls)
+            if all(isinstance(p, Preview) for p in previews):
+                self.emit(
+                    ApprovalRequired(
+                        new_messages=_dump(messages[base:]),
+                        actions=[
+                            PendingOut(
+                                tool_call_id=c.tool_call_id,
+                                tool=c.tool_name,
+                                args=c.args_as_dict(),
+                                preview=p,
+                            )
+                            for c, p in zip(calls, previews, strict=True)
+                            if isinstance(p, Preview)
+                        ],
+                        meta=self.meta(),
+                    )
+                )
+                return
+            denials = {
+                c.tool_call_id: (
+                    p.message_he if isinstance(p, PreviewFailure) else BATCH_CANCELLED_TEXT
+                )
+                for c, p in zip(calls, previews, strict=True)
+            }
+            if self.preview_retried:
+                # Second broken write: deny everything and end without another model call.
+                returns = ModelRequest(
+                    parts=[
+                        ToolReturnPart(
+                            tool_name=c.tool_name,
+                            content=denials[c.tool_call_id],
+                            tool_call_id=c.tool_call_id,
+                        )
+                        for c in calls
+                    ]
+                )
+                closing = ModelResponse(parts=[TextPart(FIXED_FAILURE_TEXT)])
+                self.emit(
+                    Done(
+                        new_messages=_dump([*messages[base:], returns, closing]),
+                        text=FIXED_FAILURE_TEXT,
+                        invalidates=self.invalidates,
+                        results=self.results,
+                        meta=self.meta(),
+                    )
+                )
+                return
+            self.preview_retried = True
+            approvals = DeferredToolResults(
+                approvals={cid: ToolDenied(msg) for cid, msg in denials.items()}
+            )
+            # Resume so the model explains; later messages continue after `base`.
+            history, prompt, exec_by_call = messages, None, {}
+
+
+async def _produce(turn: _Turn, coro_args: tuple[Any, ...]) -> None:
+    try:
+        async with asyncio.timeout(turn.services.settings.turn_timeout_seconds):
+            await turn.drive(*coro_args)
+    except Exception as exc:
+        turn.emit(ErrorEvent(code=classify_error(exc), meta=turn.meta()))
+    finally:
+        turn.queue.put_nowait(None)
+
+
+async def _stream(
+    services: Services,
+    token: str,
+    page: PageContext | None,
+    args: tuple[Any, ...],
+) -> AsyncIterator[Event]:
+    queue: asyncio.Queue[Event | None] = asyncio.Queue()
+    turn = _Turn(services=services, token=token, page=page, queue=queue)
+    task = asyncio.create_task(_produce(turn, args))
+    try:
+        while (event := await queue.get()) is not None:
+            yield event
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def run_turn(req: ChatRequest, deps: Services) -> AsyncIterator[Event]:
+    history = ModelMessagesTypeAdapter.validate_python(req.history)
+    async for event in _stream(deps, req.token, req.page, (req.message, history, None, {})):
+        yield event
+
+
+def _decision_results(
+    decisions: list[Decision],
+) -> tuple[DeferredToolResults, dict[str, ExecHeaders]]:
+    approvals: dict[str, bool | ToolApproved | ToolDenied] = {}
+    exec_by_call: dict[str, ExecHeaders] = {}
+    for d in decisions:
+        if d.approved:
+            approvals[d.tool_call_id] = True
+            exec_by_call[d.tool_call_id] = ExecHeaders(
+                d.conversation_id, d.tool_call_id, d.bound_versions
+            )
+        else:
+            approvals[d.tool_call_id] = ToolDenied(USER_DENIED_TEXT)
+    return DeferredToolResults(approvals=approvals), exec_by_call
+
+
+async def resume_turn(req: ResumeRequest, deps: Services) -> AsyncIterator[Event]:
+    history = ModelMessagesTypeAdapter.validate_python(req.history)
+    results, exec_by_call = _decision_results(req.decisions)
+    async for event in _stream(deps, req.token, None, (None, history, results, exec_by_call)):
+        yield event

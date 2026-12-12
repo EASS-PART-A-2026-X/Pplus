@@ -26,7 +26,7 @@ class Strict(BaseModel):
 
 
 class PageContext(Strict):
-    route: str
+    route: Annotated[str, Field(max_length=200)]
     entity: Literal["item", "document", "customer", "supplier"] | None = None
     entity_id: UUID | None = None
 

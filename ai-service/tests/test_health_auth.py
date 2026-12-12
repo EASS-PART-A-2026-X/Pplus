@@ -51,12 +51,6 @@ def test_secret_required(c: TestClient, path: str, body: dict[str, object]) -> N
     assert c.post(path, json=body, headers={"X-Service-Secret": "nope"}).status_code == 401
 
 
-@pytest.mark.parametrize(("path", "body"), [("/v1/chat", CHAT), ("/v1/chat/resume", RESUME)])
-def test_good_secret_passes_auth(c: TestClient, path: str, body: dict[str, object]) -> None:
-    r = c.post(path, json=body, headers={"X-Service-Secret": "s3cret"})
-    assert r.status_code == 501
-
-
 def test_bad_body_with_good_secret_is_422(c: TestClient) -> None:
     r = c.post("/v1/chat", json={"nope": 1}, headers={"X-Service-Secret": "s3cret"})
     assert r.status_code == 422

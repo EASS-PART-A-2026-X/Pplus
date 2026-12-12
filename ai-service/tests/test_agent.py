@@ -379,3 +379,12 @@ async def test_default_model_is_local_ollama() -> None:
     agent = build_agent(s, mcp)
     await client.aclose()
     assert agent.model.model_name == "qwen3:8b"  # type: ignore[union-attr]
+
+
+async def test_run_client_has_explicit_timeout_and_ignores_env_proxies() -> None:
+    s = make_settings(turn_timeout_seconds=90)
+    _, client = build_mcp(s, httpx2.AsyncHTTPTransport())
+    await client.aclose()
+    assert client.timeout.read == 90
+    assert client.timeout.connect == 90
+    assert client.trust_env is False
