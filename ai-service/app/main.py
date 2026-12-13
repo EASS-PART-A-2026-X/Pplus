@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Any
 
 import httpx2
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
+from pydantic import ValidationError
+from pydantic_ai.messages import ModelMessagesTypeAdapter
 from pydantic_ai.models import Model
 from sse_starlette import EventSourceResponse, ServerSentEvent
 
@@ -25,6 +27,14 @@ def _sse(events: AsyncIterator[Event]) -> EventSourceResponse:
             yield ServerSentEvent(data=event.model_dump_json(), event=event.type)
 
     return EventSourceResponse(gen())
+
+
+def _check_history(history: list[dict[str, Any]]) -> None:
+    """Reject an unreadable stored history before the stream starts (422, not an error event)."""
+    try:
+        ModelMessagesTypeAdapter.validate_python(history)
+    except ValidationError as exc:
+        raise HTTPException(status_code=422, detail="invalid history") from exc
 
 
 def get_services(request: Request) -> Services:
@@ -82,12 +92,14 @@ def create_app(
     async def chat(
         body: ChatRequest, services: Annotated[Services, Depends(get_services)]
     ) -> EventSourceResponse:
+        _check_history(body.history)
         return _sse(run_turn(body, services))
 
     @app.post("/v1/chat/resume", dependencies=[Depends(require_secret)])
     async def chat_resume(
         body: ResumeRequest, services: Annotated[Services, Depends(get_services)]
     ) -> EventSourceResponse:
+        _check_history(body.history)
         return _sse(resume_turn(body, services))
 
     return app

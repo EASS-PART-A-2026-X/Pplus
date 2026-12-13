@@ -118,6 +118,20 @@ async def test_chat_then_resume_over_http() -> None:
     assert [c["tool"] for c in calls] == ["adjust_stock"]
 
 
+@pytest.mark.parametrize("path", ["/v1/chat", "/v1/chat/resume"])
+async def test_unreadable_history_is_422_before_the_stream_starts(path: str) -> None:
+    body: dict[str, Any] = {"history": [{"kind": "nonsense"}], "token": "tok"}
+    if path == "/v1/chat":
+        body["message"] = "היי"
+    else:
+        body["decisions"] = []
+    app = create_app(make_settings(), model=scripted("x"))
+    async with client(app) as c:
+        r = await c.post(path, json=body, headers=HEADERS)
+    assert r.status_code == 422
+    assert not r.headers["content-type"].startswith("text/event-stream")
+
+
 async def test_auth_still_enforced() -> None:
     app = create_app(make_settings(), preview_transport=preview_transport())
     async with client(app) as c:

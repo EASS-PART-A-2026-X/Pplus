@@ -39,7 +39,7 @@ openapi-check:
 # `make eval MODEL=qwen3:8b THINK=off|on` runs the real model through the host's Ollama
 # (`ollama pull` it first; set OLLAMA_MAX_LOADED_MODELS=1 on the Ollama server when comparing models).
 MODEL ?= qwen3:14b
-THINK ?= off
+THINK ?= on
 eval:
 	uv run python ../scripts/eval_stack.py --mode real --model "$(MODEL)" --think "$(THINK)"
 

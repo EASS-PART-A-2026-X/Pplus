@@ -318,6 +318,7 @@ class _Turn:
                         ],
                         meta=self.meta(),
                         results=self.results,
+                        invalidates=self.invalidates,
                     )
                 )
                 return
@@ -365,7 +366,7 @@ async def _produce(turn: _Turn, coro_args: tuple[Any, ...]) -> None:
             await turn.drive(*coro_args)
     except Exception as exc:
         code = classify_error(exc, turn_expired=deadline.expired())
-        turn.emit(ErrorEvent(code=code, meta=turn.meta()))
+        turn.emit(ErrorEvent(code=code, meta=turn.meta(), results=turn.results))
     finally:
         turn.queue.put_nowait(None)
 
