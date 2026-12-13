@@ -194,11 +194,6 @@ def stack_overrides(args: argparse.Namespace) -> dict[str, str]:
         "QUEUE_MAX_LENGTH": str(args.queue_max),
         "QUEUE_MAX_WAIT_SECONDS": str(args.queue_wait),
         "ASSISTANT_MAX_TURNS_PER_DAY": "1000000",  # one dev user: the cap is not under test
-        # Every keyed request holds a transaction while its idempotency claim takes a second
-        # connection, so the default pool (5 + 10) deadlocks at about 8 concurrent writers
-        # (QueuePool timeout, 500). Size it for the peak (see docs/assistant-capacity.md).
-        "DB_POOL_SIZE": "60",
-        "DB_MAX_OVERFLOW": "40",
     }
     if not args.real:
         env["SCRIPTED_DELAY_MS"] = str(args.delay_ms)
