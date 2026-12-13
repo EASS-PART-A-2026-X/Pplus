@@ -281,7 +281,7 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `AI_MODE` | `test` | ai-service model: `test` (scripted model, no Ollama) or `real` (local Ollama) |
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container |
 | `CHAT_MODEL` | `qwen3:14b` | Chat model ai-service asks Ollama for |
-| `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower) |
+| `CHAT_THINK` | `true` | Whether the model may emit reasoning tokens (slower) |
 | `ASSISTANT_ACTION_TTL_SECONDS` | `600` | How long a proposed action card can be approved before `assistant.action_expired` |
 | `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over |
 | `GIT_SHA` | (empty) | Build revision reported by `/health`; leave unset to keep the image's build-time value |

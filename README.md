@@ -337,7 +337,7 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `AI_MODE` | `test` | ai-service model: `test` (scripted deterministic model, no Ollama: "כמה" searches items and answers, "הוסף" proposes `adjust_stock` of +1) or `real` (local Ollama); see [`docs/runbook-assistant.md`](docs/runbook-assistant.md). |
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container. |
 | `CHAT_MODEL` | `qwen3:14b` | Chat model the ai-service asks Ollama for. |
-| `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower). |
+| `CHAT_THINK` | `true` | Whether the model may emit reasoning tokens (slower). |
 
 **Tests**
 

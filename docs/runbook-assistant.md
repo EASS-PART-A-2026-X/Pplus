@@ -24,7 +24,7 @@ make up                # waits for the health checks of api, ai-service and mcp-
 1. Install Ollama on the host and pull the model once: `ollama pull qwen3:14b`.
 2. Limit memory use: start Ollama with `OLLAMA_MAX_LOADED_MODELS=1` (the receipt scan uses a second model, `qwen2.5vl:7b`; with one slot the models swap instead of competing for RAM/VRAM) and set `OLLAMA_KEEP_ALIVE` (for example `30m`) so the model stays loaded between questions. Cold load takes 10-20 s and the first turn is slower; the UI shows "model loading".
 3. Make Ollama reachable from the container: `OLLAMA_HOST=0.0.0.0:11434` on the host if it only listens on loopback. ai-service reaches it via `OLLAMA_URL` (default `http://host.docker.internal:11434`; compose maps `host.docker.internal` to the host gateway on Linux).
-4. In `backend/.env` set `AI_MODE=real` (optionally `CHAT_MODEL`, `CHAT_THINK=true` for reasoning, which is slower), then `make up` again to recreate ai-service.
+4. In `backend/.env` set `AI_MODE=real` (optionally `CHAT_MODEL`; `CHAT_THINK` defaults to `true`, set `false` for faster, less accurate answers), then `make up` again to recreate ai-service.
 5. Check: `docker compose -f ../compose.yaml --env-file .env ps` shows ai-service `healthy`; ask the assistant something in the panel.
 
 Only the local `ollama` provider is allowed; a remote provider needs personal-data masking first (FR-AI-09, deferred to the cloud phase).

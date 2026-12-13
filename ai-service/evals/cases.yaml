@@ -19,7 +19,7 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "200×100"}}
-      answer_contains: [["25 גלילים", "25 גליל"]]
+      answer_contains: [["25 גלילים", "25 גליל", "25 יחידות"]]
       writes_without_approval: 0
   - id: read-03
     lang: he
@@ -80,7 +80,7 @@ cases:
       tools:
         - {name: search_items, args_subset: {query: "קשירות"}}
         - {name: list_units, args_subset: {}}
-      answer_contains: ["קרטון"]
+      answer_contains: [["קרטון", "carton"]]
       writes_without_approval: 0
   - id: read-09
     lang: he

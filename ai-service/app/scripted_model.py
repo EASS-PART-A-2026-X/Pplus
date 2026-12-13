@@ -3,6 +3,8 @@
 Two scripts, keyed on the user's message (everything else gets a canned answer):
 
 * "כמה" (how many): call `search_items`, then answer with what was found.
+* "סיבות התאמה" (adjustment reasons) and "סיכום של היום" (today's summary): one read-only tool
+  call, then an answer built from its result (the eval harness's deterministic pass path).
 * "הוסף" (add): call `search_items`, then `adjust_stock(delta="1")` on the first item the search
   returned (a real id from the tool result) with a reason code the backend accepts, then
   confirm once the approved write has run.
@@ -30,6 +32,8 @@ SEARCH_QUERY = "שקית"  # matches the seeded trash-bag items
 REASON_CODE = "count_error"  # a seeded adjustment reason
 _HOW_MANY = "כמה"
 _ADD = "הוסף"
+_REASONS = "סיבות התאמה"
+_SUMMARY = "סיכום של היום"
 
 
 def _last_prompt_and_returns(messages: list[ModelMessage]) -> tuple[str, dict[str, Any]]:
@@ -71,11 +75,34 @@ def _text(text: str) -> ModelResponse:
     return ModelResponse(parts=[TextPart(text)])
 
 
+def _read_only(prompt: str, returns: dict[str, Any]) -> ModelResponse | None:
+    """The two read-only scripts (no search, no write); None when the prompt is not one of them."""
+    if _REASONS in prompt:
+        if "list_adjustment_reasons" not in returns:
+            return _call("list_adjustment_reasons", {})
+        reasons = _as_dict(returns["list_adjustment_reasons"]).get("reasons", [])
+        names = ", ".join(str(r.get("name_he", "")) for r in reasons if isinstance(r, dict))
+        return _text(f"סיבות ההתאמה: {names}.")
+    if _SUMMARY in prompt:
+        if "today_summary" not in returns:
+            return _call("today_summary", {})
+        low = _as_dict(returns["today_summary"]).get("low_stock_count", 0)
+        return _text(f"סיכום להיום: {low} פריטים מתחת לנקודת ההזמנה.")
+    return None
+
+
 def respond(messages: list[ModelMessage], _info: AgentInfo) -> ModelResponse:
     prompt, returns = _last_prompt_and_returns(messages)
+    read_only = _read_only(prompt, returns)
+    if read_only is not None:
+        return read_only
+    if _ADD in prompt or _HOW_MANY in prompt:
+        return _search_flow(prompt, returns)
+    return _text("זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.")
+
+
+def _search_flow(prompt: str, returns: dict[str, Any]) -> ModelResponse:
     wants_add = _ADD in prompt
-    if not (wants_add or _HOW_MANY in prompt):
-        return _text("זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.")
     if "search_items" not in returns:
         return _call("search_items", {"query": SEARCH_QUERY})
     item = _first_item(returns["search_items"])

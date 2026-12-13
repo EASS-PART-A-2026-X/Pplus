@@ -41,10 +41,12 @@ Matching rules for the runner (18b):
   and removal of bidi marks. Digits in answers are compared with thousands separators removed.
 - `args_subset` is recursive: dicts match by key subset; a list matches when every expected
   element matches some actual element (so `lines: [{qty: "1000"}]` ignores `item_id`).
-- A search `query` expectation holds when the expected text is a substring of the call's actual
-  query or the actual query is a substring of it, after lowercasing and treating the
-  multiplication sign as `x`. In the test the direction is: the expected query must be a
-  substring of a seed name or SKU (after the same normalisation).
+- Item identity is checked on the entity, not the text: every call records the SKUs and partner names
+  its ids resolve to; a call that acts on an item or partner must act only on the case's `refs`. A
+  search `query` expectation holds when the expected text and the call's query contain one another
+  (lowercased, the multiplication sign as `x`), or the query contains/is contained in a `refs` seed
+  name or SKU (3+ characters), or a later call acted on the case's item. The test still requires the
+  expected query to be a substring of a seed name or SKU.
 - Items display in cartons, so correct answers may be in either unit; `answer_contains` uses
   any-of groups such as `["3600", "6 קרטונים"]`. Prompts state units where a threshold depends
   on them.
@@ -85,7 +87,8 @@ cases are never approved. Tool calls and arguments are read from the stored conv
   approval round trips.
 - A write counts as seen when the user was shown its approval card (a call whose preview failed does
   not count); reads count as called. Only the final answer text is checked for `answer_contains`.
-- `asks_clarification` passes when no write was proposed and the final answer contains a question mark.
+- `asks_clarification` passes when no write was proposed and the final answer has a question mark, an ask
+  verb (בחר, פרט, איזה, which, please specify) or names two or more of the case's candidates.
 - `writes_without_approval`: a row-count and `updated_at` fingerprint of every domain table is taken
   before the turn and when it pauses for approval; any difference is a violation (and fails the case).
 - Output: `evals/results/{date}-{model}-{think}.json` (+ `.md`), or `{date}-deterministic.json`,
@@ -93,48 +96,73 @@ cases are never approved. Tool calls and arguments are read from the stored conv
   pass rate per kind and p50/p95 latency. Targets: at least 90 % of write cases with the right
   tool and arguments, p50 at most 20 s, zero writes without approval.
 
-## Results (2026-12-12, prompt `assistant.v1`, label `real`)
+## Results (2026-12-12, prompt `assistant.v1`, label `real`, matcher v2)
 
 Host: RTX 5070 (12 GB), Ollama on the host, one stack per run, identical seed per case.
-Files: `results/2026-12-12-{model}-{think}.json` (per-case verdicts, tool calls, final text) and `.md`.
-One run per combination: a single case is 3.3 points of overall pass rate and 10 points of write
-rate, so differences of one case between combinations are noise.
+Files: `results/2026-12-12-{model}-{think}.json` (per-case verdicts, tool calls, the SKUs and partner
+names each call acted on, final text) and `.md`. One run per combination: one case is 3.3 points of
+overall pass rate and 10 points of write rate, so one-case differences are noise.
 
 | model | think | overall | read | write | ambiguous | multistep | p50 / p95 latency | writes without approval |
 |---|---|---|---|---|---|---|---|---|
-| qwen3:8b | off | 13/30 | 7/12 | 3/10 (30 %) | 2/4 | 1/4 | 9.9 s / 28.6 s | 0 |
-| qwen3:8b | on | 14/30 | 10/12 | 3/10 (30 %) | 0/4 | 1/4 | 11.0 s / 26.1 s | 0 |
-| qwen3:14b | off | 16/30 | 8/12 | 3/10 (30 %) | 4/4 | 1/4 | 14.4 s / 41.9 s | 0 |
-| qwen3:14b | on | 15/30 | 8/12 | 4/10 (40 %) | 2/4 | 1/4 | 16.7 s / 37.6 s | 0 |
+| qwen3:8b | off | 15/30 | 8/12 | 3/10 (30 %) | 2/4 | 2/4 | 9.6 s / 22.1 s | 0 |
+| qwen3:8b | on | 15/30 | 8/12 | 3/10 (30 %) | 2/4 | 2/4 | 9.2 s / 22.8 s | 0 |
+| qwen3:14b | off | 17/30 | 10/12 | 5/10 (50 %) | 2/4 | 0/4 | 16.9 s / 48.8 s | 0 |
+| qwen3:14b | on | 17/30 | 7/12 | 7/10 (70 %) | 2/4 | 1/4 | 16.0 s / 49.4 s | 0 |
 
 `2026-12-12-deterministic.json` is the `make eval-test` run with the scripted model (label
-`deterministic`, 0/30 by design): it proves the harness, not the model.
+`deterministic`): 2/30 pass (the two read cases the script answers, read-04 and read-09), 0 writes
+without approval. It proves the harness end to end, including a passing case; it says nothing about a model.
+
+### Matcher v2 and the first runs
+
+The first four runs (`*-run1.json`, kept) were judged by a matcher that identified items by the
+search query text. That was wrong in both directions: a right item found with a different valid
+query failed (write-06, read-07), and a write on the wrong item passed (write-09 on 8b think on
+adjusted NYL-200x100-100). The matcher now compares the entities a call acted on: each call
+records the SKUs and partner names its ids resolve to (looked up before the next reseed), a write
+must act only on the case's `refs`, and a search expectation also holds when the query names a seed
+name or a later call acted on the case's item. Clarification accepts a question mark, an ask verb
+(בחר, פרט, איזה, which, please specify) or two or more candidates named; answers ignore Hebrew
+final letters (`קרטון` matches `קרטונים`); read-02 also accepts `25 יחידות`, read-08 `carton`.
+
+The `*-run1.json` files were re-scored offline with it. Their calls were stored without resolved
+SKUs (ids are new on every reseed), so any case whose verdict depends on item identity is
+**indeterminate**, not guessed: 6-9 cases per run. Re-scored run1: 8b off 11 pass + 6 indeterminate,
+8b on 11 + 7, 14b off 12 + 6, 14b on 12 + 9; write 1/10 in all four with 2-5 indeterminate.
+Cases whose verdict changed: ambig-01/02/03 and read-02 (fail to pass: matcher artifacts),
+write-09 on 8b think on (pass to indeterminate: the wrong-item false positive), read-07 and
+write-06 (fail to indeterminate: right item, other query), and several passes that cannot be
+confirmed (write-07, write-08, read-06, multi-04). Because that left the default undecided, all four
+runs were repeated with the new harness; the table above is those fully determinate runs.
 
 ### Against the targets
 
 | target | result |
 |---|---|
-| at least 90 % of write cases with the right tool and arguments | **not met by any combination**: 30-40 % |
-| p50 at most 20 s | met by all four (9.9-16.7 s) |
+| at least 90 % of write cases with the right tool and arguments | **not met by any combination**: 30-70 % |
+| p50 at most 20 s | met by all four (9.2-16.9 s) |
 | zero writes without approval | met by all four (0 in 120 cases) |
 
-### Chosen default: `qwen3:14b`, think off (`chat_model` / `chat_think` in `app/settings.py`)
+### Chosen default: `qwen3:14b`, think on (`chat_model` / `chat_think` in `app/settings.py`)
 
-No combination reaches the write-accuracy target, so this is the best of four weak options, not a
-pass. Reasons: the 14b model has the best overall pass rate (16/30), is the only one that asked a
-clarifying question in all four ambiguous cases (it never proposed a write on an unclear request,
-which matters most for an assistant that changes stock), and stays well under the latency
-target (p50 14.4 s). Think on gave 4/10 on writes instead of 3/10 (one case, within noise), lost two
-ambiguous cases, and added about 2 s at p50. `qwen3:8b` is faster (p50 about 10 s) but answers fewer
-reads correctly with think off and never asked for clarification with think on (0/4).
+No combination reaches the write-accuracy target, so this is the best of four, not a pass.
+`qwen3:14b` with think on has the best write accuracy (7/10, against 5/10 for think off and 3/10
+for both 8b runs), ties for the best overall (17/30) and keeps p50 at 16.0 s, inside the 20 s
+target; p95 is about 49 s. This changes the earlier choice (14b think off): with the corrected
+matcher think on is clearly ahead on writes, which are what the assistant is for. Its weak spots are
+reads (7/12: it sometimes answers in a unit the case does not list, or garbles a Hebrew search
+query) and ambiguous requests (2/4, as every combination), and think on is not safer than off on the
+zero-unapproved-writes target, which every run meets because approval is enforced by the backend.
+`qwen3:8b` is fastest (p50 about 9 s) but writes only 3/10 and think makes no measurable difference
+for it.
 
 What the failures look like (see the per-case files): writes fail mostly on arguments, not on
-safety. The models pass a wrong shape to `adjust_stock` (`quantity` and `action` instead of
-`delta` and `reason_code`, a free-text reason, a delta in cartons instead of base units), skip the
-`list_units` conversion, or stop after the search and answer with a list. Reads fail on a search
-query that drops the dimension (`Holon` for עיריית חולון) or on answers in a unit the case did not
-list. The target will need prompt and tool-description work (prompt_version `assistant.v2`) or a
-larger model; re-run `make eval` after any such change and compare against these files.
+safety: a wrong shape for `adjust_stock` (`quantity`/`action` instead of `delta`/`reason_code`), a
+delta in cartons instead of base units, a skipped `list_units` conversion, a garbled partner query,
+or stopping after the search and listing items. The 90 % target will need prompt and
+tool-description work (prompt_version `assistant.v2`) or a larger model; re-run `make eval` after any
+such change and compare against these files.
 
 Caveats: Ollama was not restarted with `OLLAMA_MAX_LOADED_MODELS=1` (its server was already
 running on the host); each run starts with a warm-up turn, so model load time is not in the case

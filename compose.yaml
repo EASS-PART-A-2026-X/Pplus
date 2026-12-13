@@ -63,7 +63,7 @@ services:
       AI_MODE: ${AI_MODE:-test}
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
       CHAT_MODEL: ${CHAT_MODEL:-qwen3:14b}
-      CHAT_THINK: ${CHAT_THINK:-false}
+      CHAT_THINK: ${CHAT_THINK:-true}
       MCP_URL: http://mcp-server:8200/mcp
       MCP_PREVIEW_URL: http://mcp-server:8200/internal/preview
     extra_hosts:

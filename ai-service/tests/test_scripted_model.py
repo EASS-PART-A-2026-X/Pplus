@@ -109,6 +109,31 @@ def test_a_denied_or_failed_write_is_not_reported_as_done() -> None:
     assert not _after_write({"ok": False, "error": {"code": "x"}}).startswith("בוצע")
 
 
+def test_adjustment_reasons_script_calls_the_tool_then_lists_the_names() -> None:
+    first = respond([_prompt("אילו סיבות התאמה יש לי?")], INFO)
+    (call,) = first.parts
+    assert isinstance(call, ToolCallPart)
+    assert call.tool_name == "list_adjustment_reasons"
+    content = json.dumps({"reasons": [{"code": "damage", "name_he": "נזק"}]}, ensure_ascii=False)
+    ret = ModelRequest(parts=[ToolReturnPart("list_adjustment_reasons", content, tool_call_id="r")])
+    (answer,) = respond([_prompt("אילו סיבות התאמה יש לי?"), first, ret], INFO).parts
+    assert isinstance(answer, TextPart)
+    assert "נזק" in answer.content
+
+
+def test_today_summary_script() -> None:
+    first = respond([_prompt("תן לי סיכום של היום")], INFO)
+    (call,) = first.parts
+    assert isinstance(call, ToolCallPart)
+    assert call.tool_name == "today_summary"
+    ret = ModelRequest(
+        parts=[ToolReturnPart("today_summary", {"low_stock_count": 2}, tool_call_id="s")]
+    )
+    (answer,) = respond([_prompt("תן לי סיכום של היום"), first, ret], INFO).parts
+    assert isinstance(answer, TextPart)
+    assert "2" in answer.content
+
+
 def test_a_new_prompt_forgets_earlier_tool_results() -> None:
     old = _msgs(_prompt("הוסף 1"), ModelResponse(parts=[]), _search_result([{"id": ITEM_ID}]))
     (call,) = respond([*old, _prompt("כמה?")], INFO).parts

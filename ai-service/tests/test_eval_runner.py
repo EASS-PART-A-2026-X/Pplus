@@ -8,9 +8,17 @@ from typing import Any
 import httpx
 
 from evals import run as runner
-from evals.matching import answer_matches, asks_question, expectation_matches, value_matches
+from evals.matching import (
+    Context,
+    answer_matches,
+    asks_question,
+    count_mentioned,
+    expectation_matches,
+    value_matches,
+)
 from evals.report import markdown, percentile, summarize
 from evals.schema import AnyOfTools, Case, ExpectedTool
+from evals.scoring import judge, rescore_case
 
 BIDI = "\u200f"
 TIMES = chr(0xD7)
@@ -47,8 +55,9 @@ def test_any_of_tools() -> None:
             ExpectedTool(name="t", args_subset={"qty": "10", "uom": "carton"}),
         ]
     )
-    assert expectation_matches(group, [{"name": "t", "args": {"qty": "10", "uom": "carton"}}])
-    assert not expectation_matches(group, [{"name": "t", "args": {"qty": "10"}}])
+    ctx = Context([], {}, optimistic=False)
+    assert expectation_matches(group, [{"name": "t", "args": {"qty": "10", "uom": "carton"}}], ctx)
+    assert not expectation_matches(group, [{"name": "t", "args": {"qty": "10"}}], ctx)
 
 
 def test_answers_ignore_thousands_separators_and_accept_any_of_a_group() -> None:
@@ -67,7 +76,13 @@ def test_percentile_and_summary() -> None:
         {"kind": "write", "passed": False, "latency_s": 30.0, "writes_without_approval": 1},
     ]
     s = summarize(rows)
-    assert s["per_kind"]["write"] == {"n": 2, "passed": 1, "rate": 0.5}
+    assert s["per_kind"]["write"] == {
+        "n": 2,
+        "passed": 1,
+        "indeterminate": 0,
+        "rate": 0.5,
+        "rate_max": 0.5,
+    }
     assert s["per_kind"]["read"]["rate"] is None
     assert s["targets"] == {
         "write_tool_args_ge_90pct": False,
@@ -107,6 +122,10 @@ class FakeDb:
     def rows(self, sql: str) -> list[dict[str, Any]]:
         if "assistant_pending_action" in sql:
             return self.writes
+        if "from item" in sql:
+            return [{"id": "i-1", "label": "BAG-50x60-20-LD"}, {"id": "i-2", "label": "NYL-1"}]
+        if "from customer" in sql:
+            return [{"id": "p-1", "label": "עיריית חולון"}]
         return [
             {
                 "content": {
@@ -214,3 +233,95 @@ def test_results_files_are_labelled(tmp_path: Any) -> None:
     assert path.with_suffix(".md").exists()
     real = runner.write_results({**run, "label": "real", "model": "qwen3:8b"}, tmp_path)
     assert real.name == "2026-12-12-qwen3-8b-off.json"
+
+
+NAMES = {"BAG-50x60-20-LD": ["שקית אשפה 50x60"], "TIE-1": ["קשירות ניילון"]}
+FACTS = {"final_text": "", "error": None, "wrote_before_approval": False, "proposed": False}
+
+
+def _item_case() -> Case:
+    return Case.model_validate(
+        {
+            "id": "write-98",
+            "lang": "he",
+            "kind": "write",
+            "prompt": "x",
+            "refs": ["TIE-1"],
+            "expect": {
+                "tools": [
+                    {"name": "search_items", "args_subset": {"query": "TIE-1"}},
+                    {"name": "publish_item", "args_subset": {}},
+                ]
+            },
+        }
+    )
+
+
+def _call(name: str, args: dict[str, Any], items: list[str] | None = None) -> dict[str, Any]:
+    call: dict[str, Any] = {"name": name, "args": args}
+    if items is not None:
+        call["items"] = items
+    return call
+
+
+def test_the_item_a_write_targets_must_be_the_cases_item() -> None:
+    case = _item_case()
+    search = _call("search_items", {"query": "TIE-1"})
+    right = judge(
+        case, FACTS, [search], [_call("publish_item", {"item_id": "a"}, ["TIE-1"])], NAMES
+    )
+    wrong = judge(
+        case, FACTS, [search], [_call("publish_item", {"item_id": "a"}, ["NYL-1"])], NAMES
+    )
+    assert right["verdict"] == "pass"
+    assert wrong["verdict"] == "fail"
+
+
+def test_another_valid_query_counts_when_the_right_item_was_acted_on() -> None:
+    case = _item_case()
+    calls = [_call("search_items", {"query": "קשירות"})]
+    # the query names the seed name of the ref, so it is accepted even before any id is used
+    assert judge(case, FACTS, calls, [_call("publish_item", {"item_id": "a"}, ["TIE-1"])], NAMES)[
+        "passed"
+    ]
+    other = [_call("search_items", {"query": "zzz"})]
+    done = [_call("publish_item", {"item_id": "a"}, ["TIE-1"])]
+    assert judge(case, FACTS, other, done, NAMES)["passed"]  # found via the item it acted on
+    none = judge(case, FACTS, other, [_call("publish_item", {"item_id": "a"}, ["NYL-1"])], NAMES)
+    assert not none["passed"]
+
+
+def test_unrecorded_item_identity_is_indeterminate_not_a_pass_or_fail() -> None:
+    case = _item_case()
+    calls = [_call("search_items", {"query": "TIE-1"})]
+    unknown = [{"name": "publish_item", "args": {"item_id": "old-uuid"}}]
+    assert judge(case, FACTS, calls, unknown, NAMES)["verdict"] == "indeterminate"
+    # a failure that does not depend on identity stays a failure
+    assert judge(case, FACTS, [], unknown, NAMES)["verdict"] == "fail"
+
+
+def test_rescore_rebuilds_the_verdict_from_a_recorded_case() -> None:
+    case = _item_case()
+    old = {
+        "id": case.id,
+        "failures": ["tool publish_item({})"],
+        "final_text": "",
+        "tool_calls": [_call("search_items", {"query": "TIE-1"})],
+        "proposed_writes": [_call("publish_item", {"item_id": "a"}, ["TIE-1"])],
+        "writes_without_approval": 0,
+        "ended_with": "done",
+    }
+    assert rescore_case(case, old, NAMES)["passed"]
+
+
+def test_clarification_accepts_ask_verbs_and_two_named_candidates() -> None:
+    assert asks_question("אנא בחר פריט")
+    assert asks_question("Please specify which one")
+    assert asks_question("two found", mentioned=2)
+    assert not asks_question("done.")
+    refs = ["BAG-50x60-20-LD", "TIE-1"]
+    assert count_mentioned("BAG-50x60-20-LD or the קשירות ניילון", refs, NAMES) == 2
+
+
+def test_hebrew_final_letters_are_normalised_in_answers() -> None:
+    assert answer_matches(["קרטון"], "6 קרטונים") == [True]

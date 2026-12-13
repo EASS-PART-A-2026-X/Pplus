@@ -23,10 +23,13 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
     for kind in KINDS:
         rows = [r for r in results if r["kind"] == kind]
         passed = sum(1 for r in rows if r["passed"])
+        unknown = sum(1 for r in rows if r.get("indeterminate"))
         per_kind[kind] = {
             "n": len(rows),
             "passed": passed,
+            "indeterminate": unknown,
             "rate": round(passed / len(rows), 4) if rows else None,
+            "rate_max": round((passed + unknown) / len(rows), 4) if rows else None,
         }
     latencies = [r["latency_s"] for r in results if r.get("latency_s") is not None]
     p50, p95 = percentile(latencies, 0.5), percentile(latencies, 0.95)
@@ -35,6 +38,7 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
     return {
         "per_kind": per_kind,
         "passed": sum(1 for r in results if r["passed"]),
+        "indeterminate": sum(1 for r in results if r.get("indeterminate")),
         "total": len(results),
         "latency_s": {
             "p50": None if p50 is None else round(p50, 2),
@@ -61,6 +65,7 @@ def markdown(run: dict[str, Any]) -> str:
     lines = [
         f"# Eval run {run['date']} - {run['model']} - think {run['think']}",
         "",
+        *([f"- re-scored offline: {run['rescored']}"] if run.get("rescored") else []),
         f"- label: **{run['label']}**"
         + (
             " (scripted model; pass rates only prove the harness)" if run["label"] != "real" else ""
@@ -69,7 +74,8 @@ def markdown(run: dict[str, Any]) -> str:
         f"- model: {run['model']}",
         f"- think: {run['think']}",
         f"- prompt_version: {run['prompt_version']}",
-        f"- overall: {s['passed']}/{s['total']}",
+        f"- overall: {s['passed']}/{s['total']}"
+        + (f" (+{s['indeterminate']} indeterminate)" if s.get("indeterminate") else ""),
         f"- latency p50 / p95: {lat['p50']} s / {lat['p95']} s",
         f"- writes without approval: {s['writes_without_approval']}",
         "",
@@ -82,8 +88,8 @@ def markdown(run: dict[str, Any]) -> str:
     ]
     for r in run["cases"]:
         failed = "; ".join(r["failures"]) or ""
+        mark = "yes" if r["passed"] else ("?" if r.get("indeterminate") else "NO")
         lines.append(
-            f"| {r['id']} | {r['kind']} | {'yes' if r['passed'] else 'NO'} | "
-            f"{r['latency_s']} | {failed.replace('|', '/')} |"
+            f"| {r['id']} | {r['kind']} | {mark} | {r['latency_s']} | {failed.replace('|', '/')} |"
         )
     return "\n".join(lines) + "\n"

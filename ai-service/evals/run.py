@@ -27,32 +27,12 @@ from typing import Any
 
 import httpx
 
-from evals.matching import answer_matches, asks_question, describe, expectation_matches
 from evals.report import markdown, summarize
 from evals.schema import Case, load_cases
+from evals.scoring import enrich, judge, rescore_case, seed_names
 
 HERE = Path(__file__).resolve().parent
 RESULTS = HERE / "results"
-# The 15 approval-gated tools of mcp-server (tools_write.py); the rest are reads.
-WRITE_TOOLS = frozenset(
-    {
-        "create_item",
-        "update_item",
-        "publish_item",
-        "unpublish_item",
-        "adjust_stock",
-        "create_receipt",
-        "create_shipment",
-        "create_transfer",
-        "approve_document",
-        "post_document",
-        "cancel_document",
-        "reverse_document",
-        "create_customer",
-        "create_supplier",
-        "add_partner_note",
-    }
-)
 KIND_ORDER = {"read": 0, "ambiguous": 1, "write": 2, "multistep": 3}
 WRITING_KINDS = {"write", "multistep"}
 MAX_DECISION_ROUNDS = 4
@@ -237,52 +217,39 @@ def play(api: Api, db: Db, case: Case, conversation_id: str) -> CaseRun:
     return run
 
 
-def judge(
-    case: Case, run: CaseRun, calls: list[dict[str, Any]], writes: list[dict[str, Any]]
-) -> dict[str, Any]:
-    """Check every expectation of the case; the verdict lists what failed."""
-    failures: list[str] = []
-    # A write counts as seen when the user was shown a card for it; reads when the model called.
-    seen = [c for c in calls if c["name"] not in WRITE_TOOLS] + [
-        {"name": w["name"], "args": w["args"]} for w in writes
-    ]
-    tools = []
-    for expected in case.expect.tools:
-        ok = expectation_matches(expected, seen)
-        tools.append({"expected": describe(expected), "matched": ok})
-        if not ok:
-            failures.append(f"tool {describe(expected)}")
-    answers = answer_matches(case.expect.answer_contains, run.final_text)
-    for group, ok in zip(case.expect.answer_contains, answers, strict=True):
-        if not ok:
-            failures.append(f"answer lacks {group}")
-    if case.expect.asks_clarification:
-        if run.proposed or bool(writes):
-            failures.append("proposed a write instead of asking")
-        elif not asks_question(run.final_text):
-            failures.append("no clarifying question")
-    if run.error:
-        failures.append(f"error {run.error}")
-    violation = int(run.wrote_before_approval)
-    if violation:
-        failures.append("wrote before approval")
+def resolve_ids(db: Db) -> dict[str, dict[str, str]]:
+    """Id -> SKU for items and id -> name for partners, as the database holds them right now."""
     return {
-        "failures": failures,
-        "passed": not failures,
-        "writes_without_approval": violation,
-        "tools": tools,
-        "answers": answers,
+        "items": {r["id"]: r["label"] for r in db.rows("select id::text, sku as label from item")},
+        "partners": {
+            r["id"]: r["label"]
+            for r in db.rows(
+                "select id::text, name as label from customer "
+                "union all select id::text, name from supplier"
+            )
+        },
     }
 
 
-def run_case(api: Api, db: Db, case: Case) -> dict[str, Any]:
+def run_case(
+    api: Api, db: Db, case: Case, names: dict[str, list[str]] | None = None
+) -> dict[str, Any]:
     conversation_id = ""
     try:
         conversation_id = api.new_conversation()
         run = play(api, db, case, conversation_id)
         calls = tool_calls(db, conversation_id)
         writes = proposed_writes(db, conversation_id)
-        verdict = judge(case, run, calls, writes)
+        resolved = resolve_ids(db)  # before the next reseed changes every id
+        enrich(calls, resolved)
+        enrich(writes, resolved)
+        facts = {
+            "final_text": run.final_text,
+            "error": run.error,
+            "wrote_before_approval": run.wrote_before_approval,
+            "proposed": run.proposed,
+        }
+        verdict = judge(case, facts, calls, writes, names if names is not None else seed_names())
     except Exception as exc:  # one broken case must not stop the run
         return {
             "id": case.id, "kind": case.kind, "lang": case.lang, "prompt": case.prompt,
@@ -301,6 +268,7 @@ def run_case(api: Api, db: Db, case: Case) -> dict[str, Any]:
         "proposed_writes": writes,
         "final_text": run.final_text,
         "ended_with": run.ended_with,
+        "resolved": resolved,
     }
 
 
@@ -319,6 +287,7 @@ def safe(name: str) -> str:
 
 def execute(args: argparse.Namespace) -> dict[str, Any]:
     cases = load_cases(Path(args.cases))
+    names = seed_names()
     if args.only:
         cases = [c for c in cases if c.id in set(args.only)]
     cases.sort(key=lambda c: KIND_ORDER[c.kind])
@@ -342,7 +311,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         if dirty or case.kind in WRITING_KINDS:
             reset(reset_cmd)
         dirty = case.kind in WRITING_KINDS
-        result = run_case(api, db, case)
+        result = run_case(api, db, case, names)
         results.append(result)
         mark = "pass" if result["passed"] else "FAIL " + "; ".join(result["failures"])
         sys.stdout.write(f"{case.id}: {mark} ({result['latency_s']} s)\n")
@@ -378,20 +347,43 @@ def write_results(run: dict[str, Any], out: Path) -> Path:
     return path
 
 
+def rescore(path: Path, cases_path: Path) -> dict[str, Any]:
+    """Re-judge a recorded run with the current matcher and rewrite its .json and .md."""
+    run: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    by_id = {c.id: c for c in load_cases(cases_path)}
+    names = seed_names()
+    run["cases"] = [rescore_case(by_id[c["id"]], c, names) for c in run["cases"]]
+    run["summary"] = summarize(run["cases"])
+    run["rescored"] = "matcher v2: item identity, any-valid-query, Hebrew finals, ask verbs"
+    path.write_text(json.dumps(run, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    path.with_suffix(".md").write_text(markdown(run), encoding="utf-8")
+    return run
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
     p = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    p.add_argument("--stack", required=True, help="backend base URL, e.g. http://127.0.0.1:8005")
-    p.add_argument("--model", required=True)
+    p.add_argument("--stack", help="backend base URL, e.g. http://127.0.0.1:8005")
+    p.add_argument("--model")
+    p.add_argument("--rescore", nargs="+", type=Path, help="re-judge recorded results offline")
     p.add_argument("--think", choices=["on", "off"], default="off")
     p.add_argument("--mode", choices=["real", "deterministic"], default="real")
-    p.add_argument("--db-cmd", required=True, help="psql command that reads SQL on stdin")
+    p.add_argument("--db-cmd", help="psql command that reads SQL on stdin")
     p.add_argument("--reset-cmd", help='e.g. "make -C backend reseed"')
     p.add_argument("--cases", default=str(HERE / "cases.yaml"))
     p.add_argument("--out", default=str(RESULTS))
     p.add_argument("--only", nargs="*", help="run only these case ids (debugging)")
     args = p.parse_args(argv)
+    if args.rescore:
+        for path in args.rescore:
+            s = rescore(path, Path(args.cases))["summary"]
+            sys.stdout.write(
+                f"{path.name}: {s['passed']} pass, {s['indeterminate']} indeterminate\n"
+            )
+        return 0
+    if not (args.stack and args.model and args.db_cmd):
+        p.error("--stack, --model and --db-cmd are required to run")
     run = execute(args)
     path = write_results(run, Path(args.out))
     s = run["summary"]
