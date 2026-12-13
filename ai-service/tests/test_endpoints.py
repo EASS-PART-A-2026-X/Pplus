@@ -64,6 +64,8 @@ async def test_chat_streams_named_sse_events() -> None:
     assert r.status_code == 200
     assert r.headers["content-type"].startswith("text/event-stream")
     events = parse_sse(r.text)
+    assert {e for e, _ in events} >= {"text_delta"}
+    events = [(e, d) for e, d in events if e != "text_delta"]
     assert [e for e, _ in events] == ["tool_start", "tool_end", "done"]
     assert all(d["type"] == e for e, d in events)
     assert events[-1][1]["text"] == "מצאתי"
@@ -113,7 +115,7 @@ async def test_chat_then_resume_over_http() -> None:
                     )
                 ).text
             )
-    assert [e for e, _ in second] == ["tool_start", "tool_end", "done"]
+    assert [e for e, _ in second if e != "text_delta"] == ["tool_start", "tool_end", "done"]
     assert second[-1][1]["invalidates"] == ["stock", "items"]
     assert [c["tool"] for c in calls] == ["adjust_stock"]
 

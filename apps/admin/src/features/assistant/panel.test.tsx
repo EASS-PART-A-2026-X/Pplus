@@ -521,3 +521,92 @@ describe('review follow-ups', () => {
     await waitFor(() => expect(document.querySelector('[data-assistant-launcher="bar"]')).toHaveFocus());
   });
 });
+
+describe('live answer text and queue status', () => {
+  const conv = { id: 'c1', title: null, created_at: '2026-12-12T08:00:00Z' };
+  async function startTurn(live: ReturnType<typeof liveStream>) {
+    conversations = [conv];
+    fetchMock.mockResolvedValue(live.res);
+    renderPanel();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'הודעה לעוזר' }), 'שלום');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  }
+  const liveBubble = () => panelBox().querySelector('[data-live="true"]');
+
+  it('shows the accumulating answer in one bubble, announced once at the end, and hands over to the stored message', async () => {
+    const live = liveStream();
+    await startTurn(live);
+    const region = panelBox().querySelector('[role="status"][aria-live="polite"]')!;
+    expect(liveBubble()).toBeNull(); // nothing until the first fragment: no empty bubble
+    act(() => live.push(['text_delta', { text: 'יש ' }]));
+    await waitFor(() => expect(liveBubble()).toHaveTextContent('יש'));
+    act(() => live.push(['text_delta', { text: '30 קרטונים' }]));
+    await waitFor(() => expect(liveBubble()).toHaveTextContent('יש 30 קרטונים'));
+    expect(liveBubble()).toHaveAttribute('aria-busy', 'true');
+    expect(region).not.toHaveTextContent('קרטונים'); // fragments are not announced
+
+    act(() => live.push(['done', { text: 'יש 30 קרטונים', invalidates: [] }]));
+    act(() => live.close());
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'הודעה לעוזר' })).toBeEnabled());
+    // The turn ended but the stored message has not arrived: the answer stays, finished.
+    expect(liveBubble()).toHaveTextContent('יש 30 קרטונים');
+    expect(liveBubble()).toHaveAttribute('aria-busy', 'false');
+    expect(screen.getAllByText(/יש 30 קרטונים/)).toHaveLength(1);
+  });
+
+  it('hands over to the stored message without a second bubble', async () => {
+    const live = liveStream();
+    await startTurn(live);
+    const region = panelBox().querySelector('[role="status"][aria-live="polite"]')!;
+    act(() => live.push(['text_delta', { text: 'יש 30 קרטונים' }]));
+    await waitFor(() => expect(liveBubble()).toHaveTextContent('יש 30 קרטונים'));
+    detailBody = { ...detailBody, messages: [
+      { role: 'user', text: 'שלום', at: '2026-12-12T08:00:00Z' },
+      { role: 'assistant', text: 'יש 30 קרטונים', at: '2026-12-12T08:00:02Z' },
+    ] };
+    act(() => live.push(['done', { text: 'יש 30 קרטונים', invalidates: [] }]));
+    act(() => live.close());
+    await waitFor(() => expect(liveBubble()).toBeNull()); // replaced by the stored message
+    await waitFor(() => expect(region).toHaveTextContent('יש 30 קרטונים')); // announced once, on completion
+    expect(screen.getAllByText(/יש 30 קרטונים/).filter((n) => !n.closest('[role="status"]'))).toHaveLength(1);
+  });
+
+  it('done.text wins over what streamed, and text before a tool call is dropped', async () => {
+    const live = liveStream();
+    await startTurn(live);
+    act(() => live.push(['text_delta', { text: 'בודק' }]));
+    await waitFor(() => expect(liveBubble()).toHaveTextContent('בודק'));
+    act(() => live.push(['tool_start', { tool: 'a', label_he: 'בודק מלאי' }]));
+    await waitFor(() => expect(liveBubble()).toBeNull());
+    act(() => live.push(['tool_end', { tool: 'a', ok: true }], ['text_delta', { text: 'התשובה' }]));
+    await waitFor(() => expect(liveBubble()).toHaveTextContent('התשובה'));
+    act(() => live.push(['done', { text: 'התשובה הסופית', invalidates: [] }]));
+    act(() => live.close());
+    await waitFor(() => expect(liveBubble()).toHaveTextContent('התשובה הסופית'));
+  });
+
+  it('an error removes the partial answer', async () => {
+    const live = liveStream();
+    await startTurn(live);
+    act(() => live.push(['text_delta', { text: 'חלקי' }]));
+    await waitFor(() => expect(liveBubble()).toHaveTextContent('חלקי'));
+    act(() => live.push(['error', { code: 'assistant.unavailable', message_he: 'x', message_en: 'x' }]));
+    act(() => live.close());
+    await waitFor(() => expect(liveBubble()).toBeNull());
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+  });
+
+  it('queued shows the position in Hebrew and disappears on the next event', async () => {
+    const live = liveStream();
+    await startTurn(live);
+    act(() => live.push(['queued', { position: 2 }]));
+    expect(await screen.findByTestId('assistant-queued')).toHaveTextContent('ממתין בתור (מקום 2)');
+    act(() => live.push(['queued', { position: 1 }]));
+    await waitFor(() => expect(screen.getByTestId('assistant-queued')).toHaveTextContent('ממתין בתור (מקום 1)'));
+    act(() => live.push(['text_delta', { text: 'שלום' }]));
+    await waitFor(() => expect(screen.queryByTestId('assistant-queued')).toBeNull());
+    act(() => live.push(['done', { text: 'שלום', invalidates: [] }]));
+    act(() => live.close());
+  });
+});

@@ -16,7 +16,7 @@ from pydantic_ai.messages import (
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.models.function import AgentInfo
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from app.main import create_app
 from app.runner import resume_turn, run_turn
@@ -190,3 +190,15 @@ async def test_add_round_trip_through_the_agent_with_approval() -> None:
 def test_test_mode_app_uses_the_scripted_model_without_ollama() -> None:
     app = create_app(make_settings(ai_mode="test"))
     assert app.state.services.model.model_name == "scripted-test"
+
+
+async def test_scripted_model_streams_its_answer_in_pieces() -> None:
+    model = build_scripted_model()
+    assert isinstance(model, FunctionModel)
+    assert model.stream_function is not None
+    chunks = [c async for c in model.stream_function([_prompt("שלום")], INFO)]
+    assert len(chunks) > 1
+    assert all(isinstance(c, str) for c in chunks)
+    part = respond([_prompt("שלום")], INFO).parts[0]
+    assert isinstance(part, TextPart)
+    assert "".join(c for c in chunks if isinstance(c, str)) == part.content

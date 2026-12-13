@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-from pydantic_ai.messages import ModelRequest, ToolReturnPart, UserPromptPart
+from pydantic_ai.messages import ModelMessage, ModelRequest, ToolReturnPart, UserPromptPart
 
 from app.guard import scrub, stray_chars
 
-CTX = [
+CTX: list[ModelMessage] = [
     ModelRequest(parts=[UserPromptPart("תמצא את פלסטופק")]),
     ModelRequest(parts=[ToolReturnPart("search", {"name": "عميل"}, tool_call_id="1")]),
 ]

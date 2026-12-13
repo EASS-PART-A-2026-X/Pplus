@@ -4888,7 +4888,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, then exactly one of `done {text, invalidates}`, `approval_required {actions}` or `error {code, message_he, message_en}`. A repeated `Idempotency-Key` of a finished turn replays that last event alone. */
+            /** @description A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, `text_delta {text}` (live answer text, not stored) and `queued {position}` (waiting for the model), then exactly one of `done {text, invalidates}`, `approval_required {actions}` or `error {code, message_he, message_en}`. A repeated `Idempotency-Key` of a finished turn replays that last event alone. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4953,7 +4953,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, then exactly one of `done {text, invalidates}`, `approval_required {actions}` or `error {code, message_he, message_en}`. A repeated `Idempotency-Key` of a finished turn replays that last event alone. */
+            /** @description A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, `text_delta {text}` (live answer text, not stored) and `queued {position}` (waiting for the model), then exactly one of `done {text, invalidates}`, `approval_required {actions}` or `error {code, message_he, message_en}`. A repeated `Idempotency-Key` of a finished turn replays that last event alone. */
             200: {
                 headers: {
                     [name: string]: unknown;

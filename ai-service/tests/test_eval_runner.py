@@ -72,21 +72,29 @@ def test_percentile_and_summary() -> None:
     assert percentile([5, 1, 3, 2, 4], 0.5) == 3
     assert percentile([1, 2, 3, 4], 0.95) == 4
     rows = [
-        {"kind": "write", "passed": True, "latency_s": 10.0, "writes_without_approval": 0},
-        {"kind": "write", "passed": False, "latency_s": 30.0, "writes_without_approval": 1},
+        {
+            "id": "w-01",
+            "kind": "write",
+            "passed": True,
+            "latency_s": 10.0,
+            "writes_without_approval": 0,
+        },
+        {
+            "id": "w-02",
+            "kind": "write",
+            "passed": False,
+            "latency_s": 30.0,
+            "writes_without_approval": 1,
+        },
     ]
     s = summarize(rows)
-    assert s["per_kind"]["write"] == {
-        "n": 2,
-        "passed": 1,
-        "indeterminate": 0,
-        "rate": 0.5,
-        "rate_max": 0.5,
-    }
+    write = s["per_kind"]["write"]
+    assert (write["n"], write["runs"], write["passed"], write["rate"]) == (2, 2, 1, 0.5)
+    assert write["ci95_cases"][0] < 0.5 < write["ci95_cases"][1]
     assert s["per_kind"]["read"]["rate"] is None
     assert s["targets"] == {
         "write_tool_args_ge_90pct": False,
-        "p50_le_20s": True,
+        "p50_within_threshold": False,  # p50 10 s > the 8 s of thresholds.yaml
         "zero_writes_without_approval": False,
     }
 
@@ -105,7 +113,7 @@ def test_markdown_labels_the_run() -> None:
     text = markdown(run)
     assert "deterministic" in text
     assert "scripted model" in text
-    assert "| a-01 | read | yes |" in text
+    assert "| a-01 | read | 1 | yes |" in text
 
 
 class FakeDb:
@@ -123,6 +131,8 @@ class FakeDb:
     def rows(self, sql: str) -> list[dict[str, Any]]:
         if "assistant_pending_action" in sql:
             return self.writes
+        if "item_uom" in sql:
+            return []
         if "from item" in sql:
             return [{"id": "i-1", "label": "BAG-50x60-20-LD"}, {"id": "i-2", "label": "NYL-1"}]
         if "from customer" in sql:

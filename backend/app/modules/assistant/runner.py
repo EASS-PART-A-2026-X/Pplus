@@ -25,13 +25,17 @@ from app.ai_client.schemas import (
     ChatRequest,
     Done,
     ErrorEvent,
+    Queued,
     ResumeRequest,
+    TextDelta,
     ToolEnd,
     ToolStart,
 )
 from app.modules.assistant.schemas import (
     RelayEvent,
     Started,
+    StreamQueued,
+    StreamTextDelta,
     StreamToolEnd,
     StreamToolStart,
     stream_error,
@@ -176,6 +180,13 @@ class TurnRunner:
                     elif isinstance(event, ToolEnd):
                         end = StreamToolEnd(tool=event.tool, ok=event.ok)
                         await relay.push(RelayEvent("tool_end", end.model_dump(mode="json")))
+                    elif isinstance(event, TextDelta):
+                        # Live text only: never stored; the stored answer is `done.text`.
+                        delta = StreamTextDelta(text=event.text)
+                        await relay.push(RelayEvent("text_delta", delta.model_dump(mode="json")))
+                    elif isinstance(event, Queued):
+                        queued = StreamQueued(position=event.position)
+                        await relay.push(RelayEvent("queued", queued.model_dump(mode="json")))
                     else:
                         return event
         msg = "the ai-service stream ended without a terminal event"

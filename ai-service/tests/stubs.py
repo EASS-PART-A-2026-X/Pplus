@@ -13,6 +13,7 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCall
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from app.runner import Services
+from app.scripted_model import function_model
 from app.settings import Settings
 
 
@@ -134,7 +135,7 @@ def scripted(
             )
         return ModelResponse(parts=[TextPart("done")])
 
-    return FunctionModel(fn)
+    return function_model(fn)
 
 
 def repeated_calls(name: str, n: int) -> list[list[tuple[str, dict[str, Any]]]]:

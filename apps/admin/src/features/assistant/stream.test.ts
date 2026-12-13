@@ -43,6 +43,24 @@ describe('postStream', () => {
     expect(init.body).toBe('{"text":"hi"}');
   });
 
+  it('parses text_delta and queued events', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        sseResponse([
+          enc.encode('event: queued\ndata: {"position":2}\n\n'),
+          enc.encode('event: text_delta\ndata: {"text":"שלו"}\n\n'),
+          enc.encode('event: text_delta\ndata: {"text":"ם"}\n\n'),
+        ]),
+      ),
+    );
+    expect(await collect(postStream('/p', {}, 'k'))).toEqual([
+      { type: 'queued', position: 2 },
+      { type: 'text_delta', text: 'שלו' },
+      { type: 'text_delta', text: 'ם' },
+    ]);
+  });
+
   it('parses a frame split across chunks', async () => {
     const text = 'event: tool_end\ndata: {"tool":"x","ok":true}\n\n';
     const mid = 14;

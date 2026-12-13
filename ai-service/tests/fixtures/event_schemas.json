@@ -797,6 +797,49 @@
     "title": "PreviewLine",
     "type": "object"
   },
+  "Queued": {
+    "additionalProperties": false,
+    "description": "The turn waits for a free model slot; `position` is 1 for the next one to run.",
+    "properties": {
+      "position": {
+        "minimum": 1,
+        "title": "Position",
+        "type": "integer"
+      },
+      "type": {
+        "const": "queued",
+        "default": "queued",
+        "title": "Type",
+        "type": "string"
+      }
+    },
+    "required": [
+      "position"
+    ],
+    "title": "Queued",
+    "type": "object"
+  },
+  "TextDelta": {
+    "additionalProperties": false,
+    "description": "A piece of the model's user-visible answer, sent while it is generated (never persisted).",
+    "properties": {
+      "text": {
+        "title": "Text",
+        "type": "string"
+      },
+      "type": {
+        "const": "text_delta",
+        "default": "text_delta",
+        "title": "Type",
+        "type": "string"
+      }
+    },
+    "required": [
+      "text"
+    ],
+    "title": "TextDelta",
+    "type": "object"
+  },
   "ToolEnd": {
     "additionalProperties": false,
     "properties": {
