@@ -2,11 +2,12 @@
 # Targets whose phase has not arrived exit 1 with a message.
 .DEFAULT_GOAL := help
 BASE_URL ?= http://localhost:8005
-.PHONY: help install lock dev env-check db-up db-down migrate migration seed seed-local reseed lint type lint-imports coverage-gate test test-fast check	openapi-snapshot openapi-check build up down down-volumes logs restart-check purge assistant-purge
+.PHONY: help install lock dev env-check db-up db-down migrate migration seed seed-local reseed lint type lint-imports coverage-gate test test-fast check	openapi-snapshot openapi-check build up down down-volumes logs restart-check purge assistant-purge monitoring-up monitoring-down
 
 help:
 	@echo "Targets: install lock dev db-up db-down migrate migration seed seed-local reseed lint type test test-fast check"
 	@echo "         openapi-snapshot openapi-check build up down down-volumes logs restart-check purge assistant-purge"
+	@echo "         monitoring-up monitoring-down"
 
 install:
 	uv sync --frozen
@@ -107,6 +108,19 @@ down-volumes: env-check
 
 logs: env-check
 	$(COMPOSE) logs -f api
+
+# Optional monitoring (compose profile `monitoring`, loopback only): Prometheus :9090, Grafana :3001
+# (user admin, password GRAFANA_ADMIN_PASSWORD, required). Needs METRICS_TOKEN in .env; the token is written
+# to the git-ignored ../ops/prometheus/metrics_token for Prometheus, and api + ai-service are
+# recreated so they serve /metrics with it. See docs/runbook-assistant.md.
+monitoring-up: env-check
+	@grep -Eq "^METRICS_TOKEN=[^[:space:]#]" .env || { echo "backend/.env: set METRICS_TOKEN=<random> first (openssl rand -hex 32)" >&2; exit 1; }
+	@grep -Eq "^GRAFANA_ADMIN_PASSWORD=[^[:space:]#]" .env || [ -n "$$GRAFANA_ADMIN_PASSWORD" ] || { echo "backend/.env: set GRAFANA_ADMIN_PASSWORD=<password> first (no default)" >&2; exit 1; }
+	@grep -E "^METRICS_TOKEN=" .env | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*$$//' | tr -d '\015\012' > ../ops/prometheus/metrics_token
+	$(COMPOSE) --profile monitoring up -d --build --wait api ai-service mcp-server prometheus grafana
+
+monitoring-down: env-check
+	$(COMPOSE) --profile monitoring stop prometheus grafana
 
 # Spec 9.4 as a script: needs `make up && make seed`. Creates an item, runs compose down/up
 # (the pplus_pgdata volume survives), reads the item back; exits 1 on any mismatch.

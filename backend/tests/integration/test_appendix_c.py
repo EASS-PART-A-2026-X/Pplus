@@ -480,6 +480,16 @@ async def test_assistant_model_unavailable_stream_event(client: httpx.AsyncClien
     assert_stream_error(events, "assistant.model_unavailable")
 
 
+async def test_assistant_busy_stream_event(client: httpx.AsyncClient) -> None:
+    events = await _stream_events(client, "assistant.busy")
+    assert_stream_error(events, "assistant.busy")
+
+
+async def test_assistant_model_mismatch_stream_event(client: httpx.AsyncClient) -> None:
+    events = await _stream_events(client, "assistant.model_mismatch")
+    assert_stream_error(events, "assistant.model_mismatch")
+
+
 async def test_auth_not_implemented(client_factory: ClientFactory) -> None:
     r = await client_factory(auth_mode="session").get("/api/v1/tenant/shape")
     assert_problem(r, 501, "auth.not_implemented")

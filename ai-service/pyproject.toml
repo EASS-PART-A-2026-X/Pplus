@@ -14,6 +14,7 @@ dependencies = [
     "httpx2",
     "sse-starlette",
     "structlog",
+    "prometheus-client>=0.26.0",
 ]
 
 [dependency-groups]

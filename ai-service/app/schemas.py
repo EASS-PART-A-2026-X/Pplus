@@ -88,6 +88,8 @@ class CallMeta(Strict):
     input_tokens: int
     output_tokens: int
     latency_ms: int
+    # The digest of the weights that answered (first 12 hex characters); None when unknown.
+    model_digest: str | None = None
 
 
 class ToolStart(Strict):
@@ -138,10 +140,19 @@ class Done(Strict):
 
 class ErrorEvent(Strict):
     type: Literal["error"] = "error"
-    code: Literal["assistant.model_unavailable", "assistant.turn_limit", "assistant.unavailable"]
+    code: Literal[
+        "assistant.model_unavailable",
+        "assistant.turn_limit",
+        "assistant.unavailable",
+        "assistant.busy",
+        "assistant.model_mismatch",
+    ]
     meta: CallMeta | None = None
     # Writes executed before the failure: the backend settles those approved actions from them.
     results: list[ToolResult] = []
+    # False when the service refused the turn before it started (no model call, no tool call, no
+    # write ran): the backend then gives a decision's cards back for a new decision.
+    started: bool = True
 
 
 def _dump(message: ModelMessage) -> dict[str, Any]:

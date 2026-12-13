@@ -12,6 +12,7 @@ from fastmcp import FastMCP
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from app.admission import Admission
 from app.runner import Services
 from app.scripted_model import function_model
 from app.settings import Settings
@@ -101,6 +102,7 @@ def make_services(
     model: FunctionModel,
     settings: Settings | None = None,
     preview: httpx2.AsyncBaseTransport | None = None,
+    admission: Admission | None = None,
 ) -> Services:
     s = settings or make_settings()
     return Services(
@@ -110,6 +112,7 @@ def make_services(
             transport=preview or preview_transport(), trust_env=False
         ),
         model=model,
+        admission=admission,  # type: ignore[arg-type]  # None: Services builds the default
     )
 
 

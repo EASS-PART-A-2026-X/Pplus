@@ -224,7 +224,7 @@ async def test_timeout_yields_turn_limit() -> None:
         raise AssertionError("unreachable")
 
     model = function_model(slow)
-    s = make_settings(turn_timeout_seconds=1)
+    s = make_settings(turn_timeout_seconds=1, queue_max_wait_seconds=0)
     async with mcp_transport(server) as t:
         events = await collect(run_turn(chat(), make_services(t, model, settings=s)))
     assert len(events) == 1

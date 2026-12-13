@@ -17,7 +17,7 @@ def test_defaults() -> None:
     assert s.ai_mode == "test"
     assert s.chat_model == "qwen3:14b"
     assert s.chat_think is True
-    assert s.turn_timeout_seconds == 90
+    assert s.turn_timeout_seconds == 80
     assert s.max_tool_calls == 8
     assert s.prompt_version == "assistant.v1"
     assert s.ai_service_secret.get_secret_value() == "s"
@@ -35,3 +35,33 @@ def test_secrets_read_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     s = Settings(_env_file=None)
     assert s.ai_service_secret.get_secret_value() == "abc"
     assert s.preview_secret.get_secret_value() == "def"
+
+
+def test_unknown_prompt_version_refuses_to_start() -> None:
+    with pytest.raises(ValidationError, match="has no file"):
+        make(prompt_version="assistant.v99")
+
+
+def test_blank_prompt_version_means_the_default() -> None:
+    assert make(prompt_version="  ").prompt_version == "assistant.v1"
+
+
+@pytest.mark.parametrize("digest", ["abc", "zz" * 8])
+def test_bad_model_digest_is_refused(digest: str) -> None:
+    with pytest.raises(ValidationError, match="MODEL_DIGEST"):
+        make(model_digest=digest)
+
+
+def test_model_digest_is_normalised() -> None:
+    assert make(model_digest="sha256:AB12CD34EF56").model_digest == "ab12cd34ef56"
+
+
+def test_queue_wait_must_be_shorter_than_the_turn_budget() -> None:
+    with pytest.raises(ValidationError, match="QUEUE_MAX_WAIT_SECONDS"):
+        make(queue_max_wait_seconds=80)
+    assert make(queue_max_wait_seconds=79).queue_max_wait_seconds == 79
+
+
+def test_a_digest_pin_needs_the_probe_loop() -> None:
+    with pytest.raises(ValidationError, match="ENDPOINT_PROBE_SECONDS"):
+        make(model_digest="ab12cd34ef56", endpoint_probe_seconds=0)

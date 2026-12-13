@@ -173,6 +173,14 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "מודל השפה אינו זמין כרגע",
         "The language model is unavailable right now.",
     ),
+    "assistant.busy": (
+        "העוזר עסוק כרגע בבקשות אחרות, נסו שוב בעוד רגע",
+        "The assistant is busy with other requests; try again in a moment.",
+    ),
+    "assistant.model_mismatch": (
+        "מודל השפה אינו הגרסה המאושרת, והעוזר מושבת",
+        "The language model is not the approved version; the assistant is disabled.",
+    ),
     "assistant.action_expired": (
         "תוקף הפעולה שהוצעה פג, בקשו מהעוזר להציע אותה שוב",
         "The proposed action has expired; ask the assistant to propose it again.",

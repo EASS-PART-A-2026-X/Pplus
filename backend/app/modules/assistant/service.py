@@ -56,6 +56,7 @@ from app.modules.assistant.schemas import (
 )
 from app.modules.assistant.token import DelegationClaims, mint_token
 from app.modules.audit.service import AuditAction, AuditEntity, AuditService
+from app.platform import metrics
 from app.platform.clock import utcnow
 from app.platform.db import UnitOfWork
 from app.platform.errors import (
@@ -228,6 +229,7 @@ def _call_row(
         agent="assistant",
         prompt_version=None if meta is None else meta.prompt_version,
         model=None if meta is None else meta.model,
+        model_digest=None if meta is None else meta.model_digest,
         input_tokens=None if meta is None else meta.input_tokens,
         output_tokens=None if meta is None else meta.output_tokens,
         latency_ms=latency_ms if meta is None else meta.latency_ms,
@@ -359,10 +361,12 @@ def _settle_batch(batch: list[PendingAction], results: list[ToolResult]) -> None
     for row in batch:
         if row.decision == "deny":
             row.status = "denied"
+            metrics.ACTIONS.labels("rejected").inc()
             continue
         result = by_call.get(row.tool_call_id)
         row.status = "completed" if result is not None and result.ok else "failed"
         row.outcome = _outcome_of(result)
+        metrics.ACTIONS.labels("approved" if row.status == "completed" else "failed").inc()
 
 
 async def _close_open_actions(
@@ -378,6 +382,7 @@ async def _close_open_actions(
         if action.decision == "approve":
             action.status = "failed"
             action.outcome = {"unknown": True}
+            metrics.ACTIONS.labels("unknown").inc()
             content = unknown_return(action.tool, action.tool_call_id, now)
         else:
             action.status = "superseded"
@@ -410,6 +415,7 @@ async def _settle_from_error(
             continue
         row.status = "completed" if result.ok else "failed"
         row.outcome = _outcome_of(result)
+        metrics.ACTIONS.labels("approved" if result.ok else "failed").inc()
         await AssistantRepo.add_messages(
             session,
             tenant_id=turn.tenant_id,
@@ -417,6 +423,20 @@ async def _settle_from_error(
             turn=row.turn,
             contents=[settled_return(row.tool, row.tool_call_id, result, now)],
         )
+
+
+def _release_batch(batch: list[PendingAction]) -> None:
+    """Give a batch's still-leased cards back: the ai-service refused the turn before any write.
+
+    Without this the cards would stay `executing` until the lease lapsed and then count as
+    "unknown", although nothing ran. The user decides again (with a new `Idempotency-Key`).
+    """
+    for row in batch:
+        if row.status == "executing":
+            row.status = "pending"
+            row.decision = None
+            row.executing_until = None
+            row.decision_key = None
 
 
 async def _settle_unexecuted(
@@ -585,6 +605,7 @@ class AssistantService:
         midnight = datetime(now.year, now.month, now.day, tzinfo=UTC)
         used = await AssistantRepo.count_message_turns_since(session, p.user_id, midnight)
         if used >= settings.assistant_max_turns_per_day:
+            metrics.DAILY_LIMIT_HITS.inc()
             raise TooManyRequests("assistant.daily_limit")
 
         # Open approval cards die with the new message; their tool calls get a stored return
@@ -806,6 +827,7 @@ class AssistantService:
                         for a in outcome.actions
                     ]
                     await AssistantRepo.add_actions(session, rows)
+                    metrics.ACTIONS.labels("proposed").inc(len(rows))
                     event = StreamApprovalRequired(
                         actions=[action_out(r) for r in rows], invalidates=outcome.invalidates
                     ).model_dump(mode="json")
@@ -814,6 +836,8 @@ class AssistantService:
                     event = stream_error(outcome.code).model_dump(mode="json")
                     turn.status, error_code, call_meta = "failed", outcome.code, outcome.meta
                     await _settle_from_error(session, turn, batch, outcome.results, now)
+                    if not outcome.started:  # refused before anything ran: decide again
+                        _release_batch(batch)
                     await _settle_unexecuted(
                         session, turn, batch, now, in_flight=meta.in_flight, code=outcome.code
                     )

@@ -31,7 +31,7 @@ Only the local `ollama` provider is allowed; a remote provider needs personal-da
 
 ## Limits
 
-Turn timeout 90 s; at most 8 tool calls per turn; pending actions expire after 600 s; the delegation token lives 180 s; execution lease 100 s; circuit breaker opens after 5 consecutive failures for 60 s; 500 turns per user per day (`ASSISTANT_MAX_TURNS_PER_DAY`); the last 12 turns are sent as history (`ASSISTANT_HISTORY_TURNS`).
+Turn timeout 80 s in the ai-service (90 s in the api); at most 8 tool calls per turn; pending actions expire after 600 s; the delegation token lives 180 s; execution lease 100 s; circuit breaker opens after 5 consecutive failures for 60 s; queue wait 30 s inside that budget (`QUEUE_MAX_WAIT_SECONDS`), 8 waiting turns (`QUEUE_MAX_LENGTH`); 500 turns per user per day (`ASSISTANT_MAX_TURNS_PER_DAY`); the last 12 turns are sent as history (`ASSISTANT_HISTORY_TURNS`).
 
 ## Symptoms and fixes
 
@@ -47,6 +47,8 @@ Turn timeout 90 s; at most 8 tool calls per turn; pending actions expire after 6
 | `assistant.turn_in_progress` | A second message was sent while the previous turn is still running. | Wait for the turn to finish (90 s budget); then resend. A turn whose producer died is noticed within 9 s of its last heartbeat (`ASSISTANT_HEARTBEAT_STALE_SECONDS`) and is failed and sealed by the next message. An approved write whose outcome is unknown keeps its 100 s lease (messages wait; the card then shows "unknown"); after a failure the service reports as known (no write started), the card is `failed` at once and nothing waits. |
 | `assistant.turn_limit` | The model needed more than 8 tool calls for one answer, or the turn used up its 90 s budget. | Ask a narrower question. If it loops, check the model (`CHAT_THINK=false`, a larger model) and the `ai_call` rows. |
 | `assistant.daily_limit` | 429: the user used their daily turns. | Wait for the next UTC day or raise `ASSISTANT_MAX_TURNS_PER_DAY` and restart `api`. |
+| `assistant.busy` | Every model slot is taken and the wait line is full, or the wait ran out. Nothing ran. A decision (approve/deny) is never turned away for a full line: it goes first. If a decision does hit it, its cards go back to pending. | Tell the user to retry (a decision needs a new `Idempotency-Key`). Persistent: look at `pplus_ai_queue_depth` and the p95 model latency; raise `MODEL_SLOTS_PER_ENDPOINT` (only if the GPU can run turns in parallel: `OLLAMA_NUM_PARALLEL`) or add a server to `OLLAMA_BASE_URLS`; see `docs/assistant-capacity.md`. |
+| `assistant.model_mismatch` | `MODEL_DIGEST` is set and the model server serves other weights (`/health` shows `digest mismatch`). | See "Pinning the model digest" below. |
 | `assistant.cancel_not_allowed` | Stop was pressed while approved actions are executing. | Wait: an approved write is never cancelled; it finishes or its lease (100 s) lapses to "unknown". |
 | `assistant.conversation_not_found` | 404 on a conversation id (wrong tenant, deleted, typo). | Start a new conversation; ids are tenant-scoped. |
 
@@ -58,6 +60,61 @@ docker compose -f ../compose.yaml --env-file .env logs -f ai-service mcp-server
 ```
 
 ai-service: `GET /health` on 8100. mcp-server: `GET /health` on 8200. Neither is published to the host. Every model call is recorded in the backend's `ai_call` table (model, prompt version, tokens, latency, outcome).
+
+## Operations
+
+### Metrics
+
+`GET /metrics` on `api` (:8000) and `ai-service` (:8100) is **off** unless `METRICS_TOKEN` is set (404); then it needs `Authorization: Bearer <token>` (401 otherwise). ai-service publishes no host port; `api` is published on loopback only. Also deny `/metrics` at any reverse proxy in front of `api`. Labels are fixed words and endpoint indexes only, never user text or ids.
+`make monitoring-up` (from `backend/`; needs `METRICS_TOKEN` and `GRAFANA_ADMIN_PASSWORD` in `.env`) starts Prometheus (:9090) and Grafana (:3001, loopback; user `admin`, password `GRAFANA_ADMIN_PASSWORD`, required: there is no default) from the `monitoring` compose profile, with `ops/prometheus/alerts.yml` and the dashboard `ops/grafana/assistant-dashboard.json`. `make monitoring-down` stops them.
+
+### Scaling the model
+
+`MODEL_SLOTS_PER_ENDPOINT` (default 1) turns run at once per model server; up to `QUEUE_MAX_LENGTH` more wait at most `QUEUE_MAX_WAIT_SECONDS`, told their position by `queued` events; beyond that `assistant.busy`. The wait counts inside the ai-service's turn budget (`TURN_TIMEOUT_SECONDS`, default 80 s; the api passes it as `AI_TURN_BUDGET_SECONDS`), so a turn that queued has less time to run. The budgets nest: ai-service 80 s < api `AI_SERVICE_TIMEOUT_SECONDS` 90 s (startup requires 5 s or more of margin) < execution lease 100 s, and `QUEUE_MAX_WAIT_SECONDS` must stay below the turn budget. The ai-service therefore ends a turn, and reports the writes it ran, before the api gives up; a turn that nevertheless dies can leave an "unknown" outcome only through a crash or a lost connection, never through queueing alone. Several servers: `OLLAMA_BASE_URLS=http://gpu1:11434,http://gpu2:11434`; each turn goes to the least busy healthy one; a server whose turn failed with a connection error, a timeout or a 5xx (not a 4xx, which is that request's own problem) or that fails a health probe is skipped for a while, but a failed turn never takes the last usable server away. A resume with approved writes may still use a server that is only cooling down after a failed turn. Resumes go first in the line and are never refused for a full line; if one still gets `assistant.busy` after the wait, or no server is up, the ai-service marks the error `started: false` and the api puts its cards back to pending (decide again with a new `Idempotency-Key`). A pinned `MODEL_DIGEST` makes an endpoint unusable until a probe has verified it, so `MODEL_DIGEST` needs `ENDPOINT_PROBE_SECONDS` above 0. `/health` lists every endpoint (`usable`, `reason`, `in_flight`).
+
+### Privacy guard
+
+ai-service refuses to start when a model URL is not loopback, an RFC 1918, link-local or ULA address or a local name (`localhost`, `host.docker.internal`, `*.localhost`, `*.internal`, a single-label name starting with a letter such as a compose service). Integer, hex and octal IPv4 forms are read as the addresses they are, and 6to4, Teredo and NAT64 forms count as remote; Tailscale's 100.64/10 needs `ALLOW_REMOTE_MODEL=true`. The api applies the same rule to `SCAN_OLLAMA_URL` (receipt images). To use a remote model on purpose set `ALLOW_REMOTE_MODEL=true`: the service logs a loud warning and `pplus_ai_remote_model_allowed` is 1 (alert `AssistantRemoteModelAllowed`). Personal data then leaves your network: do this only with masking in place.
+
+### Pinning the model digest
+
+`MODEL_DIGEST` pins the weights of `CHAT_MODEL`: 12 or more hex characters of its digest (`ollama list` shows the ID; `curl $OLLAMA_URL/api/tags` the full one). At start and every `ENDPOINT_PROBE_SECONDS` the service compares it with `/api/tags`. A mismatch sets `/health` to `degraded`, `pplus_ai_model_digest_mismatch` to 1 and refuses chat on that endpoint (`assistant.model_mismatch` when no endpoint matches). Empty = no pin. Each `ai_call` row records `prompt_version`, `model` and `model_digest`.
+Updating the model on purpose: `ollama pull <model>`, run `make eval-gate` on the new weights, read the new ID with `ollama list`, set `MODEL_DIGEST` to it and recreate ai-service (`make up`). Rolling back: `ollama pull` the old tag/digest (or `ollama cp`) and restore the old `MODEL_DIGEST`.
+
+### Prompt rollout and rollback
+
+The system prompt is a versioned file, `ai-service/app/prompts/<PROMPT_VERSION>.md`. Roll out: add the new file (never edit a released one), run `make eval-gate` with `PROMPT_VERSION=<new>`, set `PROMPT_VERSION=<new>` in `backend/.env` and recreate ai-service (`make up`). Rollback: set the previous name (or empty for the service default) and recreate. An unknown name makes ai-service refuse to start (`PROMPT_VERSION ... has no file`); `/health` and `ai_call.prompt_version` show what runs.
+
+## Alerts
+
+Rules: `ops/prometheus/alerts.yml`. Thresholds are starting points.
+
+### Alert: AssistantErrorRateHigh
+More than 20 % of turns end in an error for 10 minutes. See the outcome breakdown in the dashboard ("Turns by outcome"), then the matching row of "Symptoms and fixes" (`assistant.unavailable`, `assistant.model_unavailable`, `assistant.turn_limit`).
+
+### Alert: AssistantLatencyP95High
+p95 turn time above 45 s (budget 90 s) for 10 minutes. Check model call latency and queue wait on the dashboard; a loaded GPU, a swapped model (`OLLAMA_MAX_LOADED_MODELS=1`) or too many concurrent users (`docs/assistant-capacity.md`) are the usual causes.
+
+### Alert: AssistantBreakerOpen
+The backend stopped calling ai-service after 5 failures (60 s open, then one probe). Follow `assistant.unavailable`: check `ps` and `logs ai-service mcp-server`, `/readyz` (`ai_service`) and that `AI_SERVICE_SECRET` matches.
+
+### Alert: AssistantQueueSaturated
+The wait line is full, or turns were turned away (`pplus_ai_admission_rejections_total`). Users see `assistant.busy`. Add capacity (a second endpoint in `OLLAMA_BASE_URLS`, or parallel slots if the GPU allows) or shorten turns; see "Scaling the model".
+
+### Alert: AssistantUnknownOutcomeActions
+An approved write's outcome is unknown (its run died and the lease lapsed): it may have been executed. Find the rows with `SELECT * FROM assistant_pending_action WHERE outcome = '{"unknown": true}'` (as the migrator role), check the document or stock the action targeted in the admin, and repeat or correct by hand. Never re-approve blindly.
+
+### Alert: AssistantModelDigestMismatch
+A model server serves other weights than `MODEL_DIGEST`; chat on it is refused. If the change was intended follow "Pinning the model digest" to update the pin; if not, restore the previous model (`ollama pull`) and check who changed the server.
+
+### Alert: AssistantModelEndpointDown
+A model endpoint fails its probe: unreachable, or `CHAT_MODEL` is not pulled (`/health` `reason`). Start Ollama, `ollama pull <model>`, check the firewall and `OLLAMA_URL(S)`. Other endpoints keep serving.
+
+### Alert: AssistantServiceDown
+Prometheus cannot scrape `api` or `ai-service` (down, or `METRICS_TOKEN` differs from `ops/prometheus/metrics_token`: rerun `make monitoring-up`).
+
+### Alert: AssistantRemoteModelAllowed
+`ALLOW_REMOTE_MODEL=true` is set. Confirm it is intended; otherwise unset it (the service then refuses a remote URL).
 
 ## Quality evaluation
 

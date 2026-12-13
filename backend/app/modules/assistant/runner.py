@@ -48,6 +48,7 @@ from app.modules.assistant.service import (
     Outcome,
     TurnMeta,
 )
+from app.platform import metrics
 from app.platform.errors import ServiceUnavailable
 
 if TYPE_CHECKING:
@@ -60,7 +61,9 @@ if TYPE_CHECKING:
 
 log = structlog.get_logger()
 
+# Events the browser may leave unread; past it text is merged and other events wait (bounded).
 _BUFFER: Final = 64
+_PUSH_TIMEOUT_S: Final = 5
 _NS_PER_MS: Final = 1_000_000
 _UNAVAILABLE: Final = "assistant.unavailable"
 
@@ -92,22 +95,83 @@ class _Flight:
 
 
 class _Relay:
-    """Pushes events to the browser's stream; drops them once the receiver is gone."""
+    """Pushes events to the browser's stream; a slow browser never stalls the producer for long.
+
+    * `text_delta` never waits: it is sent if the 64-event buffer has room, else merged into a
+      pending delta and sent with a later delta once the browser has caught up.
+    * Pending text is dropped (not sent late) before any non-`queued` event (`tool_start`,
+      `tool_end`, `approval_required`, `error`, `done`): `done.text` is authoritative and stale
+      text would only confuse the view.
+    * `queued` keeps only the newest position and is dropped while the buffer is full.
+    * Every other event waits at most `_PUSH_TIMEOUT_S` for room; after that the browser is
+      treated as gone (as if it had disconnected) and nothing more is sent. The turn itself is
+      unaffected: the producer stores its outcome before the final push.
+    """
 
     def __init__(self, send: MemoryObjectSendStream[RelayEvent]) -> None:
         self._send = send
         self._open = True
+        self._pending = ""
+
+    def _full(self) -> bool:
+        stats = self._send.statistics()
+        return stats.current_buffer_used >= stats.max_buffer_size
+
+    def _try(self, event: RelayEvent) -> bool:
+        try:
+            self._send.send_nowait(event)
+        except anyio.WouldBlock:
+            return False
+        except (anyio.BrokenResourceError, anyio.ClosedResourceError):
+            self._open = False
+        return True
+
+    async def _wait_push(self, event: RelayEvent) -> None:
+        try:
+            with anyio.fail_after(_PUSH_TIMEOUT_S):
+                await self._send.send(event)
+        except TimeoutError:
+            log.warning("assistant_browser_stalled", relayed=event.event)
+            self._open = False
+        except (anyio.BrokenResourceError, anyio.ClosedResourceError):
+            self._open = False
 
     async def push(self, event: RelayEvent) -> None:
         if not self._open:
             return
-        try:
-            await self._send.send(event)
-        except (anyio.BrokenResourceError, anyio.ClosedResourceError):
-            self._open = False
+        if event.event == "text_delta":
+            self._pending += str(event.data["text"])
+            delta = RelayEvent("text_delta", {"type": "text_delta", "text": self._pending})
+            if self._try(delta):
+                self._pending = ""
+            return
+        if event.event != "queued":
+            self._pending = ""  # late text before a tool step or the end would only mislead
+        elif self._full():
+            return  # a stale position is not worth waiting for
+        if not self._try(event):
+            await self._wait_push(event)
 
     def close(self) -> None:
         self._send.close()
+
+
+def _record_turn(outcome: Outcome, latency_ms: int) -> None:
+    """Count the turn by outcome; a failed ai-service call is also counted by its code."""
+    if isinstance(outcome, Done):
+        label = "done"
+    elif isinstance(outcome, ApprovalRequired):
+        label = "approval_required"
+    elif isinstance(outcome, ErrorEvent):
+        label = outcome.code
+        metrics.AI_SERVICE_ERRORS.labels(outcome.code).inc()
+    elif isinstance(outcome, Cancelled):
+        label = "cancelled"
+    else:
+        label = f"interrupted_{outcome.reason}"
+        metrics.AI_SERVICE_ERRORS.labels(label).inc()
+    metrics.TURNS.labels(label).inc()
+    metrics.TURN_SECONDS.observe(latency_ms / 1000)
 
 
 def _unavailable_reason(exc: ServiceUnavailable) -> str:
@@ -203,6 +267,7 @@ class TurnRunner:
             meta = TurnMeta(
                 latency_ms=(time.monotonic_ns() - started) // _NS_PER_MS, in_flight=flight.names()
             )
+            _record_turn(outcome, meta.latency_ms)
             final = await self._store(turn, outcome, meta)
             if not cancelled:
                 await relay.push(RelayEvent(event=str(final["type"]), data=final))
@@ -266,9 +331,14 @@ class TurnRunner:
         stream = (
             client.chat(request) if isinstance(request, ChatRequest) else client.resume(request)
         )
+        first = True
+        started = time.monotonic()
         async with asyncio.timeout(self._settings.ai_service_timeout_seconds):
             async with aclosing(stream) as events:
                 async for event in events:
+                    if first:
+                        first = False
+                        metrics.FIRST_EVENT_SECONDS.observe(time.monotonic() - started)
                     if isinstance(event, ToolStart):
                         flight.start(event.tool)
                         data = StreamToolStart(tool=event.tool, label_he=event.label_he)

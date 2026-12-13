@@ -84,7 +84,14 @@ APPENDIX_C: list[tuple[int, str]] = [
 
 # Sent only as an SSE `error` event mid-stream, never as problem+json (spec Appendix C,
 # "Stream event codes (EX3)").
-STREAM_CODES: frozenset[str] = frozenset({"assistant.turn_limit", "assistant.model_unavailable"})
+STREAM_CODES: frozenset[str] = frozenset(
+    {
+        "assistant.turn_limit",
+        "assistant.model_unavailable",
+        "assistant.busy",
+        "assistant.model_mismatch",
+    }
+)
 
 
 def spec_appendix_c() -> set[tuple[int, str]]:

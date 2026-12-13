@@ -57,7 +57,7 @@ async def _scalar(url: str, sql: str) -> object:
 async def test_upgrade_downgrade_upgrade(fresh_db_url: PgUrls) -> None:
     urls = fresh_db_url
     run_alembic(urls.migrator_url, urls.app_url, "upgrade", "head")
-    assert await _scalar(urls.migrator_url, "SELECT version_num FROM alembic_version") == "0013"
+    assert await _scalar(urls.migrator_url, "SELECT version_num FROM alembic_version") == "0014"
 
     # 0013 is reversible on its own (feedback table and new columns go, the checks revert).
     run_alembic(urls.migrator_url, urls.app_url, "downgrade", "0012")
@@ -90,7 +90,22 @@ async def test_upgrade_downgrade_upgrade(fresh_db_url: PgUrls) -> None:
     )
 
     run_alembic(urls.migrator_url, urls.app_url, "upgrade", "head")
+    assert await _scalar(urls.migrator_url, "SELECT version_num FROM alembic_version") == "0014"
+
+
+async def test_0014_adds_and_drops_the_model_digest_column(fresh_db_url: PgUrls) -> None:
+    urls = fresh_db_url
+    column = (
+        "SELECT count(*) FROM information_schema.columns"
+        " WHERE table_name = 'ai_call' AND column_name = 'model_digest'"
+    )
+    run_alembic(urls.migrator_url, urls.app_url, "upgrade", "head")
+    assert await _scalar(urls.migrator_url, column) == 1
+    run_alembic(urls.migrator_url, urls.app_url, "downgrade", "0013")
+    assert await _scalar(urls.migrator_url, column) == 0
     assert await _scalar(urls.migrator_url, "SELECT version_num FROM alembic_version") == "0013"
+    run_alembic(urls.migrator_url, urls.app_url, "upgrade", "head")
+    assert await _scalar(urls.migrator_url, column) == 1
 
 
 async def test_app_role_is_not_owner_and_rls_forced(migrator_engine: AsyncEngine) -> None:

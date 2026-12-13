@@ -17,7 +17,16 @@ def _load() -> dict[str, Any]:
 def test_services_and_profile() -> None:
     data = _load()
     services = data["services"]
-    assert set(services) == {"db", "api", "seed", "ai-service", "mcp-server"}
+    assert set(services) == {
+        "db",
+        "api",
+        "seed",
+        "ai-service",
+        "mcp-server",
+        "prometheus",
+        "grafana",
+    }
+    assert services["prometheus"]["profiles"] == ["monitoring"]
     assert services["seed"]["profiles"] == ["tools"]
     assert "profiles" not in services["db"]
     assert "profiles" not in services["api"]

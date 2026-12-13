@@ -778,7 +778,7 @@ async def test_error_events_of_the_ai_service_are_relayed(
 async def test_the_turn_budget_is_enforced_by_the_producer(
     client_factory: ClientFactory, migrator_engine: AsyncEngine
 ) -> None:
-    client = client_factory(ai_service_timeout_seconds=1)
+    client = client_factory(ai_service_timeout_seconds=6, ai_turn_budget_seconds=1)
     cid = await new_conversation(client)
 
     async def script(req: ChatRequest) -> AsyncGenerator[AiEvent]:

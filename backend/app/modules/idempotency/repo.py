@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,6 +14,20 @@ from app.platform.clock import utcnow
 
 class IdempotencyRepo:
     """Data access for `idempotency`; RLS limits every statement to the bound tenant."""
+
+    @staticmethod
+    async def try_lock(session: AsyncSession, tenant_id: UUID, user_id: UUID, key: UUID) -> bool:
+        """Take the transaction-scoped advisory lock of this key; False when another holds it.
+
+        The holder is a request that has claimed the key in its still-open transaction. A
+        duplicate must not wait on that transaction's uncommitted unique-index entry (it would
+        hold a pool connection while waiting); it is told "in progress" at once.
+        """
+        got = await session.scalar(
+            text("SELECT pg_try_advisory_xact_lock(hashtextextended(:k, 0))"),
+            {"k": f"idempotency:{tenant_id}:{user_id}:{key}"},
+        )
+        return bool(got)
 
     @staticmethod
     async def claim(

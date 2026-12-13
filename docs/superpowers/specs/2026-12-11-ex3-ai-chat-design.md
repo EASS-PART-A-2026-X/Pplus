@@ -118,7 +118,7 @@ Task-shaped, Hebrew descriptions, Pydantic-typed args, Decimal quantities as str
 
 ### 5.5 ai-service
 
-- FastAPI: `POST /v1/chat` and `POST /v1/chat/resume`, both answering as **SSE** with progress events — `tool_start {tool, label_he}`, `tool_end {tool, ok}`, `approval_required {actions}`, `done {messages, usage}`, `error {code}`. No token streaming in v1 *(Claude's call)*. `GET /health`. Shared-secret header (`AI_SERVICE_SECRET`). The `done` event carries `agent`, `prompt_version`, `model`, `usage`, `latency_ms` (IF-AI-03).
+- FastAPI: `POST /v1/chat` and `POST /v1/chat/resume`, both answering as **SSE** with progress events — `tool_start {tool, label_he}`, `tool_end {tool, ok}`, `approval_required {actions}`, `done {messages, usage}`, `error {code}`. No token streaming in v1 (superseded by hardening WS0: `text_delta` and `queued {position}` events, see docs/specs/backlog.md "Hardening WS0"; the wait for a model slot counts inside the ai-service turn budget, see "Hardening WS4") *(Claude's call)*. `GET /health`. Shared-secret header (`AI_SERVICE_SECRET`). The `done` event carries `agent`, `prompt_version`, `model`, `usage`, `latency_ms` (IF-AI-03).
 - One `pydantic_ai.Agent`, system prompt as a versioned file: Hebrew-first, answer in the user's language, never state a number not returned by a tool this turn, ask when a match is ambiguous, prefer one write per request unless asked for several.
 - Limits: ≤ 8 tool calls per turn, 90 s turn timeout.
 - Model: `OLLAMA_CHAT_MODEL`, default `qwen3:8b`; `qwen3:14b` evaluated as the alternative. **Thinking mode** (`OLLAMA_CHAT_THINK`, default off) is an eval dimension — Qwen3's reasoning traces can blow the 90 s budget across several tool calls.

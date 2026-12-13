@@ -50,6 +50,8 @@ const ERRORS: Record<string, string> = {
   'assistant.unavailable': 'העוזר אינו זמין כרגע. שאר המערכת פועלת כרגיל.',
   'assistant.model_unavailable': 'המודל המקומי אינו פועל. הפעילו את Ollama ונסו שוב.',
   'assistant.action_expired': 'פג תוקף הפעולה. בקשו שוב.',
+  'assistant.busy': 'העוזר עסוק בבקשות אחרות. נסו שוב בעוד רגע.',
+  'assistant.model_mismatch': 'המודל אינו הגרסה המאושרת והעוזר מושבת. פנו למנהל המערכת.',
   'assistant.daily_limit': 'הגעתם למכסת השיחות היומית.',
   'assistant.turn_in_progress': 'העוזר עדיין עובד על הבקשה הקודמת. נסו שוב בעוד רגע.',
   'assistant.network': 'החיבור לעוזר נקטע. נסו שוב.',
@@ -66,6 +68,7 @@ export function errorText(code: string, messageHe?: string): string {
 export const RETRYABLE = new Set([
   'assistant.unavailable',
   'assistant.model_unavailable',
+  'assistant.busy',
   'assistant.turn_in_progress',
   'assistant.network',
 ]);

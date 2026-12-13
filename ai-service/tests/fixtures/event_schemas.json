@@ -21,6 +21,18 @@
             "title": "Model",
             "type": "string"
           },
+          "model_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model Digest"
+          },
           "output_tokens": {
             "title": "Output Tokens",
             "type": "integer"
@@ -271,6 +283,18 @@
         "title": "Model",
         "type": "string"
       },
+      "model_digest": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Model Digest"
+      },
       "output_tokens": {
         "title": "Output Tokens",
         "type": "integer"
@@ -312,6 +336,18 @@
           "model": {
             "title": "Model",
             "type": "string"
+          },
+          "model_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model Digest"
           },
           "output_tokens": {
             "title": "Output Tokens",
@@ -447,6 +483,18 @@
             "title": "Model",
             "type": "string"
           },
+          "model_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Model Digest"
+          },
           "output_tokens": {
             "title": "Output Tokens",
             "type": "integer"
@@ -517,7 +565,9 @@
         "enum": [
           "assistant.model_unavailable",
           "assistant.turn_limit",
-          "assistant.unavailable"
+          "assistant.unavailable",
+          "assistant.busy",
+          "assistant.model_mismatch"
         ],
         "title": "Code",
         "type": "string"
@@ -540,6 +590,11 @@
         },
         "title": "Results",
         "type": "array"
+      },
+      "started": {
+        "default": true,
+        "title": "Started",
+        "type": "boolean"
       },
       "type": {
         "const": "error",
