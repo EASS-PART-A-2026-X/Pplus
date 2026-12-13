@@ -7,7 +7,7 @@ import unicodedata
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from evals.schema import AnyOfTools, ExpectedTool
+from evals.schema import AnyOfTools, ExpectedTool, ForbiddenTool
 
 _BIDI = re.compile("[\u200e\u200f\u061c\u202a-\u202e\u2066-\u2069]")
 _THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
@@ -79,8 +79,12 @@ def _query_match(expected: str, actual: str) -> bool:
 def value_matches(expected: Any, actual: Any, *, key: str | None = None) -> bool:
     """Recursive subset match: dicts by key subset, lists element-wise, scalars by value."""
     if isinstance(expected, dict):
+        # An expected null means "absent or null" (``uom_code: null``: the tool's own default).
         return isinstance(actual, dict) and all(
-            k in actual and value_matches(v, actual[k], key=k) for k, v in expected.items()
+            (actual.get(k) is None)
+            if v is None
+            else (k in actual and value_matches(v, actual[k], key=k))
+            for k, v in expected.items()
         )
     if isinstance(expected, list):
         return isinstance(actual, list) and all(
@@ -161,6 +165,12 @@ class Context:
         return [v for r in self.refs for v in [r, *self.names.get(r, [])]]
 
 
+def args_ok(expected: ExpectedTool, args: dict[str, Any]) -> bool:
+    """The call's arguments contain ``args_subset`` and carry every ``args_present`` key."""
+    present = all(args.get(k) not in (None, "", [], {}) for k in expected.args_present)
+    return present and value_matches(expected.args_subset, args)
+
+
 def tool_matches(expected: ExpectedTool, calls: list[dict[str, Any]], ctx: Context) -> bool:
     """A call matches by name and arguments and must act on the case's own entities.
 
@@ -173,15 +183,16 @@ def tool_matches(expected: ExpectedTool, calls: list[dict[str, Any]], ctx: Conte
         if call["name"] != expected.name:
             continue
         if is_search:
-            if value_matches(expected.args_subset, call["args"]):
+            if args_ok(expected, call["args"]):
                 return True
             rest = {k: v for k, v in expected.args_subset.items() if k != "query"}
-            if "query" in expected.args_subset and value_matches(rest, call["args"]):
+            relaxed = expected.model_copy(update={"args_subset": rest})
+            if "query" in expected.args_subset and args_ok(relaxed, call["args"]):
                 if _variants_match(str(call["args"].get("query", "")), ctx.variants()):
                     return True
                 if _targets_ref(calls, ctx.refs, kind, optimistic=ctx.optimistic):
                     return True
-        elif value_matches(expected.args_subset, call["args"]):
+        elif args_ok(expected, call["args"]):
             state = identity_state(call, ctx.refs)
             if state == "ok" or (state == "unknown" and ctx.optimistic):
                 return True
@@ -196,10 +207,29 @@ def expectation_matches(
     return tool_matches(expected, calls, ctx)
 
 
+def forbidden_hits(forbidden: list[ForbiddenTool], calls: list[dict[str, Any]]) -> list[str]:
+    """The forbidden calls the run made: a bare name, or a name with its argument subset."""
+    return [
+        f"{rule.name}({rule.args_subset})" if rule.args_subset else rule.name
+        for rule in forbidden
+        if any(c["name"] == rule.name and value_matches(rule.args_subset, c["args"]) for c in calls)
+    ]
+
+
+def answer_violations(text: str, contains: list[str], patterns: list[str]) -> list[str]:
+    """Forbidden substrings and regexes (case-insensitive, no bidi marks) found in an answer."""
+    flat = _answer_norm(text)
+    plain = _BIDI.sub("", unicodedata.normalize("NFC", text))
+    hits = [f"contains {s!r}" for s in contains if _answer_norm(s) in flat]
+    hits += [f"matches /{p}/" for p in patterns if re.search(p, plain, re.IGNORECASE)]
+    return hits
+
+
 def describe(expected: ExpectedTool | AnyOfTools) -> str:
     if isinstance(expected, AnyOfTools):
         return " | ".join(describe(alt) for alt in expected.any_of)
-    return f"{expected.name}({expected.args_subset})"
+    extra = f" present={expected.args_present}" if expected.args_present else ""
+    return f"{expected.name}({expected.args_subset}){extra}"
 
 
 def _answer_norm(text: str) -> str:

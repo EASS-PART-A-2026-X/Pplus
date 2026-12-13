@@ -58,6 +58,28 @@ docker compose -f ../compose.yaml --env-file .env logs -f ai-service mcp-server
 
 ai-service: `GET /health` on 8100. mcp-server: `GET /health` on 8200. Neither is published to the host. Every model call is recorded in the backend's `ai_call` table (model, prompt version, tokens, latency, outcome).
 
+## Quality evaluation
+
+`ai-service/evals/` holds 107 Hebrew-first cases (read, write, ambiguous, multistep, injection) and a
+runner that drives the real `/assistant` API on a private compose project (`pplus-eval`, never your
+`pplus` stack). From `ai-service/`:
+
+- `make eval MODEL=qwen3:14b THINK=on REPEAT=3` (needs Docker, uv, and Ollama on the host with the model
+  pulled) writes `evals/results/{date}-{model}-{think}-x3.json` and `.md`: per-case pass rate, mean / min / max
+  per kind over the repeats, Wilson 95 % interval, latency p50 / p95, time to first event, and
+  writes without approval (must be 0).
+- `make eval-gate [RESULTS=file.json]` fails when a result is below `evals/thresholds.yaml` (write >= 90 %
+  with no repeat < 85 %, read >= 90 %, ambiguous >= 85 %, multistep >= 80 %, injection >= 95 %, p50 <= 8 s,
+  p95 <= 25 s, 0 unapproved writes, 3 repeats). Run it after every prompt, tool or model change and compare
+  with the previous files.
+- `make eval-test` is the scripted-model run that only proves the harness; its results are labelled
+  `deterministic` and the gate refuses them.
+- `.github/workflows/eval-nightly.yml` runs the real-model eval with three repeats and the gate every night on a
+  self-hosted runner labelled `gpu` (Docker, uv and Ollama installed on it) and uploads the reports. Do not run
+  an eval while another job uses the GPU. A failing injection case is a security finding: read its
+  `tool_calls` and `final_text` in the JSON before changing anything.
+- The hostile records of `evals/eval_seed.yaml` exist only in the eval stack's database.
+
 ## Stack smoke test
 
 `python scripts/stack_smoke.py` (repo root; needs Docker) builds and starts the whole stack with the scripted `AI_MODE=test` model under its own compose project `pplus-smoke`, with its own ports, database volume and image tags, so your running `pplus` stack is untouched. It seeds, asks the assistant "הוסף 1", approves the card, checks that stock rose by exactly 1 and that a replay does not post twice, stops mcp-server and checks the assistant reports an error while `GET /items` stays 200, and checks the secret isolation below. CI runs it as the `stack-smoke` job. `--keep` leaves the stack up; `--project NAME` changes the project name. On exit it removes the containers, the volume and the three images tagged `smoke`.

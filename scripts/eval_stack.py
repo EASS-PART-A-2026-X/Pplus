@@ -6,6 +6,7 @@ developer's own stack, ports and `pplus_pgdata` volume are never touched), seeds
 (containers, volume and the three images tagged `eval`).
 
     python scripts/eval_stack.py --mode real --model qwen3:8b --think off
+    python scripts/eval_stack.py --mode real --repeat 3   # three passes, CI per kind
     python scripts/eval_stack.py --mode test          # scripted model, no Ollama
 
 `--mode test` is the deterministic run that proves the harness works (CI); `--mode real` talks to
@@ -51,6 +52,8 @@ def eval_command(stack: Stack, args: argparse.Namespace) -> list[str]:
     ]
     if args.only:
         cmd += ["--only", *args.only]
+    if args.repeat > 1:
+        cmd += ["--repeat", str(args.repeat)]
     return cmd
 
 
@@ -63,6 +66,7 @@ def main() -> int:
     parser.add_argument("--think", choices=["on", "off"], default="off")
     parser.add_argument("--project", default="pplus-eval", help="compose project name")
     parser.add_argument("--only", nargs="*", help="run only these case ids")
+    parser.add_argument("--repeat", type=int, default=1, help="run every case N times")
     parser.add_argument("--keep", action="store_true", help="leave the stack running afterwards")
     args = parser.parse_args()
     if args.project == "pplus":

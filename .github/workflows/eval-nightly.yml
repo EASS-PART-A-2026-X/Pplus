@@ -1,0 +1,64 @@
+# Nightly real-model evaluation on a self-hosted GPU runner (label `gpu`): three repeats of the
+# whole evaluation set against the host's Ollama, then the regression gate
+# (ai-service/evals/thresholds.yaml). Never runs on pull requests: those use the unit tests of the
+# matcher, gate and runner (ai-service `make check`) and the scripted-model `make eval-test`.
+# The runner needs Docker, make, uv and an Ollama with the model pulled (see docs/runbook-assistant.md).
+name: eval-nightly
+
+on:
+  schedule:
+    - cron: "30 1 * * *"
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "Ollama model tag"
+        default: "qwen3:14b"
+      think:
+        description: "Thinking mode (on or off)"
+        default: "on"
+      repeat:
+        description: "Repeats of every case"
+        default: "3"
+
+concurrency:
+  group: eval-nightly
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: ai-service
+
+jobs:
+  eval:
+    runs-on: [self-hosted, gpu]
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            ai-service/pyproject.toml
+            ai-service/uv.lock
+          python-version: "3.12"
+      - run: uv sync --frozen
+      - name: Real-model eval
+        run: make eval MODEL="${MODEL}" THINK="${THINK}" REPEAT="${REPEAT}"
+        env:
+          MODEL: ${{ inputs.model || 'qwen3:14b' }}
+          THINK: ${{ inputs.think || 'on' }}
+          REPEAT: ${{ inputs.repeat || '3' }}
+      - name: Regression gate
+        run: make eval-gate
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-reports
+          path: |
+            ai-service/evals/results/*.json
+            ai-service/evals/results/*.md
+          if-no-files-found: warn
