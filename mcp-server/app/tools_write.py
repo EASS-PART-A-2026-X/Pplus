@@ -284,7 +284,7 @@ async def adjust_stock(
         Action,
         Field(
             description="add = increase stock, remove = decrease stock, "
-            "set_to = the counted total is `quantity` (the tool computes the difference)"
+            "set_to = ONLY when the user states the new total ('there are 30'); 'N more/fewer' is add/remove"
         ),
     ],
     quantity: Annotated[
@@ -348,7 +348,7 @@ async def create_receipt(
     lines: Lines,
     post: Annotated[bool, Field(description="true = also add to stock")] = False,
 ) -> dict[str, Any]:
-    """Create a goods receipt from a supplier (קבלת סחורה). post=false saves a draft, post=true adds to stock. Needs approval."""
+    """Create a goods receipt from a supplier (קבלת סחורה). post=false saves a draft (user said open/prepare), post=true also adds to stock (user said record/register/תרשום). Needs approval."""
     client = client_from_request()
     try:
         r = _resolver(client)
@@ -373,7 +373,7 @@ async def create_shipment(
     lines: Lines,
     post: Annotated[bool, Field(description="true = also deduct from stock")] = False,
 ) -> dict[str, Any]:
-    """Create a shipment to a customer (משלוח). post=false saves a draft, post=true deducts from stock. Needs approval."""
+    """Create a shipment to a customer (משלוח). post=false saves a draft (user said open/prepare), post=true also deducts from stock (user said record/register/תרשום). Needs approval."""
     client = client_from_request()
     try:
         r = _resolver(client)

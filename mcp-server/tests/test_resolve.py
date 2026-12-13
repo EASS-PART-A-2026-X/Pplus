@@ -23,7 +23,7 @@ def resolver(make_http: Factory) -> Resolver:
 
 def test_norm_ignores_case_bidi_quotes_final_letters_and_the_multiplication_sign() -> None:
     assert norm("  75×90  ") == norm("75x90") == "75x90"
-    assert norm("‏שקית") == norm("שקית")
+    assert norm("\u200fשקית") == norm("שקית")
     assert norm("ס״מ") == norm("סמ")
     assert norm("שלום ךםןףץ") == norm("שלומ כמנפצ")
     assert norm("Hello   World") == "hello world"
@@ -69,21 +69,17 @@ async def test_unit_factors_come_from_the_item_not_from_the_name(resolver: Resol
     assert (await resolver.unit(await resolver.item(BAG40), "carton")).factor_to_base == 200
 
 
-async def test_item_by_id_sku_unique_name_or_candidates(resolver: Resolver) -> None:
+async def test_item_only_by_id_or_exact_sku(resolver: Resolver) -> None:
     assert (await resolver.item(BAG40))["sku"] == "BAG-75x90-40-HD"
     assert (await resolver.item("bag-75x90-40-hd"))["id"] == BAG40  # SKU, any case
-    assert (await resolver.item("גליל ניילון"))["id"] == ROLL  # one match by name
-    with pytest.raises(ToolError, match="found 2 items"):
+    with pytest.raises(ToolError, match=r"is not a sku.*NYL-200x100-100"):
+        await resolver.item("גליל ניילון")  # a name, even a unique one, must be searched first
+    with pytest.raises(ToolError, match="is not a sku"):
         await resolver.item("שקית אשפה")
-    with pytest.raises(ToolError, match="no item matches"):
+    with pytest.raises(ToolError, match="no item has sku"):
         await resolver.item("קופסה")
     with pytest.raises(ToolError, match="item is missing"):
         await resolver.item("  ")
-
-
-async def test_partial_word_matches_are_never_taken_for_the_item(resolver: Resolver) -> None:
-    with pytest.raises(ToolError, match="closest"):
-        await resolver.item("שקית אשפה 75×90 ירוק")
 
 
 async def test_set_to_equal_to_on_hand_is_refused(resolver: Resolver) -> None:
@@ -99,11 +95,11 @@ async def test_set_to_computes_the_difference(resolver: Resolver) -> None:
     assert plan.after == Decimal(7000)
 
 
-async def test_partner_by_exact_or_unique_name_or_id(resolver: Resolver) -> None:
+async def test_partner_only_by_exact_name_or_id(resolver: Resolver) -> None:
     assert (await resolver.partner("supplier", "פלסטופק"))["name"] == "פלסטופק"
-    assert (await resolver.partner("customer", "חולון"))["name"] == "עיריית חולון"
-    with pytest.raises(ToolError, match="found 2 customers"):
-        await resolver.partner("customer", "ית")  # matches both customers
+    assert (await resolver.partner("customer", "עיריית חולון"))["name"] == "עיריית חולון"
+    with pytest.raises(ToolError, match=r"not an exact customer name.*עיריית חולון"):
+        await resolver.partner("customer", "חולון")
     with pytest.raises(ToolError, match="no supplier named"):
         await resolver.partner("supplier", "אחר")
 

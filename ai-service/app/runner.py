@@ -63,6 +63,7 @@ from app.schemas import (
     ToolStart,
 )
 from app.settings import Settings
+from app.verify import objection
 
 Event = ToolStart | ToolEnd | TextDelta | Queued | ApprovalRequired | Done | ErrorEvent
 
@@ -70,6 +71,10 @@ FIXED_FAILURE_TEXT: Final = "לא הצלחתי להכין את הפעולה. נ�
 BATCH_CANCELLED_TEXT: Final = "בוטל יחד עם פעולה לא תקינה באותה בקשה"
 USER_DENIED_TEXT: Final = "המשתמש דחה את הפעולה"
 PREVIEW_FAILED_TEXT: Final = "לא ניתן להכין תצוגה מקדימה לפעולה"
+VERIFY_DENIED_TEXT: Final = (
+    "הפעולה לא הוכנה כי חסר או לא ברור פרט. שאל את המשתמש במקום לנחש: {question} / "
+    "not prepared: something is missing or unclear. Ask the user instead of guessing: {question}"
+)
 TOO_MANY_WRITES_TEXT: Final = (
     "יותר מדי פעולות כתיבה בבקשה אחת; הצע לכל היותר {limit} ובקש מהמשתמש להמשיך בנפרד / "
     "too many write actions in one request; propose at most {limit}"
@@ -299,6 +304,19 @@ class _Turn:
             if tag not in self.invalidates:
                 self.invalidates.append(str(tag))
 
+    async def verify(self, messages: list[ModelMessage], calls: list[ToolCallPart]) -> str | None:
+        """The verifier's question for the user, or None. Fails open: approval still follows."""
+        s = self.services.settings
+        if not (s.verify_writes and s.ai_mode == "real"):
+            return None
+        try:
+            question = await objection(
+                self.services.model, messages, calls, max_tokens=s.verify_max_tokens
+            )
+        except Exception:
+            return None
+        return None if question is None else VERIFY_DENIED_TEXT.format(question=question)
+
     async def previews(self, calls: list[ToolCallPart]) -> list[Preview | PreviewFailure]:
         return list(
             await asyncio.gather(*(fetch_preview(self.services, self.token, c) for c in calls))
@@ -342,6 +360,8 @@ class _Turn:
                     else None
                     for c in calls
                 ]
+            elif objected := await self.verify(messages, calls):
+                previews = [PreviewFailure(objected)] * len(calls)
             else:
                 previews = await self.previews(calls)
             if all(isinstance(p, Preview) for p in previews):

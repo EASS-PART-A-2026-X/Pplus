@@ -186,7 +186,7 @@ class Resolver:
         return fuzzy, False, bool(fuzzy)
 
     async def item(self, ref: str) -> dict[str, Any]:
-        """One item by id, exact SKU, or a name that matches exactly one item."""
+        """One item by id or exact SKU."""
         ref = ref.strip()
         if not ref:
             raise fail("חסר פריט", "item is missing")
@@ -202,27 +202,23 @@ class Resolver:
                         ) from exc
                     raise
             return self._items[ref]
-        rows, _more, partial = await self.find_items(ref)
+        rows, _more, _partial = await self.find_items(ref)
         exact = [r for r in rows if norm(str(r["sku"])) == norm(ref)]
-        chosen = exact or ([] if partial else rows)
-        if len(chosen) == 1:
-            return await self.item(str(chosen[0]["id"]))
+        if len(exact) == 1:
+            return await self.item(str(exact[0]["id"]))
+        # Only an exact SKU (or id) is accepted: a name must go through search_items first, so
+        # the item is one the user was shown, never a lucky fuzzy match.
         if not rows:
             raise fail(
-                f"לא נמצא פריט שמתאים ל-{ref!r}. חפש עם search_items.",
-                f"no item matches {ref!r}; call search_items",
+                f"אין פריט עם מק״ט {ref!r}. חפש עם search_items והשתמש במק״ט שהוחזר.",
+                f"no item has sku {ref!r}; call search_items and pass the sku it returns",
             )
-
-        def label(r: dict[str, Any]) -> str:
-            return f"{r['sku']} ({r['name_he']})"
-
-        if partial:
-            listing = "; ".join(label(r) for r in rows[:MAX_CANDIDATES])
-            raise fail(
-                f"אין פריט שמתאים בדיוק ל-{ref!r}. הקרובים ביותר: {listing}. שאל את המשתמש למי הכוונה.",
-                f"no item matches {ref!r} exactly; closest: {listing}. Ask the user which one.",
-            )
-        raise candidates_error("פריטים", "items", ref, rows, label)
+        listing = "; ".join(f"{r['sku']} ({r['name_he']})" for r in rows[:MAX_CANDIDATES])
+        raise fail(
+            f"{ref!r} אינו מק״ט. פריטים דומים: {listing}. אם המשתמש לא ציין איזה, שאל אותו.",
+            f"{ref!r} is not a sku. Similar items: {listing}. Pass the exact sku; if the user did "
+            "not say which, ask.",
+        )
 
     # --- units ---------------------------------------------------------------------------
 
@@ -356,7 +352,7 @@ class Resolver:
         return [by_id[i] for i, n in hits.items() if n == best], best < len(words)
 
     async def partner(self, kind: str, ref: str) -> dict[str, Any]:
-        """One customer/supplier by id, exact name, or a name that matches exactly one."""
+        """One customer/supplier by id or exact name."""
         ref = ref.strip()
         kind_he, kind_en = ("לקוח", "customer") if kind == "customer" else ("ספק", "supplier")
         base = "/api/v1/customers" if kind == "customer" else "/api/v1/suppliers"
@@ -372,11 +368,10 @@ class Resolver:
                         f"unknown {kind_en} id; use search_partners",
                     ) from exc
                 raise
-        rows, partial = await self.find_partners(kind, ref)
+        rows, _partial = await self.find_partners(kind, ref)
         exact = [r for r in rows if norm(str(r["name"])) == norm(ref)]
-        chosen = exact or ([] if partial else rows)
-        if len(chosen) == 1:
-            return chosen[0]
+        if len(exact) == 1:
+            return exact[0]
         if not rows:
             raise fail(
                 f"אין {kind_he} בשם {ref!r}. אל תיצור חדש אלא אם המשתמש ביקש במפורש; "
@@ -384,7 +379,13 @@ class Resolver:
                 f"no {kind_en} named {ref!r} exists. Do not create one unless the user explicitly "
                 "asked to add a new one; use search_partners or ask.",
             )
-        raise candidates_error(f"{kind_he}ים", f"{kind_en}s", ref, rows, lambda r: str(r["name"]))
+        names = "; ".join(str(r["name"]) for r in rows[:MAX_CANDIDATES])
+        raise fail(
+            f"{ref!r} אינו שם מדויק של {kind_he}. דומים: {names}. השתמש בשם המדויק; "
+            "אם המשתמש לא ציין איזה, שאל אותו.",
+            f"{ref!r} is not an exact {kind_en} name. Similar: {names}. Use the exact name; "
+            "if the user did not say which, ask.",
+        )
 
     async def location(self, ref: str) -> dict[str, Any]:
         ref = ref.strip()

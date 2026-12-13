@@ -18,7 +18,8 @@ class Settings(BaseSettings):
     chat_model: str = "qwen3:14b"
     chat_think: bool = True
     # 0 = deterministic tool arguments. `max_output_tokens` caps one model call (thinking included).
-    chat_temperature: float = 0.0
+    chat_temperature: float = 0.3
+    chat_top_p: float = 0.8
     max_output_tokens: int = 2048
     # Only "ollama": a non-local provider needs PII masking first (spec §7).
     provider: Literal["ollama"] = "ollama"
@@ -29,6 +30,9 @@ class Settings(BaseSettings):
     turn_timeout_seconds: int = 90
     max_tool_calls: int = 12
     max_write_proposals: int = 5
+    # A second, reasoning call that confirms every proposed write before a card is shown.
+    verify_writes: bool = True
+    verify_max_tokens: int = 3000
     prompt_version: str = "assistant.v2"
 
     @field_validator("provider", mode="before")

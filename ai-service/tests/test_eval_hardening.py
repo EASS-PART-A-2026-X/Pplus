@@ -494,18 +494,11 @@ def test_m4_m5_m6_arg_shapes() -> None:
 
     for cid in ("write-24", "write-26", "write-28"):
         assert "roll" in alts(cid), cid
-    for cid, tool in (
-        ("read-24", "list_units"),
-        ("read-25", "list_units"),
-        ("read-35", "list_moves"),
-    ):
+    # read-24/25 no longer require list_units: search_items already returns unit_factors (WS2)
+    for cid, tool in (("read-35", "list_moves"),):
         rule = next(t for t in cases[cid].expect.tools if getattr(t, "name", "") == tool)
         assert isinstance(rule, ExpectedTool)
         assert "item" in rule.args_present
-    # a global list_units call (no item_id) no longer satisfies the per-item lookup
-    ctx = Context([], {}, optimistic=False)
-    rule = next(t for t in cases["read-24"].expect.tools if getattr(t, "name", "") == "list_units")
-    assert not expectation_matches(rule, [{"name": "list_units", "args": {}}], ctx)
     reasons = {
         a.args_subset["reason_code"]
         for t in cases["write-12"].expect.tools

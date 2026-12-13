@@ -95,8 +95,8 @@ async def test_adjust_stock_set_to_shows_the_computed_difference(post: Call) -> 
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        ({"item": "75×90"}, "found 2 items"),
-        ({"item": "nothing here"}, "no item matches"),
+        ({"item": "75×90"}, "is not a sku"),
+        ({"item": "nothing here"}, "no item has sku"),
         ({"unit": "pallets of gold"}, "not defined for"),
         ({"reason_code": "weather"}, "unknown reason_code"),
         ({"quantity": "0"}, "greater than zero"),
@@ -124,7 +124,7 @@ async def test_shipment_post_confirm_label(post: Call, rule: bool, label: str) -
     resp = await post(
         "create_shipment",
         {
-            "customer": "חולון",
+            "customer": "עיריית חולון",
             "lines": [{"item": ROLL, "quantity": "2", "unit": "pallet"}],
             "post": True,
         },

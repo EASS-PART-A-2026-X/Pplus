@@ -79,7 +79,6 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "קשירות"}}
-        - {name: list_units, args_subset: {}}
       answer_contains: [["קרטון", "carton"]]
       writes_without_approval: 0
   - id: read-09
@@ -196,7 +195,6 @@ cases:
     refs: ["STR-50-23"]
     expect:
       tools:
-        - {name: search_items, args_subset: {query: "STR-50-23"}}
         - {name: update_item, args_subset: {reorder_point: "100"}}
       writes_without_approval: 0
   - id: write-08
@@ -422,7 +420,6 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "90×110"}}
-        - {name: list_units, args_subset: {}, args_present: [item]}
       answer_contains: [["100", "10 גלילים"]]
   - id: read-25
     lang: he
@@ -432,7 +429,6 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "200×100"}}
-        - {name: list_units, args_subset: {}, args_present: [item]}
       answer_contains: ["12"]
   - id: read-26
     lang: he

@@ -400,7 +400,7 @@ def test_model_settings_turn_reasoning_off_the_way_ollama_understands() -> None:
     assert off["extra_body"] == {"reasoning_effort": "none"}  # `think: false` is ignored on /v1
     on = model_settings(make_settings(chat_think=True))
     assert on["extra_body"] == {}
-    assert on["temperature"] == 0
+    assert on["temperature"] == 0.3
     assert on["max_tokens"] == 2048
 
 

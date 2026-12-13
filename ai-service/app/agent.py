@@ -104,6 +104,7 @@ def model_settings(settings: Settings) -> ModelSettings:
     extra: dict[str, Any] = {} if settings.chat_think else {"reasoning_effort": "none"}
     return ModelSettings(
         temperature=settings.chat_temperature,
+        top_p=settings.chat_top_p,
         max_tokens=settings.max_output_tokens,
         extra_body=extra,
     )

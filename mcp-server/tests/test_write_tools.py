@@ -201,8 +201,8 @@ async def test_adjust_stock_accepts_reason_by_hebrew_name(
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        ({"item": "BAG-75x90", "unit": "carton"}, "found 2 items"),
-        ({"item": "NOPE-1"}, "no item matches"),
+        ({"item": "BAG-75x90", "unit": "carton"}, "is not a sku"),
+        ({"item": "NOPE-1"}, "no item has sku"),
         ({"item": BAG28, "unit": "container"}, "not defined for BAG-75x90-28-LD"),
         ({"item": BAG28, "reason_code": "weather"}, "unknown reason_code"),
         ({"item": BAG28, "reason_code": "other"}, "requires a note"),
@@ -239,21 +239,18 @@ async def test_ambiguous_item_error_lists_the_candidates(call: Any) -> None:
     text = str(info.value)
     assert "BAG-75x90-28-LD" in text
     assert "BAG-75x90-40-HD" in text
-    assert "Ask the user" in text
+    assert "ask" in text
 
 
-async def test_unique_name_resolves_without_a_search_step(
+async def test_a_name_is_not_accepted_in_place_of_a_sku(
     call: Any, recorded: list[httpx.Request]
 ) -> None:
-    await call(
-        "adjust_stock",
-        {"item": "28 מיקרון 75×90", "action": "add", "quantity": "1", "reason_code": "damage"},
-        {
-            ("POST", "/api/v1/adjustments"): doc_json(1),
-            ("POST", f"/api/v1/documents/{DOC}/post"): doc_json(2),
-        },
-    )
-    assert body(posts(recorded)[0])["lines"][0]["item_id"] == BAG28
+    with pytest.raises(ToolError, match="is not a sku"):
+        await call(
+            "adjust_stock",
+            {"item": "28 מיקרון 75×90", "action": "add", "quantity": "1", "reason_code": "damage"},
+        )
+    assert posts(recorded) == []
 
 
 async def test_partial_failure_keeps_draft_and_reports_error(
