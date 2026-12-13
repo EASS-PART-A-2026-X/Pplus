@@ -35,3 +35,22 @@ def test_secrets_read_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
     s = Settings(_env_file=None)
     assert s.ai_service_secret.get_secret_value() == "abc"
     assert s.preview_secret.get_secret_value() == "def"
+
+
+def test_unknown_prompt_version_refuses_to_start() -> None:
+    with pytest.raises(ValidationError, match="has no file"):
+        make(prompt_version="assistant.v99")
+
+
+def test_blank_prompt_version_means_the_default() -> None:
+    assert make(prompt_version="  ").prompt_version == "assistant.v1"
+
+
+@pytest.mark.parametrize("digest", ["abc", "zz" * 8])
+def test_bad_model_digest_is_refused(digest: str) -> None:
+    with pytest.raises(ValidationError, match="MODEL_DIGEST"):
+        make(model_digest=digest)
+
+
+def test_model_digest_is_normalised() -> None:
+    assert make(model_digest="sha256:AB12CD34EF56").model_digest == "ab12cd34ef56"

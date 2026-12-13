@@ -137,11 +137,15 @@ async def one_turn(client: httpx.AsyncClient, base: str, cid: str, turn_timeout:
 async def user_loop(
     client: httpx.AsyncClient, base: str, until: float, turns: list[Turn], turn_timeout: float
 ) -> None:
-    r = await client.post(
-        f"{base}/assistant/conversations", json={}, headers={"Idempotency-Key": uuid7()}
-    )
-    r.raise_for_status()
-    cid = r.json()["id"]
+    try:
+        r = await client.post(
+            f"{base}/assistant/conversations", json={}, headers={"Idempotency-Key": uuid7()}
+        )
+        r.raise_for_status()
+        cid = r.json()["id"]
+    except (httpx.HTTPError, ValueError, KeyError):
+        turns.append(Turn("setup_failed", 0.0, None, queued=False))
+        return
     while time.monotonic() < until:
         turns.append(await one_turn(client, base, cid, turn_timeout))
         if turns[-1].outcome == "assistant.busy":
@@ -150,7 +154,9 @@ async def user_loop(
 
 async def run_users(base: str, users: int, duration: float, turn_timeout: float) -> Result:
     limits = httpx.Limits(max_connections=users + 5, max_keepalive_connections=users + 5)
-    async with httpx.AsyncClient(limits=limits, trust_env=False) as client:
+    async with httpx.AsyncClient(
+        limits=limits, trust_env=False, timeout=httpx.Timeout(turn_timeout)
+    ) as client:
         started = time.monotonic()
         result = Result(users, 0)
         await asyncio.gather(
@@ -188,6 +194,11 @@ def stack_overrides(args: argparse.Namespace) -> dict[str, str]:
         "QUEUE_MAX_LENGTH": str(args.queue_max),
         "QUEUE_MAX_WAIT_SECONDS": str(args.queue_wait),
         "ASSISTANT_MAX_TURNS_PER_DAY": "1000000",  # one dev user: the cap is not under test
+        # Every keyed request holds a transaction while its idempotency claim takes a second
+        # connection, so the default pool (5 + 10) deadlocks at about 8 concurrent writers
+        # (QueuePool timeout, 500). Size it for the peak (see docs/assistant-capacity.md).
+        "DB_POOL_SIZE": "60",
+        "DB_MAX_OVERFLOW": "40",
     }
     if not args.real:
         env["SCRIPTED_DELAY_MS"] = str(args.delay_ms)
@@ -214,6 +225,7 @@ def measure(base: str, users: list[int], args: argparse.Namespace) -> list[dict[
         sys.stdout.flush()
         result = asyncio.run(run_users(base, n, args.duration, args.turn_timeout))
         rows.append(result.summary())
+        sys.stdout.write(f"  -> {rows[-1]}\n")
     return rows
 
 

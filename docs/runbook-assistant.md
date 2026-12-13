@@ -82,7 +82,7 @@ Updating the model on purpose: `ollama pull <model>`, run `make eval-gate` on th
 
 ### Prompt rollout and rollback
 
-The system prompt is a versioned file, `ai-service/app/prompts/<PROMPT_VERSION>.md`. Roll out: add the new file (never edit a released one), run `make eval-gate` with `PROMPT_VERSION=<new>`, set `PROMPT_VERSION=<new>` in `backend/.env` and recreate ai-service (`make up`). Rollback: set the previous name (or empty for the service default) and recreate. An unknown name stops ai-service at the first turn with a clear file error; `/health` and `ai_call.prompt_version` show what runs.
+The system prompt is a versioned file, `ai-service/app/prompts/<PROMPT_VERSION>.md`. Roll out: add the new file (never edit a released one), run `make eval-gate` with `PROMPT_VERSION=<new>`, set `PROMPT_VERSION=<new>` in `backend/.env` and recreate ai-service (`make up`). Rollback: set the previous name (or empty for the service default) and recreate. An unknown name makes ai-service refuse to start (`PROMPT_VERSION ... has no file`); `/health` and `ai_call.prompt_version` show what runs.
 
 ## Alerts
 

@@ -154,7 +154,7 @@ cp .env.example .env     # set the three assistant secrets (PREVIEW_SECRET, AI_S
 make up                  # db + api + ai-service + mcp-server; AI_MODE=test uses no Ollama
 ```
 
-To use a real local model set `AI_MODE=real`, run `ollama pull qwen3:14b` and see [`docs/runbook-assistant.md`](docs/runbook-assistant.md) for Ollama settings and a symptom-to-fix table for every assistant error code. Each service has its own `make check` (`ai-service/`, `mcp-server/`), run by CI.
+To use a real local model set `AI_MODE=real`, run `ollama pull qwen3:14b` and see [`docs/runbook-assistant.md`](docs/runbook-assistant.md) for Ollama settings and a symptom-to-fix table for every assistant error code. Operations (metrics and alerts, model slots and queue, model digest pin, prompt rollout, privacy guard) and load testing (`scripts/load_test.py`, results in [`docs/assistant-capacity.md`](docs/assistant-capacity.md)) are in the runbook. Each service has its own `make check` (`ai-service/`, `mcp-server/`), run by CI.
 
 ## Run the tests
 

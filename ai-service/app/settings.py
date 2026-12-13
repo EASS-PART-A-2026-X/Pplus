@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Literal, Self
 
 from pydantic import Field, SecretStr, field_validator, model_validator
@@ -10,6 +11,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from app.privacy import check_model_endpoints
 
 _MIN_DIGEST = 12
+_PROMPTS = Path(__file__).parent / "prompts"
 
 
 class Settings(BaseSettings):
@@ -84,6 +86,13 @@ class Settings(BaseSettings):
         """The model servers, in order: `OLLAMA_BASE_URLS` or else `OLLAMA_URL`."""
         urls = [u.strip().rstrip("/") for u in self.ollama_base_urls.split(",") if u.strip()]
         return list(dict.fromkeys(urls)) or [self.ollama_url.rstrip("/")]
+
+    @model_validator(mode="after")
+    def _prompt_file_exists(self) -> Self:
+        if not (_PROMPTS / f"{self.prompt_version}.md").is_file():
+            msg = f"PROMPT_VERSION {self.prompt_version!r} has no file in app/prompts/"
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def _privacy_guard(self) -> Self:

@@ -7,7 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
-import load_test as lt
+import load_test as lt  # type: ignore[import-not-found]
 
 
 def test_percentiles() -> None:

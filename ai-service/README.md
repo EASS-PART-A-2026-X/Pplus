@@ -22,7 +22,16 @@ turns to it; tools come from the internal `mcp-server`. Run `make check` before 
 | `AI_SERVICE_SECRET` | (required) | `X-Service-Secret` the backend sends |
 | `TURN_TIMEOUT_SECONDS` | `90` | per-turn timeout |
 | `MAX_TOOL_CALLS` | `8` | tool calls per turn |
-| `PROMPT_VERSION` | `assistant.v1` | prompt file used |
+| `PROMPT_VERSION` | `assistant.v1` | prompt file used (empty = this default) |
+| `OLLAMA_BASE_URLS` | (empty) | comma list of Ollama servers; overrides `OLLAMA_URL`; least-busy routing, a failed one is skipped |
+| `MODEL_SLOTS_PER_ENDPOINT` | `1` | concurrent turns per server |
+| `QUEUE_MAX_LENGTH` | `8` | turns allowed to wait for a slot (resumes with approved writes are never refused) |
+| `QUEUE_MAX_WAIT_SECONDS` | `30` | longest wait; beyond it `assistant.busy` |
+| `ENDPOINT_PROBE_SECONDS` | `15` | health/digest probe interval (0 = startup only) |
+| `ALLOW_REMOTE_MODEL` | `false` | allow a model URL outside loopback/private/compose-internal (else the service refuses to start) |
+| `MODEL_DIGEST` | (empty) | pin of the model weights (>= 12 hex of `ollama list`); mismatch degrades `/health` and refuses chat |
+| `SCRIPTED_DELAY_MS` | `0` | test mode: delay of every scripted model response |
+| `METRICS_TOKEN` | (empty) | bearer token for `GET /metrics`; empty = 404 |
 
 ## Message fixtures
 
