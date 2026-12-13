@@ -18,6 +18,30 @@ export const EXECUTING = 'הפעולה בביצוע';
 export const EXECUTING_LABEL = 'מבצע…';
 export const UNKNOWN = 'לא ידוע אם בוצע';
 export const UNKNOWN_HELP = 'הפעולה אושרה אך לא התקבלה תשובה לפני שפג תוקפה, וייתכן שהיא בוצעה. בדקו במסך הרלוונטי לפני שמבקשים אותה שוב.';
+export const FAILED = 'הפעולה לא בוצעה';
+export const FAILED_HELP = 'אפשר לבקש מהעוזר להציע אותה שוב.';
+
+export const STOP = 'עצור';
+export const STOP_FAILED = 'לא ניתן היה לעצור את התשובה. היא תסתיים בעצמה.';
+export const STOP_LABEL = 'עצור את התשובה';
+
+export const FEEDBACK_GROUP = 'דירוג התשובה';
+export const THUMB_UP = 'תשובה מועילה';
+export const THUMB_DOWN = 'תשובה לא מועילה';
+export const FEEDBACK_COMMENT = 'הערה על התשובה';
+export const FEEDBACK_ADD_COMMENT = 'הוסיפו הערה';
+export const FEEDBACK_EDIT_COMMENT = 'ערכו הערה';
+export const FEEDBACK_SAVE = 'שמור הערה';
+export const FEEDBACK_SAVED = 'הדירוג נשמר';
+export const FEEDBACK_FAILED = 'שמירת הדירוג נכשלה. נסו שוב.';
+
+export const DELETE_CONVERSATION = 'מחק שיחה';
+export const DELETE_ASK = 'למחוק את השיחה? ההודעות יימחקו לצמיתות ואי אפשר לשחזר אותן.';
+export const DELETE_CONFIRM = 'מחק לצמיתות';
+export const DELETE_CANCEL = 'ביטול';
+export const DELETE_BUSY = 'לא ניתן למחוק בזמן שהעוזר עונה או מבצע פעולה. נסו שוב בעוד רגע.';
+export const DELETE_FAILED = 'מחיקת השיחה נכשלה. נסו שוב.';
+
 export const TEST_MODE = 'מצב בדיקה';
 export const TEST_MODE_HELP = 'העוזר פועל עם מודל בדיקה: התשובות אינן אמיתיות.';
 export const LAPSED = 'הפעולה לא הושלמה. אפשר לאשר שוב.';

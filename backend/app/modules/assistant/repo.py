@@ -2,11 +2,19 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, delete, func, or_, select, update
 
-from app.modules.assistant.models import AiCall, Conversation, Message, PendingAction, Turn
+from app.modules.assistant.models import (
+    AiCall,
+    Conversation,
+    Feedback,
+    Message,
+    PendingAction,
+    Turn,
+)
+from app.platform.clock import clock_overridden, utcnow
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -95,6 +103,43 @@ class AssistantRepo:
         session.add(turn)
         await session.flush()
         return turn
+
+    @staticmethod
+    async def liveness_now(session: AsyncSession) -> datetime:
+        """The clock heartbeats are stamped and judged with: the database's, so API hosts whose
+        own clocks differ agree (a test clock, when set, replaces it)."""
+        if clock_overridden():
+            return utcnow()
+        return cast("datetime", await session.scalar(select(func.now())))
+
+    @staticmethod
+    async def beat(session: AsyncSession, turn_id: UUID) -> bool | None:
+        """Stamp a `running` turn's heartbeat: its `cancel_requested`, or None if not running."""
+        stamp = utcnow() if clock_overridden() else func.now()
+        stmt = (
+            update(Turn)
+            .where(Turn.id == turn_id, Turn.status == "running")
+            .values(heartbeat_at=stamp)
+            .returning(Turn.cancel_requested)
+        )
+        return await session.scalar(stmt)
+
+    @staticmethod
+    async def fail_if_stale(session: AsyncSession, turn_id: UUID, cutoff: datetime) -> bool:
+        """Atomically fail a `running` turn whose last beat is at or before `cutoff`.
+
+        False when a beat landed in the meantime (the producer is alive after all)."""
+        stmt = (
+            update(Turn)
+            .where(
+                Turn.id == turn_id,
+                Turn.status == "running",
+                func.coalesce(Turn.heartbeat_at, Turn.started_at) <= cutoff,
+            )
+            .values(status="failed")
+            .returning(Turn.id)
+        )
+        return await session.scalar(stmt) is not None
 
     # ---- messages ---------------------------------------------------------------------
 
@@ -204,13 +249,19 @@ class AssistantRepo:
         return list(await session.scalars(stmt))
 
     @staticmethod
-    async def visible_actions(session: AsyncSession, conversation_id: UUID) -> list[PendingAction]:
-        """The cards a client shows: `pending`, and `executing` (leased or lapsed)."""
+    async def visible_actions(
+        session: AsyncSession, conversation_id: UUID, turn_count: int
+    ) -> list[PendingAction]:
+        """The cards a client shows: `pending`, `executing` (leased or lapsed), and the `failed`
+        ones of the latest turn (no newer message has started), so a failure is visible."""
         stmt = (
             select(PendingAction)
             .where(
                 PendingAction.conversation_id == conversation_id,
-                PendingAction.status.in_(("pending", "executing")),
+                or_(
+                    PendingAction.status.in_(("pending", "executing")),
+                    and_(PendingAction.status == "failed", PendingAction.turn >= turn_count),
+                ),
             )
             .order_by(PendingAction.created_at, PendingAction.id)
         )
@@ -227,3 +278,113 @@ class AssistantRepo:
     async def add_ai_call(session: AsyncSession, row: AiCall) -> None:
         session.add(row)
         await session.flush()
+
+    # ---- feedback ---------------------------------------------------------------------
+
+    @staticmethod
+    async def message_by_id(
+        session: AsyncSession, conversation_id: UUID, message_id: UUID
+    ) -> Message | None:
+        return await session.scalar(
+            select(Message).where(
+                Message.id == message_id, Message.conversation_id == conversation_id
+            )
+        )
+
+    @staticmethod
+    async def answering_call(
+        session: AsyncSession, conversation_id: UUID, since: datetime
+    ) -> AiCall | None:
+        """The first successful call of the conversation at or after `since` (it stored it)."""
+        stmt = (
+            select(AiCall)
+            .where(
+                AiCall.conversation_id == conversation_id,
+                AiCall.outcome == "ok",
+                AiCall.created_at >= since,
+            )
+            .order_by(AiCall.created_at, AiCall.id)
+            .limit(1)
+        )
+        return await session.scalar(stmt)
+
+    @staticmethod
+    async def feedback_of_user(
+        session: AsyncSession, conversation_id: UUID, user_id: UUID
+    ) -> list[Feedback]:
+        stmt = select(Feedback).where(
+            Feedback.conversation_id == conversation_id, Feedback.user_id == user_id
+        )
+        return list(await session.scalars(stmt))
+
+    @staticmethod
+    async def get_feedback(
+        session: AsyncSession, message_id: UUID, user_id: UUID
+    ) -> Feedback | None:
+        return await session.scalar(
+            select(Feedback).where(Feedback.message_id == message_id, Feedback.user_id == user_id)
+        )
+
+    @staticmethod
+    async def add_feedback(session: AsyncSession, row: Feedback) -> None:
+        session.add(row)
+        await session.flush()
+
+    @staticmethod
+    async def delete_feedback(session: AsyncSession, row: Feedback) -> None:
+        await session.delete(row)
+        await session.flush()
+
+    # ---- deleting and retention -------------------------------------------------------
+
+    @staticmethod
+    async def delete_conversation(session: AsyncSession, conversation_id: UUID) -> None:
+        """Hard delete; messages, turns, actions and feedback cascade, `ai_call` keeps its row
+        (no text) with a null conversation."""
+        await session.execute(delete(Conversation).where(Conversation.id == conversation_id))
+
+    @staticmethod
+    async def idle_conversation_ids(
+        session: AsyncSession, cutoff: datetime, limit: int
+    ) -> list[UUID]:
+        """Conversations with no activity since `cutoff` (no update, no turn started after it)."""
+        newer_turn = (
+            select(Turn.id)
+            .where(
+                Turn.conversation_id == Conversation.id,
+                or_(Turn.started_at >= cutoff, Turn.status == "running"),
+            )
+            .exists()
+        )
+        stmt = (
+            select(Conversation.id)
+            .where(Conversation.updated_at < cutoff, ~newer_turn)
+            .order_by(Conversation.updated_at)
+            .limit(limit)
+            .with_for_update(skip_locked=True)  # a conversation a turn is starting on is not idle
+        )
+        return list(await session.scalars(stmt))
+
+    @staticmethod
+    async def count_messages(session: AsyncSession, conversation_ids: list[UUID]) -> int:
+        stmt = (
+            select(func.count())
+            .select_from(Message)
+            .where(Message.conversation_id.in_(conversation_ids))
+        )
+        return int(await session.scalar(stmt) or 0)
+
+    @staticmethod
+    async def delete_conversations(
+        session: AsyncSession, conversation_ids: list[UUID], cutoff: datetime
+    ) -> None:
+        await session.execute(
+            delete(Conversation).where(
+                Conversation.id.in_(conversation_ids), Conversation.updated_at < cutoff
+            )
+        )
+
+    @staticmethod
+    async def delete_calls_before(session: AsyncSession, cutoff: datetime) -> int:
+        result = await session.execute(delete(AiCall).where(AiCall.created_at < cutoff))
+        return int(getattr(result, "rowcount", 0) or 0)

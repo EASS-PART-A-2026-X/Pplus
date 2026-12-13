@@ -10,6 +10,7 @@ from uuid import UUID
 
 import httpx
 import pytest
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.ai_client.client import AiServiceClient
@@ -407,9 +408,10 @@ async def test_a_resume_timeout_leaves_the_row_executing_and_a_retry_works(
     assert row["status"] == "completed"
 
 
-async def test_an_error_event_without_messages_leaves_the_rows_executing(
+async def test_an_error_event_with_nothing_in_flight_settles_the_rows_at_once(
     client: httpx.AsyncClient, migrator_engine: AsyncEngine
 ) -> None:
+    """No write was reported started, so the outcome is known: failed now, not after the lease."""
     cid, fake = await _setup(client, "c1")
 
     async def script(req: ResumeRequest) -> AsyncGenerator[AiEvent]:
@@ -419,8 +421,10 @@ async def test_an_error_event_without_messages_leaves_the_rows_executing(
     assert_stream_error(
         sse(await decide(client, cid, 1, {"c1": True})), "assistant.model_unavailable"
     )
-    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "executing"}
-    assert len(await _messages(migrator_engine, cid)) == 2
+    (row,) = await _actions(migrator_engine, cid)
+    assert row["status"] == "failed"
+    assert row["outcome"]["error_code"] == "assistant.model_unavailable"
+    assert len(await _messages(migrator_engine, cid)) == 3  # the call's return was stored
 
 
 async def test_mixed_batch_retry(client: httpx.AsyncClient, migrator_engine: AsyncEngine) -> None:
@@ -558,10 +562,15 @@ async def test_a_stale_failed_decision_turn_is_retried_after_the_lease(
     fake.resume_script = script
     hung = asyncio.create_task(decide(client, cid, 1, {"c1": True}))
     await _resume_started(fake)
-    # 101 s: the lease has lapsed but the producer is within its budget: still in progress.
+    # 101 s: the lease has lapsed but the producer still beats (its last beat is now): in progress.
     set_clock(lambda: LEASE_LAPSED)
+    async with migrator_engine.begin() as conn:
+        await conn.execute(
+            text("UPDATE assistant_turn SET heartbeat_at = :t WHERE kind = 'decision'"),
+            {"t": LEASE_LAPSED},
+        )
     assert_problem(await decide(client, cid, 1, {"c1": True}), 409, "assistant.turn_in_progress")
-    # 125 s: the producer is presumed dead; its turn is failed (never sealed) and the batch runs.
+    # 125 s: no beat for 24 s: the producer is presumed dead; its turn is failed (never sealed).
     set_clock(lambda: FROZEN_T0 + timedelta(seconds=125))
     fake.resume_script = None
     assert names(await decide(client, cid, 1, {"c1": True}))[-1] == "done"

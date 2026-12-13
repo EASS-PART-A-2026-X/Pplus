@@ -690,7 +690,9 @@ import-linter contracts: `layers` (`app.api` → `app.modules` → `app.platform
 | 401 | `assistant.token_invalid` | a `Bearer pda1.…` delegation token that is malformed, badly signed, expired, or names no active user of its tenant |
 | 403 | `assistant.scope_denied` | a delegation token used on a route outside the assistant allow-list (admin, tenant settings, deletes, `/assistant/*`) |
 | 404 | `assistant.conversation_not_found` | the conversation does not exist, or belongs to another user |
-| 409 | `assistant.action_expired` · `assistant.action_not_pending` · `assistant.turn_in_progress` | a proposed action older than its TTL; an action already decided or executed; a message or decision batch sent while the previous turn still streams, or while an action is leased for execution |
+| 404 | `assistant.message_not_found` | feedback on a message that is not an assistant answer of the caller's conversation |
+| 409 | `assistant.cancel_not_allowed` | `POST …/cancel` while a decision batch (approved writes may be executing) is running; it is never stopped |
+| 409 | `assistant.action_expired` · `assistant.action_not_pending` · `assistant.turn_in_progress` | a proposed action older than its TTL; an action already decided or executed; a message or decision batch sent while the previous turn still streams, or while an action is leased for execution; also `DELETE` of a conversation in that state |
 | 422 | `assistant.batch_incomplete` | a decision request that does not cover every pending action of the turn |
 | 429 | `assistant.daily_limit` | `ASSISTANT_MAX_TURNS_PER_DAY` reached for the calling user |
 | 503 | `assistant.unavailable` | `ASSISTANT_TOKEN_SECRET` is not configured, so no turn can start. When the ai-service is down or its circuit breaker is open the response is already a 200 stream and the code arrives as a stream `error` event |

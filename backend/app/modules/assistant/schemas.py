@@ -68,12 +68,42 @@ class PendingActionOut(Out):
     # lease lapses (`executing_until`), resend the same decisions with a new key.
     decision: Literal["approve", "deny"] | None = None
     executing_until: datetime | None = None
+    # A `failed` card: the code and Hebrew text of what went wrong (null when it is not known),
+    # and `unknown` when the write may have run (never offered again).
+    error_code: str | None = None
+    error_message_he: str | None = None
+    unknown: bool = False
+
+
+class FeedbackIn(BaseModel):
+    """A thumbs up/down on one assistant answer, with an optional short comment."""
+
+    model_config = ConfigDict(extra="forbid", json_schema_extra=examples_for("FeedbackIn"))
+
+    rating: Literal["up", "down"]
+    comment: Annotated[str | None, Field(max_length=500)] = None
+
+
+class FeedbackOut(Out):
+    rating: Literal["up", "down"]
+    comment: str | None = None
 
 
 class ChatMessageOut(Out):
+    # The id of the stored message: feedback is addressed to it. Absent for a prompt that is still
+    # streaming (not stored yet).
+    id: UUID | None = None
     role: Literal["user", "assistant"]
     text: str
     at: datetime
+    # The calling user's thumbs on this answer, if any.
+    feedback: FeedbackOut | None = None
+
+
+class CancelOut(Out):
+    """`cancelling`: the running turn was told to stop; `idle`: nothing was running."""
+
+    status: Literal["cancelling", "idle"]
 
 
 class ConversationDetailOut(Out):
@@ -108,6 +138,12 @@ class StreamTextDelta(Out):
 class StreamQueued(Out):
     type: Literal["queued"] = "queued"
     position: int
+
+
+class StreamCancelled(Out):
+    """The user stopped the turn; it was sealed, nothing was proposed."""
+
+    type: Literal["cancelled"] = "cancelled"
 
 
 class StreamDone(Out):

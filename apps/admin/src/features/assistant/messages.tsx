@@ -4,13 +4,28 @@ import { BidiText } from '@/components/bidi';
 import { Button } from '@/components/ui';
 import { cx } from '@/lib/cx';
 import { LOADING_AFTER_MS, LOADING_MODEL, PROMPTS, RETRYABLE, errorText, queuedText } from './copy';
+import { FeedbackBar } from './feedback';
 import type { ChatMessage, Step } from './types';
 
-export function MessageList({ messages, pendingUser }: { messages: ChatMessage[]; pendingUser?: string }) {
+export function MessageList({
+  messages,
+  pendingUser,
+  conversationId,
+}: {
+  messages: ChatMessage[];
+  pendingUser?: string;
+  /** With it, every stored assistant answer gets its thumbs up/down. */
+  conversationId?: string;
+}) {
   return (
     <ol aria-label="השיחה" className="flex flex-col gap-3">
       {messages.map((m, i) => (
-        <Bubble key={`${m.at}-${i}`} role={m.role} text={m.text} />
+        <Bubble
+          key={`${m.at}-${i}`}
+          role={m.role}
+          text={m.text}
+          after={conversationId && m.role === 'assistant' && m.id ? <FeedbackBar conversationId={conversationId} message={m} /> : undefined}
+        />
       ))}
       {pendingUser !== undefined && <Bubble role="user" text={pendingUser} />}
     </ol>
@@ -35,11 +50,11 @@ export function QueuedLine({ position }: { position: number }) {
   );
 }
 
-function Bubble({ role, text, live }: { role: 'user' | 'assistant'; text: string; live?: { busy: boolean } }) {
+function Bubble({ role, text, live, after }: { role: 'user' | 'assistant'; text: string; live?: { busy: boolean }; after?: React.ReactNode }) {
   const mine = role === 'user';
   return (
     <li
-      className={cx('flex', mine ? 'justify-start' : 'justify-end')}
+      className={cx('flex', after ? 'flex-col' : '', mine ? (after ? 'items-start' : 'justify-start') : after ? 'items-end' : 'justify-end')}
       data-role={role}
       {...(live ? { 'aria-busy': live.busy, 'data-live': 'true' } : {})}
     >
@@ -52,6 +67,7 @@ function Bubble({ role, text, live }: { role: 'user' | 'assistant'; text: string
         <span className="sr-only">{mine ? 'אתם: ' : 'העוזר: '}</span>
         <BidiText text={text} />
       </div>
+      {after}
     </li>
   );
 }

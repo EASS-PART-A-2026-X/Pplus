@@ -21,9 +21,12 @@ from app.api.deps import (
 )
 from app.api.v1.docs import KEYED, problems
 from app.modules.assistant.schemas import (
+    CancelOut,
     ConversationDetailOut,
     ConversationOut,
     DecisionsIn,
+    FeedbackIn,
+    FeedbackOut,
     MessageIn,
     RelayEvent,
     Replay,
@@ -102,7 +105,8 @@ _STREAM_RESPONSE: dict[int | str, dict[str, Any]] = {
             "A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, "
             "`text_delta {text}` (live answer text, not stored) and `queued {position}` (waiting "
             "for the model), then exactly one of `done {text, invalidates}`, "
-            "`approval_required {actions}` or `error {code, message_he, message_en}`. A repeated "
+            "`approval_required {actions}`, `cancelled {}` (the user stopped the turn) or "
+            "`error {code, message_he, message_en}`. A repeated "
             "`Idempotency-Key` of a finished turn replays that last event alone."
         ),
         "content": {"text/event-stream": {"schema": {"type": "string"}}},
@@ -180,3 +184,97 @@ async def decide_actions(
     if isinstance(start, Replay):
         return EventSourceResponse(_replay(start.final_event), headers=_STREAM_HEADERS)
     return EventSourceResponse(_relay(runner.start(start)), headers=_STREAM_HEADERS)
+
+
+@router.post(
+    "/conversations/{conversation_id}/cancel",
+    response_model=CancelOut,
+    summary="Stop the running answer",
+    description=(
+        "Stops the conversation's running message turn: its stream ends with a `cancelled` "
+        "event and the turn is sealed, so the next message can be sent at once. Nothing is "
+        "running: 200 `idle`. A decision batch (approved writes may be executing) is never "
+        "stopped: 409 `assistant.cancel_not_allowed`. Requires `Idempotency-Key`."
+    ),
+    responses=problems(*KEYED, 404),
+)
+async def cancel_turn(
+    conversation_id: UUID,
+    *,
+    uow: UowDep,
+    actor: ActorDep,
+    idem: IdempotencyDep,
+    settings: SettingsDep,
+    runner: TurnRunnerDep,
+) -> Response:
+    out, turn_ids = await AssistantService.cancel(uow, actor, conversation_id, settings=settings)
+
+    async def stop_here() -> None:
+        for turn_id in turn_ids:  # the producer of this process stops at once; others on their beat
+            runner.cancel(turn_id)
+
+    uow.after_commit(stop_here)
+    return await idem.respond(uow, out, status_code=200)
+
+
+@router.put(
+    "/conversations/{conversation_id}/messages/{message_id}/feedback",
+    response_model=FeedbackOut,
+    summary="Rate an assistant answer",
+    description=(
+        "Stores the calling user's thumbs up/down (and an optional comment of up to 500 "
+        "characters) on one assistant answer, replacing an earlier rating of the same answer. "
+        "The answer's `prompt_version` and `model` are stored with it when known. "
+        "404 `assistant.message_not_found` for anything that is not an answer of this "
+        "conversation. Requires `Idempotency-Key`."
+    ),
+    responses=problems(*KEYED, 404),
+)
+async def put_feedback(
+    conversation_id: UUID,
+    message_id: UUID,
+    body: FeedbackIn,
+    *,
+    uow: UowDep,
+    actor: ActorDep,
+    idem: IdempotencyDep,
+) -> Response:
+    out = await AssistantService.set_feedback(uow, actor, conversation_id, message_id, body)
+    return await idem.respond(uow, out, status_code=200)
+
+
+@router.delete(
+    "/conversations/{conversation_id}/messages/{message_id}/feedback",
+    status_code=204,
+    summary="Take back a rating",
+    description="Removes the calling user's rating of the answer (204 also when there was none).",
+    responses=problems(*KEYED, 404),
+)
+async def delete_feedback(
+    conversation_id: UUID, message_id: UUID, uow: UowDep, actor: ActorDep, idem: IdempotencyDep
+) -> Response:
+    await AssistantService.clear_feedback(uow, actor, conversation_id, message_id)
+    return await idem.respond(uow, None, status_code=204)
+
+
+@router.delete(
+    "/conversations/{conversation_id}",
+    status_code=204,
+    summary="Delete a conversation",
+    description=(
+        "Permanently deletes the calling user's conversation with its messages, actions and "
+        "feedback (an audit row records the deletion, without any text). 409 "
+        "`assistant.turn_in_progress` while a turn streams or an approved action is executing. "
+        "Requires `Idempotency-Key`."
+    ),
+    responses=problems(*KEYED, 404),
+)
+async def delete_conversation(
+    conversation_id: UUID,
+    uow: UowDep,
+    actor: ActorDep,
+    idem: IdempotencyDep,
+    settings: SettingsDep,
+) -> Response:
+    await AssistantService.delete_conversation(uow, actor, conversation_id, settings=settings)
+    return await idem.respond(uow, None, status_code=204)

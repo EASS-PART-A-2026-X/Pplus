@@ -135,3 +135,10 @@ describe('postStream', () => {
     expect(cancelled).toBe(true);
   });
 });
+
+describe('cancelled', () => {
+  it('is a known terminal event', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(sseResponse([enc.encode('event: cancelled\ndata: {"type":"cancelled"}\n\n')])));
+    expect(await collect(postStream('/p', {}, 'k'))).toEqual([{ type: 'cancelled' }]);
+  });
+});
