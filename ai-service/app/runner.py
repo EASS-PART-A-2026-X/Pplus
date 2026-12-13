@@ -64,6 +64,10 @@ FIXED_FAILURE_TEXT: Final = "לא הצלחתי להכין את הפעולה. נ�
 BATCH_CANCELLED_TEXT: Final = "בוטל יחד עם פעולה לא תקינה באותה בקשה"
 USER_DENIED_TEXT: Final = "המשתמש דחה את הפעולה"
 PREVIEW_FAILED_TEXT: Final = "לא ניתן להכין תצוגה מקדימה לפעולה"
+TOO_MANY_WRITES_TEXT: Final = (
+    "יותר מדי פעולות כתיבה בבקשה אחת; הצע לכל היותר {limit} ובקש מהמשתמש להמשיך בנפרד / "
+    "too many write actions in one request; propose at most {limit}"
+)
 
 
 def apply_runtime_env() -> None:
@@ -301,7 +305,12 @@ class _Turn:
                 )
                 return
             calls = list(output.approvals)
-            previews = await self.previews(calls)
+            limit = self.services.settings.max_write_proposals
+            previews: list[Preview | PreviewFailure]
+            if len(calls) > limit:
+                previews = [PreviewFailure(TOO_MANY_WRITES_TEXT.format(limit=limit))] * len(calls)
+            else:
+                previews = await self.previews(calls)
             if all(isinstance(p, Preview) for p in previews):
                 self.emit(
                     ApprovalRequired(

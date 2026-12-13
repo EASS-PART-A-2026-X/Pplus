@@ -18,8 +18,10 @@ def test_defaults() -> None:
     assert s.chat_model == "qwen3:14b"
     assert s.chat_think is True
     assert s.turn_timeout_seconds == 90
-    assert s.max_tool_calls == 8
-    assert s.prompt_version == "assistant.v1"
+    assert s.max_tool_calls == 12
+    assert s.max_write_proposals == 5
+    assert s.chat_temperature == 0
+    assert s.prompt_version == "assistant.v2"
     assert s.ai_service_secret.get_secret_value() == "s"
 
 

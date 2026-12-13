@@ -13,12 +13,10 @@ from __future__ import annotations
 import hmac
 import inspect
 import json
-import re
 from collections.abc import Awaitable, Callable
 from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from typing import Any, get_type_hints
-from urllib.parse import quote
 
 import httpx
 from fastmcp.exceptions import ToolError
@@ -27,18 +25,16 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from app.backend import BackendClient, BackendError, _shared_http
+from app.resolve import PlannedLine, Resolver
 from app.settings import get_settings
 from app.validation import (
     LineArg,
     dec_str,
-    validate_delta,
     validate_lines,
     validate_note_body,
     validate_reorder_point,
 )
 
-# Same pattern as the backend's UomCode (catalog/schemas.py): keeps model text out of URL paths.
-_UOM_CODE = re.compile(r"^[a-z_]{1,16}$")
 CONFIRM = "אשר"
 CONFIRM_POST = "אישור ורישום"
 
@@ -129,78 +125,26 @@ def _doc_number(doc: dict[str, Any]) -> str:
 
 
 class _Lookup:
-    """Per-request memo so a document with repeated items reads each item once."""
+    """The backend client plus the two lookups every card needs besides the resolver."""
 
     def __init__(self, backend: BackendClient) -> None:
         self.backend = backend
-        self._items: dict[str, dict[str, Any]] = {}
-        self._uoms: dict[str, dict[str, Any]] = {}
-
-    async def item(self, item_id: Any) -> dict[str, Any]:
-        key = str(item_id)
-        if key not in self._items:
-            self._items[key] = await self.backend.get(f"/api/v1/items/{key}")
-        return self._items[key]
-
-    async def partner(self, kind: str, partner_id: Any) -> dict[str, Any]:
-        return await self.backend.get(f"/api/v1/{kind}s/{partner_id}")  # type: ignore[no-any-return]
 
     async def document(self, document_id: Any) -> dict[str, Any]:
         return await self.backend.get(f"/api/v1/documents/{document_id}")  # type: ignore[no-any-return]
-
-    async def by_id(self, path: str, label: str) -> dict[str, Any]:
-        """Read one entity by its own endpoint; a 404 means the id does not resolve."""
-        try:
-            return await self.backend.get(path)  # type: ignore[no-any-return]
-        except BackendError as exc:
-            if exc.status == HTTPStatus.NOT_FOUND:
-                raise PreviewError(422, "not_found", f"{label} לא נמצא") from exc
-            raise
-
-    async def uom(self, code: str) -> dict[str, Any]:
-        if not _UOM_CODE.fullmatch(code):
-            raise _invalid("קוד יחידת המידה אינו תקין")
-        if code not in self._uoms:
-            path = f"/api/v1/uoms/{quote(code, safe='')}"
-            self._uoms[code] = await self.by_id(path, "יחידת המידה")
-        return self._uoms[code]
-
-    async def uom_name(self, code: str) -> str:
-        return str((await self.uom(code))["name_he"])
-
-    async def item_uom(
-        self, item: dict[str, Any], code: str | None, *, countable: bool = True
-    ) -> str:
-        """Hebrew name of ``code`` (default: the base unit), which the item must really have."""
-        base = str(item["base_uom_code"])
-        chosen = code or base
-        if chosen != base:
-            units = await self.backend.get(f"/api/v1/items/{item['id']}/units")
-            if chosen not in {str(u["uom_code"]) for u in units}:
-                raise PreviewError(422, "not_found", "יחידת המידה אינה קיימת בפריט")
-        row = await self.uom(chosen)
-        if countable and row.get("is_weight"):
-            raise _invalid("יחידת משקל אינה ניתנת לספירה במסמך")
-        return str(row["name_he"])
-
-    async def reason(self, code: str) -> dict[str, Any]:
-        page = await self.backend.get("/api/v1/adjustment-reasons")
-        for row in page["items"]:
-            if row["code"] == code and row.get("is_active", True):
-                return row  # type: ignore[no-any-return]
-        raise PreviewError(422, "not_found", "סיבת ההתאמה לא נמצאה")
 
     async def approval_required(self) -> bool:
         rules = await self.backend.get("/api/v1/tenant/rules")
         return bool(rules.get("require_approval_before_post"))
 
 
-async def _doc_lines(lookup: _Lookup, lines: list[LineArg]) -> list[PreviewLine]:
+def _planned_preview(planned: list[PlannedLine]) -> list[PreviewLine]:
     out = []
-    for line in lines:
-        item = await lookup.item(line.item_id)
-        uom = await lookup.item_uom(item, line.uom_code)
-        out.append(PreviewLine(label_he=str(item["name_he"]), after=_qty(line.qty, uom)))
+    for p in planned:
+        text = _qty(p.qty, p.unit.name_he)
+        if p.unit.code != p.base_unit:
+            text += f" (= {_qty(p.qty_base, p.base_unit)})"
+        out.append(PreviewLine(label_he=str(p.item["name_he"]), after=text))
     return out
 
 
@@ -244,10 +188,9 @@ def _preview(
 @_builder("create_item")
 async def _create_item(a: Any, lookup: _Lookup) -> Preview:
     validate_reorder_point(a.reorder_point)
-    category = await lookup.by_id(f"/api/v1/categories/{a.category_id}", "הקטגוריה")
-    base_uom = await lookup.uom_name(a.base_uom_code)
-    if a.display_uom_code not in (None, a.base_uom_code):
-        raise _invalid("יחידת התצוגה חייבת להיות יחידת הבסיס בעת יצירת פריט")
+    r = Resolver(lookup.backend)
+    category = await r.category(a.category)
+    base_uom = str((await r.base_uom(a.base_unit))["name_he"])
     lines = [
         PreviewLine(label_he="שם", after=_quote(a.name_he)),
         PreviewLine(label_he='מק"ט', after=_quote(a.sku)),
@@ -266,45 +209,38 @@ async def _create_item(a: Any, lookup: _Lookup) -> Preview:
     )
 
 
-async def _category_change(lookup: _Lookup, old: Any, new: Any) -> tuple[str | None, str | None]:
-    after = None
-    if new is not None:
-        after = str((await lookup.by_id(f"/api/v1/categories/{new}", "הקטגוריה"))["name_he"])
-    before = None
-    if old is not None:
-        before = str((await lookup.by_id(f"/api/v1/categories/{old}", "הקטגוריה"))["name_he"])
-    return before, after
-
-
 @_builder("update_item")
 async def _update_item(a: Any, lookup: _Lookup) -> Preview:
-    changes = a.fields.model_dump(exclude_unset=True)
-    for name in ("reorder_point", "safety_stock"):
-        if changes.get(name) is not None:
-            validate_reorder_point(changes[name], name)
-    if not changes:
-        raise _invalid("לא צוינו שדות לעדכון")
-    item = await lookup.item(a.item_id)
+    r = Resolver(lookup.backend)
+    item = await r.item(a.item)
+    changes = await r.plan_item_changes(
+        item,
+        a.reorder_point,
+        a.safety_stock,
+        a.unit,
+        a.name_he,
+        a.name_en,
+        a.sku,
+        a.barcode,
+        a.lead_time_days,
+        a.is_active,
+    )
+    base = str(item["base_uom_code"])
     lines = []
     for field, new in changes.items():
         old = item.get(field)
-        if field == "category_id":
-            before, after = await _category_change(lookup, old, new)
-        elif field == "display_uom_code":
-            before = await lookup.uom_name(str(old)) if old is not None else None
-            after = await lookup.item_uom(item, new, countable=False) if new is not None else None
-        elif field == "is_active":
+        if field == "is_active":
             before = None if old is None else _YES_NO[bool(old)]
-            after = None if new is None else _YES_NO[bool(new)]
+            after = _YES_NO[bool(new)]
         elif field in _TEXT_FIELDS:
             before = _quote(str(old)) if old is not None else None
-            after = _quote(str(new)) if new is not None else None
-        elif isinstance(new, Decimal):
-            before = _num(old) if old is not None else None
-            after = dec_str(new)
+            after = _quote(str(new))
+        elif field in ("reorder_point", "safety_stock"):
+            before = _qty(Decimal(str(old)), base) if old is not None else None
+            after = _qty(Decimal(str(new)), base)
         else:
             before = None if old is None else str(old)
-            after = None if new is None else str(new)
+            after = str(new)
         lines.append(PreviewLine(label_he=_ITEM_FIELDS_HE[field], before=before, after=after))
     name = _quote(str(item["name_he"]))
     return _preview(
@@ -312,12 +248,12 @@ async def _update_item(a: Any, lookup: _Lookup) -> Preview:
         f"Update item: {name}",
         lines,
         invalidates=["items"],
-        bound={str(a.item_id): _version(item)},
+        bound={str(item["id"]): _version(item)},
     )
 
 
 async def _publication(a: Any, lookup: _Lookup, *, publish: bool) -> Preview:
-    item = await lookup.item(a.item_id)
+    item = await Resolver(lookup.backend).item(a.item)
     name = _quote(str(item["name_he"]))
     now, then = ("בקטלוג", "לא בקטלוג")
     state_before, state_after = (then, now) if publish else (now, then)
@@ -341,22 +277,32 @@ async def _unpublish_item(a: Any, lookup: _Lookup) -> Preview:
 
 @_builder("adjust_stock")
 async def _adjust_stock(a: Any, lookup: _Lookup) -> Preview:
-    validate_delta(a.delta)
-    item = await lookup.item(a.item_id)
-    name = _quote(str(item["name_he"]))
-    uom = await lookup.item_uom(item, None)
-    reason = await lookup.reason(a.reason_code)
-    if reason.get("requires_note") and not (a.note and a.note.strip()):
-        raise _invalid("סיבת ההתאמה הזו דורשת הערה")
-    on_hand = Decimal(str((item.get("stat") or {}).get("on_hand", "0")))
+    plan = await Resolver(lookup.backend).plan_adjustment(
+        a.item, a.action, a.quantity, a.unit, a.reason_code, a.note
+    )
+    name = _quote(str(plan.item["name_he"]))
+    base = plan.base_unit
     lines = [
         PreviewLine(
             label_he=f"מלאי {name}",
-            before=_qty(on_hand, uom),
-            after=_qty(on_hand + a.delta, uom),
+            before=_qty(plan.on_hand, base),
+            after=_qty(plan.after, base),
         ),
-        PreviewLine(label_he="סיבה", after=str(reason["name_he"])),
     ]
+    if plan.unit.code != base or plan.action == "set_to":
+        sign = "+" if plan.delta_base > 0 else ""
+        lines.append(
+            PreviewLine(
+                label_he="שינוי",
+                after=f"{sign}{_qty(plan.delta_base, base)}"
+                + (
+                    f" ({_qty(plan.quantity, plan.unit.name_he)})"
+                    if plan.unit.code != base and plan.action != "set_to"
+                    else ""
+                ),
+            )
+        )
+    lines.append(PreviewLine(label_he="סיבה", after=str(plan.reason["name_he"])))
     if a.note is not None:
         lines.append(PreviewLine(label_he="הערה", after=_quote(a.note)))
     approve = await lookup.approval_required()
@@ -382,7 +328,7 @@ async def _stock_document(
     out: list[PreviewLine] = list(extra or [])
     if partner is not None:
         out.append(PreviewLine(label_he=_PARTNER_HE[partner[0]], after=partner[1]))
-    out.extend(await _doc_lines(lookup, lines))
+    out.extend(_planned_preview(await Resolver(lookup.backend).plan_lines(lines)))
     out.append(
         PreviewLine(label_he="סטטוס", after="יירשם וישפיע על המלאי" if post else "יישמר כטיוטה")
     )
@@ -399,7 +345,7 @@ async def _stock_document(
 @_builder("create_receipt")
 async def _create_receipt(a: Any, lookup: _Lookup) -> Preview:
     validate_lines(a.lines)
-    supplier = await lookup.partner("supplier", a.supplier_id)
+    supplier = await Resolver(lookup.backend).partner("supplier", a.supplier)
     return await _stock_document(
         lookup,
         kind="receipt",
@@ -412,7 +358,7 @@ async def _create_receipt(a: Any, lookup: _Lookup) -> Preview:
 @_builder("create_shipment")
 async def _create_shipment(a: Any, lookup: _Lookup) -> Preview:
     validate_lines(a.lines)
-    customer = await lookup.partner("customer", a.customer_id)
+    customer = await Resolver(lookup.backend).partner("customer", a.customer)
     return await _stock_document(
         lookup,
         kind="shipment",
@@ -425,8 +371,9 @@ async def _create_shipment(a: Any, lookup: _Lookup) -> Preview:
 @_builder("create_transfer")
 async def _create_transfer(a: Any, lookup: _Lookup) -> Preview:
     validate_lines(a.lines)
-    source = await lookup.by_id(f"/api/v1/locations/{a.from_location_id}", "מיקום המקור")
-    target = await lookup.by_id(f"/api/v1/locations/{a.to_location_id}", "מיקום היעד")
+    resolver = Resolver(lookup.backend)
+    source = await resolver.location(a.from_location)
+    target = await resolver.location(a.to_location)
     return await _stock_document(
         lookup,
         kind="transfer",
@@ -505,7 +452,10 @@ def _partner_lines(a: Any, extra_kind: str | None) -> list[PreviewLine]:
 
 
 @_builder("create_customer")
-async def _create_customer(a: Any, _lookup: _Lookup) -> Preview:
+async def _create_customer(a: Any, lookup: _Lookup) -> Preview:
+    await Resolver(lookup.backend).ensure_not_duplicate(
+        "customer", a.name, allow_similar=a.allow_similar
+    )
     return _preview(
         f"יצירת לקוח: {_quote(a.name)}",
         f"Create customer: {_quote(a.name)}",
@@ -515,7 +465,10 @@ async def _create_customer(a: Any, _lookup: _Lookup) -> Preview:
 
 
 @_builder("create_supplier")
-async def _create_supplier(a: Any, _lookup: _Lookup) -> Preview:
+async def _create_supplier(a: Any, lookup: _Lookup) -> Preview:
+    await Resolver(lookup.backend).ensure_not_duplicate(
+        "supplier", a.name, allow_similar=a.allow_similar
+    )
     return _preview(
         f"יצירת ספק: {_quote(a.name)}",
         f"Create supplier: {_quote(a.name)}",
@@ -527,7 +480,7 @@ async def _create_supplier(a: Any, _lookup: _Lookup) -> Preview:
 @_builder("add_partner_note")
 async def _add_partner_note(a: Any, lookup: _Lookup) -> Preview:
     validate_note_body(a.body)
-    partner = await lookup.partner(a.kind, a.partner_id)
+    partner = await Resolver(lookup.backend).partner(a.kind, a.partner)
     name = _quote(str(partner["name"]))
     kind_he = _PARTNER_HE[a.kind]
     return _preview(
@@ -558,8 +511,7 @@ def _arg_model(name: str, fn: Callable[..., Any]) -> type[BaseModel]:
 
 
 def _message_from_tool_error(exc: ToolError) -> str:
-    text = str(exc).removeprefix("validation.failed:").strip()
-    return text.split(" / ", 1)[0]
+    return str(exc).removeprefix("validation.failed:").strip()
 
 
 async def build_preview(tool: str, args: dict[str, Any], backend: BackendClient) -> Preview:

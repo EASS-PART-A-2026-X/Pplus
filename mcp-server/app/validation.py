@@ -3,20 +3,48 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from uuid import UUID
+from typing import Annotated, Any
 
 from fastmcp.exceptions import ToolError
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 MAX_NOTE_LENGTH = 2000
 
 
-class LineArg(BaseModel):
-    """One document line as the model supplies it; ``uom_code`` defaults to the item's base unit."""
+_LINE_ALIASES = {
+    "item_id": "item",
+    "sku": "item",
+    "qty": "quantity",
+    "amount": "quantity",
+    "uom_code": "unit",
+    "uom": "unit",
+}
 
-    item_id: UUID
-    qty: Decimal
-    uom_code: str | None = None
+
+class LineArg(BaseModel):
+    """One document line; ``unit`` defaults to the item's base unit and is converted by the tool."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item: Annotated[
+        str, Field(description="Item SKU exactly as returned by search_items (or its id)")
+    ]
+    quantity: Annotated[
+        Decimal, Field(description="Positive number in `unit`, e.g. 3 (not text, no commas)")
+    ]
+    unit: Annotated[
+        str | None,
+        Field(
+            description="Unit code or name: unit, roll, carton, pallet, קרטון... Default: base unit"
+        ),
+    ] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_common_names(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return {_LINE_ALIASES.get(k, k): v for k, v in data.items()}
+        return data
 
 
 def fail(message_he: str, message_en: str) -> ToolError:
@@ -33,12 +61,6 @@ def require_finite(name: str, value: Decimal) -> None:
         raise fail(f"הערך {name} חייב להיות מספר סופי", f"{name} must be a finite number")
 
 
-def validate_delta(delta: Decimal) -> None:
-    require_finite("delta", delta)
-    if delta == 0:
-        raise fail("שינוי המלאי חייב להיות שונה מאפס", "delta must not be zero")
-
-
 def validate_reorder_point(value: Decimal, name: str = "reorder_point") -> None:
     require_finite(name, value)
     if value < 0:
@@ -49,11 +71,11 @@ def validate_lines(lines: list[LineArg]) -> None:
     if not lines:
         raise fail("חובה לפחות שורה אחת", "at least one line is required")
     for index, line in enumerate(lines, start=1):
-        require_finite(f"qty (שורה {index})", line.qty)
-        if line.qty <= 0:
+        require_finite(f"quantity (שורה {index})", line.quantity)
+        if line.quantity <= 0:
             raise fail(
                 f"כמות בשורה {index} חייבת להיות גדולה מאפס",
-                f"line {index}: qty must be > 0",
+                f"line {index}: quantity must be > 0",
             )
 
 

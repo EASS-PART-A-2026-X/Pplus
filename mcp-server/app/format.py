@@ -5,6 +5,7 @@ Versions, audit timestamps and other bookkeeping stay out: the model must not se
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 
@@ -17,14 +18,23 @@ def compact_category(raw: dict[str, Any]) -> dict[str, Any]:
 
 
 def compact_item(raw: dict[str, Any]) -> dict[str, Any]:
-    return {
+    """Stock is in base units; ``on_hand_text`` is the same stock in the item's display unit."""
+    stat = raw["stat"]
+    on_hand = Decimal(str(stat["on_hand"]))
+    reorder = Decimal(str(raw["reorder_point"]))
+    out: dict[str, Any] = {
         "id": raw["id"],
         "sku": raw["sku"],
         "name_he": raw["name_he"],
-        "base_uom_code": raw["base_uom_code"],
-        "on_hand": str(raw["stat"]["on_hand"]),
+        "base_unit": raw["base_uom_code"],
+        "on_hand": str(stat["on_hand"]),
+        "on_hand_text": f"{stat['on_hand_display']} {stat['display_uom_code']}",
         "reorder_point": str(raw["reorder_point"]),
+        "published": raw.get("is_published"),
     }
+    if on_hand < reorder:
+        out["below_reorder_by"] = format(reorder - on_hand, "f")
+    return out
 
 
 def compact_move(raw: dict[str, Any]) -> dict[str, Any]:

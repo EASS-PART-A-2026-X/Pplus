@@ -219,8 +219,10 @@ def play(api: Api, db: Db, case: Case, conversation_id: str) -> CaseRun:
 
 def resolve_ids(db: Db) -> dict[str, dict[str, str]]:
     """Id -> SKU for items and id -> name for partners, as the database holds them right now."""
+    items = db.rows("select id::text, sku as label, name_he as name from item")
     return {
-        "items": {r["id"]: r["label"] for r in db.rows("select id::text, sku as label from item")},
+        "items": {r["id"]: r["label"] for r in items},
+        "item_names": {r["label"]: r.get("name", "") for r in items},
         "partners": {
             r["id"]: r["label"]
             for r in db.rows(
@@ -329,6 +331,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         "started_at": started.isoformat(),
         "model": args.model,
         "think": args.think,
+        "tag": args.tag,
         "prompt_version": meta[0]["prompt_version"] if meta else "unknown",
         "model_reported": meta[0]["model"] if meta else None,
         "warmup_s": round(warm, 2),
@@ -343,6 +346,8 @@ def write_results(run: dict[str, Any], out: Path) -> Path:
         stem = f"{run['date']}-deterministic"
     else:
         stem = f"{run['date']}-{safe(run['model'])}-{run['think']}"
+        if run.get("tag"):
+            stem += f"-{safe(run['tag'])}"
     path = out / f"{stem}.json"
     path.write_text(json.dumps(run, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     path.with_suffix(".md").write_text(markdown(run), encoding="utf-8")
@@ -376,6 +381,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--cases", default=str(HERE / "cases.yaml"))
     p.add_argument("--out", default=str(RESULTS))
     p.add_argument("--only", nargs="*", help="run only these case ids (debugging)")
+    p.add_argument("--tag", help="suffix for the results file name (labels a configuration)")
     args = p.parse_args(argv)
     if args.rescore:
         for path in args.rescore:

@@ -94,6 +94,17 @@ def _page_instruction(ctx: RunContext[RunDeps]) -> str:
     return f"המשתמש צופה כעת בפריט {page.entity_id} (סוג: {page.entity}, נתיב: {page.route})."
 
 
+def model_settings(settings: Settings) -> ModelSettings:
+    """Inference settings. Ollama's /v1 endpoint ignores ``think: false``; only
+    ``reasoning_effort: "none"`` really turns reasoning off (measured: 18 s -> 2 s)."""
+    extra: dict[str, Any] = {} if settings.chat_think else {"reasoning_effort": "none"}
+    return ModelSettings(
+        temperature=settings.chat_temperature,
+        max_tokens=settings.max_output_tokens,
+        extra_body=extra,
+    )
+
+
 def build_ollama_model(settings: Settings) -> tuple[Model, AsyncOpenAI]:
     """The local Ollama chat model plus its OpenAI client.
 
@@ -109,7 +120,7 @@ def build_ollama_model(settings: Settings) -> tuple[Model, AsyncOpenAI]:
     model = OpenAIChatModel(
         settings.chat_model,
         provider=OllamaProvider(openai_client=client),
-        settings=ModelSettings(extra_body={"think": settings.chat_think}),
+        settings=model_settings(settings),
     )
     return model, client
 

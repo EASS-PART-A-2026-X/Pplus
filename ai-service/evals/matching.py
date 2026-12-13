@@ -28,11 +28,16 @@ _ASK_WORDS = (
     "בחר", "בחרו", "פרט", "פרטו", "איזה", "איזו", "אילו", "לאיזה", "הבהר", "הבהירו", "תבהיר",
     "which", "please specify", "specify", "clarify", "please choose",
 )  # fmt: skip
+# Argument names that carry an entity: ids, or (since the tools resolve them) a SKU / exact name.
 _ID_KEYS = {
     "item_id": "items",
     "supplier_id": "partners",
     "customer_id": "partners",
     "partner_id": "partners",
+    "item": "items",
+    "supplier": "partners",
+    "customer": "partners",
+    "partner": "partners",
 }
 _MIN_FALLBACK = 3
 

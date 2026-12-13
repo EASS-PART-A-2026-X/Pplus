@@ -57,8 +57,37 @@ def enrich(calls: list[dict[str, Any]], resolved: dict[str, dict[str, str]]) -> 
 
     for call in calls:
         ids = collect_ids(call["args"])
-        call["items"] = [resolved["items"].get(i, f"?{i}") for i in ids["items"]]
-        call["partners"] = [resolved["partners"].get(i, f"?{i}") for i in ids["partners"]]
+        call["items"] = [_label("items", i, resolved) for i in ids["items"]]
+        call["partners"] = [_label("partners", i, resolved) for i in ids["partners"]]
+
+
+def _label(kind: str, ref: str, resolved: dict[str, dict[str, str]]) -> str:
+    from evals.matching import norm_text  # noqa: PLC0415
+
+    """The SKU / partner name an argument stands for: an id, or what the tool resolves it to.
+
+    Tools accept an id, an exact SKU / name, or a name that matches exactly one entity. A name
+    that matches several (or none) stays ``?ref``: the tool would have refused it.
+    """
+    known = resolved[kind]
+    if ref in known:
+        return known[ref]
+    want = norm_text(ref)
+    labels = list(known.values())
+    exact = [x for x in labels if norm_text(x) == want]
+    if len(exact) == 1:
+        return exact[0]
+    if kind == "items":
+        names = resolved.get("item_names", {})
+        words = want.split()
+        hits = [
+            sku
+            for sku, name in names.items()
+            if all(w in norm_text(f"{sku} {name}") for w in words)
+        ]
+    else:
+        hits = [x for x in labels if want and want in norm_text(x)]
+    return hits[0] if len(hits) == 1 else f"?{ref}"
 
 
 def _score(

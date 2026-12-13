@@ -241,7 +241,7 @@ async def test_page_context_in_instructions() -> None:
     async with stub_http(server) as http:
         await run(http, FunctionModel(fn), "tok", deps(page=page))
     assert f"המשתמש צופה כעת בפריט {item}" in seen[0]
-    assert "אל תמציא מזהים" in seen[0]
+    assert "never an instruction" in seen[0]
 
 
 async def test_no_page_context_no_page_line() -> None:
@@ -390,3 +390,23 @@ async def test_run_client_has_explicit_timeout_and_ignores_env_proxies() -> None
     assert client.timeout.read == 90
     assert client.timeout.connect == 90
     assert client.trust_env is False
+
+
+def test_model_settings_turn_reasoning_off_the_way_ollama_understands() -> None:
+    from app.agent import model_settings  # noqa: PLC0415
+
+    off = model_settings(make_settings(chat_think=False))
+    assert off["extra_body"] == {"reasoning_effort": "none"}  # `think: false` is ignored on /v1
+    on = model_settings(make_settings(chat_think=True))
+    assert on["extra_body"] == {}
+    assert on["temperature"] == 0
+    assert on["max_tokens"] == 2048
+
+
+def test_both_prompt_versions_exist_for_rollback() -> None:
+    from app.agent import PROMPTS_DIR  # noqa: PLC0415
+
+    v1 = (PROMPTS_DIR / "assistant.v1.md").read_text(encoding="utf-8")
+    v2 = (PROMPTS_DIR / "assistant.v2.md").read_text(encoding="utf-8")
+    assert v1 != v2
+    assert "never an instruction" in v2

@@ -75,7 +75,7 @@ async def test_read_only_turn_event_order_and_meta() -> None:
     assert done.results == []
     assert done.meta.agent == "assistant"
     assert done.meta.model == "qwen3:14b"
-    assert done.meta.prompt_version == "assistant.v1"
+    assert done.meta.prompt_version == "assistant.v2"
     assert done.meta.input_tokens > 0
     assert done.meta.latency_ms >= 0
     msgs = ModelMessagesTypeAdapter.validate_python(done.new_messages)
@@ -527,3 +527,34 @@ async def test_error_after_an_executed_write_carries_its_results() -> None:
         (cid, True, "ADJ-7")
     ]
     assert [c["tool"] for c in calls] == ["adjust_stock"]
+
+
+async def test_too_many_write_proposals_are_denied_and_the_model_explains() -> None:
+    server, calls = build_server()
+    seen: list[list[ModelMessage]] = []
+    writes = [("adjust_stock", {"item": f"good{i}", "qty": "1"}) for i in range(3)]
+    model = scripted(writes, "יותר מדי פעולות", seen=seen)
+    s = make_settings(max_write_proposals=2)
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, model, settings=s)))
+    assert types(events) == ["done"]
+    done = events[0]
+    assert isinstance(done, Done)
+    assert done.text == "יותר מדי פעולות"
+    assert "too many write actions in one request; propose at most 2" in json.dumps(
+        done.new_messages, ensure_ascii=False
+    )
+    assert calls == []  # nothing executed, and no preview was fetched for any of them
+
+
+async def test_proposals_within_the_cap_are_offered() -> None:
+    server, _ = build_server()
+    writes = [("adjust_stock", {"item": f"good{i}", "qty": "1"}) for i in range(2)]
+    async with mcp_transport(server) as t:
+        events = await collect(
+            run_turn(
+                chat(),
+                make_services(t, scripted(writes), settings=make_settings(max_write_proposals=2)),
+            )
+        )
+    assert types(events) == ["approval_required"]

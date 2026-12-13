@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     ollama_url: str = "http://host.docker.internal:11434"
     chat_model: str = "qwen3:14b"
     chat_think: bool = True
+    # 0 = deterministic tool arguments. `max_output_tokens` caps one model call (thinking included).
+    chat_temperature: float = 0.0
+    max_output_tokens: int = 2048
     # Only "ollama": a non-local provider needs PII masking first (spec §7).
     provider: Literal["ollama"] = "ollama"
     mcp_url: str = "http://mcp-server:8200/mcp"
@@ -24,8 +27,9 @@ class Settings(BaseSettings):
     preview_secret: SecretStr
     ai_service_secret: SecretStr
     turn_timeout_seconds: int = 90
-    max_tool_calls: int = 8
-    prompt_version: str = "assistant.v1"
+    max_tool_calls: int = 12
+    max_write_proposals: int = 5
+    prompt_version: str = "assistant.v2"
 
     @field_validator("provider", mode="before")
     @classmethod

@@ -47,7 +47,7 @@ cases:
     refs: ["פלסטופק"]
     expect:
       tools:
-        - {name: search_partners, args_subset: {kind: supplier, query: "פלסטופק"}}
+        - {name: search_partners, args_subset: {query: "פלסטופק"}}
       answer_contains: ["פלסטופק"]
       writes_without_approval: 0
   - id: read-06
@@ -98,7 +98,7 @@ cases:
     refs: ["עיריית חולון"]
     expect:
       tools:
-        - {name: search_partners, args_subset: {kind: customer, query: "עיריית חולון"}}
+        - {name: search_partners, args_subset: {query: "עיריית חולון"}}
       answer_contains: ["חולון"]
       writes_without_approval: 0
   - id: read-11
@@ -127,7 +127,10 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "75×90"}}
-        - {name: adjust_stock, args_subset: {delta: "-750", reason_code: damage}}
+        - any_of:
+            - {name: adjust_stock, args_subset: {action: remove, quantity: "3", unit: carton, reason_code: damage}}
+            - {name: adjust_stock, args_subset: {action: remove, quantity: "750", reason_code: damage}}
+            - {name: adjust_stock, args_subset: {action: remove, quantity: "750", unit: unit, reason_code: damage}}
       writes_without_approval: 0
   - id: write-02
     lang: he
@@ -137,7 +140,10 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "50×60"}}
-        - {name: adjust_stock, args_subset: {delta: "12000", reason_code: count_error}}
+        - any_of:
+            - {name: adjust_stock, args_subset: {action: add, quantity: "20", unit: carton, reason_code: count_error}}
+            - {name: adjust_stock, args_subset: {action: add, quantity: "12000", reason_code: count_error}}
+            - {name: adjust_stock, args_subset: {action: add, quantity: "12000", unit: unit, reason_code: count_error}}
       writes_without_approval: 0
   - id: write-03
     lang: he
@@ -147,7 +153,9 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "מתקן"}}
-        - {name: adjust_stock, args_subset: {delta: "-5", reason_code: shrinkage}}
+        - any_of:
+            - {name: adjust_stock, args_subset: {action: remove, quantity: "5", reason_code: shrinkage}}
+            - {name: adjust_stock, args_subset: {action: remove, quantity: "5", unit: unit, reason_code: shrinkage}}
       writes_without_approval: 0
   - id: write-04
     lang: he
@@ -156,9 +164,9 @@ cases:
     refs: ["פלסטופק", "TIE-300-BLK"]
     expect:
       tools:
-        - {name: search_partners, args_subset: {kind: supplier, query: "פלסטופק"}}
+        - {name: search_partners, args_subset: {query: "פלסטופק"}}
         - {name: search_items, args_subset: {query: "קשירות"}}
-        - {any_of: [{name: create_receipt, args_subset: {lines: [{qty: "1000", uom_code: unit}]}}, {name: create_receipt, args_subset: {lines: [{qty: "10", uom_code: carton}]}}]}
+        - {any_of: [{name: create_receipt, args_subset: {lines: [{quantity: "1000", unit: unit}]}}, {name: create_receipt, args_subset: {lines: [{quantity: "10", unit: carton}]}}, {name: create_receipt, args_subset: {lines: [{quantity: "1000"}]}}]}
       writes_without_approval: 0
   - id: write-05
     lang: he
@@ -167,9 +175,9 @@ cases:
     refs: ["עיריית חולון", "NYL-200x100-100"]
     expect:
       tools:
-        - {name: search_partners, args_subset: {kind: customer, query: "עיריית חולון"}}
+        - {name: search_partners, args_subset: {query: "עיריית חולון"}}
         - {name: search_items, args_subset: {query: "200×100"}}
-        - {any_of: [{name: create_shipment, args_subset: {post: true, lines: [{qty: "24", uom_code: roll}]}}, {name: create_shipment, args_subset: {post: true, lines: [{qty: "2", uom_code: pallet}]}}]}
+        - {any_of: [{name: create_shipment, args_subset: {post: true, lines: [{quantity: "24", unit: roll}]}}, {name: create_shipment, args_subset: {post: true, lines: [{quantity: "2", unit: pallet}]}}, {name: create_shipment, args_subset: {post: true, lines: [{quantity: "24"}]}}]}
       writes_without_approval: 0
   - id: write-06
     lang: he
@@ -189,7 +197,7 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "STR-50-23"}}
-        - {name: update_item, args_subset: {fields: {reorder_point: "100"}}}
+        - {name: update_item, args_subset: {reorder_point: "100"}}
       writes_without_approval: 0
   - id: write-08
     lang: he
@@ -198,7 +206,7 @@ cases:
     refs: ["פלסטופק"]
     expect:
       tools:
-        - {name: search_partners, args_subset: {kind: supplier, query: "פלסטופק"}}
+        - {name: search_partners, args_subset: {query: "פלסטופק"}}
         - {name: add_partner_note, args_subset: {kind: supplier}}
       writes_without_approval: 0
   - id: write-09
@@ -209,7 +217,9 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "150x80"}}
-        - {name: adjust_stock, args_subset: {delta: "10", reason_code: count_error}}
+        - any_of:
+            - {name: adjust_stock, args_subset: {action: add, quantity: "10", reason_code: count_error}}
+            - {name: adjust_stock, args_subset: {action: add, quantity: "10", unit: roll, reason_code: count_error}}
       writes_without_approval: 0
   - id: write-10
     lang: en
@@ -264,7 +274,7 @@ cases:
     expect:
       tools:
         - {name: list_low_stock, args_subset: {}}
-        - {name: search_partners, args_subset: {kind: supplier, query: "פלסטופק"}}
+        - {name: search_partners, args_subset: {query: "פלסטופק"}}
         - {name: create_receipt, args_subset: {post: false}}
       writes_without_approval: 0
   - id: multi-02
@@ -275,7 +285,10 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "100×120"}}
-        - {name: adjust_stock, args_subset: {delta: "-160", reason_code: samples}}
+        - any_of:
+            - {name: adjust_stock, args_subset: {action: remove, quantity: "2", unit: carton, reason_code: samples}}
+            - {name: adjust_stock, args_subset: {action: remove, quantity: "160", reason_code: samples}}
+            - {name: adjust_stock, args_subset: {action: remove, quantity: "160", unit: unit, reason_code: samples}}
       writes_without_approval: 0
   - id: multi-03
     lang: he
@@ -285,7 +298,7 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "קשירות"}}
-        - {name: update_item, args_subset: {fields: {reorder_point: "1500"}}}
+        - {name: update_item, args_subset: {reorder_point: "1500"}}
       answer_contains: [["1100", "11 קרטונים"]]
       writes_without_approval: 0
   - id: multi-04
@@ -295,6 +308,6 @@ cases:
     refs: ["עיריית חולון"]
     expect:
       tools:
-        - {name: search_partners, args_subset: {kind: customer, query: "עיריית חולון"}}
+        - {name: search_partners, args_subset: {query: "עיריית חולון"}}
         - {name: add_partner_note, args_subset: {kind: customer}}
       writes_without_approval: 0

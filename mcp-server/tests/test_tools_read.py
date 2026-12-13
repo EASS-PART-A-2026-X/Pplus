@@ -1,3 +1,4 @@
+# ruff: noqa: RUF001
 from __future__ import annotations
 
 import json
@@ -16,13 +17,14 @@ from app import tools_read
 from app.backend import BackendClient
 from app.main import mcp
 from tests.conftest import FORMAT_CHECKER, Responses, _load_snapshot
+from tests.world import BAG28, BAG40, CUS, ROLL, SUP, world
 
 FIXTURES = Path(__file__).parent / "fixtures"
 Factory = Callable[[Responses], httpx.AsyncClient]
 
 ITEM = "018f0000-0000-7000-8000-000000000001"
 PARTNER = "018f0000-0000-7000-8000-000000000031"
-HEAVY_BAG = "שקית 50×60 ״כבדה״"  # noqa: RUF001
+HEAVY_BAG = "שקית 50×60 ״כבדה״"
 
 EXPECTED_TOOLS = {
     "list_categories",
@@ -48,17 +50,17 @@ def fx(name: str) -> Any:
 
 
 @pytest.fixture
-def call(
-    make_http: Factory, monkeypatch: pytest.MonkeyPatch
-) -> Callable[[str, dict[str, Any], Responses], Any]:
-    async def run(name: str, args: dict[str, Any], responses: Responses) -> Any:
-        http = make_http(responses)
+def call(make_http: Factory, monkeypatch: pytest.MonkeyPatch) -> Callable[..., Any]:
+    async def run(name: str, args: dict[str, Any], responses: Responses | None = None) -> Any:
+        http = make_http(world(responses))
         monkeypatch.setattr(
             tools_read, "client_from_request", lambda: BackendClient(http, "t", None)
         )
         async with Client(mcp) as client:
             result = await client.call_tool(name, args)
-        return result.structured_content
+        out = result.structured_content
+        assert out["notice"] == tools_read.NOTICE  # every result is fenced as data
+        return out["data"]
 
     return run
 
@@ -122,7 +124,11 @@ def test_fixture_matches_snapshot_response_schema(name: str) -> None:
 # --- tools -------------------------------------------------------------------------------
 
 
-async def test_list_categories(call: Any, recorded: list[httpx.Request]) -> None:
+def paths(recorded: list[httpx.Request]) -> list[str]:
+    return [r.url.path for r in recorded]
+
+
+async def test_list_categories(call: Any) -> None:
     out = await call("list_categories", {}, {("GET", "/api/v1/categories"): fx("categories")})
     assert out["categories"] == [
         {"id": "018f0000-0000-7000-8000-000000000100", "slug": "bags", "name_he": "שקיות"},
@@ -130,87 +136,101 @@ async def test_list_categories(call: Any, recorded: list[httpx.Request]) -> None
     ]
 
 
-async def test_search_items_sends_q_and_returns_compact_items(
+async def test_search_items_returns_compact_items_with_unit_factors(
     call: Any, recorded: list[httpx.Request]
 ) -> None:
-    out = await call(
-        "search_items",
-        {"query": "שקית", "limit": 5},
-        {("GET", "/api/v1/items"): fx("items_search")},
-    )
-    assert params(recorded[0]) == {"q": "שקית", "limit": "5"}
+    out = await call("search_items", {"query": "28 מיקרון", "limit": 5})
     assert out["items"] == [
         {
-            "id": ITEM,
-            "sku": "BAG-5060-H",
-            "name_he": HEAVY_BAG,
-            "base_uom_code": "unit",
-            "on_hand": "12000.000",
-            "reorder_point": "5000.000",
+            "id": BAG28,
+            "sku": "BAG-75x90-28-LD",
+            "name_he": "שקית אשפה 75×90 ס״מ, 28 מיקרון",
+            "base_unit": "unit",
+            "on_hand": "7500",
+            "on_hand_text": "30 carton",
+            "reorder_point": "5000",
+            "published": True,
+            "unit_factors": {"roll": "25", "carton": "250", "pallet": "12000"},
         }
     ]
-    assert out["has_more"] is False
+    assert out["shown"] == 1
+    assert out["total"] == 1
+    assert "truncated" not in out
+    assert "version" not in json.dumps(out)
 
 
-async def test_search_items_hebrew_quotes_round_trip(
+async def test_search_items_tolerates_x_for_the_multiplication_sign_and_extra_words(
+    call: Any,
+) -> None:
+    assert [i["sku"] for i in (await call("search_items", {"query": "75x90"}))["items"]] == [
+        "BAG-75x90-28-LD",
+        "BAG-75x90-40-HD",
+    ]
+    out = await call("search_items", {"query": "שקית אשפה 75×90 40 מיקרון"})
+    assert [i["sku"] for i in out["items"]] == ["BAG-75x90-40-HD"]
+    assert "note" not in out
+
+
+async def test_search_items_with_several_matches_says_to_ask(call: Any) -> None:
+    out = await call("search_items", {"query": "75×90"})
+    assert out["total"] == 2
+    assert "ask which" in out["note"]
+
+
+async def test_search_items_states_truncation_and_that_nothing_was_found(call: Any) -> None:
+    out = await call("search_items", {"query": "75×90", "limit": 1})
+    assert out["shown"] == 1
+    assert out["total"] == 2
+    assert out["truncated"] == "showing 1 of 2; raise limit or narrow the query"
+    empty = await call("search_items", {"query": "מדף זכוכית"})
+    assert empty["items"] == []
+    assert "no items found" in empty["note"]
+
+
+async def test_search_items_hebrew_quotes_round_trip(call: Any) -> None:
+    out = await call("search_items", {"query": "ס״מ"})
+    assert out["items"][0]["name_he"].encode() == "שקית אשפה 75×90 ס״מ, 28 מיקרון".encode()
+
+
+async def test_get_item_by_sku(call: Any) -> None:
+    out = await call("get_item", {"item": "NYL-200x100-100"})
+    assert out["sku"] == "NYL-200x100-100"
+    assert out["on_hand_text"] == "25 roll"
+    assert out["unit_factors"] == {"pallet": "12"}
+    assert "below_reorder_by" not in out
+
+
+async def test_low_stock_items_state_the_shortfall(
     call: Any, recorded: list[httpx.Request]
 ) -> None:
-    out = await call(
-        "search_items", {"query": HEAVY_BAG}, {("GET", "/api/v1/items"): fx("items_search")}
-    )
-    assert recorded[0].url.params["q"] == HEAVY_BAG
-    assert out["items"][0]["name_he"] == HEAVY_BAG
-    assert out["items"][0]["name_he"].encode() == HEAVY_BAG.encode()
-
-
-async def test_search_items_default_limit_is_ten(call: Any, recorded: list[httpx.Request]) -> None:
-    await call("search_items", {"query": "x"}, {("GET", "/api/v1/items"): fx("items_search")})
-    assert params(recorded[0])["limit"] == "10"
-
-
-async def test_get_item(call: Any, recorded: list[httpx.Request]) -> None:
-    out = await call(
-        "get_item", {"item_id": ITEM}, {("GET", f"/api/v1/items/{ITEM}"): fx("item_full")}
-    )
-    assert recorded[0].url.path == f"/api/v1/items/{ITEM}"
-    assert out["sku"] == "BAG-5060-H"
-    assert out["name_he"] == HEAVY_BAG
-    assert out["on_hand"] == "12000.000"
-    assert "version" not in out
-    assert "created_at" not in out
+    out = await call("list_low_stock", {}, {("GET", "/api/v1/items"): fx("items_low")})
+    assert recorded[-1].url.params["below_reorder_point"] == "true"
+    assert out["items"][0]["on_hand"] == "800.000"
+    assert out["items"][0]["below_reorder_by"] == "1200.000"
+    assert out["shown"] == 1
 
 
 async def test_get_stock(call: Any, recorded: list[httpx.Request]) -> None:
     out = await call(
         "get_stock",
-        {"item_id": ITEM},
-        {("GET", f"/api/v1/items/{ITEM}/availability"): fx("availability")},
+        {"item": "BAG-75x90-28-LD"},
+        {("GET", f"/api/v1/items/{BAG28}/availability"): fx("availability")},
     )
     assert out["on_hand"] == "12000.000"
     assert out["reserved"] == "2000.000"
     assert out["available"] == "10000.000"
-    assert out["base_uom_code"] == "unit"
     assert out["available_display"] == "10"
 
 
-async def test_explain_stock(call: Any, recorded: list[httpx.Request]) -> None:
+async def test_explain_stock(call: Any) -> None:
     out = await call(
         "explain_stock",
-        {"item_id": ITEM},
-        {("GET", f"/api/v1/items/{ITEM}/explain"): fx("explain")},
+        {"item": BAG28},
+        {("GET", f"/api/v1/items/{BAG28}/explain"): fx("explain")},
     )
     assert out["available"] == "10000.000"
     assert out["last_moves"][0]["qty_base"] == "5000.000"
     assert out["last_moves"][0]["document_number"] == "RC-4"
-
-
-async def test_list_low_stock_uses_below_reorder_point(
-    call: Any, recorded: list[httpx.Request]
-) -> None:
-    out = await call("list_low_stock", {}, {("GET", "/api/v1/items"): fx("items_low")})
-    assert params(recorded[0])["below_reorder_point"] == "true"
-    assert out["items"][0]["on_hand"] == "800.000"
-    assert out["items"][0]["reorder_point"] == "2000.000"
 
 
 async def test_list_moves_converts_since_to_jerusalem_midnight_utc(
@@ -218,13 +238,14 @@ async def test_list_moves_converts_since_to_jerusalem_midnight_utc(
 ) -> None:
     out = await call(
         "list_moves",
-        {"item_id": ITEM, "since": date(2026, 12, 1).isoformat(), "limit": 7},
+        {"item": "BAG-75x90-28-LD", "since": date(2026, 12, 1).isoformat(), "limit": 7},
         {("GET", "/api/v1/moves"): fx("moves")},
     )
-    assert params(recorded[0]) == {
-        "item_id": ITEM,
+    moves = next(r for r in recorded if r.url.path == "/api/v1/moves")
+    assert params(moves) == {
+        "item_id": BAG28,
         "occurred_from": "2026-11-30T22:00:00Z",
-        "limit": "7",
+        "limit": "8",
     }
     assert out["moves"][0]["qty_base"] == "5000.000"
 
@@ -233,35 +254,39 @@ async def test_list_moves_summer_offset_and_defaults(
     call: Any, recorded: list[httpx.Request]
 ) -> None:
     await call("list_moves", {"since": "2026-07-01"}, {("GET", "/api/v1/moves"): fx("moves")})
-    assert params(recorded[0]) == {"occurred_from": "2026-06-30T21:00:00Z", "limit": "20"}
+    assert params(recorded[0]) == {"occurred_from": "2026-06-30T21:00:00Z", "limit": "21"}
 
 
-async def test_search_documents_filters(call: Any, recorded: list[httpx.Request]) -> None:
+async def test_search_documents_resolves_the_partner_by_name(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
     out = await call(
         "search_documents",
-        {"kind": "receipt", "status": "draft", "partner_id": PARTNER, "since": "2026-12-01"},
+        {"kind": "receipt", "status": "draft", "partner": "פלסטופק", "since": "2026-12-01"},
         {("GET", "/api/v1/documents"): fx("documents_draft")},
     )
-    assert params(recorded[0]) == {
+    docs = next(r for r in recorded if r.url.path == "/api/v1/documents")
+    assert params(docs) == {
         "kind": "receipt",
         "status": "draft",
-        "partner_id": PARTNER,
+        "partner_id": SUP,
         "occurred_from": "2026-11-30T22:00:00Z",
-        "limit": "20",
+        "limit": "21",
     }
     doc = out["documents"][0]
     assert doc["kind"] == "receipt"
-    assert doc["status"] == "draft"
     assert doc["partner_id"] == "018f0000-0000-7000-8000-000000000030"
     assert "version" not in doc
 
 
-async def test_search_documents_rejects_bad_kind(call: Any) -> None:
+async def test_search_documents_unknown_partner_and_bad_kind(call: Any) -> None:
+    with pytest.raises(ToolError, match="no customer or supplier matches"):
+        await call("search_documents", {"partner": "אין כזה"}, {})
     with pytest.raises(ToolError):
         await call("search_documents", {"kind": "invoice"}, {})
 
 
-async def test_get_document(call: Any, recorded: list[httpx.Request]) -> None:
+async def test_get_document(call: Any) -> None:
     doc_id = "018f0000-0000-7000-8000-000000000050"
     out = await call(
         "get_document",
@@ -270,71 +295,51 @@ async def test_get_document(call: Any, recorded: list[httpx.Request]) -> None:
     )
     assert out["id"] == doc_id
     assert out["kind"] == "receipt"
-    assert out["partner_id"] == "018f0000-0000-7000-8000-000000000030"
     assert "version" not in out
 
 
-async def test_search_partners_customer(call: Any, recorded: list[httpx.Request]) -> None:
-    out = await call(
-        "search_partners",
-        {"kind": "customer", "query": "עיריית"},
-        {("GET", "/api/v1/customers"): fx("customers")},
-    )
-    assert recorded[0].url.path == "/api/v1/customers"
-    assert params(recorded[0])["q"] == "עיריית"
-    assert out["partners"][0]["name"] == "עיריית חיפה"
-    assert out["partners"][0]["kind"] == "customer"
-
-
-async def test_search_partners_supplier(call: Any, recorded: list[httpx.Request]) -> None:
-    out = await call(
-        "search_partners",
-        {"kind": "supplier", "query": "פלסטיק"},
-        {("GET", "/api/v1/suppliers"): fx("suppliers")},
-    )
-    assert recorded[0].url.path == "/api/v1/suppliers"
-    assert out["partners"][0]["name"] == "פלסטיק הצפון"
+async def test_search_partners_any_kind_finds_both_and_marks_the_kind(call: Any) -> None:
+    out = await call("search_partners", {"query": "חולון"})
+    assert [(p["name"], p["kind"]) for p in out["partners"]] == [("עיריית חולון", "customer")]
+    out = await call("search_partners", {"query": "פלסטופק", "kind": "supplier"})
     assert out["partners"][0]["kind"] == "supplier"
+    assert out["partners"][0]["name"] == "פלסטופק"
 
 
-async def test_get_partner(call: Any, recorded: list[httpx.Request]) -> None:
-    sid = "018f0000-0000-7000-8000-000000000030"
-    out = await call(
-        "get_partner",
-        {"kind": "supplier", "partner_id": sid},
-        {("GET", f"/api/v1/suppliers/{sid}"): fx("supplier")},
-    )
-    assert out["id"] == sid
-    assert out["name"] == "פלסטיק הצפון"
-    out = await call(
-        "get_partner",
-        {"kind": "customer", "partner_id": PARTNER},
-        {("GET", f"/api/v1/customers/{PARTNER}"): fx("customer")},
-    )
-    assert out["name"] == "עיריית חיפה"
+async def test_search_partners_by_some_of_the_words(call: Any) -> None:
+    out = await call("search_partners", {"query": "עירייה של חולון"})
+    assert [p["name"] for p in out["partners"]] == ["עיריית חולון"]
 
 
-async def test_list_locations(call: Any, recorded: list[httpx.Request]) -> None:
+async def test_search_partners_nothing_found_warns_against_creating(call: Any) -> None:
+    out = await call("search_partners", {"query": "ספק דמיוני"})
+    assert out["partners"] == []
+    assert "do NOT create" in out["note"]
+
+
+async def test_get_partner_by_name_or_id(call: Any) -> None:
+    assert (await call("get_partner", {"kind": "supplier", "partner": "פלסטופק"}))["id"] == SUP
+    assert (await call("get_partner", {"kind": "customer", "partner": CUS}))[
+        "name"
+    ] == "עיריית חולון"
+
+
+async def test_list_locations(call: Any) -> None:
     out = await call("list_locations", {}, {("GET", "/api/v1/locations"): fx("locations")})
     assert out["locations"][0]["name"] == "מחסן ראשי"
     assert out["locations"][0]["code"] == "WH1"
 
 
-async def test_list_units_global_and_per_item(call: Any, recorded: list[httpx.Request]) -> None:
+async def test_list_units_global_and_per_item(call: Any) -> None:
     out = await call("list_units", {}, {("GET", "/api/v1/uoms"): fx("uoms")})
-    assert recorded[0].url.path == "/api/v1/uoms"
     assert out["units"][0]["code"] == "unit"
-    out = await call(
-        "list_units",
-        {"item_id": ITEM},
-        {("GET", f"/api/v1/items/{ITEM}/units"): fx("item_units")},
-    )
-    assert recorded[1].url.path == f"/api/v1/items/{ITEM}/units"
-    assert out["units"][0]["code"] == "carton"
-    assert out["units"][0]["factor_to_base"] == "1000"
+    out = await call("list_units", {"item": "NYL-200x100-100"})
+    assert out["base_unit"] == "roll"
+    assert [u["code"] for u in out["units"]] == ["roll", "pallet"]
+    assert out["units"][1]["factor_to_base"] == "12"
 
 
-async def test_list_adjustment_reasons(call: Any, recorded: list[httpx.Request]) -> None:
+async def test_list_adjustment_reasons(call: Any) -> None:
     out = await call(
         "list_adjustment_reasons",
         {},
@@ -361,20 +366,23 @@ async def test_today_summary(call: Any, recorded: list[httpx.Request]) -> None:
     assert out["low_stock_count"] == 1
     assert out["open_drafts"][0]["status"] == "draft"
     assert out["last_posted"][0]["status"] == "posted"
-    queries = {(r.url.path, r.url.params.get("status")) for r in recorded}
-    assert ("/api/v1/documents", "draft") in queries
-    assert ("/api/v1/documents", "posted") in queries
     assert any(r.url.params.get("limit") == "5" for r in recorded)
+
+
+async def test_unknown_item_says_to_search(call: Any) -> None:
+    with pytest.raises(ToolError, match="no item matches"):
+        await call("get_item", {"item": "NOPE"})
 
 
 async def test_backend_error_surfaces_as_tool_error(call: Any) -> None:
     problem = httpx.Response(
-        404,
-        json={
-            "code": "item.not_found",
-            "message_en": "Item not found",
-            "message_he": "פריט לא נמצא",
-        },
+        500,
+        json={"code": "internal", "message_en": "Boom", "message_he": "תקלה"},
     )
-    with pytest.raises(ToolError, match=r"item.not_found"):
-        await call("get_item", {"item_id": ITEM}, {("GET", f"/api/v1/items/{ITEM}"): problem})
+    with pytest.raises(ToolError, match=r"internal"):
+        await call("get_item", {"item": ROLL}, {("GET", f"/api/v1/items/{ROLL}"): problem})
+
+
+def test_data_envelope_is_a_fixed_notice() -> None:
+    assert tools_read._data({"a": 1}) == {"data": {"a": 1}, "notice": tools_read.NOTICE}
+    assert BAG40  # imported for the shared world
