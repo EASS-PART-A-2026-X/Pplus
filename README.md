@@ -336,8 +336,13 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `PREVIEW_SECRET` | `change-me-preview` | Secret shared by ai-service and mcp-server for the out-of-band preview call; `make env-check` fails if empty. |
 | `AI_MODE` | `test` | ai-service model: `test` (scripted deterministic model, no Ollama: "כמה" searches items and answers, "הוסף" proposes `adjust_stock` of +1) or `real` (local Ollama); see [`docs/runbook-assistant.md`](docs/runbook-assistant.md). The api also reads it only to tell the admin (`mode` on `GET /assistant/conversations/{id}`) to show a "test mode" badge. |
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container. |
-| `CHAT_MODEL` | `qwen3:14b` | Chat model the ai-service asks Ollama for. |
-| `CHAT_THINK` | `true` | Whether the model may emit reasoning tokens (slower). |
+| `CHAT_MODEL` | `pplus-qwen3-14b` | Chat model the ai-service asks Ollama for: derived from `qwen3:14b` with an 8192-token context (`make -C ai-service ollama-model`). |
+| `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower; `false` really turns reasoning off). |
+| `CHAT_TEMPERATURE` / `CHAT_TOP_P` | `0.3` / `0.8` | Sampling of the chat model. |
+| `MAX_OUTPUT_TOKENS` | `2048` | Cap of one model call. |
+| `MAX_TOOL_CALLS` / `MAX_WRITE_PROPOSALS` | `12` / `5` | Per-turn caps: tool calls, and write actions per approval batch. |
+| `VERIFY_WRITES` | `true` | A second reasoning call confirms every proposed write before its card is shown. |
+| `PROMPT_VERSION` | `assistant.v2` | Prompt file in `ai-service/app/prompts` (`assistant.v1` to roll back). |
 
 **Tests**
 

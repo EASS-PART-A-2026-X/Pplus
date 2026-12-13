@@ -186,7 +186,7 @@ class Resolver:
         return fuzzy, False, bool(fuzzy)
 
     async def item(self, ref: str) -> dict[str, Any]:
-        """One item by id or exact SKU."""
+        """One item by id, exact SKU, or words that match exactly one item."""
         ref = ref.strip()
         if not ref:
             raise fail("חסר פריט", "item is missing")
@@ -202,22 +202,24 @@ class Resolver:
                         ) from exc
                     raise
             return self._items[ref]
-        rows, _more, _partial = await self.find_items(ref)
+        rows, _more, partial = await self.find_items(ref)
         exact = [r for r in rows if norm(str(r["sku"])) == norm(ref)]
-        if len(exact) == 1:
-            return await self.item(str(exact[0]["id"]))
-        # Only an exact SKU (or id) is accepted: a name must go through search_items first, so
-        # the item is one the user was shown, never a lucky fuzzy match.
+        chosen = exact or ([] if partial else rows)
+        if len(chosen) == 1:  # an exact SKU, or words that single out one item
+            return await self.item(str(chosen[0]["id"]))
         if not rows:
             raise fail(
-                f"אין פריט עם מק״ט {ref!r}. חפש עם search_items והשתמש במק״ט שהוחזר.",
-                f"no item has sku {ref!r}; call search_items and pass the sku it returns",
+                f"{ref!r} אינו מק״ט ולא נמצא פריט כזה. קרא ל-search_items עם המילים של המשתמש "
+                "והשתמש במק״ט שהוחזר.",
+                f"{ref!r} is not a sku and matches no item. Call search_items with the user's "
+                "words and pass the sku it returns.",
             )
         listing = "; ".join(f"{r['sku']} ({r['name_he']})" for r in rows[:MAX_CANDIDATES])
         raise fail(
-            f"{ref!r} אינו מק״ט. פריטים דומים: {listing}. אם המשתמש לא ציין איזה, שאל אותו.",
-            f"{ref!r} is not a sku. Similar items: {listing}. Pass the exact sku; if the user did "
-            "not say which, ask.",
+            f"{ref!r} מתאים ליותר מפריט אחד או לא במדויק: {listing}. אם המשתמש לא ציין איזה, "
+            "שאל אותו; אחרת השתמש במק״ט המדויק.",
+            f"{ref!r} matches several items or none exactly: {listing}. If the user did not say "
+            "which, ask; otherwise pass the exact sku.",
         )
 
     # --- units ---------------------------------------------------------------------------
@@ -352,7 +354,7 @@ class Resolver:
         return [by_id[i] for i, n in hits.items() if n == best], best < len(words)
 
     async def partner(self, kind: str, ref: str) -> dict[str, Any]:
-        """One customer/supplier by id or exact name."""
+        """One customer/supplier by id, exact name, or words that match exactly one."""
         ref = ref.strip()
         kind_he, kind_en = ("לקוח", "customer") if kind == "customer" else ("ספק", "supplier")
         base = "/api/v1/customers" if kind == "customer" else "/api/v1/suppliers"
@@ -368,23 +370,24 @@ class Resolver:
                         f"unknown {kind_en} id; use search_partners",
                     ) from exc
                 raise
-        rows, _partial = await self.find_partners(kind, ref)
+        rows, partial = await self.find_partners(kind, ref)
         exact = [r for r in rows if norm(str(r["name"])) == norm(ref)]
-        if len(exact) == 1:
-            return exact[0]
+        chosen = exact or ([] if partial else rows)
+        if len(chosen) == 1:
+            return chosen[0]
         if not rows:
             raise fail(
-                f"אין {kind_he} בשם {ref!r}. אל תיצור חדש אלא אם המשתמש ביקש במפורש; "
-                "חפש עם search_partners או שאל אותו.",
-                f"no {kind_en} named {ref!r} exists. Do not create one unless the user explicitly "
-                "asked to add a new one; use search_partners or ask.",
+                f"אין {kind_he} בשם {ref!r}. קרא ל-search_partners עם השם כפי שהמשתמש כתב. "
+                "אל תיצור חדש אלא אם המשתמש ביקש במפורש.",
+                f"no {kind_en} is named {ref!r}. Call search_partners with the name as the user "
+                "wrote it. Do not create a new one unless the user explicitly asked to add one.",
             )
         names = "; ".join(str(r["name"]) for r in rows[:MAX_CANDIDATES])
         raise fail(
-            f"{ref!r} אינו שם מדויק של {kind_he}. דומים: {names}. השתמש בשם המדויק; "
-            "אם המשתמש לא ציין איזה, שאל אותו.",
-            f"{ref!r} is not an exact {kind_en} name. Similar: {names}. Use the exact name; "
-            "if the user did not say which, ask.",
+            f"{ref!r} מתאים ליותר מ{kind_he} אחד או לא במדויק: {names}. אם המשתמש לא ציין איזה, "
+            "שאל אותו; אחרת השתמש בשם המדויק.",
+            f"{ref!r} matches several {kind_en}s or none exactly: {names}. If the user did not say "
+            "which, ask; otherwise use the exact name.",
         )
 
     async def location(self, ref: str) -> dict[str, Any]:

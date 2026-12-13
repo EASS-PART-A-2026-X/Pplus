@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -21,6 +22,7 @@ from app.guard import RETRY_HINT, scrub, stray_chars
 from app.schemas import PageContext
 from app.settings import Settings
 
+LOG = logging.getLogger(__name__)
 PROMPTS_DIR = Path(__file__).parent / "prompts"
 
 
@@ -152,6 +154,13 @@ def build_agent(
         if not isinstance(output, str):
             return output
         stray = stray_chars(output, ctx.messages)
+        LOG.info(
+            "output check retry=%s/%s stray=%r text=%r",
+            ctx.retry,
+            ctx.max_retries,
+            stray,
+            output[:80],
+        )
         if not stray:
             return output
         if ctx.retry >= ctx.max_retries:

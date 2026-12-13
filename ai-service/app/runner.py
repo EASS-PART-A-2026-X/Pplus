@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import time
 from collections.abc import AsyncIterator, Sequence
@@ -25,7 +26,7 @@ from pydantic_ai import (
     ToolDenied,
     UsageLimits,
 )
-from pydantic_ai.exceptions import ModelAPIError, UsageLimitExceeded
+from pydantic_ai.exceptions import ModelAPIError, UnexpectedModelBehavior, UsageLimitExceeded
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
@@ -39,6 +40,7 @@ from pydantic_ai.messages import (
     TextPartDelta,
     ToolCallPart,
     ToolReturnPart,
+    UserPromptPart,
 )
 from pydantic_ai.models import Model
 
@@ -65,8 +67,13 @@ from app.schemas import (
 from app.settings import Settings
 from app.verify import objection
 
+LOG = logging.getLogger(__name__)
+
 Event = ToolStart | ToolEnd | TextDelta | Queued | ApprovalRequired | Done | ErrorEvent
 
+NO_ANSWER_TEXT: Final = (
+    "לא הצלחתי לענות על הבקשה הזו. נסו לנסח אותה מחדש. / I could not answer that; please rephrase."
+)
 FIXED_FAILURE_TEXT: Final = "לא הצלחתי להכין את הפעולה. נסו לנסח מחדש."
 BATCH_CANCELLED_TEXT: Final = "בוטל יחד עם פעולה לא תקינה באותה בקשה"
 USER_DENIED_TEXT: Final = "המשתמש דחה את הפעולה"
@@ -331,7 +338,28 @@ class _Turn:
     ) -> None:
         base = len(history)
         while True:
-            output, messages = await self.agent_run(prompt, history, approvals, exec_by_call)
+            try:
+                output, messages = await self.agent_run(prompt, history, approvals, exec_by_call)
+            except UnexpectedModelBehavior as exc:
+                if prompt is None:
+                    raise
+                # The model kept answering with nothing usable: end the turn with a plain
+                # refusal instead of an error, keeping the user's message in the history.
+                LOG.warning("no usable answer: %s", exc)
+                fallback: list[ModelMessage] = [
+                    ModelRequest(parts=[UserPromptPart(prompt)]),
+                    ModelResponse(parts=[TextPart(NO_ANSWER_TEXT)]),
+                ]
+                self.emit(
+                    Done(
+                        new_messages=_dump(fallback),
+                        text=NO_ANSWER_TEXT,
+                        invalidates=self.invalidates,
+                        results=self.results,
+                        meta=self.meta(),
+                    )
+                )
+                return
             if isinstance(output, str):
                 self.emit(
                     Done(
@@ -428,6 +456,7 @@ async def _produce(turn: _Turn, coro_args: tuple[Any, ...]) -> None:
             await turn.drive(*coro_args)
     except Exception as exc:
         code = classify_error(exc, turn_expired=deadline.expired())
+        LOG.warning("turn failed: %s (%s)", code, exc, exc_info=exc)
         turn.emit(ErrorEvent(code=code, meta=turn.meta(), results=turn.results))
     finally:
         turn.queue.put_nowait(None)

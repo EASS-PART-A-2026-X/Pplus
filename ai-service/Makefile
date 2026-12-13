@@ -1,9 +1,9 @@
 # Pplus ai-service Makefile. Recipes are POSIX sh (Git-Bash on Windows, /bin/sh on Linux).
 .DEFAULT_GOAL := help
-.PHONY: help install lock dev lint type test check openapi-snapshot openapi-check eval eval-test eval-gate
+.PHONY: ollama-model help install lock dev lint type test check openapi-snapshot openapi-check eval eval-test eval-gate
 
 help:
-	@echo "Targets: install lock dev lint type test check openapi-snapshot openapi-check eval eval-test eval-gate"
+	@echo "Targets: ollama-model install lock dev lint type test check openapi-snapshot openapi-check eval eval-test eval-gate"
 
 install:
 	uv sync --frozen
@@ -41,8 +41,8 @@ openapi-check:
 # `REPEAT=3` runs every case three times (per-case pass rate, Wilson 95 % CI per kind, mean/min/max
 # over repeats; the file is named ...-x3.json). The eval stack also gets the hostile records of
 # evals/eval_seed.yaml after every reseed.
-MODEL ?= qwen3:14b
-THINK ?= on
+MODEL ?= pplus-qwen3-14b
+THINK ?= off
 REPEAT ?= 1
 eval:
 	uv run python ../scripts/eval_stack.py --mode real --model "$(MODEL)" --think "$(THINK)" --repeat "$(REPEAT)"
@@ -57,3 +57,7 @@ eval-gate:
 # Deterministic harness check with the scripted model (no Ollama); pass rates are meaningless.
 eval-test:
 	uv run python ../scripts/eval_stack.py --mode test --repeat "$(REPEAT)"
+
+# Derived chat model with the 8192-token context (Ollama's /v1 ignores num_ctx per request).
+ollama-model:
+	ollama create pplus-qwen3-14b -f ollama/Modelfile.qwen3-14b

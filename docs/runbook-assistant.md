@@ -17,14 +17,14 @@ make up                # waits for the health checks of api, ai-service and mcp-
 | `AI_MODE` | Model | Use |
 | --- | --- | --- |
 | `test` (default) | Scripted deterministic model, no Ollama: a message with "כמה" runs `search_items` and answers; one with "הוסף" proposes `adjust_stock` (+1 on the first item found) | CI, stack smoke |
-| `real` | Local Ollama (`CHAT_MODEL`, default `qwen3:14b`) | Real use |
+| `real` | Local Ollama (`CHAT_MODEL`, default `pplus-qwen3-14b`) | Real use |
 
 ## Switching to a real model
 
-1. Install Ollama on the host and pull the model once: `ollama pull qwen3:14b`.
+1. Install Ollama on the host, pull the base model and create the derived chat model once: `ollama pull qwen3:14b` then `make -C ai-service ollama-model`. The derived model (`ai-service/ollama/Modelfile.qwen3-14b`) fixes the context at 8192 tokens: Ollama's OpenAI-compatible `/v1` endpoint ignores `num_ctx`, and the server default of 4096 truncates the tool definitions plus a multi-step turn. A 12 GB GPU holds it fully; if VRAM is short lower `num_ctx` rather than dropping tools.
 2. Limit memory use: start Ollama with `OLLAMA_MAX_LOADED_MODELS=1` (the receipt scan uses a second model, `qwen2.5vl:7b`; with one slot the models swap instead of competing for RAM/VRAM) and set `OLLAMA_KEEP_ALIVE` (for example `30m`) so the model stays loaded between questions. Cold load takes 10-20 s and the first turn is slower; the UI shows "model loading".
 3. Make Ollama reachable from the container: `OLLAMA_HOST=0.0.0.0:11434` on the host if it only listens on loopback. ai-service reaches it via `OLLAMA_URL` (default `http://host.docker.internal:11434`; compose maps `host.docker.internal` to the host gateway on Linux).
-4. In `backend/.env` set `AI_MODE=real` (optionally `CHAT_MODEL`; `CHAT_THINK` defaults to `true`, set `false` for faster, less accurate answers), then `make up` again to recreate ai-service.
+4. In `backend/.env` set `AI_MODE=real` (optionally `CHAT_MODEL`; `CHAT_THINK` defaults to `false`: reasoning off gives answers in 1-4 s; `true` is 5-10x slower and not clearly better since the tools resolve and verify their own arguments. Ollama's `/v1` ignores `think: false`; the service sends `reasoning_effort: none`), then `make up` again to recreate ai-service.
 5. Check: `docker compose -f ../compose.yaml --env-file .env ps` shows ai-service `healthy`; ask the assistant something in the panel.
 
 Only the local `ollama` provider is allowed; a remote provider needs personal-data masking first (FR-AI-09, deferred to the cloud phase).
@@ -45,7 +45,7 @@ Turn timeout 90 s; at most 8 tool calls per turn; pending actions expire after 6
 | `assistant.action_not_pending` | The card was already approved, rejected or superseded (a new message cancels open cards). | Reload the conversation to see its outcome; re-approving with the same idempotency key never posts twice. |
 | `assistant.batch_incomplete` | The decision omitted some of the cards proposed in one turn. | Decide all cards of the batch together (the UI does this). For API clients, send every pending action id. |
 | `assistant.turn_in_progress` | A second message was sent while the previous turn is still running. | Wait for the turn to finish (90 s budget); then resend. A turn whose producer died is failed and sealed by the next message after a stale window of about 120 s (the 90 s budget plus 30 s). |
-| `assistant.turn_limit` | The model needed more than 8 tool calls for one answer, or the turn used up its 90 s budget. | Ask a narrower question. If it loops, check the model (`CHAT_THINK=false`, a larger model) and the `ai_call` rows. |
+| `assistant.turn_limit` | The model needed more than `MAX_TOOL_CALLS` (12) tool calls for one answer, or the turn used up its 90 s budget. | Ask a narrower question. If it loops, check the model (a larger model) and the `ai_call` rows. |
 | `assistant.daily_limit` | 429: the user used their daily turns. | Wait for the next UTC day or raise `ASSISTANT_MAX_TURNS_PER_DAY` and restart `api`. |
 | `assistant.conversation_not_found` | 404 on a conversation id (wrong tenant, deleted, typo). | Start a new conversation; ids are tenant-scoped. |
 
@@ -88,3 +88,11 @@ runner that drives the real `/assistant` API on a private compose project (`pplu
 ## Secrets
 
 Never put `DATABASE_URL`, `POSTGRES_PASSWORD` or `ASSISTANT_TOKEN_SECRET` into the ai-service or mcp-server environment. Compose gives those two services only the variables they need through `environment:`; verify with `docker compose -f compose.yaml --env-file backend/.env config`.
+
+## Accuracy guards (WS2)
+
+- **Exact references.** Write tools and per-item reads take an exact SKU (or id) and an exact partner name from `search_items` / `search_partners`; a name or a fuzzy match is refused with the closest candidates, so the model must search first and ask when several match. Quantities are given with a unit (`quantity` 3, `unit` carton) and converted by the tool; the approval card shows both.
+- **Write verifier** (`VERIFY_WRITES`, default on, `AI_MODE=real` only): before a card is shown a second call with reasoning on checks the proposal against the request and the looked-up data. A doubt becomes a denial the model turns into a question. It adds about 5-15 s to a turn that proposes a write. If the check itself fails, the card is shown anyway (the user still approves).
+- **Stray-script guard.** The model sometimes drifts into Chinese, Arabic, Korean or Cyrillic inside an answer or a tool argument. A character from those scripts that is not in the user's message or a tool result is a glitch: the model is asked to write it again (up to 3 times, then the characters are dropped).
+- **Caps.** `MAX_TOOL_CALLS` (12) per turn ends the turn with `assistant.turn_limit`; more than `MAX_WRITE_PROPOSALS` (5) write actions in one batch are denied and the model is told to propose fewer.
+- Roll back the prompt with `PROMPT_VERSION=assistant.v1`. Keep the model warm with `OLLAMA_KEEP_ALIVE` (the `/v1` endpoint cannot set it per request).

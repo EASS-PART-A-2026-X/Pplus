@@ -1,0 +1,102 @@
+# ruff: noqa: RUF001
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.models.function import AgentInfo
+
+from app.runner import run_turn
+from app.schemas import ApprovalRequired, ChatRequest, Done
+from app.scripted_model import function_model
+from app.verify import PROMPT, parse, transcript
+from tests.stubs import build_server, make_services, make_settings, mcp_transport
+
+
+def test_parse_ok_and_ask() -> None:
+    assert parse("OK") is None
+    assert parse("<think>hmm</think>\nok.") is None
+    assert parse("ASK: איזה פריט?") == "איזה פריט?"
+    assert parse("ask : which one") == "which one"
+    assert parse("no") == "no"  # anything but OK blocks, with the text as the question
+
+
+def test_transcript_has_the_last_request_lookups_and_the_proposal() -> None:
+    from pydantic_ai.messages import ModelRequest, ToolReturnPart, UserPromptPart  # noqa: PLC0415
+
+    history: list[ModelMessage] = [
+        ModelRequest(parts=[UserPromptPart("ישן")]),
+        ModelRequest(parts=[UserPromptPart("תוריד 2 קרטונים")]),
+        ModelResponse(parts=[ToolCallPart("search_items", {"query": "75×90"}, tool_call_id="a")]),
+        ModelRequest(parts=[ToolReturnPart("search_items", {"items": [1, 2]}, tool_call_id="a")]),
+    ]
+    text = transcript(history, [ToolCallPart("adjust_stock", {"item": "X"}, tool_call_id="b")])
+    assert "ישן" not in text
+    assert text.splitlines()[0] == "USER: תוריד 2 קרטונים"
+    assert "LOOKUP/CALL search_items" in text
+    assert "DATA from search_items" in text
+    assert text.splitlines()[-1].startswith("PROPOSED adjust_stock")
+
+
+def _model(verdict: str, seen: list[str]) -> Any:
+    def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if info.instructions and PROMPT[:30] in info.instructions:  # the verifier's own call
+            seen.append(json.dumps(messages[-1].parts[0].content, ensure_ascii=False))  # type: ignore[union-attr]
+            return ModelResponse(parts=[TextPart(verdict)])
+        if any(m.kind == "response" for m in messages):
+            return ModelResponse(parts=[TextPart("איזה פריט?")])
+        return ModelResponse(
+            parts=[ToolCallPart("adjust_stock", {"item": "good", "qty": "1"}, tool_call_id="w1")]
+        )
+
+    return function_model(fn)
+
+
+async def _run(verdict: str) -> tuple[list[Any], list[str]]:
+    server, _ = build_server()
+    seen: list[str] = []
+    settings = make_settings(ai_mode="real")
+    async with mcp_transport(server) as t:
+        events = [
+            e
+            async for e in run_turn(
+                ChatRequest(history=[], message="תוריד", token="tok"),
+                make_services(t, _model(verdict, seen), settings=settings),
+            )
+            if e.type != "text_delta"
+        ]
+    return events, seen
+
+
+async def test_a_confirmed_write_reaches_the_user_as_a_card() -> None:
+    events, seen = await _run("OK")
+    assert [e.type for e in events] == ["approval_required"]
+    assert isinstance(events[0], ApprovalRequired)
+    assert "PROPOSED adjust_stock" in seen[0]
+
+
+async def test_an_objection_denies_the_write_and_the_model_asks() -> None:
+    events, _ = await _run("ASK: איזה פריט?")
+    assert [e.type for e in events] == ["done"]
+    done = events[0]
+    assert isinstance(done, Done)
+    assert done.text == "איזה פריט?"
+    assert "Ask the user instead of guessing" in json.dumps(done.new_messages, ensure_ascii=False)
+
+
+async def test_verification_can_be_switched_off() -> None:
+    server, _ = build_server()
+    seen: list[str] = []
+    settings = make_settings(ai_mode="real", verify_writes=False)
+    async with mcp_transport(server) as t:
+        events = [
+            e
+            async for e in run_turn(
+                ChatRequest(history=[], message="תוריד", token="tok"),
+                make_services(t, _model("ASK: x", seen), settings=settings),
+            )
+            if e.type != "text_delta"
+        ]
+    assert [e.type for e in events] == ["approval_required"]
+    assert seen == []

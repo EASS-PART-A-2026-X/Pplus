@@ -62,14 +62,15 @@ services:
       PREVIEW_SECRET: ${PREVIEW_SECRET:?set in backend/.env}
       AI_MODE: ${AI_MODE:-test}
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
-      CHAT_MODEL: ${CHAT_MODEL:-qwen3:14b}
-      CHAT_THINK: ${CHAT_THINK:-true}
+      CHAT_MODEL: ${CHAT_MODEL:-pplus-qwen3-14b}
+      CHAT_THINK: ${CHAT_THINK:-false}
       PROMPT_VERSION: ${PROMPT_VERSION:-assistant.v2}
       CHAT_TEMPERATURE: ${CHAT_TEMPERATURE:-0.3}
       CHAT_TOP_P: ${CHAT_TOP_P:-0.8}
       MAX_OUTPUT_TOKENS: ${MAX_OUTPUT_TOKENS:-2048}
       MAX_TOOL_CALLS: ${MAX_TOOL_CALLS:-12}
       MAX_WRITE_PROPOSALS: ${MAX_WRITE_PROPOSALS:-5}
+      VERIFY_WRITES: ${VERIFY_WRITES:-true}
       MCP_URL: http://mcp-server:8200/mcp
       MCP_PREVIEW_URL: http://mcp-server:8200/internal/preview
     extra_hosts:

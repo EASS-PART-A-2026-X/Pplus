@@ -370,7 +370,7 @@ async def test_today_summary(call: Any, recorded: list[httpx.Request]) -> None:
 
 
 async def test_unknown_item_says_to_search(call: Any) -> None:
-    with pytest.raises(ToolError, match="no item has sku"):
+    with pytest.raises(ToolError, match="is not a sku"):
         await call("get_item", {"item": "NOPE"})
 
 

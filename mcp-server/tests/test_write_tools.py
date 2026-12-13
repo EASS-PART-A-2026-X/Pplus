@@ -201,8 +201,8 @@ async def test_adjust_stock_accepts_reason_by_hebrew_name(
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        ({"item": "BAG-75x90", "unit": "carton"}, "is not a sku"),
-        ({"item": "NOPE-1"}, "no item has sku"),
+        ({"item": "BAG-75x90", "unit": "carton"}, "matches several items"),
+        ({"item": "NOPE-1"}, "matches no item"),
         ({"item": BAG28, "unit": "container"}, "not defined for BAG-75x90-28-LD"),
         ({"item": BAG28, "reason_code": "weather"}, "unknown reason_code"),
         ({"item": BAG28, "reason_code": "other"}, "requires a note"),
@@ -225,32 +225,18 @@ async def test_adjust_stock_refuses_unclear_requests_without_writing(
     assert posts(recorded) == []
 
 
-async def test_ambiguous_item_error_lists_the_candidates(call: Any) -> None:
-    with pytest.raises(ToolError) as info:
-        await call(
-            "adjust_stock",
-            {
-                "item": "75×90",
-                "action": "remove",
-                "quantity": "1",
-                "reason_code": "damage",
-            },
-        )
-    text = str(info.value)
-    assert "BAG-75x90-28-LD" in text
-    assert "BAG-75x90-40-HD" in text
-    assert "ask" in text
-
-
-async def test_a_name_is_not_accepted_in_place_of_a_sku(
+async def test_words_that_single_out_one_item_resolve_it(
     call: Any, recorded: list[httpx.Request]
 ) -> None:
-    with pytest.raises(ToolError, match="is not a sku"):
-        await call(
-            "adjust_stock",
-            {"item": "28 מיקרון 75×90", "action": "add", "quantity": "1", "reason_code": "damage"},
-        )
-    assert posts(recorded) == []
+    await call(
+        "adjust_stock",
+        {"item": "28 מיקרון 75×90", "action": "add", "quantity": "1", "reason_code": "damage"},
+        {
+            ("POST", "/api/v1/adjustments"): doc_json(1),
+            ("POST", f"/api/v1/documents/{DOC}/post"): doc_json(2),
+        },
+    )
+    assert body(posts(recorded)[0])["lines"][0]["item_id"] == BAG28
 
 
 async def test_partial_failure_keeps_draft_and_reports_error(
@@ -346,7 +332,7 @@ async def test_lines_accept_the_old_field_names(call: Any, recorded: list[httpx.
 async def test_unknown_supplier_says_do_not_create_one(
     call: Any, recorded: list[httpx.Request]
 ) -> None:
-    with pytest.raises(ToolError, match="Do not create one unless the user explicitly"):
+    with pytest.raises(ToolError, match="Do not create a new one unless the user explicitly"):
         await call(
             "create_receipt",
             {"supplier": "ספק דמיוני", "lines": [{"item": BAG28, "quantity": "1"}]},

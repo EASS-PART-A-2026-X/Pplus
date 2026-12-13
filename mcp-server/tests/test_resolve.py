@@ -69,14 +69,13 @@ async def test_unit_factors_come_from_the_item_not_from_the_name(resolver: Resol
     assert (await resolver.unit(await resolver.item(BAG40), "carton")).factor_to_base == 200
 
 
-async def test_item_only_by_id_or_exact_sku(resolver: Resolver) -> None:
+async def test_item_by_id_sku_or_words_that_single_one_out(resolver: Resolver) -> None:
     assert (await resolver.item(BAG40))["sku"] == "BAG-75x90-40-HD"
     assert (await resolver.item("bag-75x90-40-hd"))["id"] == BAG40  # SKU, any case
-    with pytest.raises(ToolError, match=r"is not a sku.*NYL-200x100-100"):
-        await resolver.item("גליל ניילון")  # a name, even a unique one, must be searched first
-    with pytest.raises(ToolError, match="is not a sku"):
+    assert (await resolver.item("גליל ניילון"))["id"] == ROLL  # one match by name
+    with pytest.raises(ToolError, match=r"matches several items.*BAG-75x90-28-LD"):
         await resolver.item("שקית אשפה")
-    with pytest.raises(ToolError, match="no item has sku"):
+    with pytest.raises(ToolError, match=r"matches no item.*search_items"):
         await resolver.item("קופסה")
     with pytest.raises(ToolError, match="item is missing"):
         await resolver.item("  ")
@@ -95,12 +94,12 @@ async def test_set_to_computes_the_difference(resolver: Resolver) -> None:
     assert plan.after == Decimal(7000)
 
 
-async def test_partner_only_by_exact_name_or_id(resolver: Resolver) -> None:
+async def test_partner_by_exact_name_unique_words_or_id(resolver: Resolver) -> None:
     assert (await resolver.partner("supplier", "פלסטופק"))["name"] == "פלסטופק"
-    assert (await resolver.partner("customer", "עיריית חולון"))["name"] == "עיריית חולון"
-    with pytest.raises(ToolError, match=r"not an exact customer name.*עיריית חולון"):
-        await resolver.partner("customer", "חולון")
-    with pytest.raises(ToolError, match="no supplier named"):
+    assert (await resolver.partner("customer", "חולון"))["name"] == "עיריית חולון"
+    with pytest.raises(ToolError, match=r"matches several customers"):
+        await resolver.partner("customer", "ית")
+    with pytest.raises(ToolError, match=r"no supplier is named.*search_partners"):
         await resolver.partner("supplier", "אחר")
 
 

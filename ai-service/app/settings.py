@@ -15,8 +15,8 @@ class Settings(BaseSettings):
 
     ai_mode: Literal["real", "test"] = "test"
     ollama_url: str = "http://host.docker.internal:11434"
-    chat_model: str = "qwen3:14b"
-    chat_think: bool = True
+    chat_model: str = "pplus-qwen3-14b"
+    chat_think: bool = False
     # 0 = deterministic tool arguments. `max_output_tokens` caps one model call (thinking included).
     chat_temperature: float = 0.3
     chat_top_p: float = 0.8

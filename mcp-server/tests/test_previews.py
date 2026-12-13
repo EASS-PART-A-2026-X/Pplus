@@ -95,8 +95,8 @@ async def test_adjust_stock_set_to_shows_the_computed_difference(post: Call) -> 
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        ({"item": "75×90"}, "is not a sku"),
-        ({"item": "nothing here"}, "no item has sku"),
+        ({"item": "75×90"}, "matches several items"),
+        ({"item": "nothing here"}, "matches no item"),
         ({"unit": "pallets of gold"}, "not defined for"),
         ({"reason_code": "weather"}, "unknown reason_code"),
         ({"quantity": "0"}, "greater than zero"),
@@ -112,11 +112,9 @@ async def test_unclear_adjustments_are_422_with_a_helpful_message(
     assert message in resp.json()["message_he"]  # carries the English half too
 
 
-async def test_ambiguity_message_lists_candidates_for_the_model(post: Call) -> None:
-    resp = await post("adjust_stock", {**ADJUST, "item": "75×90"})
-    text = resp.json()["message_he"]
-    assert "BAG-75x90-28-LD" in text
-    assert "BAG-75x90-40-HD" in text
+async def test_an_unknown_name_error_tells_the_model_to_search_first(post: Call) -> None:
+    text = (await post("adjust_stock", {**ADJUST, "item": "nothing here"})).json()["message_he"]
+    assert "search_items" in text
 
 
 @pytest.mark.parametrize(("rule", "label"), [(False, "אשר"), (True, "אישור ורישום")])
@@ -155,7 +153,7 @@ async def test_unknown_supplier_is_422_and_says_not_to_create(post: Call) -> Non
         "create_receipt", {"supplier": "ספק דמיוני", "lines": [{"item": BAG28, "quantity": "1"}]}
     )
     assert resp.status_code == 422
-    assert "Do not create one" in resp.json()["message_he"]
+    assert "Do not create a new one" in resp.json()["message_he"]
 
 
 async def test_transfer_card_shows_both_locations(post: Call) -> None:

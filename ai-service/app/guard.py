@@ -21,7 +21,9 @@ _STRAY: Final = re.compile(
 
 RETRY_HINT: Final = (
     "Your text contained characters from another script ({chars}) that are not in the user's "
-    "message or the tool results. Write it again in the user's language only (Hebrew or English)."
+    "message or the tool results. Write it again with only Hebrew or English letters. Copy "
+    "names, SKUs and words exactly, letter by letter, from the user's message or the tool "
+    "results; never transliterate them into another script."
 )
 
 

@@ -24,6 +24,7 @@ from app.agent import build_mcp, build_ollama_model
 from app.runner import (
     BATCH_CANCELLED_TEXT,
     FIXED_FAILURE_TEXT,
+    NO_ANSWER_TEXT,
     Event,
     Services,
     resume_turn,
@@ -89,7 +90,7 @@ async def test_read_only_turn_event_order_and_meta() -> None:
     assert done.invalidates == []
     assert done.results == []
     assert done.meta.agent == "assistant"
-    assert done.meta.model == "qwen3:14b"
+    assert done.meta.model == "pplus-qwen3-14b"
     assert done.meta.prompt_version == "assistant.v2"
     assert done.meta.input_tokens > 0
     assert done.meta.latency_ms >= 0
@@ -111,7 +112,7 @@ async def test_write_turn_requires_approval_with_preview() -> None:
     assert [a.tool for a in ev.actions] == ["adjust_stock"]
     assert ev.actions[0].args == {"item": "i1", "qty": "5"}
     assert ev.actions[0].preview.bound_versions == {"item-1": 3}
-    assert ev.meta.model == "qwen3:14b"
+    assert ev.meta.model == "pplus-qwen3-14b"
     assert calls == []  # nothing executed
     (req,) = seen
     assert req.headers["Authorization"] == "Bearer tok"
@@ -313,13 +314,15 @@ async def test_preview_endpoint_500_yields_unavailable() -> None:
 
 
 async def test_unexpected_model_behavior_maps_to_error_event() -> None:
-    """ModelRetry budget exhausted (unknown tool every time) never escapes the stream."""
+    """ModelRetry budget exhausted (unknown tool every time) ends in a plain answer, not a crash."""
     server, _ = build_server()
     model = scripted(*repeated_calls("no_such_tool", 10))
     async with mcp_transport(server) as t:
         events = await collect(run_turn(chat(), make_services(t, model)))
-    assert isinstance(events[-1], ErrorEvent)
-    assert events[-1].code == "assistant.unavailable"
+    assert isinstance(events[-1], Done)
+    assert events[-1].text == NO_ANSWER_TEXT
+    msgs = ModelMessagesTypeAdapter.validate_python(events[-1].new_messages)
+    assert [m.kind for m in msgs] == ["request", "response"]  # the user's message is kept
 
 
 def decision(
