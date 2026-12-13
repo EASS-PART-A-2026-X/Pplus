@@ -17,6 +17,7 @@ from app.ai_client.schemas import (
     Decision,
     Done,
     ErrorEvent,
+    Queued,
     ResumeRequest,
     ToolEnd,
     ToolStart,
@@ -124,6 +125,25 @@ async def test_chat_parses_each_event_type_and_sends_secret(index: int, kind: ty
     assert seen[0].url.path == "/v1/chat"
     assert seen[0].headers["X-Service-Secret"] == "s3cret"
     assert json.loads(seen[0].content)["message"] == "hi"
+
+
+async def test_text_delta_and_queued_events_are_parsed() -> None:
+    wire: list[dict[str, Any]] = [
+        {"type": "queued", "position": 2},
+        {"type": "text_delta", "text": "של"},
+        {"type": "text_delta", "text": "ום"},
+        EVENTS[3],
+    ]
+    events = await collect(make(lambda _r: sse(wire)).chat(CHAT))
+    assert [e.type for e in events] == ["queued", "text_delta", "text_delta", "done"]
+    assert events[0].position == 2
+    assert events[1].text == "של"
+
+
+@pytest.mark.parametrize("position", [0, -1])
+def test_queued_position_must_be_at_least_one(position: int) -> None:
+    with pytest.raises(ValueError, match="greater than or equal to 1"):
+        Queued(position=position)
 
 
 async def test_a_whole_turn_streams_in_order_and_stops_at_the_terminal_event() -> None:

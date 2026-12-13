@@ -15,7 +15,16 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.ai_client.breaker import CircuitBreaker
 from app.ai_client.client import AiServiceClient
-from app.ai_client.schemas import AiEvent, ChatRequest, ErrorEvent, ToolEnd, ToolStart, user_prompt
+from app.ai_client.schemas import (
+    AiEvent,
+    ChatRequest,
+    ErrorEvent,
+    Queued,
+    TextDelta,
+    ToolEnd,
+    ToolStart,
+    user_prompt,
+)
 from app.modules.assistant.models import PendingAction, Turn
 from app.modules.assistant.repo import AssistantRepo
 from app.platform.clock import set_clock
@@ -213,6 +222,30 @@ async def test_read_turn_streams_and_persists(
     assert call["prompt_version"] == "assistant.v1"
     rows = await fetch(migrator_engine, "SELECT turn_count FROM assistant_conversation")
     assert rows[0]["turn_count"] == 1
+
+
+async def test_text_delta_and_queued_are_relayed_unchanged_and_never_stored(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid = await new_conversation(client)
+
+    async def script(req: ChatRequest) -> AsyncGenerator[AiEvent]:
+        yield Queued(position=2)
+        yield TextDelta(text="תש")
+        yield TextDelta(text="ובה")
+        yield done(req)
+
+    install(client, script)
+    events = sse(await send(client, cid))
+    assert [e["event"] for e in events] == ["queued", "text_delta", "text_delta", "done"]
+    assert events[0]["data"] == {"type": "queued", "position": 2}
+    assert events[1]["data"] == {"type": "text_delta", "text": "תש"}
+    assert events[2]["data"] == {"type": "text_delta", "text": "ובה"}
+    (turn,) = await _turns(migrator_engine, cid)
+    assert turn["final_event"] == events[-1]["data"]
+    assert turn["final_event"]["type"] == "done"
+    messages = _contents(await _messages(migrator_engine, cid))
+    assert all(p.get("content") != "תש" for m in messages for p in m["parts"])
 
 
 async def test_done_relays_invalidates_but_not_new_messages(client: httpx.AsyncClient) -> None:

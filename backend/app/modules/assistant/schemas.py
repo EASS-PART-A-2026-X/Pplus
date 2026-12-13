@@ -100,6 +100,16 @@ class StreamToolEnd(Out):
     ok: bool
 
 
+class StreamTextDelta(Out):
+    type: Literal["text_delta"] = "text_delta"
+    text: str
+
+
+class StreamQueued(Out):
+    type: Literal["queued"] = "queued"
+    position: int
+
+
 class StreamDone(Out):
     type: Literal["done"] = "done"
     text: str

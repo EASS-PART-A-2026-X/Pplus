@@ -33,7 +33,10 @@ from pydantic_ai.messages import (
     ModelMessagesTypeAdapter,
     ModelRequest,
     ModelResponse,
+    PartDeltaEvent,
+    PartStartEvent,
     TextPart,
+    TextPartDelta,
     ToolCallPart,
     ToolReturnPart,
 )
@@ -51,14 +54,16 @@ from app.schemas import (
     PageContext,
     PendingOut,
     Preview,
+    Queued,
     ResumeRequest,
+    TextDelta,
     ToolEnd,
     ToolResult,
     ToolStart,
 )
 from app.settings import Settings
 
-Event = ToolStart | ToolEnd | ApprovalRequired | Done | ErrorEvent
+Event = ToolStart | ToolEnd | TextDelta | Queued | ApprovalRequired | Done | ErrorEvent
 
 FIXED_FAILURE_TEXT: Final = "לא הצלחתי להכין את הפעולה. נסו לנסח מחדש."
 BATCH_CANCELLED_TEXT: Final = "בוטל יחד עם פעולה לא תקינה באותה בקשה"
@@ -217,7 +222,9 @@ class _Turn:
                 usage_limits=UsageLimits(tool_calls_limit=s.max_tool_calls),
             ) as run:
                 async for node in run:
-                    if Agent.is_call_tools_node(node):
+                    if Agent.is_model_request_node(node):
+                        await self._stream_text(node, run)
+                    elif Agent.is_call_tools_node(node):
                         await self._stream_tools(node, run, exec_by_call)
                 usage = run.usage
                 self.input_tokens += usage.input_tokens
@@ -227,6 +234,19 @@ class _Turn:
             return result.output, result.all_messages()
         finally:
             await client.aclose()
+
+    async def _stream_text(self, node: Any, run: Any) -> None:
+        """Relay the answer text as it is generated; thinking and tool-call parts are not."""
+        async with node.stream(run.ctx) as stream:
+            async for ev in stream:
+                if isinstance(ev, PartStartEvent) and isinstance(ev.part, TextPart):
+                    text = ev.part.content
+                elif isinstance(ev, PartDeltaEvent) and isinstance(ev.delta, TextPartDelta):
+                    text = ev.delta.content_delta
+                else:
+                    continue
+                if text:
+                    self.emit(TextDelta(text=text))
 
     async def _stream_tools(
         self, node: Any, run: Any, exec_by_call: dict[str, ExecHeaders]

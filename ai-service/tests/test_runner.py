@@ -10,8 +10,15 @@ from uuid import UUID
 import httpx2
 import pytest
 from pydantic_ai.exceptions import ModelAPIError
-from pydantic_ai.messages import ModelMessage, ModelMessagesTypeAdapter, ModelResponse
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelMessagesTypeAdapter,
+    ModelResponse,
+    TextPart,
+    ThinkingPart,
+    ToolCallPart,
+)
+from pydantic_ai.models.function import AgentInfo
 
 from app.agent import build_mcp, build_ollama_model
 from app.runner import (
@@ -29,10 +36,12 @@ from app.schemas import (
     Done,
     ErrorEvent,
     ResumeRequest,
+    TextDelta,
     ToolEnd,
     ToolStart,
     superseded_return,
 )
+from app.scripted_model import function_model
 from tests.stubs import (
     build_server,
     make_services,
@@ -50,12 +59,18 @@ def chat(message: str = "שלום", history: list[dict[str, Any]] | None = None)
     return ChatRequest(history=history or [], message=message, token="tok")
 
 
-async def collect(events: Any) -> list[Event]:
+async def collect_all(events: Any) -> list[Event]:
     return [e async for e in events]
 
 
+async def collect(events: Any) -> list[Event]:
+    """Every event but the text deltas (those have their own tests)."""
+    return [e for e in await collect_all(events) if e.type != "text_delta"]
+
+
 def types(events: list[Event]) -> list[str]:
-    return [e.type for e in events]
+    """Event types without the text deltas (those have their own tests)."""
+    return [e.type for e in events if e.type != "text_delta"]
 
 
 async def test_read_only_turn_event_order_and_meta() -> None:
@@ -208,7 +223,7 @@ async def test_timeout_yields_turn_limit() -> None:
         await asyncio.sleep(5)
         raise AssertionError("unreachable")
 
-    model = FunctionModel(slow)
+    model = function_model(slow)
     s = make_settings(turn_timeout_seconds=1)
     async with mcp_transport(server) as t:
         events = await collect(run_turn(chat(), make_services(t, model, settings=s)))
@@ -235,7 +250,7 @@ async def test_model_api_error_yields_model_unavailable() -> None:
         raise ModelAPIError("qwen3:8b", "connection refused")
 
     async with mcp_transport(server) as t:
-        events = await collect(run_turn(chat(), make_services(t, FunctionModel(boom))))
+        events = await collect(run_turn(chat(), make_services(t, function_model(boom))))
     assert [type(e) for e in events] == [ErrorEvent]
     assert isinstance(events[0], ErrorEvent)
     assert events[0].code == "assistant.model_unavailable"
@@ -471,7 +486,7 @@ async def test_connect_timeout_to_ollama_is_model_unavailable_not_turn_limit() -
             raise ModelAPIError("qwen3:8b", "Connection error.") from exc
 
     async with mcp_transport(server) as t:
-        events = await collect(run_turn(chat(), make_services(t, FunctionModel(slow_connect))))
+        events = await collect(run_turn(chat(), make_services(t, function_model(slow_connect))))
     assert isinstance(events[-1], ErrorEvent)
     assert events[-1].code == "assistant.model_unavailable"
 
@@ -513,7 +528,7 @@ async def test_error_after_an_executed_write_carries_its_results() -> None:
         return inner.function(messages, info)  # type: ignore[misc,return-value]
 
     async with mcp_transport(server) as t:
-        services = make_services(t, FunctionModel(fn))
+        services = make_services(t, function_model(fn))
         paused = (await collect(run_turn(chat(), services)))[0]
         assert isinstance(paused, ApprovalRequired)
         cid = paused.actions[0].tool_call_id
@@ -527,3 +542,58 @@ async def test_error_after_an_executed_write_carries_its_results() -> None:
         (cid, True, "ADJ-7")
     ]
     assert [c["tool"] for c in calls] == ["adjust_stock"]
+
+
+def _text_of(events: list[Event]) -> str:
+    return "".join(e.text for e in events if isinstance(e, TextDelta))
+
+
+async def test_answer_text_streams_incrementally_and_matches_done() -> None:
+    server, _ = build_server()
+    model = scripted("שלום עולם יפה")
+    async with mcp_transport(server) as t:
+        events = await collect_all(run_turn(chat(), make_services(t, model)))
+    deltas = [e for e in events if isinstance(e, TextDelta)]
+    assert len(deltas) > 1  # incremental, not one lump
+    assert events[-1].type == "done"
+    assert types(events) == ["done"]
+    assert events.index(deltas[-1]) < len(events) - 1  # all deltas come before the terminal event
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert _text_of(events) == done.text == "שלום עולם יפה"
+
+
+async def test_text_before_a_tool_call_streams_but_only_the_final_text_is_done() -> None:
+    server, _ = build_server()
+
+    def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if any(m.kind == "response" for m in messages):
+            return ModelResponse(parts=[TextPart("התשובה הסופית")])
+        return ModelResponse(
+            parts=[
+                TextPart("בודק"),
+                ToolCallPart("search_items", {"query": "q"}, tool_call_id="c0"),
+            ]
+        )
+
+    async with mcp_transport(server) as t:
+        events = await collect_all(run_turn(chat(), make_services(t, function_model(fn))))
+    assert types(events) == ["tool_start", "tool_end", "done"]
+    first_tool = next(i for i, e in enumerate(events) if isinstance(e, ToolStart))
+    assert _text_of(events[:first_tool]) == "בודק"
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert done.text == "התשובה הסופית"
+    assert _text_of(events[first_tool:]) == done.text
+
+
+async def test_thinking_is_never_streamed() -> None:
+    server, _ = build_server()
+
+    def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        return ModelResponse(parts=[ThinkingPart("סודי"), TextPart("גלוי")])
+
+    async with mcp_transport(server) as t:
+        events = await collect_all(run_turn(chat(), make_services(t, function_model(fn))))
+    assert _text_of(events) == "גלוי"
+    assert "סודי" not in json.dumps([e.model_dump() for e in events if e.type == "text_delta"])

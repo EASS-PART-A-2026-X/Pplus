@@ -10,6 +10,9 @@ export const LOADING_MODEL = 'המודל נטען… (בפעם הראשונה ז
 /** Shown when no event arrives within this long after a turn starts. */
 export const LOADING_AFTER_MS = 3000;
 
+/** Status line while the turn waits for a free model slot; `position` 1 is next. */
+export const queuedText = (position: number) => `ממתין בתור (מקום ${position})`;
+
 export const SUPERSEDED = 'בוטל — נשלחה הודעה חדשה';
 export const EXECUTING = 'הפעולה בביצוע';
 export const EXECUTING_LABEL = 'מבצע…';

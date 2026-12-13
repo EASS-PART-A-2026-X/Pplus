@@ -104,6 +104,9 @@ function useTurnStream(conversationId: string) {
   const [error, setError] = useState<string | undefined>();
   const [errorMessage, setErrorMessage] = useState<string | undefined>();
   const [pending, setPending] = useState<PendingAction[]>([]);
+  // The answer so far (`text_delta`); after `done` it holds `done.text` until the stored message replaces it.
+  const [liveText, setLiveText] = useState('');
+  const [queued, setQueued] = useState<number | null>(null);
 
   const terminal = useRef(false);
   const errored = useRef(false);
@@ -114,8 +117,16 @@ function useTurnStream(conversationId: string) {
 
   const onEvent = useCallback(
     (e: AssistantEvent) => {
+      if (e.type !== 'queued') setQueued(null); // any other event means the turn left the queue
       switch (e.type) {
+        case 'queued':
+          setQueued(e.position);
+          break;
+        case 'text_delta':
+          setLiveText((t) => t + e.text);
+          break;
         case 'tool_start':
+          setLiveText(''); // text before a tool call is not the answer: `done.text` is only what follows the last one
           setSteps((s) => [...s, { tool: e.tool, label_he: e.label_he, status: 'running' }]);
           break;
         case 'tool_end':
@@ -126,12 +137,14 @@ function useTurnStream(conversationId: string) {
           break;
         case 'approval_required':
           terminal.current = true; // a stream ends with exactly one of done / approval_required / error
+          setLiveText('');
           applyInvalidation(qc, e.invalidates ?? []); // writes a decision run executed before it asked again
           setPending(e.actions);
           void qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
           break;
         case 'done':
           terminal.current = true;
+          setLiveText(e.text); // exactly what is stored, so the hand-over to the stored message does not jump
           applyInvalidation(qc, e.invalidates);
           void qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
           void qc.invalidateQueries({ queryKey: [...conversationsKey] });
@@ -139,6 +152,7 @@ function useTurnStream(conversationId: string) {
         case 'error':
           terminal.current = true;
           errored.current = true;
+          setLiveText('');
           setError(e.code);
           setErrorMessage(e.message_he);
           break;
@@ -161,16 +175,23 @@ function useTurnStream(conversationId: string) {
       setErrorMessage(undefined);
       setSteps([]);
       setPending([]);
+      setLiveText('');
+      setQueued(null);
       try {
         for await (const e of postStream(path, body, key, ctl.signal)) onEvent(e);
         if (ctl.signal.aborted) return 'network';
         if (!terminal.current) {
+          setLiveText('');
           setError('assistant.network');
           return 'network';
         }
         return errored.current ? 'errored' : 'ok';
       } catch (e) {
-        if (!isAbort(e) && !ctl.signal.aborted) setError(errorCode(e));
+        setQueued(null);
+        if (!isAbort(e) && !ctl.signal.aborted) {
+          setError(errorCode(e));
+          setLiveText('');
+        }
         return e instanceof ProblemError ? 'failed' : 'network';
       } finally {
         setInFlight(inFlight, false);
@@ -182,11 +203,11 @@ function useTurnStream(conversationId: string) {
   );
 
   const busy = useConversationBusy(conversationId);
-  return { steps, streaming, error, errorMessage, pending, run, inFlight, busy };
+  return { steps, streaming, error, errorMessage, pending, liveText, queued, run, inFlight, busy };
 }
 
 export function useSendMessage(conversationId: string) {
-  const { steps, streaming, error, errorMessage, pending, run, inFlight, busy } = useTurnStream(conversationId);
+  const { steps, streaming, error, errorMessage, pending, liveText, queued, run, inFlight, busy } = useTurnStream(conversationId);
   // One key per send; a retry of the same send reuses it so the server replays instead of duplicating.
   const last = useRef<{ body: { text: string; page?: PageContext }; key: string } | null>(null);
   const path = `/api/v1/assistant/conversations/${conversationId}/messages`;
@@ -212,7 +233,7 @@ export function useSendMessage(conversationId: string) {
     if (last.current) await attempt(last.current);
   }, [attempt]);
 
-  return { send, retry, steps, streaming, busy, error, errorMessage, pending };
+  return { send, retry, steps, streaming, busy, error, errorMessage, pending, liveText, queued };
 }
 
 /**
@@ -258,7 +279,7 @@ export function useDecideActions(conversationId: string) {
   const isLapsed = (a: PendingAction) => a.status === 'executing' && !isLeased(a) && !isUnknown(a);
   const decidable = cards.filter((a) => !isLeased(a) && !isUnknown(a));
   const turn = decidable[0]?.turn ?? 0;
-  const { steps, streaming, error, errorMessage, run, inFlight, busy } = useTurnStream(conversationId);
+  const { steps, streaming, error, errorMessage, liveText, queued, run, inFlight, busy } = useTurnStream(conversationId);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   // A lapsed card starts with its stored decision: the server rejects a different set for the same batch.
   const choices: Record<string, boolean> = {};
@@ -332,6 +353,8 @@ export function useDecideActions(conversationId: string) {
     isUnknown,
     anyLapsed,
     steps,
+    liveText,
+    queued,
     error,
     errorMessage,
   };

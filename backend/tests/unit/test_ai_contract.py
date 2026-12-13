@@ -96,7 +96,7 @@ def test_snapshot_models_are_all_mirrored() -> None:
 def test_every_mirror_model_is_pinned_by_the_snapshot_or_the_event_fixture() -> None:
     pinned = set(MIRRORED) | set(_event_schemas())
     assert _mirror_models() == pinned
-    assert len(pinned) == 14
+    assert len(pinned) == 16
 
 
 @pytest.mark.parametrize("name", sorted(_event_schemas()))

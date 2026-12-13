@@ -104,6 +104,16 @@ class ToolEnd(Strict):
     ok: bool
 
 
+class TextDelta(Strict):
+    type: Literal["text_delta"] = "text_delta"
+    text: str
+
+
+class Queued(Strict):
+    type: Literal["queued"] = "queued"
+    position: Annotated[int, Field(ge=1)]
+
+
 class ApprovalRequired(Strict):
     type: Literal["approval_required"] = "approval_required"
     new_messages: list[dict[str, Any]]
@@ -133,7 +143,8 @@ class ErrorEvent(Strict):
 
 
 AiEvent = Annotated[
-    ToolStart | ToolEnd | ApprovalRequired | Done | ErrorEvent, Field(discriminator="type")
+    ToolStart | ToolEnd | TextDelta | Queued | ApprovalRequired | Done | ErrorEvent,
+    Field(discriminator="type"),
 ]
 
 

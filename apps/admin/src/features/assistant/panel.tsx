@@ -7,7 +7,8 @@ import { cx } from '@/lib/cx';
 import { useMedia } from '@/lib/use-media';
 import { ActionCard } from './action-card';
 import { useConversation, useConversations, useDecideActions, useSendMessage } from './hooks';
-import { EmptyPrompts, ErrorNotice, MessageList, StepList, useSlowStart } from './messages';
+import { EmptyPrompts, ErrorNotice, LiveBubble, MessageList, QueuedLine, StepList, useSlowStart } from './messages';
+import { queuedText } from './copy';
 import { TEST_MODE, TEST_MODE_HELP } from './copy';
 import { pageContext } from './page-context';
 import type { ConversationSummary, PageContext } from './types';
@@ -233,11 +234,14 @@ function Conversation({
   const [text, setText] = useState('');
   // The sent text shows at once; it hands over to the stored message when the conversation refetches.
   const [sent, setSent] = useState<{ text: string; base: number } | null>(null);
+  // Message count when the running turn began: the live answer hands over to the first stored assistant message after it.
+  const [liveBase, setLiveBase] = useState(0);
 
   const send = useCallback(
     (t: string) => {
       setLast('send');
       setSent({ text: t, base: messages.length });
+      setLiveBase(messages.length);
       void sender.send(t, page);
     },
     [sender, page, messages.length],
@@ -261,6 +265,10 @@ function Conversation({
   const cards = (detail.data?.pending ?? []).filter((a) => a.status === 'pending' || a.status === 'executing' || a.status === 'superseded');
   const multi = decide.cardCount >= 2;
   const steps = last === 'decide' ? decide.steps : sender.steps;
+  const liveText = last === 'decide' ? decide.liveText : sender.liveText;
+  const queued = last === 'decide' ? decide.queued : sender.queued;
+  // Shown from the first fragment until the stored answer arrives: no gap, no second bubble.
+  const showLive = liveText !== '' && !messages.slice(liveBase).some((m) => m.role === 'assistant');
   const streaming = busy;
   const slow = useSlowStart(streaming, steps.length);
 
@@ -268,7 +276,7 @@ function Conversation({
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length, steps.length, cards.length, failed, sent]);
+  }, [messages.length, steps.length, cards.length, failed, sent, liveText.length, queued]);
 
   const [announce, setAnnounce] = useState('');
   const lastStep = steps[steps.length - 1]?.label_he;
@@ -277,6 +285,9 @@ function Conversation({
     // A zero-width space on every other step makes a repeated label a new text node, so it is read again.
     if (streaming && lastStep) setAnnounce(lastStep + (stepCount % 2 ? '' : '​'));
   }, [streaming, lastStep, stepCount]);
+  useEffect(() => {
+    if (streaming && queued !== null) setAnnounce(queuedText(queued));
+  }, [streaming, queued]);
   const lastMsg = messages[messages.length - 1];
   const seen = useRef<number | null>(null);
   const loaded = !detail.isPending;
@@ -322,6 +333,7 @@ function Conversation({
                   unknown={decide.isUnknown(a)}
                   onChoose={(approved) => {
                     setLast('decide');
+                    setLiveBase(messages.length);
                     decide.choose(a.tool_call_id, approved);
                   }}
                 />
@@ -346,6 +358,7 @@ function Conversation({
                     loading={decide.submitting}
                     onClick={() => {
                       setLast('decide');
+                      setLiveBase(messages.length);
                       void decide.submit();
                     }}
                   >
@@ -355,6 +368,12 @@ function Conversation({
               )}
             </div>
           )}
+          {showLive && (
+            <ol aria-label="תשובה בכתיבה" className="flex flex-col">
+              <LiveBubble text={liveText} streaming={streaming} />
+            </ol>
+          )}
+          {streaming && queued !== null && <QueuedLine position={queued} />}
           {streaming && <StepList steps={steps} hint={slow} />}
           {failed && !streaming && !(last === 'decide' && failed === 'assistant.action_not_pending' && decide.cards.length === 0) && (
             <ErrorNotice

@@ -100,9 +100,10 @@ _STREAM_RESPONSE: dict[int | str, dict[str, Any]] = {
     200: {
         "description": (
             "A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, "
-            "then exactly one of `done {text, invalidates}`, `approval_required {actions}` or "
-            "`error {code, message_he, message_en}`. A repeated `Idempotency-Key` of a finished "
-            "turn replays that last event alone."
+            "`text_delta {text}` (live answer text, not stored) and `queued {position}` (waiting "
+            "for the model), then exactly one of `done {text, invalidates}`, "
+            "`approval_required {actions}` or `error {code, message_he, message_en}`. A repeated "
+            "`Idempotency-Key` of a finished turn replays that last event alone."
         ),
         "content": {"text/event-stream": {"schema": {"type": "string"}}},
     }

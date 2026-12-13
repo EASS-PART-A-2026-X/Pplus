@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { BidiText } from '@/components/bidi';
 import { Button } from '@/components/ui';
 import { cx } from '@/lib/cx';
-import { LOADING_AFTER_MS, LOADING_MODEL, PROMPTS, RETRYABLE, errorText } from './copy';
+import { LOADING_AFTER_MS, LOADING_MODEL, PROMPTS, RETRYABLE, errorText, queuedText } from './copy';
 import type { ChatMessage, Step } from './types';
 
 export function MessageList({ messages, pendingUser }: { messages: ChatMessage[]; pendingUser?: string }) {
@@ -17,10 +17,32 @@ export function MessageList({ messages, pendingUser }: { messages: ChatMessage[]
   );
 }
 
-function Bubble({ role, text }: { role: 'user' | 'assistant'; text: string }) {
+/**
+ * The answer as it is generated. It is not itself a live region: fragments are not announced; the panel's single
+ * polite status region announces the finished answer once. `aria-busy` marks it as still changing.
+ */
+export function LiveBubble({ text, streaming }: { text: string; streaming: boolean }) {
+  return <Bubble role="assistant" text={text} live={{ busy: streaming }} />;
+}
+
+/** "Waiting in line" status of a turn whose model slot is taken; gone with the next event. */
+export function QueuedLine({ position }: { position: number }) {
+  return (
+    <p data-testid="assistant-queued" className="flex items-center gap-2 text-[13.5px] text-ink-2">
+      <Loader2 className="size-4 shrink-0 animate-spin" aria-hidden />
+      <span>{queuedText(position)}</span>
+    </p>
+  );
+}
+
+function Bubble({ role, text, live }: { role: 'user' | 'assistant'; text: string; live?: { busy: boolean } }) {
   const mine = role === 'user';
   return (
-    <li className={cx('flex', mine ? 'justify-start' : 'justify-end')} data-role={role}>
+    <li
+      className={cx('flex', mine ? 'justify-start' : 'justify-end')}
+      data-role={role}
+      {...(live ? { 'aria-busy': live.busy, 'data-live': 'true' } : {})}
+    >
       <div
         className={cx(
           'max-w-[88%] rounded-m px-3.5 py-2.5 text-[14.5px] leading-relaxed break-words whitespace-pre-wrap',
