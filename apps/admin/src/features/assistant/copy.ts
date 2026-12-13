@@ -22,6 +22,7 @@ export const FAILED = 'הפעולה לא בוצעה';
 export const FAILED_HELP = 'אפשר לבקש מהעוזר להציע אותה שוב.';
 
 export const STOP = 'עצור';
+export const STOP_FAILED = 'לא ניתן היה לעצור את התשובה. היא תסתיים בעצמה.';
 export const STOP_LABEL = 'עצור את התשובה';
 
 export const FEEDBACK_GROUP = 'דירוג התשובה';

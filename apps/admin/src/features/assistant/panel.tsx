@@ -8,7 +8,7 @@ import { useMedia } from '@/lib/use-media';
 import { ActionCard } from './action-card';
 import { useConversation, useConversationBusy, useConversations, useDecideActions, useDeleteConversation, useDocumentVisible, useSendMessage } from './hooks';
 import { EmptyPrompts, ErrorNotice, LiveBubble, MessageList, QueuedLine, StepList, useSlowStart } from './messages';
-import { DELETE_ASK, DELETE_BUSY, DELETE_CANCEL, DELETE_CONFIRM, DELETE_CONVERSATION, DELETE_FAILED, STOP, STOP_LABEL, TEST_MODE, TEST_MODE_HELP, queuedText } from './copy';
+import { STOP_FAILED, DELETE_ASK, DELETE_BUSY, DELETE_CANCEL, DELETE_CONFIRM, DELETE_CONVERSATION, DELETE_FAILED, STOP, STOP_LABEL, TEST_MODE, TEST_MODE_HELP, queuedText } from './copy';
 import { pageContext } from './page-context';
 import type { ConversationSummary, PageContext } from './types';
 
@@ -124,6 +124,15 @@ function Body({ open, phone, onClose }: { open: boolean; phone: boolean; onClose
   const id = chosen !== undefined ? chosen : list.isPending ? undefined : (latest ?? null);
   const [busyNew, setBusyNew] = useState(false);
   const [askDelete, setAskDelete] = useState(false);
+  const trash = useRef<HTMLButtonElement>(null);
+  const confirmDelete = useRef<HTMLButtonElement>(null);
+  const closeDelete = () => {
+    setAskDelete(false);
+    trash.current?.focus();
+  };
+  useEffect(() => {
+    if (askDelete) confirmDelete.current?.focus();
+  }, [askDelete]);
   const remove = useDeleteConversation();
   const running = useConversationBusy(id ?? '');
   const hasConversation = typeof id === 'string';
@@ -143,6 +152,7 @@ function Body({ open, phone, onClose }: { open: boolean; phone: boolean; onClose
         </Button>
         {hasConversation && (
           <IconButton
+            ref={trash}
             label={DELETE_CONVERSATION}
             aria-expanded={askDelete}
             onClick={() => {
@@ -158,7 +168,16 @@ function Body({ open, phone, onClose }: { open: boolean; phone: boolean; onClose
         </IconButton>
       </header>
       {hasConversation && askDelete && (
-        <div role="group" aria-label={DELETE_CONVERSATION} className="flex flex-col gap-2 border-b border-line bg-danger-tint px-4 py-3">
+        <div
+          role="group"
+          aria-label={DELETE_CONVERSATION}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation(); // closes this prompt, not the panel
+              closeDelete();
+            }
+          }}
+          className="flex flex-col gap-2 border-b border-line bg-danger-tint px-4 py-3">
           <p className="text-[13.5px] text-ink">{DELETE_ASK}</p>
           {running && <p className="text-[13px] text-ink-2">{DELETE_BUSY}</p>}
           {remove.isError && (
@@ -168,6 +187,7 @@ function Body({ open, phone, onClose }: { open: boolean; phone: boolean; onClose
           )}
           <div className="flex gap-2">
             <Button
+              ref={confirmDelete}
               size="s"
               variant="danger"
               loading={remove.isPending}
@@ -183,7 +203,7 @@ function Body({ open, phone, onClose }: { open: boolean; phone: boolean; onClose
             >
               {DELETE_CONFIRM}
             </Button>
-            <Button size="s" variant="quiet" onClick={() => setAskDelete(false)}>
+            <Button size="s" variant="quiet" onClick={closeDelete}>
               {DELETE_CANCEL}
             </Button>
           </div>
@@ -449,6 +469,7 @@ function Conversation({
         disabled={busy}
         onStop={last === 'send' && sender.streaming ? () => void sender.stop() : undefined}
         stopping={sender.stopping}
+        stopFailed={sender.stopFailed}
         onSend={(t) => {
           send(t);
           setText('');
@@ -466,6 +487,7 @@ function Composer({
   onSend,
   onStop,
   stopping,
+  stopFailed,
 }: {
   open: boolean;
   value: string;
@@ -475,6 +497,7 @@ function Composer({
   /** Set while a message turn streams: the button that stops it replaces "שלח". */
   onStop?: () => void;
   stopping?: boolean;
+  stopFailed?: boolean;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
   const stopRef = useRef<HTMLButtonElement>(null);
@@ -499,6 +522,12 @@ function Composer({
     if (t && !disabled) onSend(t);
   };
   return (
+    <>
+    {stoppable && stopFailed && (
+      <p role="alert" className="border-t border-line bg-paper px-3 pt-2 text-[12.5px] text-danger">
+        {STOP_FAILED}
+      </p>
+    )}
     <form
       className="flex items-end gap-2 border-t border-line bg-paper p-3 pb-[max(12px,env(safe-area-inset-bottom))]"
       onSubmit={(e) => {
@@ -528,9 +557,11 @@ function Composer({
           type="button"
           variant="secondary"
           aria-label={STOP_LABEL}
-          disabled={stopping}
+          aria-disabled={stopping || undefined}
           icon={<Square className="size-4" aria-hidden />}
-          onClick={onStop}
+          onClick={() => {
+            if (!stopping) onStop();
+          }}
         >
           {STOP}
         </Button>
@@ -540,5 +571,6 @@ function Composer({
         </Button>
       )}
     </form>
+    </>
   );
 }

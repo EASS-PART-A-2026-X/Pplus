@@ -138,10 +138,35 @@ def _preview_out(preview: dict[str, Any]) -> PreviewOut:
     )
 
 
-def _alive(turn: Turn, now: datetime, settings: Settings) -> bool:
-    """Is the producer of this `running` turn still beating? (silent for the stale window = no)"""
+async def _alive(session: AsyncSession, turn: Turn, now: datetime, settings: Settings) -> bool:
+    """Is this `running` turn live? Its producer beat within the stale window (database clock), or
+    it is a decision turn whose batch holds a live lease: such a turn is never judged crashed,
+    because its late outcome (the writes' results) must still be stored."""
+    if turn.kind == "decision" and await AssistantRepo.has_live_lease(
+        session, turn.conversation_id, now
+    ):
+        return True
+    stamp = await AssistantRepo.liveness_now(session)
     seen = turn.heartbeat_at or turn.started_at
-    return seen > now - timedelta(seconds=settings.assistant_heartbeat_stale_seconds)
+    return seen > stamp - timedelta(seconds=settings.assistant_heartbeat_stale_seconds)
+
+
+async def _reap(
+    session: AsyncSession, conversation: Conversation, turn: Turn, now: datetime, settings: Settings
+) -> bool:
+    """Fail (and seal, for a message) a turn whose producer is gone. False: it is live, untouched.
+
+    The failing is one conditional UPDATE, so a beat that lands after we looked still wins."""
+    if await _alive(session, turn, now, settings):
+        return False
+    cutoff = await AssistantRepo.liveness_now(session) - timedelta(
+        seconds=settings.assistant_heartbeat_stale_seconds
+    )
+    if not await AssistantRepo.fail_if_stale(session, turn.id, cutoff):
+        return False
+    await session.refresh(turn)
+    await _fail_stale(session, conversation, turn, now)
+    return True
 
 
 def action_out(row: PendingAction) -> PendingActionOut:
@@ -539,20 +564,19 @@ class AssistantService:
         if existing is not None:
             if existing.kind != "message" or existing.user_text != body.text:
                 raise Unprocessable("idempotency.mismatch")
-            if existing.status == "running":
-                if _alive(existing, now, settings):
-                    raise Conflict("assistant.turn_in_progress")
-                await _fail_stale(session, conv, existing, now)
+            if existing.status == "running" and not await _reap(
+                session, conv, existing, now, settings
+            ):
+                raise Conflict("assistant.turn_in_progress")
             return Replay(
                 existing.final_event or stream_error(_UNAVAILABLE).model_dump(mode="json")
             )
 
         # One request at a time per conversation; a crashed one is failed and sealed.
         running = await AssistantRepo.running_turns(session, conversation_id)
-        if any(_alive(t, now, settings) for t in running):
-            raise Conflict("assistant.turn_in_progress")
         for turn in running:
-            await _fail_stale(session, conv, turn, now)
+            if not await _reap(session, conv, turn, now, settings):
+                raise Conflict("assistant.turn_in_progress")
 
         # Actions still executing under their lease belong to a batch that may yet run.
         if await AssistantRepo.has_live_lease(session, conversation_id, now):
@@ -581,7 +605,7 @@ class AssistantService:
                 client_key=key,
                 status="running",
                 started_at=now,
-                heartbeat_at=now,
+                heartbeat_at=await AssistantRepo.liveness_now(session),
             ),
         )
         rows = [
@@ -627,16 +651,16 @@ class AssistantService:
                 existing.user_text,
             ) != (body.turn, _fingerprint(body)):
                 raise Unprocessable("idempotency.mismatch")
-            if existing.status == "running":
-                if _alive(existing, now, settings):
-                    raise Conflict("assistant.turn_in_progress")
-                await _fail_stale(session, conv, existing, now)
+            if existing.status == "running" and not await _reap(
+                session, conv, existing, now, settings
+            ):
+                raise Conflict("assistant.turn_in_progress")
             return Replay(
                 existing.final_event or stream_error(_UNAVAILABLE).model_dump(mode="json")
             )
 
         running = await AssistantRepo.running_turns(session, conversation_id)
-        live = [t for t in running if _alive(t, now, settings)]
+        live = [t for t in running if await _alive(session, t, now, settings)]
         if any(t.kind == "message" for t in live):
             raise Conflict("assistant.turn_in_progress")
 
@@ -648,7 +672,8 @@ class AssistantService:
         if live or await AssistantRepo.has_live_lease(session, conversation_id, now):
             raise Conflict("assistant.turn_in_progress")
         for turn in running:  # a crashed producer: its turn is failed (a decision is never sealed)
-            await _fail_stale(session, conv, turn, now)
+            if not await _reap(session, conv, turn, now, settings):
+                raise Conflict("assistant.turn_in_progress")
 
         lease = now + timedelta(seconds=settings.assistant_lease_seconds)
         for row in open_rows:
@@ -667,7 +692,7 @@ class AssistantService:
                 client_key=key,
                 status="running",
                 started_at=now,
-                heartbeat_at=now,
+                heartbeat_at=await AssistantRepo.liveness_now(session),
             ),
         )
         stored = [
@@ -719,9 +744,18 @@ class AssistantService:
             if conv is None or turn is None:
                 msg = f"conversation of turn {turn_id} does not exist"
                 raise LookupError(msg)
-            if turn.status != "running":
-                return turn.final_event or stream_error(_UNAVAILABLE).model_dump(mode="json")
             now = utcnow()
+            if turn.status != "running":
+                # Failed as stale although its producer was alive: the writes it ran still have
+                # their outcome. Rows of its batch that are still `executing` are settled from it.
+                if turn.kind == "decision" and isinstance(
+                    outcome, Done | ApprovalRequired | ErrorEvent
+                ):
+                    late = await AssistantRepo.batch_actions(
+                        session, turn.conversation_id, turn.client_key
+                    )
+                    await _settle_from_error(session, turn, late, outcome.results, now)
+                return turn.final_event or stream_error(_UNAVAILABLE).model_dump(mode="json")
             batch = (
                 await AssistantRepo.batch_actions(session, turn.conversation_id, turn.client_key)
                 if turn.kind == "decision"
@@ -819,7 +853,7 @@ class AssistantService:
         Returns whether a cancel was requested, or None once the turn is no longer `running`.
         """
         async with UnitOfWork(sessions, principal.tenant_id) as uow:
-            return await AssistantRepo.beat(uow.session, turn_id, utcnow())
+            return await AssistantRepo.beat(uow.session, turn_id)
 
     @staticmethod
     async def cancel(
@@ -837,12 +871,13 @@ class AssistantService:
             raise _not_found()
         now = utcnow()
         running = await AssistantRepo.running_turns(session, conversation_id)
-        live = [t for t in running if _alive(t, now, settings)]
+        live = [t for t in running if await _alive(session, t, now, settings)]
         if any(t.kind == "decision" for t in live):
             raise Conflict("assistant.cancel_not_allowed")
         for turn in running:
             if turn not in live:
-                await _fail_stale(session, conv, turn, now)
+                await _reap(session, conv, turn, now, settings)
+        live = [t for t in live if t.status == "running"]
         for turn in live:
             turn.cancel_requested = True
         status: Literal["cancelling", "idle"] = "cancelling" if live else "idle"
@@ -922,9 +957,8 @@ class AssistantService:
             raise _not_found()
         now = utcnow()
         running = await AssistantRepo.running_turns(session, conversation_id)
-        if any(_alive(t, now, settings) for t in running) or await AssistantRepo.has_live_lease(
-            session, conversation_id, now
-        ):
+        live = [t for t in running if await _alive(session, t, now, settings)]
+        if live or await AssistantRepo.has_live_lease(session, conversation_id, now):
             raise Conflict("assistant.turn_in_progress")
         await AuditService.record(
             uow,
@@ -958,7 +992,7 @@ class AssistantService:
                 if not ids:
                     break
                 messages += await AssistantRepo.count_messages(uow.session, ids)
-                await AssistantRepo.delete_conversations(uow.session, ids)
+                await AssistantRepo.delete_conversations(uow.session, ids, cutoff)
                 conversations += len(ids)
         async with UnitOfWork(sessions, tenant_id) as uow:
             calls = await AssistantRepo.delete_calls_before(uow.session, cutoff)

@@ -101,6 +101,7 @@ def upgrade() -> None:
         _TABLE,
         ["tenant_id", "conversation_id"],
     )
+    op.create_index("ix_assistant_feedback_tenant_id_user_id", _TABLE, ["tenant_id", "user_id"])
     op.execute(
         f"CREATE TRIGGER trg_{_TABLE}_set_updated_at BEFORE UPDATE ON {_TABLE}"
         " FOR EACH ROW EXECUTE FUNCTION set_updated_at()"

@@ -27,6 +27,7 @@ from app.platform.messages import ASSISTANT_CANCELLED_TEXT, ASSISTANT_DENIED_TEX
 from tests.conftest import FROZEN_T0, ClientFactory, key
 from tests.helpers import assert_problem, assert_stream_error, fetch
 from tests.integration.assistant_support import (
+    app_of,
     assert_valid_history,
     decide,
     done,
@@ -316,3 +317,82 @@ async def test_a_stop_after_the_answer_was_stored_changes_nothing(
     r = await client.post(f"{BASE}/{cid}/cancel", headers=key())
     assert r.json() == {"status": "idle"}
     assert [t["status"] for t in await _turns(migrator_engine, cid)] == ["done"]
+
+
+# --- fix round 1: a decision turn with a live lease is never failed as stale --------------------
+
+
+async def _silence_decision_beat(engine: AsyncEngine) -> None:
+    async with engine.begin() as conn:
+        await conn.execute(
+            text(
+                "UPDATE assistant_turn SET heartbeat_at = :t, started_at = :t"
+                " WHERE kind = 'decision'"
+            ),
+            {"t": FROZEN_T0 - timedelta(seconds=20)},
+        )
+
+
+async def test_a_decision_turn_with_a_live_lease_is_never_failed_as_stale(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1")
+    gate = asyncio.Event()
+
+    async def script(req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+        await gate.wait()
+        yield resume_done(req)
+
+    fake.resume_script = script
+    idem = {**key(), "Accept": "text/event-stream"}
+    hung = asyncio.create_task(decide(client, cid, 1, {"c1": True}, headers=idem))
+    await _resume_started(fake)
+    await _silence_decision_beat(migrator_engine)  # 20 s without a beat, the producer is alive
+
+    # The same key resent (a network blip) must not fail the turn ...
+    again = await decide(client, cid, 1, {"c1": True}, headers=idem)
+    assert_problem(again, 409, "assistant.turn_in_progress")
+    # ... and a stop must not either.
+    assert_problem(
+        await client.post(f"{BASE}/{cid}/cancel", headers=key()),
+        409,
+        "assistant.cancel_not_allowed",
+    )
+    assert [t["status"] for t in await _turns(migrator_engine, cid) if t["kind"] == "decision"] == [
+        "running"
+    ]
+
+    gate.set()
+    assert names(await hung)[-1] == "done"
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "completed"}
+
+
+async def test_a_late_outcome_settles_rows_of_a_turn_that_was_failed_anyway(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    """The lease lapsed and the turn was failed as stale; the producer then reports results."""
+    cid, fake = await _setup(client, "c1")
+    gate = asyncio.Event()
+
+    async def script(req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+        await gate.wait()
+        yield resume_done(req)
+
+    fake.resume_script = script
+    hung = asyncio.create_task(decide(client, cid, 1, {"c1": True}))
+    await _resume_started(fake)
+    await _silence_decision_beat(migrator_engine)
+    async with migrator_engine.begin() as conn:  # the lease ran out, the turn is reaped
+        await conn.execute(
+            text("UPDATE assistant_pending_action SET executing_until = :t"),
+            {"t": FROZEN_T0 - timedelta(seconds=1)},
+        )
+        await conn.execute(
+            text("UPDATE assistant_turn SET status = 'failed' WHERE kind='decision'")
+        )
+    gate.set()
+    await hung
+    await app_of(client).state.turn_runner.drain(5)
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "completed"}
+    assert names(await send(client, cid, "עוד"))[-1] == "done"
+    assert_valid_history(_contents(await _messages(migrator_engine, cid)))

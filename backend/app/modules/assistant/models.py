@@ -224,6 +224,7 @@ class Feedback(Base, IdMixin, TimestampMixin):
             ondelete="CASCADE",
         ),
         Index("ix_assistant_feedback_tenant_id_conversation_id", "tenant_id", "conversation_id"),
+        Index("ix_assistant_feedback_tenant_id_user_id", "tenant_id", "user_id"),
     )
 
     tenant_id: Mapped[UUID] = mapped_column(

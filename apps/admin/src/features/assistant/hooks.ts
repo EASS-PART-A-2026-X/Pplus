@@ -129,7 +129,6 @@ function useTurnStream(conversationId: string) {
   // The answer so far (`text_delta`); after `done` it holds `done.text` until the stored message replaces it.
   const [liveText, setLiveText] = useState('');
   const [queued, setQueued] = useState<number | null>(null);
-  const [stopped, setStopped] = useState(false);
 
   const terminal = useRef(false);
   const errored = useRef(false);
@@ -151,12 +150,15 @@ function useTurnStream(conversationId: string) {
     gathered.current = '';
     if (t) setLiveText((x) => x + t);
   }, []);
-  useEffect(
-    () => () => {
-      if (frame.current !== null) cancelAnimationFrame(frame.current);
-    },
-    [],
-  );
+  /** Forgets fragments not shown yet (and the frame that would show them), when the live text is cleared for good. */
+  const dropText = useCallback(() => {
+    if (frame.current !== null) {
+      cancelAnimationFrame(frame.current);
+      frame.current = null;
+    }
+    gathered.current = '';
+  }, []);
+  useEffect(() => dropText, [dropText]);
 
   const onEvent = useCallback(
     (e: AssistantEvent) => {
@@ -195,7 +197,6 @@ function useTurnStream(conversationId: string) {
         case 'cancelled':
           terminal.current = true; // the user stopped the turn: the stored prompt and its seal replace the live state
           setLiveText('');
-          setStopped(true);
           void qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
           void qc.invalidateQueries({ queryKey: [...conversationsKey] });
           break;
@@ -237,11 +238,11 @@ function useTurnStream(conversationId: string) {
       gathered.current = '';
       setLiveText('');
       setQueued(null);
-      setStopped(false);
       try {
         for await (const e of postStream(path, body, key, ctl.signal)) onEvent(e);
         if (ctl.signal.aborted) return 'network';
         if (!terminal.current) {
+          dropText();
           setLiveText('');
           setError('assistant.network');
           return 'network';
@@ -251,6 +252,7 @@ function useTurnStream(conversationId: string) {
         setQueued(null);
         if (!isAbort(e) && !ctl.signal.aborted) {
           setError(errorCode(e));
+          dropText();
           setLiveText('');
         }
         return e instanceof ProblemError ? 'failed' : 'network';
@@ -260,16 +262,17 @@ function useTurnStream(conversationId: string) {
         if (!ctl.signal.aborted) setStreaming(false);
       }
     },
-    [onEvent],
+    [onEvent, dropText],
   );
 
   const busy = useConversationBusy(conversationId);
-  return { steps, streaming, error, errorMessage, pending, liveText, queued, stopped, run, inFlight, busy };
+  return { steps, streaming, error, errorMessage, pending, liveText, queued, run, inFlight, busy };
 }
 
 export function useSendMessage(conversationId: string) {
-  const { steps, streaming, error, errorMessage, pending, liveText, queued, stopped, run, inFlight, busy } = useTurnStream(conversationId);
+  const { steps, streaming, error, errorMessage, pending, liveText, queued, run, inFlight, busy } = useTurnStream(conversationId);
   const [stopping, setStopping] = useState(false);
+  const [stopFailed, setStopFailed] = useState(false);
   // One key per send; a retry of the same send reuses it so the server replays instead of duplicating.
   const last = useRef<{ body: { text: string; page?: PageContext }; key: string } | null>(null);
   const path = `/api/v1/assistant/conversations/${conversationId}/messages`;
@@ -298,16 +301,18 @@ export function useSendMessage(conversationId: string) {
   /** Asks the server to stop the running answer; the stream then ends with `cancelled` (a decision batch is refused). */
   const stop = useCallback(async () => {
     setStopping(true);
+    setStopFailed(false);
     try {
       await unwrap(api.POST('/api/v1/assistant/conversations/{conversation_id}/cancel', { params: { path: { conversation_id: conversationId } } }));
     } catch {
-      // The turn goes on and the stream still ends by itself; the button comes back.
+      // The turn goes on and the stream still ends by itself; the button comes back, and says so.
+      setStopFailed(true);
     } finally {
       setStopping(false);
     }
   }, [conversationId]);
 
-  return { send, retry, stop, stopping, stopped, steps, streaming, busy, error, errorMessage, pending, liveText, queued };
+  return { send, retry, stop, stopping, stopFailed, steps, streaming, busy, error, errorMessage, pending, liveText, queued };
 }
 
 /**

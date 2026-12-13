@@ -835,4 +835,58 @@ describe('WS3: recovery, stop, feedback, privacy, polling', () => {
       vi.useRealTimers();
     }
   });
+
+  it('M1: a stream cut in the same instant as the last fragment leaves no partial bubble behind', async () => {
+    const live = liveStream();
+    await startTurn(live);
+    act(() => {
+      live.push(['text_delta', { text: 'אחרון' }]);
+      live.close(); // no terminal event
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(errorText('assistant.network'));
+    await new Promise((r) => setTimeout(r, 60)); // longer than a frame
+    expect(panelBox().querySelector('[data-live="true"]')).toBeNull();
+  });
+
+  it('M5: stop keeps keyboard focus while it works, and says so when it fails', async () => {
+    const live = liveStream();
+    await startTurn(live);
+    post.mockImplementation(() => Promise.reject(new TypeError('offline')));
+    const stop = await screen.findByRole('button', { name: 'עצור את התשובה' });
+    await waitFor(() => expect(stop).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByText('לא ניתן היה לעצור את התשובה. היא תסתיים בעצמה.')).toBeInTheDocument();
+    expect(stop).not.toBeDisabled();
+    expect(stop).toHaveFocus();
+    act(() => live.close());
+  });
+
+  it('M5: a saved rating is announced and the pressed thumb keeps focus', async () => {
+    conversations = [conv];
+    detailBody.messages = [prompt, answer];
+    put.mockImplementation((_p: string, init: { body: { rating: string; comment: string | null } }) => {
+      detailBody.messages = [prompt, { ...answer, feedback: init.body }];
+      return Promise.resolve(ok(init.body));
+    });
+    renderPanel();
+    const up = await screen.findByRole('button', { name: 'תשובה מועילה' });
+    up.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByText('הדירוג נשמר')).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: 'תשובה מועילה' })).toHaveFocus();
+  });
+
+  it('M9: the delete prompt takes focus, Escape closes only it and focus returns to the trash button', async () => {
+    conversations = [conv];
+    detailBody.messages = [prompt, answer];
+    const { onOpenChange } = renderPanel();
+    await screen.findByText('יש 12 יחידות');
+    const trash = screen.getByRole('button', { name: 'מחק שיחה' });
+    await userEvent.click(trash);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'מחק לצמיתות' })).toHaveFocus());
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByText(/למחוק את השיחה/)).toBeNull();
+    expect(onOpenChange).not.toHaveBeenCalled(); // the panel stays open
+    expect(screen.getByRole('button', { name: 'מחק שיחה' })).toHaveFocus();
+  });
 });

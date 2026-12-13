@@ -7,6 +7,7 @@ import {
   FEEDBACK_COMMENT,
   FEEDBACK_EDIT_COMMENT,
   FEEDBACK_FAILED,
+  FEEDBACK_SAVED,
   FEEDBACK_GROUP,
   FEEDBACK_SAVE,
   THUMB_DOWN,
@@ -52,7 +53,7 @@ export function FeedbackBar({ conversationId, message }: { conversationId: strin
       label={label}
       size="s"
       aria-pressed={shown === rating}
-      disabled={pending}
+      aria-disabled={pending || undefined}
       className={cx(shown === rating && 'bg-mist text-ink ring-1 ring-ink')}
       onClick={() => press(rating)}
     >
@@ -92,6 +93,9 @@ export function FeedbackBar({ conversationId, message }: { conversationId: strin
           </Button>
         </form>
       )}
+      <p role="status" className="sr-only">
+        {rate.isSuccess && !pending ? FEEDBACK_SAVED : ''}
+      </p>
       {failed && (
         <p role="alert" className="text-[12.5px] text-danger">
           {FEEDBACK_FAILED}

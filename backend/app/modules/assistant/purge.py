@@ -24,6 +24,9 @@ from app.platform.settings import Settings
 
 async def purge(settings: Settings, slugs: list[str], days: int | None = None) -> list[str]:
     """Purge each tenant; returns one summary line per tenant."""
+    if days is not None and days < 1:
+        msg = "--days must be at least 1"
+        raise SystemExit(msg)
     engine = make_engine(settings.database_url.get_secret_value(), settings.db_pool_size)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     lines: list[str] = []
@@ -38,7 +41,7 @@ async def purge(settings: Settings, slugs: list[str], days: int | None = None) -
                 sessions,
                 tenant_id,
                 now=utcnow(),
-                days=days or settings.assistant_retention_days,
+                days=days if days is not None else settings.assistant_retention_days,
             )
             lines.append(
                 f"purged tenant {slug}: {result.conversations} conversations, "

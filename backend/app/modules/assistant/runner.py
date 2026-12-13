@@ -13,7 +13,7 @@ import time
 from collections import Counter
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
-from typing import TYPE_CHECKING, Final, Protocol
+from typing import TYPE_CHECKING, Any, Final, Protocol
 
 import anyio
 import httpx
@@ -185,6 +185,8 @@ class TurnRunner:
                 )
                 continue
             if wanted is None:
+                if turn.kind == "message":  # failed as stale while alive: stop the duplicate run
+                    self.cancel(turn.turn_id)
                 return
             if wanted and turn.kind == "message":
                 self.cancel(turn.turn_id)
@@ -192,11 +194,32 @@ class TurnRunner:
     async def _produce(self, turn: Started, relay: _Relay) -> None:
         started = time.monotonic_ns()
         cancelled = False
-        outcome: Outcome
         flight = _Flight()
         consuming = asyncio.create_task(self._consume(turn, relay, flight))
         self._consuming[turn.turn_id] = consuming
         beat = asyncio.create_task(self._beat(turn))
+        try:
+            outcome, cancelled = await self._outcome(turn, consuming)
+            meta = TurnMeta(
+                latency_ms=(time.monotonic_ns() - started) // _NS_PER_MS, in_flight=flight.names()
+            )
+            final = await self._store(turn, outcome, meta)
+            if not cancelled:
+                await relay.push(RelayEvent(event=str(final["type"]), data=final))
+            relay.close()
+        finally:
+            # Beating continues until the outcome is stored: a slow `finish_turn` is not silence.
+            beat.cancel()
+            self._consuming.pop(turn.turn_id, None)
+        if cancelled:
+            raise asyncio.CancelledError
+
+    async def _outcome(
+        self, turn: Started, consuming: asyncio.Task[Done | ApprovalRequired | ErrorEvent]
+    ) -> tuple[Outcome, bool]:
+        """How the streaming ended, and whether this whole task was cancelled (shutdown)."""
+        cancelled = False
+        outcome: Outcome
         try:
             outcome = await consuming
         except asyncio.CancelledError:
@@ -221,14 +244,11 @@ class TurnRunner:
                 "assistant_turn_crashed", turn_id=str(turn.turn_id), error=type(exc).__name__
             )
             outcome = Interrupted("error")
-        finally:
-            beat.cancel()
-            self._consuming.pop(turn.turn_id, None)
-        meta = TurnMeta(
-            latency_ms=(time.monotonic_ns() - started) // _NS_PER_MS, in_flight=flight.names()
-        )
+        return outcome, cancelled
+
+    async def _store(self, turn: Started, outcome: Outcome, meta: TurnMeta) -> dict[str, Any]:
         try:
-            final = await AssistantService.finish_turn(
+            return await AssistantService.finish_turn(
                 self._sessions, turn.principal, turn.turn_id, outcome, meta, settings=self._settings
             )
         except Exception as exc:
@@ -236,12 +256,7 @@ class TurnRunner:
             log.error(  # noqa: TRY400  # no traceback on purpose
                 "assistant_finish_turn_failed", turn_id=str(turn.turn_id), error=type(exc).__name__
             )
-            final = stream_error(_UNAVAILABLE).model_dump(mode="json")
-        if not cancelled:
-            await relay.push(RelayEvent(event=str(final["type"]), data=final))
-        relay.close()
-        if cancelled:
-            raise asyncio.CancelledError
+            return stream_error(_UNAVAILABLE).model_dump(mode="json")
 
     async def _consume(
         self, turn: Started, relay: _Relay, flight: _Flight

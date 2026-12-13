@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import and_, delete, func, or_, select, update
 
@@ -14,6 +14,7 @@ from app.modules.assistant.models import (
     PendingAction,
     Turn,
 )
+from app.platform.clock import clock_overridden, utcnow
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -104,15 +105,41 @@ class AssistantRepo:
         return turn
 
     @staticmethod
-    async def beat(session: AsyncSession, turn_id: UUID, now: datetime) -> bool | None:
+    async def liveness_now(session: AsyncSession) -> datetime:
+        """The clock heartbeats are stamped and judged with: the database's, so API hosts whose
+        own clocks differ agree (a test clock, when set, replaces it)."""
+        if clock_overridden():
+            return utcnow()
+        return cast("datetime", await session.scalar(select(func.now())))
+
+    @staticmethod
+    async def beat(session: AsyncSession, turn_id: UUID) -> bool | None:
         """Stamp a `running` turn's heartbeat: its `cancel_requested`, or None if not running."""
+        stamp = utcnow() if clock_overridden() else func.now()
         stmt = (
             update(Turn)
             .where(Turn.id == turn_id, Turn.status == "running")
-            .values(heartbeat_at=now)
+            .values(heartbeat_at=stamp)
             .returning(Turn.cancel_requested)
         )
         return await session.scalar(stmt)
+
+    @staticmethod
+    async def fail_if_stale(session: AsyncSession, turn_id: UUID, cutoff: datetime) -> bool:
+        """Atomically fail a `running` turn whose last beat is at or before `cutoff`.
+
+        False when a beat landed in the meantime (the producer is alive after all)."""
+        stmt = (
+            update(Turn)
+            .where(
+                Turn.id == turn_id,
+                Turn.status == "running",
+                func.coalesce(Turn.heartbeat_at, Turn.started_at) <= cutoff,
+            )
+            .values(status="failed")
+            .returning(Turn.id)
+        )
+        return await session.scalar(stmt) is not None
 
     # ---- messages ---------------------------------------------------------------------
 
@@ -334,6 +361,7 @@ class AssistantRepo:
             .where(Conversation.updated_at < cutoff, ~newer_turn)
             .order_by(Conversation.updated_at)
             .limit(limit)
+            .with_for_update(skip_locked=True)  # a conversation a turn is starting on is not idle
         )
         return list(await session.scalars(stmt))
 
@@ -347,8 +375,14 @@ class AssistantRepo:
         return int(await session.scalar(stmt) or 0)
 
     @staticmethod
-    async def delete_conversations(session: AsyncSession, conversation_ids: list[UUID]) -> None:
-        await session.execute(delete(Conversation).where(Conversation.id.in_(conversation_ids)))
+    async def delete_conversations(
+        session: AsyncSession, conversation_ids: list[UUID], cutoff: datetime
+    ) -> None:
+        await session.execute(
+            delete(Conversation).where(
+                Conversation.id.in_(conversation_ids), Conversation.updated_at < cutoff
+            )
+        )
 
     @staticmethod
     async def delete_calls_before(session: AsyncSession, cutoff: datetime) -> int:
