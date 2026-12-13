@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 from uuid import UUID
 
 from fastmcp import FastMCP
+from pydantic_ai import Agent
 from pydantic_ai.messages import (
     ModelMessage,
     ModelRequest,
@@ -202,3 +204,11 @@ async def test_scripted_model_streams_its_answer_in_pieces() -> None:
     part = respond([_prompt("שלום")], INFO).parts[0]
     assert isinstance(part, TextPart)
     assert "".join(c for c in chunks if isinstance(c, str)) == part.content
+
+
+async def test_scripted_delay_pauses_every_model_response() -> None:
+    agent = Agent(build_scripted_model(delay_ms=120))
+    started = time.monotonic()
+    result = await agent.run("שלום")
+    assert time.monotonic() - started >= 0.11
+    assert result.output

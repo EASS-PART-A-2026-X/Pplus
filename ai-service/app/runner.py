@@ -13,7 +13,7 @@ import os
 import time
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, cast
 
 import httpx2
 import pydantic_ai
@@ -42,6 +42,14 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import Model
 
+from app import metrics
+from app.admission import (
+    Admission,
+    AdmissionError,
+    BusyError,
+    ModelEndpoint,
+    ModelMismatchError,
+)
 from app.agent import RunDeps, build_agent, build_mcp
 from app.context import TOKEN, ExecHeaders
 from app.schemas import (
@@ -86,6 +94,17 @@ class Services:
     mcp_transport: httpx2.AsyncBaseTransport
     preview_client: httpx2.AsyncClient
     model: Model
+    # Slots, queue and routing; the default is one endpoint serving `model`.
+    admission: Admission = field(default=cast("Admission", None))  # filled in below
+
+    def __post_init__(self) -> None:
+        if cast("Admission | None", self.admission) is None:
+            s = self.settings
+            self.admission = Admission(
+                [ModelEndpoint("ep0", self.model, slots=s.model_slots_per_endpoint)],
+                queue_max=s.queue_max_length,
+                max_wait=float(s.queue_max_wait_seconds),
+            )
 
 
 class PreviewUnavailableError(Exception):
@@ -144,7 +163,22 @@ def _chain(exc: BaseException) -> list[BaseException]:
     return seen
 
 
-ErrorCode = Literal["assistant.model_unavailable", "assistant.turn_limit", "assistant.unavailable"]
+ErrorCode = Literal[
+    "assistant.model_unavailable",
+    "assistant.turn_limit",
+    "assistant.unavailable",
+    "assistant.busy",
+    "assistant.model_mismatch",
+]
+
+
+def admission_code(exc: AdmissionError) -> ErrorCode:
+    """The `ErrorEvent` code of a turn that was not admitted."""
+    if isinstance(exc, BusyError):
+        return "assistant.busy"
+    if isinstance(exc, ModelMismatchError):
+        return "assistant.model_mismatch"
+    return "assistant.model_unavailable"
 
 
 def classify_error(exc: BaseException, *, turn_expired: bool = False) -> ErrorCode:
@@ -186,6 +220,7 @@ class _Turn:
     preview_retried: bool = False
     results: list[ToolResult] = field(default_factory=list)
     invalidates: list[str] = field(default_factory=list)
+    endpoint: ModelEndpoint | None = None  # the model server this turn was admitted to
 
     def meta(self) -> CallMeta:
         s = self.services.settings
@@ -196,9 +231,16 @@ class _Turn:
             input_tokens=self.input_tokens,
             output_tokens=self.output_tokens,
             latency_ms=int((time.monotonic() - self.started) * 1000),
+            model_digest=None if self.endpoint is None else self.endpoint.digest,
         )
 
     def emit(self, event: Event) -> None:
+        if isinstance(event, Done):
+            metrics.TURNS.labels("done").inc()
+        elif isinstance(event, ApprovalRequired):
+            metrics.TURNS.labels("approval_required").inc()
+        elif isinstance(event, ErrorEvent):
+            metrics.TURNS.labels(event.code).inc()
         self.queue.put_nowait(event)
 
     async def agent_run(
@@ -211,7 +253,8 @@ class _Turn:
         s = self.services.settings
         mcp, client = build_mcp(s, self.services.mcp_transport)
         try:
-            agent = build_agent(s, mcp, model=self.services.model)
+            model = self.services.model if self.endpoint is None else self.endpoint.model
+            agent = build_agent(s, mcp, model=model)
             TOKEN.set(self.token)
             run_deps = RunDeps(exec_by_call=exec_by_call, page=self.page)
             async with agent.iter(
@@ -229,6 +272,8 @@ class _Turn:
                 usage = run.usage
                 self.input_tokens += usage.input_tokens
                 self.output_tokens += usage.output_tokens
+                metrics.TOKENS.labels("in").inc(usage.input_tokens)
+                metrics.TOKENS.labels("out").inc(usage.output_tokens)
                 result = run.result
             assert result is not None
             return result.output, result.all_messages()
@@ -237,6 +282,8 @@ class _Turn:
 
     async def _stream_text(self, node: Any, run: Any) -> None:
         """Relay the answer text as it is generated; thinking and tool-call parts are not."""
+        call_started = time.monotonic()
+        endpoint = "ep0" if self.endpoint is None else self.endpoint.name
         async with node.stream(run.ctx) as stream:
             async for ev in stream:
                 if isinstance(ev, PartStartEvent) and isinstance(ev.part, TextPart):
@@ -247,6 +294,7 @@ class _Turn:
                     continue
                 if text:
                     self.emit(TextDelta(text=text))
+        metrics.MODEL_CALL_SECONDS.labels(endpoint).observe(time.monotonic() - call_started)
 
     async def _stream_tools(
         self, node: Any, run: Any, exec_by_call: dict[str, ExecHeaders]
@@ -274,6 +322,9 @@ class _Turn:
                     data = _parse_result(part.content) if ok else {}
                     ok = ok and data.get("ok", True) is not False
                     self.emit(ToolEnd(tool=part.tool_name or "", ok=ok))
+                    metrics.TOOL_CALLS.labels(
+                        part.tool_name or "unknown", "ok" if ok else "error"
+                    ).inc()
                     if ev.tool_call_id in exec_by_call:
                         self._record_write(ev.tool_call_id, ok, data)
 
@@ -382,8 +433,22 @@ class _Turn:
 async def _produce(turn: _Turn, coro_args: tuple[Any, ...]) -> None:
     deadline = asyncio.timeout(turn.services.settings.turn_timeout_seconds)
     try:
-        async with deadline:
-            await turn.drive(*coro_args)
+        # The wait for a model slot counts toward the turn budget; `queued` tells the user.
+        async with (
+            deadline,
+            turn.services.admission.slot(
+                lambda position: turn.emit(Queued(position=position))
+            ) as lease,
+        ):
+            turn.endpoint = lease.endpoint
+            try:
+                await turn.drive(*coro_args)
+            except Exception as exc:
+                if classify_error(exc) == "assistant.model_unavailable":
+                    lease.fail()  # the next turns skip this endpoint for a while
+                raise
+    except AdmissionError as exc:
+        turn.emit(ErrorEvent(code=admission_code(exc), meta=turn.meta(), results=turn.results))
     except Exception as exc:
         code = classify_error(exc, turn_expired=deadline.expired())
         turn.emit(ErrorEvent(code=code, meta=turn.meta(), results=turn.results))

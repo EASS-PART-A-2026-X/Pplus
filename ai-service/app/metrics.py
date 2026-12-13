@@ -1,0 +1,95 @@
+"""Prometheus metrics of the ai-service (own registry, served by `GET /metrics`).
+
+Labels are bounded sets only: endpoint index names (`ep0`...), tool names from the MCP server,
+fixed outcome/reason words. Never user text, ids or model output.
+"""
+
+from __future__ import annotations
+
+from prometheus_client import CollectorRegistry, Counter, Gauge, Histogram, generate_latest
+
+REGISTRY = CollectorRegistry()
+
+_LATENCY_BUCKETS = (0.25, 0.5, 1, 2, 4, 8, 15, 30, 60, 90, 120)
+_WAIT_BUCKETS = (0.05, 0.25, 1, 2, 5, 10, 20, 30, 60)
+
+MODEL_CALL_SECONDS = Histogram(
+    "pplus_ai_model_call_seconds",
+    "Latency of one model call (one request/response round of a turn).",
+    ["endpoint"],
+    buckets=_LATENCY_BUCKETS,
+    registry=REGISTRY,
+)
+TOKENS = Counter(
+    "pplus_ai_tokens_total",
+    "Tokens used by the model, by direction (in = prompt, out = completion).",
+    ["direction"],
+    registry=REGISTRY,
+)
+TOOL_CALLS = Counter(
+    "pplus_ai_tool_calls_total",
+    "Tool calls the model made that ran, by tool and result.",
+    ["tool", "result"],
+    registry=REGISTRY,
+)
+TURNS = Counter(
+    "pplus_ai_turns_total",
+    "Turns finished by this service: done, approval_required or the error code sent.",
+    ["outcome"],
+    registry=REGISTRY,
+)
+QUEUE_DEPTH = Gauge(
+    "pplus_ai_queue_depth",
+    "Turns waiting for a free model slot.",
+    registry=REGISTRY,
+)
+QUEUE_CAPACITY = Gauge(
+    "pplus_ai_queue_capacity",
+    "Maximum length of the wait queue (QUEUE_MAX_LENGTH).",
+    registry=REGISTRY,
+)
+QUEUE_WAIT_SECONDS = Histogram(
+    "pplus_ai_queue_wait_seconds",
+    "Time a turn waited for a model slot (0 when one was free).",
+    buckets=_WAIT_BUCKETS,
+    registry=REGISTRY,
+)
+IN_FLIGHT = Gauge(
+    "pplus_ai_slots_in_use",
+    "Model slots in use, per endpoint.",
+    ["endpoint"],
+    registry=REGISTRY,
+)
+SLOTS = Gauge(
+    "pplus_ai_slots",
+    "Model slots configured, per endpoint.",
+    ["endpoint"],
+    registry=REGISTRY,
+)
+ADMISSION_REJECTIONS = Counter(
+    "pplus_ai_admission_rejections_total",
+    "Turns refused before running: queue_full, wait_exceeded, no_endpoint or digest_mismatch.",
+    ["reason"],
+    registry=REGISTRY,
+)
+ENDPOINT_UP = Gauge(
+    "pplus_ai_model_endpoint_up",
+    "1 when the model endpoint answers its health probe and has the model, else 0.",
+    ["endpoint"],
+    registry=REGISTRY,
+)
+DIGEST_MISMATCH = Gauge(
+    "pplus_ai_model_digest_mismatch",
+    "1 when the endpoint serves the model with another digest than MODEL_DIGEST, else 0.",
+    ["endpoint"],
+    registry=REGISTRY,
+)
+REMOTE_MODEL_ALLOWED = Gauge(
+    "pplus_ai_remote_model_allowed",
+    "1 when ALLOW_REMOTE_MODEL is set (prompts may leave the private network).",
+    registry=REGISTRY,
+)
+
+
+def render() -> bytes:
+    return generate_latest(REGISTRY)

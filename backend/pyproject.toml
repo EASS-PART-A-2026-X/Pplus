@@ -17,6 +17,7 @@ dependencies = [
     "pyyaml",
     "httpx",
     "sse-starlette",
+    "prometheus-client>=0.26.0",
 ]
 
 [dependency-groups]

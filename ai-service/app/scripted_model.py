@@ -14,6 +14,7 @@ The stack smoke test relies on this to exercise backend <-> ai-service <-> mcp-s
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import json
 import re
@@ -174,5 +175,13 @@ def function_model(fn: ResponseFn, *, model_name: str | None = None) -> Function
     return FunctionModel(fn, stream_function=stream_from(fn), model_name=model_name)
 
 
-def build_scripted_model() -> FunctionModel:
-    return function_model(respond, model_name="scripted-test")
+def build_scripted_model(delay_ms: int = 0) -> FunctionModel:
+    """The test-mode model; `delay_ms` pauses before every response (load tests)."""
+    if delay_ms <= 0:
+        return function_model(respond, model_name="scripted-test")
+
+    async def delayed(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        await asyncio.sleep(delay_ms / 1000)
+        return respond(messages, info)
+
+    return function_model(delayed, model_name="scripted-test")

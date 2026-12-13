@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Literal, Self
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.privacy import check_model_endpoints
+
+_MIN_DIGEST = 12
 
 
 class Settings(BaseSettings):
@@ -26,6 +30,25 @@ class Settings(BaseSettings):
     turn_timeout_seconds: int = 90
     max_tool_calls: int = 8
     prompt_version: str = "assistant.v1"
+    # Comma-separated Ollama base URLs (one model server each); empty means just `ollama_url`.
+    ollama_base_urls: str = ""
+    # Concurrent turns per endpoint (a local GPU serves about one at a time) and the wait line
+    # behind them: a turn that finds the line full, or waits longer than the limit, gets
+    # `assistant.busy`. The wait counts toward `turn_timeout_seconds`.
+    model_slots_per_endpoint: int = Field(default=1, ge=1)
+    queue_max_length: int = Field(default=8, ge=0)
+    queue_max_wait_seconds: int = Field(default=30, ge=1)
+    # Seconds between endpoint health/digest probes; 0 probes only at startup.
+    endpoint_probe_seconds: int = Field(default=15, ge=0)
+    # Privacy guard: model endpoints must be local/private unless this is set on purpose.
+    allow_remote_model: bool = False
+    # Pin of the model weights: the digest `/api/tags` reports for `chat_model` (a prefix of at
+    # least 12 hex characters, with or without `sha256:`). Empty = no pin.
+    model_digest: str = ""
+    # Test mode only: artificial delay of every scripted model response (load tests).
+    scripted_delay_ms: int = Field(default=0, ge=0)
+    # Bearer token for GET /metrics; empty disables the endpoint (404).
+    metrics_token: SecretStr = SecretStr("")
 
     @field_validator("provider", mode="before")
     @classmethod
@@ -36,3 +59,33 @@ class Settings(BaseSettings):
                 "is required before a non-local provider can be used"
             )
         return value
+
+    @field_validator("prompt_version", mode="before")
+    @classmethod
+    def _blank_prompt_version_is_default(cls, value: object) -> object:
+        """Compose passes `PROMPT_VERSION=` when it is unset: that means the default."""
+        if isinstance(value, str) and not value.strip():
+            return cls.model_fields["prompt_version"].default
+        return value
+
+    @field_validator("model_digest", mode="after")
+    @classmethod
+    def _normalise_digest(cls, value: str) -> str:
+        digest = value.strip().lower().removeprefix("sha256:")
+        if digest and (
+            len(digest) < _MIN_DIGEST or any(c not in "0123456789abcdef" for c in digest)
+        ):
+            msg = "MODEL_DIGEST must be at least 12 hex characters (as `ollama list` shows)"
+            raise ValueError(msg)
+        return digest
+
+    @property
+    def model_endpoint_urls(self) -> list[str]:
+        """The model servers, in order: `OLLAMA_BASE_URLS` or else `OLLAMA_URL`."""
+        urls = [u.strip().rstrip("/") for u in self.ollama_base_urls.split(",") if u.strip()]
+        return list(dict.fromkeys(urls)) or [self.ollama_url.rstrip("/")]
+
+    @model_validator(mode="after")
+    def _privacy_guard(self) -> Self:
+        check_model_endpoints(self.model_endpoint_urls, allow_remote=self.allow_remote_model)
+        return self
