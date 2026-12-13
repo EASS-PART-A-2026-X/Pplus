@@ -81,6 +81,8 @@ class ConversationDetailOut(Out):
     title: str | None
     messages: list[ChatMessageOut]
     pending: list[PendingActionOut]
+    # `test`: the ai-service runs the scripted model, so the admin shows a badge.
+    mode: Literal["real", "test"] = "test"
 
 
 # ---- server-sent events relayed to the browser (the SSE `event:` name is the `type`) ----------
@@ -107,6 +109,8 @@ class StreamDone(Out):
 class StreamApprovalRequired(Out):
     type: Literal["approval_required"] = "approval_required"
     actions: list[PendingActionOut]
+    # Tags of the writes a decision run executed before it asked again.
+    invalidates: list[str] = []
 
 
 class StreamError(Out):

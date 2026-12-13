@@ -75,9 +75,10 @@ async def list_conversations(uow: UowDep, actor: ActorDep) -> list[ConversationO
     responses=problems(404),
 )
 async def get_conversation(
-    conversation_id: UUID, uow: UowDep, actor: ActorDep
+    conversation_id: UUID, uow: UowDep, actor: ActorDep, settings: SettingsDep
 ) -> ConversationDetailOut:
-    return await AssistantService.get_conversation(uow, actor, conversation_id)
+    out = await AssistantService.get_conversation(uow, actor, conversation_id)
+    return out.model_copy(update={"mode": settings.ai_mode})
 
 
 def _frame(event: RelayEvent) -> dict[str, str]:

@@ -91,3 +91,11 @@ def test_malformed_json_env_var_is_one_line_config_error(monkeypatch: pytest.Mon
         load_settings(_env_file=None)
     assert str(e.value) == "Invalid setting CORS_ORIGINS: could not parse the value"
     assert "hunter2" not in str(e.value)
+
+
+def test_the_lease_must_outlast_the_ai_service_timeout() -> None:
+    base = {"_env_file": None, "database_url": "a", "migration_database_url": "b"}
+    ok = Settings(**base, ai_service_timeout_seconds=90, assistant_lease_seconds=100)  # type: ignore[arg-type]
+    assert ok.assistant_lease_seconds == 100
+    with pytest.raises(ValidationError, match="ASSISTANT_LEASE_SECONDS"):
+        Settings(**base, ai_service_timeout_seconds=100, assistant_lease_seconds=100)  # type: ignore[arg-type]

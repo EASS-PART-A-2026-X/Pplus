@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Literal
 
 if TYPE_CHECKING:
     from datetime import datetime
-
-# How long a decision batch owns its actions while the ai-service executes them (spec 5.3).
-LEASE_SECONDS: Final = 100
 
 Startable = Literal["ok", "expired", "not_pending"]
 

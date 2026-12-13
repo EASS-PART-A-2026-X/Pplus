@@ -1115,6 +1115,15 @@
             "title": "Messages",
             "type": "array"
           },
+          "mode": {
+            "default": "test",
+            "enum": [
+              "real",
+              "test"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
           "pending": {
             "items": {
               "$ref": "#/components/schemas/PendingActionOut"

@@ -9,7 +9,14 @@ import pytest
 from pydantic import BaseModel
 
 from app.ai_client import schemas
-from app.ai_client.schemas import seal_reply, superseded_return, user_prompt
+from app.ai_client.schemas import (
+    ToolResult,
+    seal_reply,
+    settled_return,
+    superseded_return,
+    unknown_return,
+    user_prompt,
+)
 
 AI_SERVICE = Path(__file__).resolve().parents[3] / "ai-service"
 SNAPSHOT = AI_SERVICE / "openapi.snapshot.json"
@@ -19,6 +26,13 @@ AT = datetime(2026, 12, 11, 10, 0, 0, tzinfo=UTC)
 
 BUILT: dict[str, dict[str, Any]] = {
     "superseded_return": superseded_return("adjust_stock", "call_1", AT),
+    "unknown_return": unknown_return("adjust_stock", "call_1", AT),
+    "settled_return": settled_return(
+        "adjust_stock",
+        "call_1",
+        ToolResult(tool_call_id="call_1", ok=True, document_number="D-1"),
+        AT,
+    ),
     "user_prompt": user_prompt("שלום", AT),
     "seal_reply": seal_reply(AT),
 }

@@ -213,6 +213,7 @@ ERROR_ITEM_CODES: frozenset[str] = frozenset({"duplicate", "unknown"})
 
 # Stored in conversation history (ai-service contract); must equal ai-service/app/schemas.py.
 ASSISTANT_SUPERSEDED_TEXT = "הפעולה בוטלה: נשלחה הודעה חדשה"
+ASSISTANT_UNKNOWN_TEXT = "הסטטוס לא ידוע: ייתכן שהפעולה בוצעה. בדקו בכלי קריאה לפני שחוזרים עליה."
 ASSISTANT_SEAL_TEXT = "לא הצלחתי לענות הפעם."
 
 DEFAULT_TERMINOLOGY: dict[str, str] = {

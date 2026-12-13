@@ -24,10 +24,12 @@ from app.ai_client.schemas import (
     ResumeRequest,
     ToolResult,
     seal_reply,
+    settled_return,
     superseded_return,
+    unknown_return,
     user_prompt,
 )
-from app.modules.assistant.actions import LEASE_SECONDS, can_start
+from app.modules.assistant.actions import can_start
 from app.modules.assistant.history import MessageRow, trim_to_turns
 from app.modules.assistant.models import AiCall, Conversation, PendingAction, Turn
 from app.modules.assistant.repo import AssistantRepo
@@ -272,6 +274,60 @@ def _settle_batch(batch: list[PendingAction], results: list[ToolResult]) -> None
         row.outcome = _outcome_of(result)
 
 
+async def _close_open_actions(
+    session: AsyncSession, conversation: Conversation, now: datetime
+) -> None:
+    """Close what a new message leaves open: unanswered cards and lapsed leases.
+
+    A card nobody approved is `superseded` ("cancelled"). An approved one whose lease lapsed
+    may have been executed, so it is `failed` with an unknown outcome, never "cancelled" (R38).
+    Each tool call gets its stored return here, so the history is valid before the model runs.
+    """
+    for action in await AssistantRepo.open_actions(session, conversation.id, now):
+        if action.decision == "approve":
+            action.status = "failed"
+            action.outcome = {"unknown": True}
+            content = unknown_return(action.tool, action.tool_call_id, now)
+        else:
+            action.status = "superseded"
+            content = superseded_return(action.tool, action.tool_call_id, now)
+        await AssistantRepo.add_messages(
+            session,
+            tenant_id=conversation.tenant_id,
+            conversation_id=conversation.id,
+            turn=action.turn,
+            contents=[content],
+        )
+
+
+async def _settle_from_error(
+    session: AsyncSession,
+    turn: Turn,
+    batch: list[PendingAction],
+    results: list[ToolResult],
+    now: datetime,
+) -> None:
+    """A decision run failed after executing some writes: settle those approved rows.
+
+    Their outcome is known, so they must not lapse into "unknown". Each gets a stored tool
+    return so the history stays valid; the other rows of the batch stay `executing`.
+    """
+    by_call = {r.tool_call_id: r for r in results}
+    for row in batch:
+        result = by_call.get(row.tool_call_id)
+        if row.decision != "approve" or result is None:
+            continue
+        row.status = "completed" if result.ok else "failed"
+        row.outcome = _outcome_of(result)
+        await AssistantRepo.add_messages(
+            session,
+            tenant_id=turn.tenant_id,
+            conversation_id=turn.conversation_id,
+            turn=row.turn,
+            contents=[settled_return(row.tool, row.tool_call_id, result, now)],
+        )
+
+
 def _check_batch(
     rows: list[PendingAction], body: DecisionsIn, now: datetime
 ) -> list[PendingAction]:
@@ -394,15 +450,7 @@ class AssistantService:
 
         # Open approval cards die with the new message; their tool calls get a stored return
         # in this same transaction, so the history is valid before the model is called.
-        for action in await AssistantRepo.open_actions(session, conversation_id, now):
-            action.status = "superseded"
-            await AssistantRepo.add_messages(
-                session,
-                tenant_id=conv.tenant_id,
-                conversation_id=conversation_id,
-                turn=action.turn,
-                contents=[superseded_return(action.tool, action.tool_call_id, now)],
-            )
+        await _close_open_actions(session, conv, now)
 
         conv.turn_count += 1
         if conv.title is None:
@@ -489,7 +537,7 @@ class AssistantService:
         for turn in running:  # a crashed producer: its turn is failed (a decision is never sealed)
             await _fail_stale(session, conv, turn, now)
 
-        lease = now + timedelta(seconds=LEASE_SECONDS)
+        lease = now + timedelta(seconds=settings.assistant_lease_seconds)
         for row in open_rows:
             row.status = "executing"
             row.decision = wanted[row.tool_call_id]
@@ -611,12 +659,13 @@ class AssistantService:
                     ]
                     await AssistantRepo.add_actions(session, rows)
                     event = StreamApprovalRequired(
-                        actions=[action_out(r) for r in rows]
+                        actions=[action_out(r) for r in rows], invalidates=outcome.invalidates
                     ).model_dump(mode="json")
                     turn.status, call, call_meta = "awaiting_approval", "ok", outcome.meta
                 case ErrorEvent():
                     event = stream_error(outcome.code).model_dump(mode="json")
                     turn.status, error_code, call_meta = "failed", outcome.code, outcome.meta
+                    await _settle_from_error(session, turn, batch, outcome.results, now)
                     call = (
                         "model_unavailable"
                         if outcome.code == "assistant.model_unavailable"

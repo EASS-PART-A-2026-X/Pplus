@@ -517,7 +517,7 @@ async def test_supersede_then_fail_leaves_a_valid_history(
     assert_valid_history(_contents(await _messages(migrator_engine, cid))[:-2])
 
 
-async def test_stale_decision_turn_is_failed_not_sealed_and_its_actions_superseded(
+async def test_stale_decision_turn_is_failed_not_sealed_and_its_approved_action_is_unknown(
     client: httpx.AsyncClient,
     frozen_clock: datetime,
     migrator_engine: AsyncEngine,
@@ -572,9 +572,10 @@ async def test_stale_decision_turn_is_failed_not_sealed_and_its_actions_supersed
     assert (decision["kind"], decision["status"]) == ("decision", "failed")
     assert new["turn"] == 2
     (action,) = await _actions(migrator_engine, cid)
-    assert action["status"] == "superseded"
+    # R38: it was approved and may have run: failed with an unknown outcome, not "cancelled".
+    assert (action["status"], action["outcome"]) == ("failed", {"unknown": True})
     stored = await _messages(migrator_engine, cid)
-    # Turn 1 gained only the superseded return: a failed decision turn is never sealed.
+    # Turn 1 gained only the unknown-outcome return: a failed decision turn is never sealed.
     assert [m["turn"] for m in stored] == [1, 1, 1, 2, 2]
     assert prompts_of(_contents(stored)) == 2
     assert_valid_history(fake.chats[0].history)

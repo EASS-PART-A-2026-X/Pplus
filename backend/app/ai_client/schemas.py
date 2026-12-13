@@ -13,9 +13,14 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.platform.messages import ASSISTANT_SEAL_TEXT, ASSISTANT_SUPERSEDED_TEXT
+from app.platform.messages import (
+    ASSISTANT_SEAL_TEXT,
+    ASSISTANT_SUPERSEDED_TEXT,
+    ASSISTANT_UNKNOWN_TEXT,
+)
 
 SUPERSEDED_TEXT = ASSISTANT_SUPERSEDED_TEXT
+UNKNOWN_TEXT = ASSISTANT_UNKNOWN_TEXT
 SEAL_TEXT = ASSISTANT_SEAL_TEXT
 
 
@@ -106,6 +111,8 @@ class ApprovalRequired(Strict):
     meta: CallMeta
     # Writes executed earlier in this same run (a resume that proposes more writes).
     results: list[ToolResult] = []
+    # Their invalidation tags: the browser refreshes those screens even though new cards follow.
+    invalidates: list[str] = []
 
 
 class Done(Strict):
@@ -121,6 +128,8 @@ class ErrorEvent(Strict):
     type: Literal["error"] = "error"
     code: Literal["assistant.model_unavailable", "assistant.turn_limit", "assistant.unavailable"]
     meta: CallMeta | None = None
+    # Writes executed before the failure: the backend settles those approved actions from them.
+    results: list[ToolResult] = []
 
 
 AiEvent = Annotated[
@@ -135,8 +144,7 @@ def _ts(at: datetime) -> str:
     return at.astimezone(UTC).isoformat().removesuffix("+00:00") + "Z"
 
 
-def superseded_return(tool_name: str, tool_call_id: str, at: datetime) -> dict[str, Any]:
-    """A request holding the tool return that replaces a cancelled (superseded) approval."""
+def _tool_return(tool_name: str, tool_call_id: str, content: str, at: datetime) -> dict[str, Any]:
     return {
         "conversation_id": None,
         "instructions": None,
@@ -145,7 +153,7 @@ def superseded_return(tool_name: str, tool_call_id: str, at: datetime) -> dict[s
         "parts": [
             {
                 "answered_by": None,
-                "content": SUPERSEDED_TEXT,
+                "content": content,
                 "metadata": None,
                 "outcome": "success",
                 "part_kind": "tool-return",
@@ -161,6 +169,25 @@ def superseded_return(tool_name: str, tool_call_id: str, at: datetime) -> dict[s
         "state": "complete",
         "timestamp": None,
     }
+
+
+def superseded_return(tool_name: str, tool_call_id: str, at: datetime) -> dict[str, Any]:
+    """A request holding the tool return that replaces a cancelled (superseded) approval."""
+    return _tool_return(tool_name, tool_call_id, SUPERSEDED_TEXT, at)
+
+
+def unknown_return(tool_name: str, tool_call_id: str, at: datetime) -> dict[str, Any]:
+    """The tool return of an approved write whose outcome is unknown (it may have run)."""
+    return _tool_return(tool_name, tool_call_id, UNKNOWN_TEXT, at)
+
+
+def settled_return(
+    tool_name: str, tool_call_id: str, result: ToolResult, at: datetime
+) -> dict[str, Any]:
+    """The tool return of an approved write whose result is known but whose turn failed."""
+    return _tool_return(
+        tool_name, tool_call_id, result.model_dump_json(exclude={"tool_call_id"}), at
+    )
 
 
 def user_prompt(text: str, at: datetime) -> dict[str, Any]:

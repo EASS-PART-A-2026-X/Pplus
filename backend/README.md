@@ -278,12 +278,12 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `ASSISTANT_MAX_TURNS_PER_DAY` | `500` | Per-user daily cap on assistant messages (UTC day; decision batches do not count); beyond it 429 `assistant.daily_limit` |
 | `ASSISTANT_HISTORY_TURNS` | `12` | Most recent turns of a conversation sent to the model as history |
 | `PREVIEW_SECRET` | `change-me-preview` | Secret shared by ai-service and mcp-server (compose interpolation only); `make env-check` fails if empty |
-| `AI_MODE` | `test` | ai-service model: `test` (scripted model, no Ollama) or `real` (local Ollama) |
+| `AI_MODE` | `test` | ai-service model: `test` (scripted model, no Ollama) or `real` (local Ollama). The api also reads it to report `mode` on `GET /assistant/conversations/{id}` (admin "test mode" badge) |
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container |
 | `CHAT_MODEL` | `qwen3:14b` | Chat model ai-service asks Ollama for |
 | `CHAT_THINK` | `true` | Whether the model may emit reasoning tokens (slower) |
 | `ASSISTANT_ACTION_TTL_SECONDS` | `600` | How long a proposed action card can be approved before `assistant.action_expired` |
-| `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over |
+| `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over. Must be greater than `AI_SERVICE_TIMEOUT_SECONDS` (startup refuses otherwise) |
 | `GIT_SHA` | (empty) | Build revision reported by `/health`; leave unset to keep the image's build-time value |
 | `BASE_REGISTRY` | (empty) | Registry prefix for base images, must end with `/`; read by compose interpolation |
 | `TEST_DATABASE_URL` | (unset) | Opt-in external test database (migrator role); see [Tests](#tests) |

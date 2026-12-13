@@ -41,11 +41,21 @@ class Settings(BaseSettings):
     assistant_history_turns: int = 12
     assistant_action_ttl_seconds: int = 600
     assistant_lease_seconds: int = 100
+    # Which model the ai-service runs (the same AI_MODE it reads); only reported to the admin app.
+    ai_mode: Literal["real", "test"] = "test"
 
     @model_validator(mode="after")
     def _refuse_dev_auth_in_production(self) -> Self:
         if self.auth_mode == "dev" and self.app_env == "production":
             msg = "AUTH_MODE=dev is not allowed when APP_ENV=production"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _lease_outlives_ai_budget(self) -> Self:
+        # A batch owns its actions for the lease; it must outlast the ai-service call.
+        if self.assistant_lease_seconds <= self.ai_service_timeout_seconds:
+            msg = "ASSISTANT_LEASE_SECONDS must be greater than AI_SERVICE_TIMEOUT_SECONDS"
             raise ValueError(msg)
         return self
 

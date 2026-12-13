@@ -22,6 +22,7 @@ from app.ai_client.schemas import (
     ToolResult,
 )
 from app.platform.clock import set_clock
+from app.platform.messages import ASSISTANT_SUPERSEDED_TEXT, ASSISTANT_UNKNOWN_TEXT
 from tests.conftest import FROZEN_T0, ClientFactory, key
 from tests.helpers import assert_problem, assert_stream_error, fetch
 from tests.integration.assistant_support import (
@@ -240,12 +241,14 @@ async def test_a_decision_turn_may_propose_more_actions(
             update={
                 "new_messages": [tool_returns(["c1"]), call_response(("adjust_stock", "c9"))],
                 "results": [ToolResult(tool_call_id="c1", ok=True)],
+                "invalidates": ["items"],
             }
         )
 
     fake.resume_script = script
     events = sse(await decide(client, cid, 1, {"c1": True}))
     assert events[-1]["event"] == "approval_required"
+    assert events[-1]["data"]["invalidates"] == ["items"]  # R39: the executed write's screens
     rows = await _actions(migrator_engine, cid)
     assert _statuses(rows) == {"c1": "completed", "c9": "pending"}
     assert rows[1]["turn"] == 1
@@ -478,9 +481,67 @@ async def test_a_new_message_waits_for_a_live_lease_then_supersedes(
     assert len(fake.chats) == 1
     set_clock(lambda: LEASE_LAPSED)
     assert names(await send(client, cid, "עוד"))[-1] == "done"
-    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "superseded"}
+    # R38: the write was approved and may have run, so not "cancelled": its outcome is unknown.
+    (row,) = await _actions(migrator_engine, cid)
+    assert (row["status"], row["decision"], row["outcome"]) == (
+        "failed",
+        "approve",
+        {"unknown": True},
+    )
+    returns = [
+        p["content"]
+        for m in fake.chats[-1].history
+        for p in m["parts"]
+        if p["part_kind"] == "tool-return"
+    ]
+    assert returns == [ASSISTANT_UNKNOWN_TEXT]
     assert_valid_history(fake.chats[-1].history)
     assert_valid_history([m["content"] for m in await _messages(migrator_engine, cid)])
+
+
+async def test_a_lapsed_denied_row_keeps_the_superseded_text(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1", "c2")
+    fake.resume_script = resume_raising(httpx.ReadTimeout("slow"))
+    sse(await decide(client, cid, 1, {"c1": True, "c2": False}))
+    set_clock(lambda: LEASE_LAPSED)
+    assert names(await send(client, cid, "עוד"))[-1] == "done"
+    rows = {r["tool_call_id"]: r for r in await _actions(migrator_engine, cid)}
+    assert (rows["c1"]["status"], rows["c1"]["outcome"]) == ("failed", {"unknown": True})
+    assert (rows["c2"]["status"], rows["c2"]["outcome"]) == ("superseded", None)
+    returns = {
+        p["tool_call_id"]: p["content"]
+        for m in fake.chats[-1].history
+        for p in m["parts"]
+        if p["part_kind"] == "tool-return"
+    }
+    assert returns == {"c1": ASSISTANT_UNKNOWN_TEXT, "c2": ASSISTANT_SUPERSEDED_TEXT}
+    assert_valid_history(fake.chats[-1].history)
+
+
+async def test_an_error_after_an_executed_write_settles_it_from_the_results(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid, fake = await _setup(client, "c1")
+
+    async def script(req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+        yield ErrorEvent(
+            code="assistant.turn_limit",
+            results=[ToolResult(tool_call_id="c1", ok=True, document_number="D-1")],
+        )
+
+    fake.resume_script = script
+    assert_stream_error(sse(await decide(client, cid, 1, {"c1": True})), "assistant.turn_limit")
+    (row,) = await _actions(migrator_engine, cid)
+    assert (row["status"], row["outcome"]["ok"], row["outcome"]["document_number"]) == (
+        "completed",
+        True,
+        "D-1",
+    )
+    # The settled row is no longer open, yet its tool call is answered: the history stays valid.
+    assert names(await send(client, cid, "עוד"))[-1] == "done"
+    assert_valid_history(fake.chats[-1].history)
 
 
 async def test_a_stale_failed_decision_turn_is_retried_after_the_lease(
@@ -569,7 +630,8 @@ async def test_a_message_at_exactly_the_lease_end_keeps_the_history_valid(
     assert_problem(await send(client, cid, "עוד"), 409, "assistant.turn_in_progress")
     set_clock(lambda: FROZEN_T0 + timedelta(seconds=100))  # `executing_until <= now`: lapsed
     assert names(await send(client, cid, "עוד"))[-1] == "done"
-    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "superseded"}
+    # R38: the write was approved and may have run, so not "cancelled": its outcome is unknown.
+    assert _statuses(await _actions(migrator_engine, cid)) == {"c1": "failed"}
     assert_valid_history(fake.chats[-1].history)
     assert_valid_history([m["content"] for m in await _messages(migrator_engine, cid)])
 
@@ -641,3 +703,30 @@ async def test_the_decision_order_does_not_matter_for_a_reused_key(
     again = sse(await decide(client, cid, 1, {"c2": False, "c1": True}, headers=headers))
     assert again[0]["data"] == first[-1]["data"]
     assert len(fake.resumes) == 1
+
+
+async def test_a_422_from_the_ai_service_fails_the_turn_and_never_trips_the_breaker(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    """An unreadable stored history is refused (422) by the ai-service: our bug, not an outage."""
+    seen: list[str] = []
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        seen.append(request.url.path)
+        return httpx.Response(422, json={"detail": "invalid history"})
+
+    cid = await new_conversation(client)
+    app_of(client).state.ai_client = AiServiceClient(
+        "http://ai.test", "s", 90, transport=httpx.MockTransport(refuse)
+    )
+    for i in range(7):  # more than the breaker's failure threshold
+        assert_stream_error(sse(await send(client, cid, f"שלום {i}")), "assistant.unavailable")
+    assert len(seen) == 7  # every turn reached the service: the breaker never opened
+    assert {t["status"] for t in await _turns(migrator_engine, cid)} == {"failed"}
+    assert {c["outcome"] for c in await _calls(migrator_engine, cid)} == {"error"}
+
+
+async def test_the_conversation_reports_the_ai_mode(client: httpx.AsyncClient) -> None:
+    cid = await new_conversation(client)
+    r = await client.get(f"{BASE}/{cid}")
+    assert r.json()["mode"] == app_of(client).state.settings.ai_mode
