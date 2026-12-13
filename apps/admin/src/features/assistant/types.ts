@@ -6,6 +6,9 @@ export type ConversationDetail = Schemas['ConversationDetailOut'];
 export type ChatMessage = Schemas['ChatMessageOut'];
 export type PageContext = Schemas['PageContext'];
 
+export type Feedback = Schemas['FeedbackOut'];
+export type FeedbackRating = Feedback['rating'];
+
 export type Decision = Schemas['DecisionIn'];
 export type DecisionsIn = Schemas['DecisionsIn'];
 

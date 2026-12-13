@@ -14,6 +14,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.platform.messages import (
+    ASSISTANT_CANCELLED_TEXT,
+    ASSISTANT_DENIED_TEXT,
     ASSISTANT_SEAL_TEXT,
     ASSISTANT_SUPERSEDED_TEXT,
     ASSISTANT_UNKNOWN_TEXT,
@@ -90,6 +92,8 @@ class CallMeta(Strict):
     input_tokens: int
     output_tokens: int
     latency_ms: int
+    # The digest of the weights that answered (first 12 hex characters); None when unknown.
+    model_digest: str | None = None
 
 
 class ToolStart(Strict):
@@ -140,10 +144,19 @@ class Done(Strict):
 
 class ErrorEvent(Strict):
     type: Literal["error"] = "error"
-    code: Literal["assistant.model_unavailable", "assistant.turn_limit", "assistant.unavailable"]
+    code: Literal[
+        "assistant.model_unavailable",
+        "assistant.turn_limit",
+        "assistant.unavailable",
+        "assistant.busy",
+        "assistant.model_mismatch",
+    ]
     meta: CallMeta | None = None
     # Writes executed before the failure: the backend settles those approved actions from them.
     results: list[ToolResult] = []
+    # False when the service refused the turn before it started (no model call, no tool call, no
+    # write ran): the backend then gives a decision's cards back for a new decision.
+    started: bool = True
 
 
 AiEvent = Annotated[
@@ -196,6 +209,11 @@ def unknown_return(tool_name: str, tool_call_id: str, at: datetime) -> dict[str,
     return _tool_return(tool_name, tool_call_id, UNKNOWN_TEXT, at)
 
 
+def denied_return(tool_name: str, tool_call_id: str, at: datetime) -> dict[str, Any]:
+    """The tool return of a write the user denied, stored when the run that explains it failed."""
+    return _tool_return(tool_name, tool_call_id, ASSISTANT_DENIED_TEXT, at)
+
+
 def settled_return(
     tool_name: str, tool_call_id: str, result: ToolResult, at: datetime
 ) -> dict[str, Any]:
@@ -219,7 +237,7 @@ def user_prompt(text: str, at: datetime) -> dict[str, Any]:
     }
 
 
-def seal_reply(at: datetime) -> dict[str, Any]:
+def seal_reply(at: datetime, text: str = SEAL_TEXT) -> dict[str, Any]:
     """A response sealing a failed turn so the stored history stays valid model input."""
     return {
         "canonical_system": None,
@@ -235,7 +253,7 @@ def seal_reply(at: datetime) -> dict[str, Any]:
         "parts": [
             {
                 "citations": None,
-                "content": SEAL_TEXT,
+                "content": text,
                 "id": None,
                 "part_kind": "text",
                 "provider_details": None,
@@ -267,3 +285,8 @@ def seal_reply(at: datetime) -> dict[str, Any]:
         },
         "workspace_ref": None,
     }
+
+
+def cancelled_reply(at: datetime) -> dict[str, Any]:
+    """The seal of a turn the user stopped: the model reads that it was cancelled, not failed."""
+    return seal_reply(at, ASSISTANT_CANCELLED_TEXT)

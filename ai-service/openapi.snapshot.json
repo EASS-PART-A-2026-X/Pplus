@@ -212,15 +212,14 @@
   "paths": {
     "/health": {
       "get": {
+        "description": "Always 200 while serving; `status` is `degraded` when a model endpoint is unusable.",
         "operationId": "health_health_get",
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "additionalProperties": {
-                    "type": "string"
-                  },
+                  "additionalProperties": true,
                   "title": "Response Health Health Get",
                   "type": "object"
                 }

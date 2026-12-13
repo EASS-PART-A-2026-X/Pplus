@@ -447,15 +447,50 @@ async def test_stale_running_turn_is_failed_and_sealed(
     assert [c["outcome"] for c in calls] == ["error", "ok"]
 
 
-async def test_a_turn_inside_the_window_is_not_stale(
+async def test_a_turn_inside_the_heartbeat_window_is_not_stale(
     client: httpx.AsyncClient, frozen_clock: datetime, uow_factory: UowFactory
 ) -> None:
     cid = await new_conversation(client)
     tenant_id = await _tenant_id(client)
     async with uow_factory(tenant_id) as uow:
-        uow.session.add(_running(tenant_id, cid, "עדיין רץ", frozen_clock - timedelta(seconds=119)))
+        uow.session.add(_running(tenant_id, cid, "עדיין רץ", frozen_clock - timedelta(seconds=8)))
     install(client, reply)
     assert_problem(await send(client, cid), 409, "assistant.turn_in_progress")
+
+
+async def test_a_long_running_turn_with_a_fresh_heartbeat_is_not_stale(
+    client: httpx.AsyncClient, frozen_clock: datetime, uow_factory: UowFactory
+) -> None:
+    """Liveness is the heartbeat, not the age: a turn that still beats runs on."""
+    cid = await new_conversation(client)
+    tenant_id = await _tenant_id(client)
+    async with uow_factory(tenant_id) as uow:
+        turn = _running(tenant_id, cid, "ארוך", frozen_clock - timedelta(seconds=300))
+        turn.heartbeat_at = frozen_clock - timedelta(seconds=2)
+        uow.session.add(turn)
+    install(client, reply)
+    assert_problem(await send(client, cid), 409, "assistant.turn_in_progress")
+
+
+async def test_a_silent_turn_is_failed_within_ten_seconds_of_its_last_beat(
+    client: httpx.AsyncClient,
+    frozen_clock: datetime,
+    migrator_engine: AsyncEngine,
+    uow_factory: UowFactory,
+) -> None:
+    """A crashed producer is found 10 s after its last beat, not after the whole AI budget."""
+    cid = await new_conversation(client)
+    tenant_id = await _tenant_id(client)
+    async with uow_factory(tenant_id) as uow:
+        turn = _running(tenant_id, cid, "התרסקה", frozen_clock - timedelta(seconds=60))
+        turn.heartbeat_at = frozen_clock - timedelta(seconds=10)
+        uow.session.add(turn)
+        await uow.session.execute(text("UPDATE assistant_conversation SET turn_count = 1"))
+    install(client, reply)
+    assert names(await send(client, cid, "החדשה"))[-1] == "done"
+    old, new = await _turns(migrator_engine, cid)
+    assert (old["status"], new["status"]) == ("failed", "done")
+    assert_valid_history(_contents(await _messages(migrator_engine, cid)))
 
 
 async def test_daily_cap_counts_message_turns_only(
@@ -743,7 +778,7 @@ async def test_error_events_of_the_ai_service_are_relayed(
 async def test_the_turn_budget_is_enforced_by_the_producer(
     client_factory: ClientFactory, migrator_engine: AsyncEngine
 ) -> None:
-    client = client_factory(ai_service_timeout_seconds=1)
+    client = client_factory(ai_service_timeout_seconds=6, ai_turn_budget_seconds=1)
     cid = await new_conversation(client)
 
     async def script(req: ChatRequest) -> AsyncGenerator[AiEvent]:

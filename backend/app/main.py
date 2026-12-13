@@ -13,6 +13,7 @@ from app.ai_client.client import AiServiceClient
 from app.ai_client.receipt_scan import OllamaReceiptScanner
 from app.api.compression import SseAwareGZipMiddleware
 from app.api.errors import install_error_handlers
+from app.api.metrics import router as metrics_router
 from app.api.middleware import (
     REQUEST_ID_HEADER,
     RequestIdMiddleware,
@@ -22,6 +23,7 @@ from app.api.middleware import (
 from app.api.v1.docs import TAGS_METADATA, strip_json_problem_media
 from app.api.v1.router import api_router
 from app.modules.assistant.runner import TurnRunner
+from app.platform import metrics
 from app.platform.db import make_engine
 from app.platform.logging import configure_logging
 from app.platform.settings import Settings, get_settings
@@ -70,6 +72,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Producers of assistant turns outlive their requests; the client is looked up lazily so a
     # test can replace `app.state.ai_client`.
     app.state.turn_runner = TurnRunner(app.state.sessions, lambda: app.state.ai_client, settings)
+    metrics.watch_breaker(
+        lambda: getattr(getattr(app.state.ai_client, "breaker", None), "state", "closed")
+    )
 
     # Compress JSON bodies (item/move pages are large and repetitive); tiny responses skip it.
     # Event streams (`Accept: text/event-stream`) are never compressed: gzip would buffer them.
@@ -95,6 +100,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     install_error_handlers(app)
     app.include_router(api_router)
+    app.include_router(metrics_router)
     _generate_openapi = app.openapi
 
     def _openapi() -> dict[str, Any]:

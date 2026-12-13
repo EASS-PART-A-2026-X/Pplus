@@ -12,6 +12,8 @@ htmlcov/
 .coverage
 coverage.json
 *.db
+# Prometheus bearer token written by `make monitoring-up`
+ops/prometheus/metrics_token
 # docker volumes / local data
 docker-volumes/
 # tooling scratch

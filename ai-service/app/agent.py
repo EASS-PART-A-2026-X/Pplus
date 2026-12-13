@@ -112,13 +112,15 @@ def model_settings(settings: Settings) -> ModelSettings:
     )
 
 
-def build_ollama_model(settings: Settings) -> tuple[Model, AsyncOpenAI]:
-    """The local Ollama chat model plus its OpenAI client.
+def build_ollama_model(
+    settings: Settings, base_url: str | None = None
+) -> tuple[Model, AsyncOpenAI]:
+    """The local Ollama chat model (at `base_url`, default `OLLAMA_URL`) plus its OpenAI client.
 
     Build this ONCE per app and close the client at shutdown: it owns an HTTP connection pool.
     """
     client = AsyncOpenAI(
-        base_url=f"{settings.ollama_url}/v1",
+        base_url=f"{(base_url or settings.ollama_url).rstrip('/')}/v1",
         api_key="ollama",
         max_retries=0,
         timeout=float(settings.turn_timeout_seconds),

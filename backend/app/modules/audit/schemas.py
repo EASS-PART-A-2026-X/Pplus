@@ -16,6 +16,7 @@ class AuditEntity(StrEnum):
     supplier = "supplier"
     category = "category"
     uom = "uom"
+    conversation = "conversation"
 
 
 class AuditAction(StrEnum):

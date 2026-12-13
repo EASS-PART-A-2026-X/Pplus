@@ -170,7 +170,11 @@ export interface paths {
         get: operations["get_conversation_api_v1_assistant_conversations__conversation_id__get"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete a conversation
+         * @description Permanently deletes the calling user's conversation with its messages, actions and feedback (an audit row records the deletion, without any text). 409 `assistant.turn_in_progress` while a turn streams or an approved action is executing. Requires `Idempotency-Key`.
+         */
+        delete: operations["delete_conversation_api_v1_assistant_conversations__conversation_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -196,6 +200,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/assistant/conversations/{conversation_id}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Stop the running answer
+         * @description Stops the conversation's running message turn: its stream ends with a `cancelled` event and the turn is sealed, so the next message can be sent at once. Nothing is running: 200 `idle`. A decision batch (approved writes may be executing) is never stopped: 409 `assistant.cancel_not_allowed`. Requires `Idempotency-Key`.
+         */
+        post: operations["cancel_turn_api_v1_assistant_conversations__conversation_id__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/assistant/conversations/{conversation_id}/messages": {
         parameters: {
             query?: never;
@@ -211,6 +235,30 @@ export interface paths {
          */
         post: operations["send_message_api_v1_assistant_conversations__conversation_id__messages_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/assistant/conversations/{conversation_id}/messages/{message_id}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Rate an assistant answer
+         * @description Stores the calling user's thumbs up/down (and an optional comment of up to 500 characters) on one assistant answer, replacing an earlier rating of the same answer. The answer's `prompt_version` and `model` are stored with it when known. 404 `assistant.message_not_found` for anything that is not an answer of this conversation. Requires `Idempotency-Key`.
+         */
+        put: operations["put_feedback_api_v1_assistant_conversations__conversation_id__messages__message_id__feedback_put"];
+        post?: never;
+        /**
+         * Take back a rating
+         * @description Removes the calling user's rating of the answer (204 also when there was none).
+         */
+        delete: operations["delete_feedback_api_v1_assistant_conversations__conversation_id__messages__message_id__feedback_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1531,7 +1579,7 @@ export interface components {
          * AuditEntity
          * @enum {string}
          */
-        AuditEntity: "item" | "document" | "tenant" | "customer" | "supplier" | "category" | "uom";
+        AuditEntity: "item" | "document" | "tenant" | "customer" | "supplier" | "category" | "uom" | "conversation";
         /** AuditOut */
         AuditOut: {
             action: components["schemas"]["AuditAction"];
@@ -1608,6 +1656,17 @@ export interface components {
             run_at: string;
             /** Triggered By */
             triggered_by: ("manual" | "scheduled") | null;
+        };
+        /**
+         * CancelOut
+         * @description `cancelling`: the running turn was told to stop; `idle`: nothing was running.
+         */
+        CancelOut: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "cancelling" | "idle";
         };
         /** CapabilitiesOut */
         CapabilitiesOut: {
@@ -1716,6 +1775,9 @@ export interface components {
              * Format: date-time
              */
             at: string;
+            feedback?: components["schemas"]["FeedbackOut"] | null;
+            /** Id */
+            id?: string | null;
             /**
              * Role
              * @enum {string}
@@ -2139,6 +2201,33 @@ export interface components {
             qty_base: string;
             /** Qty Display */
             qty_display: string;
+        };
+        /**
+         * FeedbackIn
+         * @description A thumbs up/down on one assistant answer, with an optional short comment.
+         * @example {
+         *       "comment": "המספר שגוי",
+         *       "rating": "down"
+         *     }
+         */
+        FeedbackIn: {
+            /** Comment */
+            comment?: string | null;
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "up" | "down";
+        };
+        /** FeedbackOut */
+        FeedbackOut: {
+            /** Comment */
+            comment?: string | null;
+            /**
+             * Rating
+             * @enum {string}
+             */
+            rating: "up" | "down";
         };
         /**
          * Fixture
@@ -3070,6 +3159,10 @@ export interface components {
         PendingActionOut: {
             /** Decision */
             decision?: ("approve" | "deny") | null;
+            /** Error Code */
+            error_code?: string | null;
+            /** Error Message He */
+            error_message_he?: string | null;
             /** Executing Until */
             executing_until?: string | null;
             /**
@@ -3093,6 +3186,11 @@ export interface components {
             tool_call_id: string;
             /** Turn */
             turn: number;
+            /**
+             * Unknown
+             * @default false
+             */
+            unknown: boolean;
         };
         /** PreviewLine */
         PreviewLine: {
@@ -4870,6 +4968,65 @@ export interface operations {
             };
         };
     };
+    delete_conversation_api_v1_assistant_conversations__conversation_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
     decide_actions_api_v1_assistant_conversations__conversation_id__actions_post: {
         parameters: {
             query?: never;
@@ -4888,13 +5045,74 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, `text_delta {text}` (live answer text, not stored) and `queued {position}` (waiting for the model), then exactly one of `done {text, invalidates}`, `approval_required {actions}` or `error {code, message_he, message_en}`. A repeated `Idempotency-Key` of a finished turn replays that last event alone. */
+            /** @description A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, `text_delta {text}` (live answer text, not stored) and `queued {position}` (waiting for the model), then exactly one of `done {text, invalidates}`, `approval_required {actions}`, `cancelled {}` (the user stopped the turn) or `error {code, message_he, message_en}`. A repeated `Idempotency-Key` of a finished turn replays that last event alone. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "text/event-stream": string;
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    cancel_turn_api_v1_assistant_conversations__conversation_id__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancelOut"];
                 };
             };
             /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
@@ -4953,7 +5171,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, `text_delta {text}` (live answer text, not stored) and `queued {position}` (waiting for the model), then exactly one of `done {text, invalidates}`, `approval_required {actions}` or `error {code, message_he, message_en}`. A repeated `Idempotency-Key` of a finished turn replays that last event alone. */
+            /** @description A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, `text_delta {text}` (live answer text, not stored) and `queued {position}` (waiting for the model), then exactly one of `done {text, invalidates}`, `approval_required {actions}`, `cancelled {}` (the user stopped the turn) or `error {code, message_he, message_en}`. A repeated `Idempotency-Key` of a finished turn replays that last event alone. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4961,6 +5179,132 @@ export interface operations {
                 content: {
                     "text/event-stream": string;
                 };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    put_feedback_api_v1_assistant_conversations__conversation_id__messages__message_id__feedback_put: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                conversation_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    delete_feedback_api_v1_assistant_conversations__conversation_id__messages__message_id__feedback_delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                conversation_id: string;
+                message_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
             404: {

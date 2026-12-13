@@ -8,6 +8,7 @@ from typing import Any
 from uuid import UUID
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -16,6 +17,7 @@ from sqlalchemy import (
     Integer,
     Text,
     UniqueConstraint,
+    false,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -55,6 +57,8 @@ class Message(Base, IdMixin, TimestampMixin):
     __tablename__ = "assistant_message"
     __table_args__ = (
         UniqueConstraint("conversation_id", "seq", name="uq_assistant_message_conversation_seq"),
+        # The target of the tenant-composite FK of `assistant_feedback`.
+        UniqueConstraint("tenant_id", "id", name="uq_assistant_message_tenant_id_id"),
         ForeignKeyConstraint(
             ["tenant_id", "conversation_id"],
             ["assistant_conversation.tenant_id", "assistant_conversation.id"],
@@ -87,7 +91,8 @@ class Turn(Base, IdMixin, TimestampMixin):
         ),
         CheckConstraint("kind IN ('message', 'decision')", name="kind"),
         CheckConstraint(
-            "status IN ('running', 'awaiting_approval', 'done', 'failed')", name="status"
+            "status IN ('running', 'awaiting_approval', 'done', 'failed', 'cancelled')",
+            name="status",
         ),
     )
 
@@ -106,6 +111,10 @@ class Turn(Base, IdMixin, TimestampMixin):
     final_event: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The producer of a `running` turn stamps this every few seconds; silence means it crashed.
+    heartbeat_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Set by the cancel endpoint; the producer sees it on its next beat (or at once, in-process).
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class PendingAction(Base, IdMixin, TimestampMixin):
@@ -157,7 +166,8 @@ class AiCall(Base, IdMixin, TimestampMixin):
     __tablename__ = "ai_call"
     __table_args__ = (
         CheckConstraint(
-            "outcome IN ('ok', 'timeout', 'error', 'circuit_open', 'model_unavailable')",
+            "outcome IN ('ok', 'timeout', 'error', 'circuit_open', 'model_unavailable',"
+            " 'cancelled')",
             name="outcome",
         ),
         ForeignKeyConstraint(
@@ -176,8 +186,56 @@ class AiCall(Base, IdMixin, TimestampMixin):
     agent: Mapped[str] = mapped_column(Text)
     prompt_version: Mapped[str | None] = mapped_column(Text)
     model: Mapped[str | None] = mapped_column(Text)
+    # First 12 hex characters of the digest of the weights that answered (None: unknown).
+    model_digest: Mapped[str | None] = mapped_column(Text)
     input_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer)
     latency_ms: Mapped[int] = mapped_column(Integer)
     outcome: Mapped[str] = mapped_column(Text)
     error_code: Mapped[str | None] = mapped_column(Text)
+
+
+class Feedback(Base, IdMixin, TimestampMixin):
+    """A user's thumbs up/down (and short comment) on one assistant answer (migration 0013).
+
+    One row per (message, user); `prompt_version` and `model` come from the `ai_call` that
+    produced the answer, when it can be found.
+    """
+
+    __tablename__ = "assistant_feedback"
+    __table_args__ = (
+        UniqueConstraint("message_id", "user_id", name="uq_assistant_feedback_message_user"),
+        CheckConstraint("rating IN ('up', 'down')", name="rating"),
+        CheckConstraint("comment IS NULL OR char_length(comment) <= 500", name="comment"),
+        ForeignKeyConstraint(
+            ["tenant_id", "message_id"],
+            ["assistant_message.tenant_id", "assistant_message.id"],
+            name="fk_assistant_feedback_message",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "conversation_id"],
+            ["assistant_conversation.tenant_id", "assistant_conversation.id"],
+            name="fk_assistant_feedback_conversation",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "user_id"],
+            ["user.tenant_id", "user.id"],
+            name="fk_assistant_feedback_user",
+            ondelete="CASCADE",
+        ),
+        Index("ix_assistant_feedback_tenant_id_conversation_id", "tenant_id", "conversation_id"),
+        Index("ix_assistant_feedback_tenant_id_user_id", "tenant_id", "user_id"),
+    )
+
+    tenant_id: Mapped[UUID] = mapped_column(
+        ForeignKey("tenant.id", name="fk_assistant_feedback_tenant_id_tenant", ondelete="RESTRICT")
+    )
+    conversation_id: Mapped[UUID] = mapped_column()
+    message_id: Mapped[UUID] = mapped_column()
+    user_id: Mapped[UUID] = mapped_column()
+    rating: Mapped[str] = mapped_column(Text)
+    comment: Mapped[str | None] = mapped_column(Text)
+    prompt_version: Mapped[str | None] = mapped_column(Text)
+    model: Mapped[str | None] = mapped_column(Text)

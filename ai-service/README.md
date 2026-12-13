@@ -25,9 +25,18 @@ turns to it; tools come from the internal `mcp-server`. Run `make check` before 
 | `MCP_PREVIEW_URL` | `http://mcp-server:8200/internal/preview` | preview endpoint |
 | `PREVIEW_SECRET` | (required) | shared secret for previews |
 | `AI_SERVICE_SECRET` | (required) | `X-Service-Secret` the backend sends |
-| `TURN_TIMEOUT_SECONDS` | `90` | per-turn timeout |
+| `TURN_TIMEOUT_SECONDS` | `80` | per-turn timeout, queue wait included; the backend requires its own 90 s to be 5+ s longer |
 | `MAX_TOOL_CALLS` | `12` | tool calls per turn |
-| `PROMPT_VERSION` | `assistant.v2` | prompt file used |
+| `PROMPT_VERSION` | `assistant.v2` | prompt file used (empty = this default) |
+| `OLLAMA_BASE_URLS` | (empty) | comma list of Ollama servers; overrides `OLLAMA_URL`; least-busy routing, a failed one is skipped |
+| `MODEL_SLOTS_PER_ENDPOINT` | `1` | concurrent turns per server |
+| `QUEUE_MAX_LENGTH` | `8` | turns allowed to wait for a slot (a resume with approved writes is never refused for a full queue and goes first, but can still get `assistant.busy` after the wait; its cards then return to pending) |
+| `QUEUE_MAX_WAIT_SECONDS` | `30` | longest wait; beyond it `assistant.busy` |
+| `ENDPOINT_PROBE_SECONDS` | `15` | health/digest probe interval (0 = startup only) |
+| `ALLOW_REMOTE_MODEL` | `false` | allow a model URL outside loopback/private/compose-internal (else the service refuses to start) |
+| `MODEL_DIGEST` | (empty) | pin of the model weights (>= 12 hex of `ollama list`); mismatch degrades `/health` and refuses chat |
+| `SCRIPTED_DELAY_MS` | `0` | test mode: delay of every scripted model response |
+| `METRICS_TOKEN` | (empty) | bearer token for `GET /metrics`; empty = 404 |
 
 ## Message fixtures
 

@@ -42,7 +42,10 @@ RESUME = {
 def test_health_without_secret(c: TestClient) -> None:
     r = c.get("/health")
     assert r.status_code == 200
-    assert r.json() == {"status": "ok", "mode": "test", "model": "pplus-qwen3-14b"}
+    body = r.json()
+    assert (body["status"], body["mode"], body["model"]) == ("ok", "test", "pplus-qwen3-14b")
+    assert body["endpoints"][0]["usable"] is True
+    assert body["queue"] == {"depth": 0, "max": 8}
 
 
 @pytest.mark.parametrize(("path", "body"), [("/v1/chat", CHAT), ("/v1/chat/resume", RESUME)])

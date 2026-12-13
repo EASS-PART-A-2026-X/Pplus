@@ -106,3 +106,22 @@ def test_failed_probe_reopens_only_for_its_holder() -> None:
     b.record_failure(again)
     clock.t += 59
     assert b.acquire() is None
+
+
+def test_state_reports_closed_open_and_half_open() -> None:
+    clock = Clock()
+    b = CircuitBreaker(now=clock)
+    assert b.state == "closed"
+    for _ in range(5):
+        b.record_failure()
+    assert b.state == "open"
+    clock.t += 60
+    assert b.state == "half_open"  # a probe is allowed
+    assert b.allow()
+    assert b.state == "half_open"  # the probe is running
+    b.record_failure()
+    assert b.state == "open"
+    clock.t += 60
+    assert b.allow()
+    b.record_success()
+    assert b.state == "closed"

@@ -8,6 +8,10 @@ from pydantic import SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic_settings.exceptions import SettingsError
 
+from app.platform.privacy import is_local_url
+
+_AI_BUDGET_MARGIN_S = 5
+
 
 class Settings(BaseSettings):
     """Process configuration, read from environment variables (and an optional .env file)."""
@@ -29,6 +33,8 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:3000"]
     idempotency_ttl_hours: int = 48
     scan_ollama_url: str = "http://localhost:11434"
+    # Lets model URLs (receipt scan here, the chat model in ai-service) leave the private network.
+    allow_remote_model: bool = False
     scan_model: str = "qwen2.5vl:7b"
     scan_timeout_seconds: int = 120
     scan_max_image_bytes: int = 8_000_000
@@ -37,12 +43,23 @@ class Settings(BaseSettings):
     ai_service_url: str = "http://ai-service:8100"
     ai_service_secret: SecretStr = SecretStr("")
     ai_service_timeout_seconds: int = 90
+    # Mirrors the ai-service's TURN_TIMEOUT_SECONDS (compose passes this value to it). The
+    # ai-service must end a turn, and report the writes it ran, before this service gives up.
+    ai_turn_budget_seconds: int = 80
     assistant_max_turns_per_day: int = 500
     assistant_history_turns: int = 12
     assistant_action_ttl_seconds: int = 600
     assistant_lease_seconds: int = 100
+    # A running turn's producer beats every `heartbeat_seconds`; one silent for `stale_seconds` is a
+    # crashed producer (its turn may be failed and sealed by the next request).
+    assistant_heartbeat_seconds: int = 3
+    assistant_heartbeat_stale_seconds: int = 9
+    # Conversations with no activity for this many days are deleted by `make assistant-purge`.
+    assistant_retention_days: int = 90
     # Which model the ai-service runs (the same AI_MODE it reads); only reported to the admin app.
     ai_mode: Literal["real", "test"] = "test"
+    # Bearer token for GET /metrics; empty disables the endpoint (404).
+    metrics_token: SecretStr = SecretStr("")
 
     @model_validator(mode="after")
     def _refuse_dev_auth_in_production(self) -> Self:
@@ -52,10 +69,40 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
+    def _ai_budget_inside_ours(self) -> Self:
+        if self.ai_service_timeout_seconds < self.ai_turn_budget_seconds + _AI_BUDGET_MARGIN_S:
+            msg = (
+                "AI_SERVICE_TIMEOUT_SECONDS must be at least "
+                f"{_AI_BUDGET_MARGIN_S} s longer than AI_TURN_BUDGET_SECONDS"
+            )
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _scan_model_stays_private(self) -> Self:
+        if not self.allow_remote_model and not is_local_url(self.scan_ollama_url):
+            msg = (
+                "SCAN_OLLAMA_URL is outside the local/private network: receipt images would "
+                "leave it. Use a local address or set ALLOW_REMOTE_MODEL=true on purpose."
+            )
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
     def _lease_outlives_ai_budget(self) -> Self:
         # A batch owns its actions for the lease; it must outlast the ai-service call.
         if self.assistant_lease_seconds <= self.ai_service_timeout_seconds:
             msg = "ASSISTANT_LEASE_SECONDS must be greater than AI_SERVICE_TIMEOUT_SECONDS"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _heartbeat_tolerates_a_missed_beat(self) -> Self:
+        if self.assistant_heartbeat_seconds < 1 or self.assistant_retention_days < 1:
+            msg = "ASSISTANT_HEARTBEAT_SECONDS and ASSISTANT_RETENTION_DAYS must be at least 1"
+            raise ValueError(msg)
+        if self.assistant_heartbeat_stale_seconds < 2 * self.assistant_heartbeat_seconds:
+            msg = "ASSISTANT_HEARTBEAT_STALE_SECONDS must be at least twice the heartbeat interval"
             raise ValueError(msg)
         return self
 

@@ -27,6 +27,8 @@ APPENDIX_C_CODES = [
     "assistant.turn_in_progress",
     "assistant.daily_limit",
     "assistant.conversation_not_found",
+    "assistant.cancel_not_allowed",
+    "assistant.message_not_found",
     "dock.taken",
     "dock.unknown",
     "document.kind_mismatch",
@@ -105,7 +107,12 @@ def test_every_appendix_c_code_has_he_and_en_message() -> None:
 
 
 def test_messages_has_no_extra_codes() -> None:
-    stream = {"assistant.turn_limit", "assistant.model_unavailable"}
+    stream = {
+        "assistant.turn_limit",
+        "assistant.model_unavailable",
+        "assistant.busy",
+        "assistant.model_mismatch",
+    }
     assert set(MESSAGES) == set(APPENDIX_C_CODES) | ERROR_ITEM_CODES | stream
     assert not ERROR_ITEM_CODES & set(APPENDIX_C_CODES)
 

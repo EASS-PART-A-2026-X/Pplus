@@ -447,6 +447,18 @@ async def test_assistant_conversation_not_found(
     assert_problem(r, 404, "assistant.conversation_not_found")
 
 
+async def test_assistant_message_not_found(client: httpx.AsyncClient) -> None:
+    cid = await new_conversation(client)
+    url = f"/api/v1/assistant/conversations/{cid}/messages/{uuid7()}/feedback"
+    r = await client.put(url, json={"rating": "up"}, headers=key())
+    assert_problem(r, 404, "assistant.message_not_found")
+
+
+async def test_assistant_cancel_not_allowed(client_assistant_errors: httpx.AsyncClient) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/cancel-not-allowed")
+    assert_problem(r, 409, "assistant.cancel_not_allowed")
+
+
 async def _stream_events(client: httpx.AsyncClient, code: str) -> list[dict[str, Any]]:
     """A real turn through the router whose ai-service ends with the `error` event `code`."""
 
@@ -466,6 +478,16 @@ async def test_assistant_turn_limit_stream_event(client: httpx.AsyncClient) -> N
 async def test_assistant_model_unavailable_stream_event(client: httpx.AsyncClient) -> None:
     events = await _stream_events(client, "assistant.model_unavailable")
     assert_stream_error(events, "assistant.model_unavailable")
+
+
+async def test_assistant_busy_stream_event(client: httpx.AsyncClient) -> None:
+    events = await _stream_events(client, "assistant.busy")
+    assert_stream_error(events, "assistant.busy")
+
+
+async def test_assistant_model_mismatch_stream_event(client: httpx.AsyncClient) -> None:
+    events = await _stream_events(client, "assistant.model_mismatch")
+    assert_stream_error(events, "assistant.model_mismatch")
 
 
 async def test_auth_not_implemented(client_factory: ClientFactory) -> None:
