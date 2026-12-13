@@ -707,6 +707,8 @@ Sent only as an SSE `error` event (`{code, message_he, message_en}`) mid-stream,
 |---|---|
 | `assistant.turn_limit` | the model used its 8 tool calls and still wanted more, or the turn used up its 90 s budget |
 | `assistant.model_unavailable` | the model or ai-service failed or timed out during the turn |
+| `assistant.busy` | every model slot was taken and the wait line was full, or the wait ran out (`QUEUE_MAX_LENGTH`, `QUEUE_MAX_WAIT_SECONDS`); nothing ran, try again |
+| `assistant.model_mismatch` | `MODEL_DIGEST` is pinned and the model server serves other weights; the assistant is refused until the pin or the model is fixed |
 
 ## Appendix D — Kick-off prompt for Claude Code (Phase 0)
 

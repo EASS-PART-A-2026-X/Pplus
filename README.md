@@ -338,6 +338,15 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container. |
 | `CHAT_MODEL` | `qwen3:14b` | Chat model the ai-service asks Ollama for. |
 | `CHAT_THINK` | `true` | Whether the model may emit reasoning tokens (slower). |
+| `OLLAMA_BASE_URLS` | unset | Optional comma list of model servers (overrides `OLLAMA_URL`); turns go to the least busy healthy one, a failed one is skipped. |
+| `MODEL_SLOTS_PER_ENDPOINT` | `1` | Turns one model server runs at the same time; more wait in line (see `docs/assistant-capacity.md`). |
+| `QUEUE_MAX_LENGTH` | `8` | Turns allowed to wait for a slot; one more gets the stream error `assistant.busy`. Waiting turns are told their position. |
+| `QUEUE_MAX_WAIT_SECONDS` | `30` | The longest wait for a slot before `assistant.busy`; it counts toward the 90 s turn budget. |
+| `MODEL_DIGEST` | unset | Pin of `CHAT_MODEL`'s weights (12 or more hex characters of the ID `ollama list` shows). Another digest degrades `/health` and refuses chat with `assistant.model_mismatch`. Empty = no pin. |
+| `ALLOW_REMOTE_MODEL` | `false` | The ai-service refuses to start when a model URL is not loopback, a private address or a compose-internal name; `true` allows it on purpose (personal data then leaves your network) and logs a warning. |
+| `PROMPT_VERSION` | unset | Which `ai-service/app/prompts/<name>.md` the assistant uses (rollout and rollback: `docs/runbook-assistant.md`). Empty = the service default. |
+| `SCRIPTED_DELAY_MS` | `0` | `AI_MODE=test` only: pause before every scripted model response, so load tests can imitate a slow model. |
+| `METRICS_TOKEN` | unset | Bearer token for `GET /metrics` on `api` and `ai-service`. Unset disables `/metrics` (404). Also block `/metrics` at the reverse proxy. |
 
 **Tests**
 

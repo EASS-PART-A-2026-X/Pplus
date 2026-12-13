@@ -43,6 +43,8 @@ class Settings(BaseSettings):
     assistant_lease_seconds: int = 100
     # Which model the ai-service runs (the same AI_MODE it reads); only reported to the admin app.
     ai_mode: Literal["real", "test"] = "test"
+    # Bearer token for GET /metrics; empty disables the endpoint (404).
+    metrics_token: SecretStr = SecretStr("")
 
     @model_validator(mode="after")
     def _refuse_dev_auth_in_production(self) -> Self:

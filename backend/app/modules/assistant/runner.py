@@ -9,6 +9,7 @@ result. Decision batches (`ResumeRequest`) run through the same runner.
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
@@ -41,6 +42,7 @@ from app.modules.assistant.schemas import (
     stream_error,
 )
 from app.modules.assistant.service import AssistantService, Interrupted, Outcome, TurnMeta
+from app.platform import metrics
 from app.platform.errors import ServiceUnavailable
 
 if TYPE_CHECKING:
@@ -52,6 +54,7 @@ if TYPE_CHECKING:
 
 log = structlog.get_logger()
 
+# The browser-side buffer: past this many unread events, `text_delta`s are merged, not queued.
 _BUFFER: Final = 64
 _NS_PER_MS: Final = 1_000_000
 _UNAVAILABLE: Final = "assistant.unavailable"
@@ -68,22 +71,65 @@ class AiClient(Protocol):
 
 
 class _Relay:
-    """Pushes events to the browser's stream; drops them once the receiver is gone."""
+    """Pushes events to the browser's stream; never blocks the producer on a slow browser.
+
+    The stream itself is unbounded; the bound is kept here instead. While more than `_BUFFER`
+    events are unread, `text_delta`s are not queued but merged into one pending delta that is
+    sent with the next event once the browser has caught up (and always before the final
+    event). Nothing is lost: the pending text is only delayed, and `done.text` is the
+    authoritative answer anyway. Every other event (tool progress, `queued`, the final event)
+    is few per turn and is always queued.
+    """
 
     def __init__(self, send: MemoryObjectSendStream[RelayEvent]) -> None:
         self._send = send
         self._open = True
+        self._pending = ""
+
+    def _unread(self) -> int:
+        return self._send.statistics().current_buffer_used
+
+    def _put(self, event: RelayEvent) -> None:
+        try:
+            self._send.send_nowait(event)
+        except (anyio.BrokenResourceError, anyio.ClosedResourceError):
+            self._open = False
+
+    def _flush(self) -> None:
+        if self._pending:
+            text, self._pending = self._pending, ""
+            self._put(RelayEvent("text_delta", {"type": "text_delta", "text": text}))
 
     async def push(self, event: RelayEvent) -> None:
         if not self._open:
             return
-        try:
-            await self._send.send(event)
-        except (anyio.BrokenResourceError, anyio.ClosedResourceError):
-            self._open = False
+        if event.event == "text_delta":
+            self._pending += str(event.data["text"])
+            if self._unread() < _BUFFER:
+                self._flush()
+            return
+        self._flush()  # keep the order: text said before this event goes first
+        self._put(event)
 
     def close(self) -> None:
+        self._flush()
         self._send.close()
+
+
+def _record_turn(outcome: Outcome, latency_ms: int) -> None:
+    """Count the turn by outcome; a failed ai-service call is also counted by its code."""
+    if isinstance(outcome, Done):
+        label = "done"
+    elif isinstance(outcome, ApprovalRequired):
+        label = "approval_required"
+    elif isinstance(outcome, ErrorEvent):
+        label = outcome.code
+        metrics.AI_SERVICE_ERRORS.labels(outcome.code).inc()
+    else:
+        label = f"interrupted_{outcome.reason}"
+        metrics.AI_SERVICE_ERRORS.labels(label).inc()
+    metrics.TURNS.labels(label).inc()
+    metrics.TURN_SECONDS.observe(latency_ms / 1000)
 
 
 def _unavailable_reason(exc: ServiceUnavailable) -> str:
@@ -108,7 +154,7 @@ class TurnRunner:
 
     def start(self, turn: Started) -> MemoryObjectReceiveStream[RelayEvent]:
         """Begin producing `turn`; the returned stream ends after its final event."""
-        send, receive = anyio.create_memory_object_stream[RelayEvent](_BUFFER)
+        send, receive = anyio.create_memory_object_stream[RelayEvent](math.inf)
         task = asyncio.create_task(self._produce(turn, _Relay(send)))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -151,6 +197,7 @@ class TurnRunner:
             log.exception("assistant_turn_crashed", turn_id=str(turn.turn_id))
             outcome = Interrupted("error")
         meta = TurnMeta(latency_ms=(time.monotonic_ns() - started) // _NS_PER_MS)
+        _record_turn(outcome, meta.latency_ms)
         try:
             final = await AssistantService.finish_turn(
                 self._sessions, turn.principal, turn.turn_id, outcome, meta, settings=self._settings
@@ -171,9 +218,14 @@ class TurnRunner:
         stream = (
             client.chat(request) if isinstance(request, ChatRequest) else client.resume(request)
         )
+        first = True
+        started = time.monotonic()
         async with asyncio.timeout(self._settings.ai_service_timeout_seconds):
             async with aclosing(stream) as events:
                 async for event in events:
+                    if first:
+                        first = False
+                        metrics.FIRST_EVENT_SECONDS.observe(time.monotonic() - started)
                     if isinstance(event, ToolStart):
                         data = StreamToolStart(tool=event.tool, label_he=event.label_he)
                         await relay.push(RelayEvent("tool_start", data.model_dump(mode="json")))

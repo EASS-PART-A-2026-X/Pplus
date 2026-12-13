@@ -34,6 +34,15 @@ class CircuitBreaker:
         self._opened_at: int | None = None
         self._probe: Permit | None = None
 
+    @property
+    def state(self) -> str:
+        """`closed`, `half_open` (a probe is allowed or running) or `open`."""
+        if self._opened_at is None:
+            return "closed"
+        if self._probe is not None or self._now() - self._opened_at >= self._open_seconds:
+            return "half_open"
+        return "open"
+
     def acquire(self) -> Permit | None:
         """A permit for one call, or None when the circuit refuses it.
 

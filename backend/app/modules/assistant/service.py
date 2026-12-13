@@ -49,6 +49,7 @@ from app.modules.assistant.schemas import (
     stream_error,
 )
 from app.modules.assistant.token import DelegationClaims, mint_token
+from app.platform import metrics
 from app.platform.clock import utcnow
 from app.platform.db import UnitOfWork
 from app.platform.errors import (
@@ -156,6 +157,7 @@ def _call_row(
         agent="assistant",
         prompt_version=None if meta is None else meta.prompt_version,
         model=None if meta is None else meta.model,
+        model_digest=None if meta is None else meta.model_digest,
         input_tokens=None if meta is None else meta.input_tokens,
         output_tokens=None if meta is None else meta.output_tokens,
         latency_ms=latency_ms if meta is None else meta.latency_ms,
@@ -268,10 +270,12 @@ def _settle_batch(batch: list[PendingAction], results: list[ToolResult]) -> None
     for row in batch:
         if row.decision == "deny":
             row.status = "denied"
+            metrics.ACTIONS.labels("rejected").inc()
             continue
         result = by_call.get(row.tool_call_id)
         row.status = "completed" if result is not None and result.ok else "failed"
         row.outcome = _outcome_of(result)
+        metrics.ACTIONS.labels("approved" if row.status == "completed" else "failed").inc()
 
 
 async def _close_open_actions(
@@ -287,6 +291,7 @@ async def _close_open_actions(
         if action.decision == "approve":
             action.status = "failed"
             action.outcome = {"unknown": True}
+            metrics.ACTIONS.labels("unknown").inc()
             content = unknown_return(action.tool, action.tool_call_id, now)
         else:
             action.status = "superseded"
@@ -319,6 +324,7 @@ async def _settle_from_error(
             continue
         row.status = "completed" if result.ok else "failed"
         row.outcome = _outcome_of(result)
+        metrics.ACTIONS.labels("approved" if result.ok else "failed").inc()
         await AssistantRepo.add_messages(
             session,
             tenant_id=turn.tenant_id,
@@ -446,6 +452,7 @@ class AssistantService:
         midnight = datetime(now.year, now.month, now.day, tzinfo=UTC)
         used = await AssistantRepo.count_message_turns_since(session, p.user_id, midnight)
         if used >= settings.assistant_max_turns_per_day:
+            metrics.DAILY_LIMIT_HITS.inc()
             raise TooManyRequests("assistant.daily_limit")
 
         # Open approval cards die with the new message; their tool calls get a stored return
@@ -658,6 +665,7 @@ class AssistantService:
                         for a in outcome.actions
                     ]
                     await AssistantRepo.add_actions(session, rows)
+                    metrics.ACTIONS.labels("proposed").inc(len(rows))
                     event = StreamApprovalRequired(
                         actions=[action_out(r) for r in rows], invalidates=outcome.invalidates
                     ).model_dump(mode="json")

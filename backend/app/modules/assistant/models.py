@@ -176,6 +176,8 @@ class AiCall(Base, IdMixin, TimestampMixin):
     agent: Mapped[str] = mapped_column(Text)
     prompt_version: Mapped[str | None] = mapped_column(Text)
     model: Mapped[str | None] = mapped_column(Text)
+    # First 12 hex characters of the digest of the weights that answered (None: unknown).
+    model_digest: Mapped[str | None] = mapped_column(Text)
     input_tokens: Mapped[int | None] = mapped_column(Integer)
     output_tokens: Mapped[int | None] = mapped_column(Integer)
     latency_ms: Mapped[int] = mapped_column(Integer)
