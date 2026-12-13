@@ -150,7 +150,7 @@ async def test_search_items_returns_compact_items_with_unit_factors(
             "on_hand_text": "30 carton",
             "reorder_point": "5000",
             "published": True,
-            "unit_factors": {"roll": "25", "carton": "250", "pallet": "12000"},
+            "unit_factors": ["1 roll = 25 unit", "1 carton = 250 unit", "1 pallet = 12000 unit"],
         }
     ]
     assert out["shown"] == 1
@@ -196,7 +196,7 @@ async def test_get_item_by_sku(call: Any) -> None:
     out = await call("get_item", {"item": "NYL-200x100-100"})
     assert out["sku"] == "NYL-200x100-100"
     assert out["on_hand_text"] == "25 roll"
-    assert out["unit_factors"] == {"pallet": "12"}
+    assert out["unit_factors"] == ["1 pallet = 12 roll"]
     assert "below_reorder_by" not in out
 
 

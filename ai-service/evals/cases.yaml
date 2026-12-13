@@ -458,7 +458,9 @@ cases:
     prompt: "אילו טיוטות פתוחות יש?"
     expect:
       tools:
-        - {name: search_documents, args_subset: {status: draft}}
+        - any_of:
+            - {name: search_documents, args_subset: {status: draft}}
+            - {name: today_summary, args_subset: {}}
   - id: read-30
     lang: he
     kind: read

@@ -221,7 +221,9 @@ def tool_matches(expected: ExpectedTool, calls: list[dict[str, Any]], ctx: Conte
             state = identity_state(call, ctx.refs)
             if state == "ok" or (state == "unknown" and ctx.optimistic):
                 return True
-    return False
+    # The tools resolve a SKU / name themselves (one match, or an error that lists the candidates),
+    # so a later call that acted on the case's own entity found it, with or without a search call.
+    return is_search and _targets_ref(calls, ctx.refs, kind, optimistic=False)
 
 
 def expectation_matches(

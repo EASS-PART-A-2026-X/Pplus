@@ -23,7 +23,7 @@ RETRY_HINT: Final = (
     "Your text contained characters from another script ({chars}) that are not in the user's "
     "message or the tool results. Write it again with only Hebrew or English letters. Copy "
     "names, SKUs and words exactly, letter by letter, from the user's message or the tool "
-    "results; never transliterate them into another script."
+    "results; never transliterate or translate them. The user wrote: {words}"
 )
 
 
@@ -63,3 +63,17 @@ def scrub(text: str, messages: list[ModelMessage]) -> str:
     """Last resort once retries are used up: drop the stray characters instead of failing."""
     bad = set(stray_chars(text, messages))
     return re.sub(r"\s{2,}", " ", "".join(c for c in text if c not in bad)).strip() if bad else text
+
+
+def last_user_text(messages: list[ModelMessage]) -> str:
+    """The latest thing the user typed, for the retry hint (empty when there is none)."""
+    for message in reversed(messages):
+        if isinstance(message, ModelRequest):
+            for part in message.parts:
+                if isinstance(part, UserPromptPart) and isinstance(part.content, str):
+                    return part.content[:300]
+    return ""
+
+
+def retry_hint(chars: str, messages: list[ModelMessage]) -> str:
+    return RETRY_HINT.format(chars=chars, words=repr(last_user_text(messages)))

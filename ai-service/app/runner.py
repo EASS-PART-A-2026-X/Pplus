@@ -46,7 +46,7 @@ from pydantic_ai.models import Model
 
 from app.agent import RunDeps, build_agent, build_mcp
 from app.context import TOKEN, ExecHeaders
-from app.guard import RETRY_HINT, stray_chars
+from app.guard import retry_hint, stray_chars
 from app.schemas import (
     ApprovalRequired,
     CallMeta,
@@ -320,7 +320,8 @@ class _Turn:
             question = await objection(
                 self.services.model, messages, calls, max_tokens=s.verify_max_tokens
             )
-        except Exception:
+        except Exception as exc:
+            LOG.warning("write check failed, continuing: %s", exc)  # must not block the user
             return None
         return None if question is None else VERIFY_DENIED_TEXT.format(question=question)
 
@@ -383,7 +384,7 @@ class _Turn:
                 previews = [PreviewFailure(TOO_MANY_WRITES_TEXT.format(limit=limit))] * len(calls)
             elif glitched:
                 previews = [
-                    PreviewFailure(RETRY_HINT.format(chars=glitched[c.tool_call_id]))
+                    PreviewFailure(retry_hint(glitched[c.tool_call_id], messages))
                     if c.tool_call_id in glitched
                     else None
                     for c in calls

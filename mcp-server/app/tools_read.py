@@ -80,10 +80,11 @@ def _slice(rows: list[Any], limit: int, more_exist: bool) -> dict[str, Any]:
     return meta
 
 
-async def _unit_factors(resolver: Resolver, raw: dict[str, Any]) -> dict[str, str]:
+async def _unit_factors(resolver: Resolver, raw: dict[str, Any]) -> list[str]:
+    """ "1 pallet = 12 roll": how many base units each other unit holds."""
     base = str(raw["base_uom_code"])
     units = await resolver.units(raw)
-    return {u.code: format(u.factor_to_base, "f") for u in units if u.code != base}
+    return [f"1 {u.code} = {format(u.factor_to_base, 'f')} {base}" for u in units if u.code != base]
 
 
 @mcp.tool(annotations=_READ_ONLY, meta={"label_he": "רשימת קטגוריות"})
@@ -177,7 +178,7 @@ async def list_moves(
     since: Annotated[date | None, Field(description="YYYY-MM-DD, Israel time")] = None,
     limit: Limit = 20,
 ) -> dict[str, Any]:
-    """Recent stock moves (תנועות מלאי), newest first; optionally one item and a start date."""
+    """Stock moves of ONE item or all items (תנועות מלאי), newest first. For "adjustments / receipts / shipments made" use search_documents instead."""
     item_id = None
     if item is not None:
         try:
@@ -206,7 +207,7 @@ async def search_documents(
     since: Annotated[date | None, Field(description="YYYY-MM-DD, Israel time")] = None,
     limit: Limit = 20,
 ) -> dict[str, Any]:
-    """Search stock documents (מסמכים): receipt, shipment, adjustment, transfer; by status, partner, date."""
+    """Search stock documents (מסמכים: קבלות, משלוחים, התאמות, העברות; טיוטות): receipt, shipment, adjustment, transfer; by status (draft, posted), partner, date. Use for 'recent adjustments' and 'open drafts'."""
     partner_id = None
     if partner is not None:
         resolver = Resolver(client_from_request())
