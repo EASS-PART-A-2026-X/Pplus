@@ -2,7 +2,7 @@ import { ArrowLeft, Ban, Check, Loader2 } from 'lucide-react';
 import { BidiText } from '@/components/bidi';
 import { Button } from '@/components/ui';
 import { cx } from '@/lib/cx';
-import { EXECUTING, EXECUTING_LABEL, LAPSED, SUPERSEDED } from './copy';
+import { EXECUTING, EXECUTING_LABEL, LAPSED, SUPERSEDED, UNKNOWN, UNKNOWN_HELP } from './copy';
 import type { PendingAction } from './types';
 
 /**
@@ -16,6 +16,7 @@ export function ActionCard({
   disabled,
   leased,
   lapsed,
+  unknown,
   onChoose,
 }: {
   action: PendingAction;
@@ -27,6 +28,8 @@ export function ActionCard({
   leased?: boolean;
   /** The lease ran out: only the stored decision can be sent again (`choice` holds it). */
   lapsed?: boolean;
+  /** Approved, the lease ran out and the card expired: it may have been executed; nothing to press. */
+  unknown?: boolean;
   onChoose: (approved: boolean) => void;
 }) {
   const { preview } = action;
@@ -36,7 +39,7 @@ export function ActionCard({
       role="group"
       aria-label={preview.title_he}
       data-action-card={action.tool_call_id}
-      data-state={superseded ? 'superseded' : leased ? 'executing' : lapsed ? 'lapsed' : choice === undefined ? 'open' : choice ? 'approved' : 'cancelled'}
+      data-state={superseded ? 'superseded' : unknown ? 'unknown' : leased ? 'executing' : lapsed ? 'lapsed' : choice === undefined ? 'open' : choice ? 'approved' : 'cancelled'}
       className={cx(
         'rounded-m border bg-paper p-3.5',
         superseded ? 'border-line opacity-70' : 'border-line-strong shadow-[0_1px_0_var(--color-line)]',
@@ -76,6 +79,11 @@ export function ActionCard({
       )}
       {superseded ? (
         <p className="mt-3 text-[13px] text-ink-2">{SUPERSEDED}</p>
+      ) : unknown ? (
+        <div className="mt-3 flex flex-col gap-1">
+          <p className="text-[13.5px] font-semibold text-ink">{UNKNOWN}</p>
+          <p className="text-[13px] text-ink-2">{UNKNOWN_HELP}</p>
+        </div>
       ) : leased ? (
         <div className="mt-3 flex flex-col items-start gap-2">
           <Button variant="primary" size="s" disabled icon={<Loader2 className="size-4 animate-spin" aria-hidden />}>

@@ -37,7 +37,7 @@ const card = (id: string, turn = 3, extra: Record<string, unknown> = {}) => ({
   preview: { title_he: 't', title_en: 't', lines: [], confirm_label_he: 'אשר' },
   invalidates: ['stock'],
   status: 'pending',
-  expires_at: '2026-12-12T10:00:00Z',
+  expires_at: '2099-01-01T00:00:00Z',
   turn,
   ...extra,
 });
@@ -119,6 +119,49 @@ describe('useSendMessage', () => {
       await result.current.send('עוד');
     });
     expect(fetchMock.mock.calls[2]![1].headers['Idempotency-Key']).not.toBe(k1);
+  });
+
+  it('R-fix: a retry after an SSE error event gets a new key; after a lost stream or a problem it keeps it', async () => {
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useSendMessage('c1'), { wrapper });
+    const keyOf = (i: number) => fetchMock.mock.calls[i]![1].headers['Idempotency-Key'];
+    // The server stores the final `error` event and replays it for the same key: rotate.
+    fetchMock
+      .mockResolvedValueOnce(sse(['error', { code: 'assistant.unavailable', message_he: 'x', message_en: 'x' }]))
+      .mockResolvedValueOnce(sse(['done', { text: 'ok', invalidates: [] }]));
+    await act(async () => {
+      await result.current.send('שלום');
+    });
+    expect(result.current.error).toBe('assistant.unavailable');
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(keyOf(1)).not.toBe(keyOf(0));
+    expect(result.current.error).toBeUndefined();
+    // A problem response before the stream started: the same key (nothing was stored).
+    fetchMock
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 'assistant.turn_in_progress' }), { status: 409 }))
+      .mockResolvedValueOnce(sse(['done', { text: 'ok', invalidates: [] }]));
+    await act(async () => {
+      await result.current.send('עוד');
+    });
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(keyOf(3)).toBe(keyOf(2));
+  });
+
+  it('R39: approval_required carries the tags of the writes the run executed; they refresh those screens', async () => {
+    fetchMock.mockResolvedValueOnce(sse(['approval_required', { actions: [card('n1')], invalidates: ['items'] }]));
+    const { client, wrapper } = setup();
+    const spy = vi.spyOn(client, 'invalidateQueries');
+    const { result } = renderHook(() => useSendMessage('c1'), { wrapper });
+    await act(async () => {
+      await result.current.send('x');
+    });
+    const keys = spy.mock.calls.map((c) => (c[0] as { queryKey: unknown[] }).queryKey);
+    expect(keys).toContainEqual([...qk.items]);
+    expect(keys).toContainEqual(['assistant', 'conversation', 'c1']);
   });
 
   it('surfaces a problem code (turn in progress)', async () => {

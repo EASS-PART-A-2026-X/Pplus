@@ -4,7 +4,7 @@ import type { PendingAction } from './types';
 export type AssistantEvent =
   | { type: 'tool_start'; tool: string; label_he: string }
   | { type: 'tool_end'; tool: string; ok: boolean }
-  | { type: 'approval_required'; actions: PendingAction[] }
+  | { type: 'approval_required'; actions: PendingAction[]; invalidates?: string[] }
   | { type: 'done'; text: string; invalidates: string[] }
   | { type: 'error'; code: string; message_he?: string; message_en?: string };
 

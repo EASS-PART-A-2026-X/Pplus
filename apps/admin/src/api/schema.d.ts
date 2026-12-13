@@ -1749,6 +1749,12 @@ export interface components {
             id: string;
             /** Messages */
             messages: components["schemas"]["ChatMessageOut"][];
+            /**
+             * Mode
+             * @default test
+             * @enum {string}
+             */
+            mode: "real" | "test";
             /** Pending */
             pending: components["schemas"]["PendingActionOut"][];
             /** Title */

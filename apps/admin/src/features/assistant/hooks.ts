@@ -90,8 +90,11 @@ export function useConversationBusy(conversationId: string): boolean {
   return useSyncExternalStore(subscribe, () => g.current);
 }
 
-/** `network`: the run ended without a terminal event (the `done` may have been lost). `failed`: the server said no. */
-type RunResult = 'ok' | 'failed' | 'network' | 'ignored';
+/**
+ * `network`: the run ended without a terminal event (the `done` may have been lost). `errored`: the stream ended
+ * with an `error` event (the server stores it and replays it for the same key). `failed`: a problem response before the stream.
+ */
+type RunResult = 'ok' | 'errored' | 'failed' | 'network' | 'ignored';
 
 /** Runs a stream and folds its events into steps/error state; shared by send and decide. */
 function useTurnStream(conversationId: string) {
@@ -123,6 +126,7 @@ function useTurnStream(conversationId: string) {
           break;
         case 'approval_required':
           terminal.current = true; // a stream ends with exactly one of done / approval_required / error
+          applyInvalidation(qc, e.invalidates ?? []); // writes a decision run executed before it asked again
           setPending(e.actions);
           void qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
           break;
@@ -164,7 +168,7 @@ function useTurnStream(conversationId: string) {
           setError('assistant.network');
           return 'network';
         }
-        return errored.current ? 'failed' : 'ok';
+        return errored.current ? 'errored' : 'ok';
       } catch (e) {
         if (!isAbort(e) && !ctl.signal.aborted) setError(errorCode(e));
         return e instanceof ProblemError ? 'failed' : 'network';
@@ -186,18 +190,27 @@ export function useSendMessage(conversationId: string) {
   // One key per send; a retry of the same send reuses it so the server replays instead of duplicating.
   const last = useRef<{ body: { text: string; page?: PageContext }; key: string } | null>(null);
   const path = `/api/v1/assistant/conversations/${conversationId}/messages`;
+  // The server stores a failed turn's final `error` event and replays it for the same key, so a retry after an
+  // `error` event needs a new key. It keeps the key after a lost stream (no terminal event) and a problem response.
+  const attempt = useCallback(
+    async (cur: { body: { text: string; page?: PageContext }; key: string }) => {
+      const r = await run(path, cur.body, cur.key);
+      if (r === 'errored' && last.current === cur) cur.key = crypto.randomUUID();
+    },
+    [run, path],
+  );
 
   const send = useCallback(
     async (text: string, page?: PageContext) => {
       if (inFlight.current) return;
       last.current = { body: page ? { text, page } : { text }, key: crypto.randomUUID() };
-      await run(path, last.current.body, last.current.key);
+      await attempt(last.current);
     },
-    [run, path],
+    [attempt],
   );
   const retry = useCallback(async () => {
-    if (last.current) await run(path, last.current.body, last.current.key);
-  }, [run, path]);
+    if (last.current) await attempt(last.current);
+  }, [attempt]);
 
   return { send, retry, steps, streaming, busy, error, errorMessage, pending };
 }
@@ -236,9 +249,14 @@ export function useDecideActions(conversationId: string) {
   useLeaseClock(conversationId, cards);
   const now = Date.now();
   const isLeased = (a: PendingAction) => leased(a, now, dataUpdatedAt);
+  /**
+   * R38: an approved card whose lease ran out and whose time is up. The write may have run, and the server
+   * refuses it as expired, so it is not offered again; the next message settles it as "unknown".
+   */
+  const isUnknown = (a: PendingAction) => a.status === 'executing' && !isLeased(a) && a.decision !== 'deny' && Date.parse(a.expires_at) <= now;
   /** An executing card whose lease ran out and the server still lists it: it can be resent as it was. */
-  const isLapsed = (a: PendingAction) => a.status === 'executing' && !isLeased(a);
-  const decidable = cards.filter((a) => !isLeased(a));
+  const isLapsed = (a: PendingAction) => a.status === 'executing' && !isLeased(a) && !isUnknown(a);
+  const decidable = cards.filter((a) => !isLeased(a) && !isUnknown(a));
   const turn = decidable[0]?.turn ?? 0;
   const { steps, streaming, error, errorMessage, run, inFlight, busy } = useTurnStream(conversationId);
   const [picked, setPicked] = useState<Record<string, boolean>>({});
@@ -311,6 +329,7 @@ export function useDecideActions(conversationId: string) {
     cardCount: decidable.length,
     isLeased,
     isLapsed,
+    isUnknown,
     anyLapsed,
     steps,
     error,

@@ -13,6 +13,10 @@ export const LOADING_AFTER_MS = 3000;
 export const SUPERSEDED = 'בוטל — נשלחה הודעה חדשה';
 export const EXECUTING = 'הפעולה בביצוע';
 export const EXECUTING_LABEL = 'מבצע…';
+export const UNKNOWN = 'לא ידוע אם בוצע';
+export const UNKNOWN_HELP = 'הפעולה אושרה אך לא התקבלה תשובה לפני שפג תוקפה, וייתכן שהיא בוצעה. בדקו במסך הרלוונטי לפני שמבקשים אותה שוב.';
+export const TEST_MODE = 'מצב בדיקה';
+export const TEST_MODE_HELP = 'העוזר פועל עם מודל בדיקה: התשובות אינן אמיתיות.';
 export const LAPSED = 'הפעולה לא הושלמה. אפשר לאשר שוב.';
 
 const ERRORS: Record<string, string> = {

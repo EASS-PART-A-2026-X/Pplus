@@ -43,7 +43,7 @@ const card = (id: string, extra: Record<string, unknown> = {}) => ({
   },
   invalidates: ['stock'],
   status: 'pending',
-  expires_at: '2026-12-12T10:00:00Z',
+  expires_at: '2099-01-01T00:00:00Z',
   turn: 1,
   ...extra,
 });
@@ -415,6 +415,31 @@ describe('executing cards (R31)', () => {
     const [, init] = fetchMock.mock.calls[0]!;
     expect(JSON.parse(init.body)).toEqual({ turn: 4, decisions: [{ tool_call_id: 'x1', approved: true }] });
     expect(init.headers['Idempotency-Key']).toBeTruthy();
+  });
+
+  it('R38: a lapsed approved card past its expiry says the outcome is unknown and cannot be resent', async () => {
+    conversations = [conv];
+    detailBody.pending = [
+      card('x1', { status: 'executing', decision: 'approve', executing_until: iso(-1000), expires_at: iso(-500) }),
+    ];
+    renderPanel();
+    const c = await screen.findByRole('group', { name: 'עדכון מלאי x1' });
+    expect(c).toHaveAttribute('data-state', 'unknown');
+    expect(within(c).getByText('לא ידוע אם בוצע')).toBeInTheDocument();
+    expect(within(c).getByText(/ייתכן שהיא בוצעה/)).toBeInTheDocument();
+    expect(within(c).queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('shows a test-mode badge only when the backend reports AI_MODE=test', async () => {
+    conversations = [conv];
+    (detailBody as Record<string, unknown>).mode = 'test';
+    const first = renderPanel();
+    expect(await screen.findByTestId('assistant-test-mode')).toHaveTextContent('מצב בדיקה');
+    first.unmount();
+    (detailBody as Record<string, unknown>).mode = 'real';
+    renderPanel();
+    await screen.findByRole('textbox');
+    expect(screen.queryByTestId('assistant-test-mode')).not.toBeInTheDocument();
   });
 
   it('a card becomes decidable again when its lease lapses', async () => {

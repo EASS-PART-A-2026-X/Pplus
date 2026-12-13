@@ -53,7 +53,13 @@ export async function stubAssistant(page: Page, api: MockApi, opts: { cards?: nu
         return json(route, conv, 201);
       }
       if (path === '/conversations/conv-1' && m === 'GET')
-        return json(route, { ...conv, messages: state.messages, pending: state.pending });
+        // Like the backend: only open cards (`pending`, `executing`) are listed; settled ones are gone.
+        return json(route, {
+          ...conv,
+          messages: state.messages,
+          pending: state.pending.filter((p) => ['pending', 'executing'].includes((p as { status: string }).status)),
+          mode: 'real',
+        });
       if (path === '/conversations/conv-1/messages' && m === 'POST') {
         const body = req.postDataJSON();
         state.sent.push(body);

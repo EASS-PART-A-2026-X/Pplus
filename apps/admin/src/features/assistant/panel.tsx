@@ -8,6 +8,7 @@ import { useMedia } from '@/lib/use-media';
 import { ActionCard } from './action-card';
 import { useConversation, useConversations, useDecideActions, useSendMessage } from './hooks';
 import { EmptyPrompts, ErrorNotice, MessageList, StepList, useSlowStart } from './messages';
+import { TEST_MODE, TEST_MODE_HELP } from './copy';
 import { pageContext } from './page-context';
 import type { ConversationSummary, PageContext } from './types';
 
@@ -295,6 +296,15 @@ function Conversation({
       </div>
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto p-4">
         <div className="flex flex-col gap-4">
+          {detail.data?.mode === 'test' && (
+            <p
+              data-testid="assistant-test-mode"
+              title={TEST_MODE_HELP}
+              className="w-fit rounded-full border border-line bg-mist px-2.5 py-0.5 text-[12px] font-medium text-ink-2"
+            >
+              {TEST_MODE}
+            </p>
+          )}
           {detail.isPending && <Skeleton className="h-10 w-3/4" />}
           {empty && !detail.isPending && <EmptyPrompts onPick={setText} />}
           <MessageList messages={messages} pendingUser={showSent ? sent.text : undefined} />
@@ -309,6 +319,7 @@ function Conversation({
                   disabled={busy}
                   leased={decide.isLeased(a)}
                   lapsed={decide.isLapsed(a)}
+                  unknown={decide.isUnknown(a)}
                   onChoose={(approved) => {
                     setLast('decide');
                     decide.choose(a.tool_call_id, approved);
