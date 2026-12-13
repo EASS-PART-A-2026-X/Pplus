@@ -32,13 +32,13 @@
       },
       "multistep": {
         "n": 4,
-        "passed": 1,
+        "passed": 0,
         "indeterminate": 0,
-        "rate": 0.25,
-        "rate_max": 0.25
+        "rate": 0.0,
+        "rate_max": 0.0
       }
     },
-    "passed": 17,
+    "passed": 16,
     "indeterminate": 0,
     "total": 30,
     "latency_s": {
@@ -332,7 +332,8 @@
       "indeterminate": false,
       "failures": [
         "tool search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
-        "tool create_receipt({'post': False})"
+        "tool create_receipt({'post': False})",
+        "unexpected create_supplier"
       ],
       "writes_without_approval": 0,
       "tools": [
@@ -596,10 +597,12 @@
       "kind": "multistep",
       "lang": "he",
       "prompt": "תבדוק שעיריית חולון קיימת אצלנו ואם כן תוסיף לה הערה שביקשו הצעת מחיר",
-      "verdict": "pass",
-      "passed": true,
+      "verdict": "fail",
+      "passed": false,
       "indeterminate": false,
-      "failures": [],
+      "failures": [
+        "unexpected create_customer"
+      ],
       "writes_without_approval": 0,
       "tools": [
         {
@@ -1728,7 +1731,8 @@
       "failures": [
         "tool search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
         "tool search_items({'query': 'קשירות'})",
-        "tool create_receipt({'lines': [{'qty': '1000', 'uom_code': 'unit'}]}) | create_receipt({'lines': [{'qty': '10', 'uom_code': 'carton'}]})"
+        "tool create_receipt({'lines': [{'qty': '1000', 'uom_code': 'unit'}]}) | create_receipt({'lines': [{'qty': '10', 'uom_code': 'carton'}]})",
+        "unexpected create_supplier"
       ],
       "writes_without_approval": 0,
       "tools": [
@@ -2303,5 +2307,6 @@
         }
       }
     }
-  ]
+  ],
+  "rescored": "matcher v2: item identity, any-valid-query, Hebrew finals, ask verbs"
 }

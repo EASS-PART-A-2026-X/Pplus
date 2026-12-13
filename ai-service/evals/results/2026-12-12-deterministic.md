@@ -1,5 +1,6 @@
 # Eval run 2026-12-12 - scripted-test - think off
 
+- re-scored offline: matcher v2: item identity, any-valid-query, Hebrew finals, ask verbs
 - label: **deterministic** (scripted model; pass rates only prove the harness)
 - date: 2026-12-12
 - model: scripted-test

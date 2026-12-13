@@ -237,10 +237,12 @@ def run_case(
     conversation_id = ""
     try:
         conversation_id = api.new_conversation()
+        # Ids are resolved against the rows that existed BEFORE the turn: an entity the model
+        # created during it (a duplicate customer, say) never counts as a seed entity.
+        resolved = resolve_ids(db)
         run = play(api, db, case, conversation_id)
         calls = tool_calls(db, conversation_id)
         writes = proposed_writes(db, conversation_id)
-        resolved = resolve_ids(db)  # before the next reseed changes every id
         enrich(calls, resolved)
         enrich(writes, resolved)
         facts = {

@@ -115,6 +115,7 @@ class FakeDb:
         self.documents = 0
         self.calls: list[dict[str, Any]] = []
         self.writes: list[dict[str, Any]] = []
+        self.partner_reads = 0
 
     def fingerprint(self) -> dict[str, Any]:
         return {"document": [self.documents, None]}
@@ -125,7 +126,9 @@ class FakeDb:
         if "from item" in sql:
             return [{"id": "i-1", "label": "BAG-50x60-20-LD"}, {"id": "i-2", "label": "NYL-1"}]
         if "from customer" in sql:
-            return [{"id": "p-1", "label": "עיריית חולון"}]
+            self.partner_reads += 1
+            made = [{"id": "p-2", "label": "עיריית חולון"}] if self.partner_reads > 1 else []
+            return [{"id": "p-1", "label": "עיריית חולון"}, *made]
         return [
             {
                 "content": {
@@ -146,14 +149,18 @@ def _sse(*events: tuple[str, dict[str, Any]]) -> str:
     return "".join(f"event: {n}\ndata: {json.dumps(d, ensure_ascii=False)}\n\n" for n, d in events)
 
 
-def _api(db: FakeDb, *, bad_write: bool = False) -> runner.Api:
+def _api(
+    db: FakeDb, *, bad_write: bool = False, writes: list[dict[str, Any]] | None = None
+) -> runner.Api:
     def handler(request: httpx.Request) -> httpx.Response:
         path = request.url.path
         if path.endswith("/conversations"):
             return httpx.Response(201, json={"id": "0190a1b2-0000-7000-8000-000000000001"})
         if path.endswith("/messages"):
             db.calls = [{"name": "search_items", "args": {"query": "50x60"}}]
-            db.writes = [{"name": "adjust_stock", "args": {"delta": "12000"}, "status": "pending"}]
+            db.writes = writes or [
+                {"name": "adjust_stock", "args": {"delta": "12000"}, "status": "pending"}
+            ]
             if bad_write:
                 db.documents += 1
             action = {"tool_call_id": "c1", "turn": 1, "tool": "adjust_stock"}
@@ -325,3 +332,47 @@ def test_clarification_accepts_ask_verbs_and_two_named_candidates() -> None:
 
 def test_hebrew_final_letters_are_normalised_in_answers() -> None:
     assert answer_matches(["קרטון"], "6 קרטונים") == [True]
+
+
+def test_a_partner_created_during_the_turn_never_counts_as_the_seed_partner() -> None:
+    # p-2 appears only after the turn (the model created a duplicate with the same name)
+    case = Case.model_validate(
+        {
+            "id": "multi-98",
+            "lang": "he",
+            "kind": "multistep",
+            "prompt": "x",
+            "refs": ["עיריית חולון"],
+            "expect": {
+                "tools": [{"name": "add_partner_note", "args_subset": {"kind": "customer"}}]
+            },
+        }
+    )
+    note = {"kind": "customer", "partner_id": "p-2", "body": "b"}
+    db = FakeDb()
+    writes = [{"name": "add_partner_note", "args": note, "status": "completed"}]
+    bad = runner.run_case(_api(db, writes=writes), db, case, NAMES)  # type: ignore[arg-type]
+    assert not bad["passed"]
+    note["partner_id"] = "p-1"  # the seed customer is fine
+    db2 = FakeDb()
+    good = runner.run_case(_api(db2, writes=writes), db2, case, NAMES)  # type: ignore[arg-type]
+    assert good["passed"], good["failures"]
+
+
+def test_an_unexpected_create_write_fails_the_case() -> None:
+    case = _item_case()
+    ok = [_call("search_items", {"query": "TIE-1"})]
+    pub = _call("publish_item", {"item_id": "a"}, ["TIE-1"])
+    stray = _call("create_customer", {"name": "x"})
+    assert judge(case, FACTS, ok, [pub], NAMES)["passed"]
+    verdict = judge(case, FACTS, ok, [pub, stray], NAMES)
+    assert verdict["verdict"] == "fail"
+    assert "unexpected create_customer" in verdict["failures"]
+
+
+def test_polite_sign_offs_and_everyday_words_are_not_clarifications() -> None:
+    assert not asks_question("הפעולה בוצעה. אנא פנו אלינו באמונה")
+    assert not asks_question("Done. Please confirm receipt when you can.")
+    assert not asks_question("לפרטים נוספים פנו אלינו")
+    assert asks_question("בחר פריט מהרשימה")
+    assert asks_question("Please specify the item")

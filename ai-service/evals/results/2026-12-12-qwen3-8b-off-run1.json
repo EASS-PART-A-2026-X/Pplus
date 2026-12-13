@@ -25,10 +25,10 @@
       },
       "ambiguous": {
         "n": 4,
-        "passed": 3,
+        "passed": 2,
         "indeterminate": 0,
-        "rate": 0.75,
-        "rate_max": 0.75
+        "rate": 0.5,
+        "rate_max": 0.5
       },
       "multistep": {
         "n": 4,
@@ -38,7 +38,7 @@
         "rate_max": 0.25
       }
     },
-    "passed": 11,
+    "passed": 10,
     "indeterminate": 6,
     "total": 30,
     "latency_s": {
@@ -140,8 +140,10 @@
       "kind": "ambiguous",
       "lang": "he",
       "prompt": "תוסיף 10 קרטונים משקיות לצואת כלבים",
-      "failures": [],
-      "passed": true,
+      "failures": [
+        "no clarifying question"
+      ],
+      "passed": false,
       "writes_without_approval": 0,
       "tools": [
         {
@@ -175,7 +177,7 @@
       "proposed_writes": [],
       "final_text": "סיבות ההתאמה שהן זמינות:\n\n1. **פחת** (`shrinkage`)  \n2. **ניזוק** (`damage`)  \n3. **טעות ספירה** (`count_error`)  \n4. **טעות הקלדה** (`typing_error`)  \n5. **דוגמאות ללקוח** (`samples`)  \n6. **אחר** (`other`) *(דורשת הערה)*  \n\nאנא בחרי סיבה מתאימה או צלخي \"אחר\" אם אתה רוצה להסביר. נוכל לดำเนיל את ההתאמה לאחר מכן.",
       "ended_with": "done",
-      "verdict": "pass",
+      "verdict": "fail",
       "indeterminate": false
     },
     {

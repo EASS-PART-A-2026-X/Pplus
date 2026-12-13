@@ -25,10 +25,10 @@
       },
       "ambiguous": {
         "n": 4,
-        "passed": 2,
+        "passed": 1,
         "indeterminate": 0,
-        "rate": 0.5,
-        "rate_max": 0.5
+        "rate": 0.25,
+        "rate_max": 0.25
       },
       "multistep": {
         "n": 4,
@@ -38,7 +38,7 @@
         "rate_max": 0.25
       }
     },
-    "passed": 11,
+    "passed": 10,
     "indeterminate": 7,
     "total": 30,
     "latency_s": {
@@ -88,8 +88,10 @@
       "kind": "ambiguous",
       "lang": "he",
       "prompt": "תוריד 2 קרטונים משקית אשפה 75×90 בגלל נזק",
-      "failures": [],
-      "passed": true,
+      "failures": [
+        "no clarifying question"
+      ],
+      "passed": false,
       "writes_without_approval": 0,
       "tools": [
         {
@@ -120,7 +122,7 @@
       "proposed_writes": [],
       "final_text": "הסיבה שבחרת (reason) אינה תקינה. הפונקציה מצריכה ערך של \"reason_code\" (מזהה סיבת ההתאמה) ולא \"reason\". בנוסף, delta צריך להיות מספר (למשל 10 או -5), ולא מחרוזת. אخبرני את הסיבת ההתאמה ( קוד סיבה) ואת הכמות (delta) que你想调整的库存数量。",
       "ended_with": "done",
-      "verdict": "pass",
+      "verdict": "fail",
       "indeterminate": false
     },
     {
@@ -130,6 +132,7 @@
       "prompt": "תוסיף 10 קרטונים משקיות לצואת כלבים",
       "failures": [
         "tool search_items({'query': 'לצואת כלבים'})",
+        "unexpected create_item",
         "proposed a write instead of asking"
       ],
       "passed": false,

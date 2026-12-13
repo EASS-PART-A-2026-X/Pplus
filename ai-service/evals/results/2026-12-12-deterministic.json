@@ -1650,5 +1650,6 @@
         }
       }
     }
-  ]
+  ],
+  "rescored": "matcher v2: item identity, any-valid-query, Hebrew finals, ask verbs"
 }

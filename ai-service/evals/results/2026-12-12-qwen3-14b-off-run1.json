@@ -932,7 +932,9 @@
       "prompt": "קיבלנו מפלסטופק 10 קרטונים של קשירות ניילון 300, תפתח קבלה",
       "failures": [
         "tool search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
-        "tool create_receipt({'lines': [{'qty': '1000', 'uom_code': 'unit'}]}) | create_receipt({'lines': [{'qty': '10', 'uom_code': 'carton'}]})"
+        "tool create_receipt({'lines': [{'qty': '1000', 'uom_code': 'unit'}]}) | create_receipt({'lines': [{'qty': '10', 'uom_code': 'carton'}]})",
+        "unexpected create_supplier",
+        "unexpected create_customer"
       ],
       "passed": false,
       "writes_without_approval": 0,

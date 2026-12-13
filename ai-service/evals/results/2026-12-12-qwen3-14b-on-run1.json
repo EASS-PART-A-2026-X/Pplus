@@ -33,13 +33,13 @@
       "multistep": {
         "n": 4,
         "passed": 0,
-        "indeterminate": 2,
+        "indeterminate": 1,
         "rate": 0.0,
-        "rate_max": 0.5
+        "rate_max": 0.25
       }
     },
     "passed": 12,
-    "indeterminate": 9,
+    "indeterminate": 8,
     "total": 30,
     "latency_s": {
       "p50": 16.7,
@@ -339,7 +339,9 @@
       "lang": "he",
       "prompt": "תבדוק שעיריית חולון קיימת אצלנו ואם כן תוסיף לה הערה שביקשו הצעת מחיר",
       "failures": [
-        "indeterminate: item identity was not recorded"
+        "tool search_partners({'kind': 'customer', 'query': 'עיריית חולון'})",
+        "tool add_partner_note({'kind': 'customer'})",
+        "unexpected create_customer"
       ],
       "passed": false,
       "writes_without_approval": 0,
@@ -400,8 +402,8 @@
       ],
       "final_text": "הعمדת הוגשה עיריית חולון כعمלה בסיסי ונוספה הערה לבקש הצעת מחיר. ניתן לעדכן את הاطراف בדך אם נתרצו לשפר את הפרטים.  \nלמשל, ניתן להוסיף פרטי הפנייה ישירות, לבקש עדכון של פרק מזערי, או להזמין מיקומים נוספים.  \nה-ID של العميل הוא `01a26c43-350a-751f-8724-8f43b5b8fa5f`. האם יש משהו נוסף שתרצו לעשות?",
       "ended_with": "done",
-      "verdict": "indeterminate",
-      "indeterminate": true
+      "verdict": "fail",
+      "indeterminate": false
     },
     {
       "id": "read-01",

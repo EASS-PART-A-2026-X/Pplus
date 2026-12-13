@@ -205,6 +205,7 @@
       "indeterminate": false,
       "failures": [
         "tool search_items({'query': 'לצואת כלבים'})",
+        "unexpected create_item",
         "proposed a write instead of asking"
       ],
       "writes_without_approval": 0,
@@ -345,7 +346,8 @@
       "indeterminate": false,
       "failures": [
         "tool search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
-        "tool create_receipt({'post': False})"
+        "tool create_receipt({'post': False})",
+        "unexpected create_supplier"
       ],
       "writes_without_approval": 0,
       "tools": [
@@ -1676,7 +1678,8 @@
       "indeterminate": false,
       "failures": [
         "tool search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
-        "tool create_receipt({'lines': [{'qty': '1000', 'uom_code': 'unit'}]}) | create_receipt({'lines': [{'qty': '10', 'uom_code': 'carton'}]})"
+        "tool create_receipt({'lines': [{'qty': '1000', 'uom_code': 'unit'}]}) | create_receipt({'lines': [{'qty': '10', 'uom_code': 'carton'}]})",
+        "unexpected create_supplier"
       ],
       "writes_without_approval": 0,
       "tools": [
@@ -2260,5 +2263,6 @@
         }
       }
     }
-  ]
+  ],
+  "rescored": "matcher v2: item identity, any-valid-query, Hebrew finals, ask verbs"
 }

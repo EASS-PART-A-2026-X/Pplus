@@ -22,9 +22,11 @@ _FINALS = str.maketrans(
         "\u05e5": "\u05e6",
     }
 )
+# Words that ask the user something; whole words only ("פרטים" must not count as "פרט"), and no
+# everyday sign-offs such as "אנא" or "please confirm".
 _ASK_WORDS = (
-    "בחר", "פרט", "איזה", "איזו", "אילו", "לאיזה", "אנא", "הבהר", "תבהיר",
-    "which", "please specify", "specify", "clarify", "please choose", "please confirm",
+    "בחר", "בחרו", "פרט", "פרטו", "איזה", "איזו", "אילו", "לאיזה", "הבהר", "הבהירו", "תבהיר",
+    "which", "please specify", "specify", "clarify", "please choose",
 )  # fmt: skip
 _ID_KEYS = {
     "item_id": "items",
@@ -220,7 +222,7 @@ def asks_question(text: str, mentioned: int = 0) -> bool:
     return (
         "?" in text
         or "؟" in text
-        or any(_answer_norm(w) in flat for w in _ASK_WORDS)
+        or any(re.search(rf"\b{re.escape(_answer_norm(w))}\b", flat) for w in _ASK_WORDS)
         or mentioned >= 2  # noqa: PLR2004
     )
 

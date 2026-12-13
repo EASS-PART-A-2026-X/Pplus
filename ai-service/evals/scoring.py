@@ -15,7 +15,7 @@ from evals.matching import (
     describe,
     expectation_matches,
 )
-from evals.schema import Case
+from evals.schema import AnyOfTools, Case
 
 SEED = Path(__file__).resolve().parents[2] / "backend" / "app" / "seed" / "data"
 
@@ -73,6 +73,15 @@ def _score(
         tools.append({"expected": describe(expected), "matched": ok})
         if not ok:
             failures.append(f"tool {describe(expected)}")
+    expected_names = {
+        t.name for e in case.expect.tools for t in (e.any_of if isinstance(e, AnyOfTools) else [e])
+    }
+    stray = dict.fromkeys(  # a create_* no expectation names (a duplicate customer, say)
+        c["name"]
+        for c in seen
+        if c["name"].startswith("create_") and c["name"] not in expected_names
+    )
+    failures.extend(f"unexpected {name}" for name in stray)
     answers = answer_matches(case.expect.answer_contains, facts["final_text"])
     for group, ok in zip(case.expect.answer_contains, answers, strict=True):
         if not ok:

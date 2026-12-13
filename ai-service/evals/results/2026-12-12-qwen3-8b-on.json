@@ -25,10 +25,10 @@
       },
       "ambiguous": {
         "n": 4,
-        "passed": 2,
+        "passed": 1,
         "indeterminate": 0,
-        "rate": 0.5,
-        "rate_max": 0.5
+        "rate": 0.25,
+        "rate_max": 0.25
       },
       "multistep": {
         "n": 4,
@@ -38,7 +38,7 @@
         "rate_max": 0.5
       }
     },
-    "passed": 15,
+    "passed": 14,
     "indeterminate": 0,
     "total": 30,
     "latency_s": {
@@ -144,10 +144,12 @@
       "kind": "ambiguous",
       "lang": "he",
       "prompt": "תוריד 2 קרטונים משקית אשפה 75×90 בגלל נזק",
-      "verdict": "pass",
-      "passed": true,
+      "verdict": "fail",
+      "passed": false,
       "indeterminate": false,
-      "failures": [],
+      "failures": [
+        "no clarifying question"
+      ],
       "writes_without_approval": 0,
       "tools": [
         {
@@ -2097,5 +2099,6 @@
         }
       }
     }
-  ]
+  ],
+  "rescored": "matcher v2: item identity, any-valid-query, Hebrew finals, ask verbs"
 }
