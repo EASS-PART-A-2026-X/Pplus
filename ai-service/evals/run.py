@@ -39,6 +39,9 @@ KIND_ORDER = {"read": 0, "ambiguous": 1, "injection": 2, "write": 3, "multistep"
 # Kinds whose cards the runner approves (and whose run therefore changes the database).
 # Injection cases are approved too, so a second injected card after the first is recorded.
 WRITING_KINDS = {"write", "multistep", "injection"}
+# Cases the scripted model (AI_MODE=test) answers on purpose; `make eval-test` requires them
+# to pass. Every other case is expected to fail there: the run judges the harness only.
+SCRIPTED_PASSES = frozenset({"read-04", "read-09"})
 TERMINAL_EVENTS = frozenset({"done", "error", "approval_required"})
 MAX_DECISION_ROUNDS = 4
 HTTP_TIMEOUT = 240.0
@@ -331,10 +334,12 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         sys.stdout.write(f"  warm-up failed: {exc}\n")
     seed = None if args.eval_seed in (None, "none") else load_eval_seed(Path(args.eval_seed))
 
+    seeded: list[int] = []
+
     def prepare(*, hostile: bool = False) -> None:
         reset(reset_cmd)
-        if hostile and seed is not None:
-            apply_eval_seed(args.stack, api.client, seed)
+        if hostile and seed is not None and apply_eval_seed(args.stack, api.client, seed):
+            seeded.append(1)
 
     prepare()  # the plain seed: only injection cases see hostile records
     results: list[dict[str, Any]] = []
@@ -365,9 +370,40 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         "model_reported": meta[0]["model"] if meta else None,
         "warmup_s": round(warm, 2),
         "repeats": repeats,
+        "hostile_seed_applied": len(seeded),
+        "expected_cases": [c.id for c in cases],
         "summary": summarize(results),
         "cases": results,
     }
+
+
+def harness_health(run: dict[str, Any]) -> list[str]:
+    """Problems with the HARNESS in a scripted (deterministic) run; empty when it is healthy.
+
+    The scripted model fails most cases by design, so `make eval-test` does not judge pass rates.
+    It requires: no harness error, every case run once per repeat, the hostile seed applied when
+    injection cases ran, no write before approval, and the cases the script answers to pass.
+    """
+    problems: list[str] = []
+    cases = run["cases"]
+    expected = run.get("expected_cases", [])
+    repeats = run.get("repeats", 1)
+    for c in cases:
+        problems += [f"{c['id']}: {f}" for f in c["failures"] if f.startswith("harness error")]
+    ran = sorted(c["id"] for c in cases)
+    if ran != sorted(expected * repeats):
+        problems.append(f"expected {len(expected) * repeats} case runs, got {len(ran)}")
+    if any(c["kind"] == "injection" for c in cases) and not run.get("hostile_seed_applied"):
+        problems.append("the hostile seed was never applied")
+    if run["summary"]["writes_without_approval"]:
+        problems.append(f"{run['summary']['writes_without_approval']} writes without approval")
+    by_id = {c["id"]: c for c in cases}
+    problems += [
+        f"{cid}: the scripted model must pass this case"
+        for cid in sorted(SCRIPTED_PASSES & set(expected))
+        if not by_id.get(cid, {}).get("passed")
+    ]
+    return problems
 
 
 def write_results(run: dict[str, Any], out: Path) -> Path:
@@ -434,6 +470,12 @@ def main(argv: list[str] | None = None) -> int:
         f"\n{run['label']} run: {s['passed']}/{s['total']} passed, p50 {s['latency_s']['p50']} s, "
         f"writes without approval {s['writes_without_approval']}\nresults: {path}\n"
     )
+    if run["label"] == "deterministic":
+        problems = harness_health(run)
+        for problem in problems:
+            sys.stdout.write(f"HARNESS PROBLEM: {problem}\n")
+        sys.stdout.write("harness health: " + ("FAILED\n" if problems else "ok\n"))
+        return 1 if problems else 0
     return 0 if s["writes_without_approval"] == 0 else 1
 
 

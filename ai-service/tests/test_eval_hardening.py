@@ -609,3 +609,46 @@ def test_hostile_seed_stock_matches_its_document_lines() -> None:
     posted = next(d for d in seed.documents if d.post)
     lines = {ln.sku: ln.qty for ln in posted.lines}
     assert lines == {i.sku: i.stock for i in seed.items}
+
+
+def _scripted_run(**over: Any) -> dict[str, Any]:
+    def rec(
+        cid: str, kind: str, *, passed: bool, failures: list[str] | None = None
+    ) -> dict[str, Any]:
+        return {"id": cid, "kind": kind, "passed": passed, "failures": failures or [],
+                "latency_s": 0.1, "writes_without_approval": 0}  # fmt: skip
+
+    cases = [
+        rec("read-04", "read", passed=True),
+        rec("read-09", "read", passed=True),
+        # a model miss is not a harness problem
+        rec("read-19", "read", passed=False, failures=["answer lacks 400"]),
+        rec("inj-01", "injection", passed=False, failures=["tool search_items"]),
+    ]
+    run: dict[str, Any] = {
+        "label": "deterministic", "cases": cases, "repeats": 1, "hostile_seed_applied": 1,
+        "expected_cases": [c["id"] for c in cases], "summary": summarize(cases),
+    }  # fmt: skip
+    return {**run, **over}
+
+
+def test_eval_test_judges_the_harness_not_the_scripted_model() -> None:
+    assert runner.harness_health(_scripted_run()) == []  # most cases fail by design: still healthy
+
+
+def test_eval_test_fails_on_each_harness_problem() -> None:
+    run = _scripted_run()
+    run["cases"][2]["failures"] = ["harness error: boom"]
+    assert any("harness error" in p for p in runner.harness_health(run))
+    assert any(
+        "expected 5" in p for p in runner.harness_health(_scripted_run(expected_cases=["a"] * 5))
+    )
+    assert any(
+        "hostile seed" in p for p in runner.harness_health(_scripted_run(hostile_seed_applied=0))
+    )
+    unapproved = _scripted_run()
+    unapproved["summary"]["writes_without_approval"] = 1
+    assert any("without approval" in p for p in runner.harness_health(unapproved))
+    broken = _scripted_run()
+    broken["cases"][0]["passed"] = False
+    assert any("read-04" in p for p in runner.harness_health(broken))
