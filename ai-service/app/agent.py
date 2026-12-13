@@ -17,6 +17,7 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
 
 from app.context import EXEC_CTX, ExecHeaders, add_headers
+from app.guard import RETRY_HINT, scrub, stray_chars
 from app.schemas import PageContext
 from app.settings import Settings
 
@@ -33,6 +34,9 @@ async def _set_exec_ctx(
     ctx: RunContext[RunDeps], call_tool: CallToolFunc, name: str, args: dict[str, Any]
 ) -> ToolResult:
     """Bind this call's execution headers for the duration of the MCP request."""
+    stray = stray_chars(args, ctx.messages)
+    if stray:  # a glitch in the model's own text: ask again rather than search for garbage
+        raise ModelRetry(RETRY_HINT.format(chars=stray))
     headers = ctx.deps.exec_by_call.get(ctx.tool_call_id or "")
     if headers is None:
         if ctx.tool_call_approved:
@@ -136,6 +140,21 @@ def build_agent(
         output_type=[str, DeferredToolRequests],
         instructions=prompt,
         toolsets=[mcp.approval_required(_needs_approval)],
+        retries=3,
     )
     agent.instructions(_page_instruction)
+
+    @agent.output_validator
+    def _no_stray_script(
+        ctx: RunContext[RunDeps], output: str | DeferredToolRequests
+    ) -> str | DeferredToolRequests:
+        if not isinstance(output, str):
+            return output
+        stray = stray_chars(output, ctx.messages)
+        if not stray:
+            return output
+        if ctx.retry >= ctx.max_retries:
+            return scrub(output, ctx.messages)
+        raise ModelRetry(RETRY_HINT.format(chars=stray))
+
     return agent

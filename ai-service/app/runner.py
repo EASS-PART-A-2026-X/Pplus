@@ -11,7 +11,7 @@ import asyncio
 import json
 import os
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Final, Literal
 
@@ -41,6 +41,7 @@ from pydantic_ai.models import Model
 
 from app.agent import RunDeps, build_agent, build_mcp
 from app.context import TOKEN, ExecHeaders
+from app.guard import RETRY_HINT, stray_chars
 from app.schemas import (
     ApprovalRequired,
     CallMeta,
@@ -306,9 +307,21 @@ class _Turn:
                 return
             calls = list(output.approvals)
             limit = self.services.settings.max_write_proposals
-            previews: list[Preview | PreviewFailure]
+            previews: Sequence[Preview | PreviewFailure | None]
+            glitched = {
+                c.tool_call_id: stray_chars(c.args_as_dict(), messages)
+                for c in calls
+                if stray_chars(c.args_as_dict(), messages)
+            }
             if len(calls) > limit:
                 previews = [PreviewFailure(TOO_MANY_WRITES_TEXT.format(limit=limit))] * len(calls)
+            elif glitched:
+                previews = [
+                    PreviewFailure(RETRY_HINT.format(chars=glitched[c.tool_call_id]))
+                    if c.tool_call_id in glitched
+                    else None
+                    for c in calls
+                ]
             else:
                 previews = await self.previews(calls)
             if all(isinstance(p, Preview) for p in previews):

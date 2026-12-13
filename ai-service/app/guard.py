@@ -1,0 +1,63 @@
+"""Stray-script guard: the local model sometimes drifts into Chinese, Arabic, Korean or Cyrillic.
+
+It happens inside Hebrew answers and, worse, inside tool arguments (a search for a supplier in
+Hangul finds nothing). A character from those scripts is accepted only when it already appears
+in what the user wrote or in a tool result of this conversation (an Arabic customer name is
+fine); anything else is a glitch and the model is asked to write it again.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Final
+
+from pydantic_ai.messages import ModelMessage, ModelRequest, ToolReturnPart, UserPromptPart
+
+_STRAY: Final = re.compile(
+    "[\u0400-\u052f\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff"
+    "\u0900-\u097f\u0e00-\u0e7f\u1100-\u11ff\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff"
+    "\uac00-\ud7af\uf900-\ufaff]"
+)
+
+RETRY_HINT: Final = (
+    "Your text contained characters from another script ({chars}) that are not in the user's "
+    "message or the tool results. Write it again in the user's language only (Hebrew or English)."
+)
+
+
+def _text(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return " ".join(_text(v) for v in value.values())
+    if isinstance(value, list | tuple):
+        return " ".join(_text(v) for v in value)
+    return str(value)
+
+
+def allowed_text(messages: list[ModelMessage]) -> str:
+    """Everything the user wrote and every tool result so far."""
+    parts: list[str] = []
+    for message in messages:
+        if isinstance(message, ModelRequest):
+            parts.extend(
+                _text(part.content)
+                for part in message.parts
+                if isinstance(part, UserPromptPart | ToolReturnPart)
+            )
+    return " ".join(parts)
+
+
+def stray_chars(value: Any, messages: list[ModelMessage]) -> str:
+    """Stray-script characters of ``value`` (text or tool args) not found in the context."""
+    found = set(_STRAY.findall(_text(value)))
+    if not found:
+        return ""
+    known = set(allowed_text(messages))
+    return "".join(sorted(found - known))
+
+
+def scrub(text: str, messages: list[ModelMessage]) -> str:
+    """Last resort once retries are used up: drop the stray characters instead of failing."""
+    bad = set(stray_chars(text, messages))
+    return re.sub(r"\s{2,}", " ", "".join(c for c in text if c not in bad)).strip() if bad else text
