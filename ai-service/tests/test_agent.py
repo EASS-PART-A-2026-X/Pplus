@@ -25,6 +25,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from app.agent import RunDeps, build_agent, build_mcp, build_ollama_model
 from app.context import TOKEN, ExecHeaders, add_headers
 from app.schemas import PageContext
+from app.scripted_model import function_model
 from app.settings import Settings
 
 Calls = list[dict[str, Any]]
@@ -108,7 +109,7 @@ def tool_script(*steps: list[tuple[str, dict[str, Any]]]) -> FunctionModel:
             )
         return ModelResponse(parts=[TextPart("done")])
 
-    return FunctionModel(fn)
+    return function_model(fn)
 
 
 def deps(
@@ -239,7 +240,7 @@ async def test_page_context_in_instructions() -> None:
     item = UUID("0190a1b2-0000-7000-8000-000000000001")
     page = PageContext(route="/items/1", entity="item", entity_id=item)
     async with stub_http(server) as http:
-        await run(http, FunctionModel(fn), "tok", deps(page=page))
+        await run(http, function_model(fn), "tok", deps(page=page))
     assert f"המשתמש צופה כעת בפריט {item}" in seen[0]
     assert "אל תמציא מזהים" in seen[0]
 
@@ -253,7 +254,7 @@ async def test_no_page_context_no_page_line() -> None:
 
     server, _ = build_stub()
     async with stub_http(server) as http:
-        await run(http, FunctionModel(fn), "tok", deps())
+        await run(http, function_model(fn), "tok", deps())
     assert "צופה כעת" not in seen[0]
 
 

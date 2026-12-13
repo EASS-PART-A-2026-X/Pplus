@@ -14,7 +14,10 @@ The stack smoke test relies on this to exercise backend <-> ai-service <-> mcp-s
 
 from __future__ import annotations
 
+import inspect
 import json
+import re
+from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Any
 
 from pydantic_ai.messages import (
@@ -22,11 +25,19 @@ from pydantic_ai.messages import (
     ModelRequest,
     ModelResponse,
     TextPart,
+    ThinkingPart,
     ToolCallPart,
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.function import (
+    AgentInfo,
+    DeltaThinkingCalls,
+    DeltaThinkingPart,
+    DeltaToolCall,
+    DeltaToolCalls,
+    FunctionModel,
+)
 
 SEARCH_QUERY = "שקית"  # matches the seeded trash-bag items
 REASON_CODE = "count_error"  # a seeded adjustment reason
@@ -119,5 +130,49 @@ def _search_flow(prompt: str, returns: dict[str, Any]) -> ModelResponse:
     return _text("בוצע: נוספה יחידה אחת למלאי." if ran else "הפעולה לא בוצעה; לא נעשה שינוי במלאי.")
 
 
+_CHUNK = re.compile(r"\S+\s*|\s+")
+
+StreamChunk = str | DeltaToolCalls | DeltaThinkingCalls
+ResponseFn = Callable[[list[ModelMessage], AgentInfo], ModelResponse | Awaitable[ModelResponse]]
+
+
+def stream_from(
+    fn: ResponseFn,
+) -> Callable[
+    [list[ModelMessage], AgentInfo], AsyncIterator[str | DeltaToolCalls | DeltaThinkingCalls]
+]:
+    """A streaming function replaying what a non-streaming one answers: text word by word.
+
+    Lets the same deterministic script serve `request` and `request_stream`, so the runner's
+    live text relay is exercised without a real model.
+    """
+
+    async def stream(messages: list[ModelMessage], info: AgentInfo) -> AsyncIterator[StreamChunk]:
+        reply = fn(messages, info)
+        if inspect.isawaitable(reply):
+            reply = await reply
+        for i, part in enumerate(reply.parts):
+            if isinstance(part, TextPart):
+                for chunk in _CHUNK.findall(part.content):
+                    yield chunk
+            elif isinstance(part, ThinkingPart):
+                yield {i: DeltaThinkingPart(content=part.content)}
+            elif isinstance(part, ToolCallPart):
+                yield {
+                    i: DeltaToolCall(
+                        name=part.tool_name,
+                        json_args=part.args_as_json_str(),
+                        tool_call_id=part.tool_call_id,
+                    )
+                }
+
+    return stream
+
+
+def function_model(fn: ResponseFn, *, model_name: str | None = None) -> FunctionModel:
+    """A `FunctionModel` that answers `fn` both whole and streamed."""
+    return FunctionModel(fn, stream_function=stream_from(fn), model_name=model_name)
+
+
 def build_scripted_model() -> FunctionModel:
-    return FunctionModel(respond, model_name="scripted-test")
+    return function_model(respond, model_name="scripted-test")

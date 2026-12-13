@@ -27,6 +27,8 @@ MODELS: tuple[type[BaseModel], ...] = (
     schemas.CallMeta,
     schemas.ToolStart,
     schemas.ToolEnd,
+    schemas.TextDelta,
+    schemas.Queued,
     schemas.ApprovalRequired,
     schemas.Done,
     schemas.ErrorEvent,

@@ -4,11 +4,13 @@ import type { PendingAction } from './types';
 export type AssistantEvent =
   | { type: 'tool_start'; tool: string; label_he: string }
   | { type: 'tool_end'; tool: string; ok: boolean }
+  | { type: 'text_delta'; text: string }
+  | { type: 'queued'; position: number }
   | { type: 'approval_required'; actions: PendingAction[]; invalidates?: string[] }
   | { type: 'done'; text: string; invalidates: string[] }
   | { type: 'error'; code: string; message_he?: string; message_en?: string };
 
-const EVENT_TYPES = new Set(['tool_start', 'tool_end', 'approval_required', 'done', 'error']);
+const EVENT_TYPES = new Set(['tool_start', 'tool_end', 'text_delta', 'queued', 'approval_required', 'done', 'error']);
 
 /** A non-2xx RFC 9457 response from a streaming endpoint. */
 export class ProblemError extends Error {
