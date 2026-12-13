@@ -25,7 +25,7 @@ python scripts/load_test.py --stack --real --users 1,2,4,8 --duration 120 --slot
 `--real` starts the ai-service with `AI_MODE=real` (host Ollama, `CHAT_MODEL`); run it alone on the machine,
 with the model already pulled, and at user counts around the expected capacity.
 
-## Results (scripted model, 1 s per model response, 30 s per user count)
+## Results (scripted model, 1 s per model response, 30 s per user count; 20 and 50 users on the default database pool)
 
 `busy` is the share of **attempts**; a refused user retries after 1 s, so heavy overload inflates the attempt count.
 `queued` is the share of turns that were told `queued {position}` at least once. Queue wait is 30 s at most.
@@ -36,8 +36,8 @@ with the model already pulled, and at user counts around the expected capacity.
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 1 | 15 | 28.7 | 2.06 | 2.12 | 2.22 | 1.07 | 0 | 0 | 0 |
 | 5 | 19 | 29.4 | 10.17 | 10.27 | 10.27 | 0.16 | 0.95 | 0 | 0 |
-| 20 | 23 | 29.3 | 18.34 | 18.39 | 18.48 | 0.14 | 0.06 | 0.93 | 0 |
-| 50 | 23 | 28.9 | 18.41 | 18.58 | 18.77 | 0.30 | 0.02 | 0.98 | 0 |
+| 20 | 23 | 29.0 | 18.30 | 18.42 | 18.69 | 0.22 | 0.07 | 0.93 | 0 |
+| 50 | 23 | 29.1 | 18.50 | 18.57 | 18.60 | 0.26 | 0.02 | 0.98 | 0 |
 
 ### 4 slots, queue length 16
 
@@ -45,13 +45,13 @@ with the model already pulled, and at user counts around the expected capacity.
 |---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | 1 | 15 | 28.7 | 2.06 | 2.11 | 2.21 | 1.06 | 0 | 0 | 0 |
 | 5 | 61 | 111.8 | 2.09 | 3.99 | 4.07 | 1.06 | 0.62 | 0 | 0 |
-| 20 | 76 | 116.3 | 10.17 | 10.29 | 10.38 | 0.42 | 0.95 | 0 | 0 |
-| 50 | 76 | 114.2 | 10.28 | 10.44 | 10.83 | 0.65 | 0.08 | 0.92 | 0 |
+| 20 | 76 | 114.7 | 10.19 | 10.40 | 10.67 | 0.48 | 0.95 | 0 | 0 |
+| 50 | 76 | 115.2 | 10.31 | 10.42 | 10.51 | 0.53 | 0.08 | 0.92 | 0 |
 
 What it shows:
 
 - Throughput is flat at `slots / turn time` (about 29 turns/min per slot at 2.06 s) from the moment the slots are full; more users only add waiting.
-- Latency of a completed turn is `turn time x (waiting turns / slots + 1)`: 5 users on 1 slot wait ~8 s, a full queue of 8 plus the running one waits ~18 s.
+- Latency of a completed turn is `turn time x (waiting turns / slots + 1)`: 5 users on 1 slot wait ~8 s, a full queue of 8 plus the running one waits ~18 s (the wait is capped by `QUEUE_MAX_WAIT_SECONDS`, 30 s).
 - Past `slots + queue length` users the surplus gets `assistant.busy` at once (no hanging) and the running turns are unaffected; the error rate stays 0 (busy is a refusal, not a failure).
 - The first event arrives in well under a second for queued turns (the `queued` event), so the panel never looks dead.
 
@@ -80,17 +80,22 @@ Plan with the real numbers once they exist: measure `turn_time` for the read que
 | qwen3:14b, think off | 1 x 1 | _to fill_ | _to fill_ | _to fill_ | real run pending |
 | qwen3:8b | 1 x 1 | _to fill_ | _to fill_ | _to fill_ | real run pending |
 
-## Finding: the database pool deadlocks at about 8 concurrent writers
+## Finding (fixed): keyed requests starved the database pool
 
 The first run at 20 users failed at setup: `POST /assistant/conversations` answered 500 after 30 s
-(`QueuePool limit of size 5 overflow 10 reached`). Every keyed request holds the request's transaction (`UowDep`)
-while its idempotency claim opens a **second** connection, so with the default pool (`DB_POOL_SIZE=5`,
-`DB_MAX_OVERFLOW=10`) about 8 simultaneous keyed requests hold 15 connections and all wait for one more. This is
-independent of the assistant (every mutating endpoint is affected) and of the model. The load test sets
-`DB_POOL_SIZE=60` and `DB_MAX_OVERFLOW=40` (keep the total under Postgres' `max_connections`). **Recommendation:**
-size the pool for at least twice the expected concurrent writers, and fix it properly by claiming the idempotency key
-before the request's transaction opens (or sharing one connection). Not changed here: it is core request plumbing
-outside this workstream.
+(`QueuePool limit of size 5 overflow 10 reached`). Mechanism: FastAPI opened the request's transaction
+(`UowDep`, connection 1, idle for the whole handler) and then the idempotency dependency opened a second
+transaction for the key claim (connection 2). Each keyed request needed two connections in a nested order, so
+once about `pool_size + max_overflow` (15) keyed requests were in flight at the same moment every one of them waited
+for a second connection that nothing would release, and all failed after the 30 s pool timeout. It affected every
+mutating endpoint, not only the assistant.
+
+Fixed in this branch: the claim now lives in the request's own transaction (claim, effect and stored response
+commit or roll back together; a transaction-scoped advisory lock answers a concurrent duplicate with 409 at once),
+so a keyed request holds one connection. Test: 40 concurrent keyed requests on the default pool (5 + 10) all
+succeed, and a concurrent same-key burst creates exactly one conversation. The tables above for 20 and 50 users were
+re-measured on the **default pool** after the fix (the earlier runs needed `DB_POOL_SIZE=60`); the numbers did not
+change (29.0 and 29.1 turns/min on 1 slot, 114.7 and 115.2 on 4 slots).
 
 ## Notes
 
