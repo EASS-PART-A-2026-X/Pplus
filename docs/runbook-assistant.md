@@ -31,22 +31,22 @@ Only the local `ollama` provider is allowed; a remote provider needs personal-da
 
 ## Limits
 
-Turn timeout 90 s; at most 8 tool calls per turn; pending actions expire after 600 s; the delegation token lives 180 s; execution lease 100 s; circuit breaker opens after 5 consecutive failures for 60 s; 500 turns per tenant per day (`ASSISTANT_MAX_TURNS_PER_DAY`); the last 12 turns are sent as history (`ASSISTANT_HISTORY_TURNS`).
+Turn timeout 90 s; at most 8 tool calls per turn; pending actions expire after 600 s; the delegation token lives 180 s; execution lease 100 s; circuit breaker opens after 5 consecutive failures for 60 s; 500 turns per user per day (`ASSISTANT_MAX_TURNS_PER_DAY`); the last 12 turns are sent as history (`ASSISTANT_HISTORY_TURNS`).
 
 ## Symptoms and fixes
 
 | Code (HTTP status in the problem body) | Symptom | Fix |
 | --- | --- | --- |
-| `assistant.unavailable` | "The assistant is unavailable right now". ai-service or mcp-server is down, unreachable, or the breaker is open (5 failures, 60 s). | from `backend/`: `docker compose -f ../compose.yaml --env-file .env ps` and `... logs ai-service mcp-server` (or `make logs` for the api); restart the one that is unhealthy (`make up`). After 60 s the breaker half-opens and admits one probe call; it closes only if that probe succeeds, otherwise it stays open for another 60 s. Check `AI_SERVICE_URL=http://ai-service:8100` and that `AI_SERVICE_SECRET` is identical for api and ai-service. `/readyz` reports `ai_service: down`; the rest of the API still works. |
+| `assistant.unavailable` | "The assistant is unavailable right now". ai-service or mcp-server is down, unreachable, or the breaker is open (5 failures, 60 s). The breaker's refusal arrives as an SSE `error` event after the 200 response; a problem response (503) is only sent when `ASSISTANT_TOKEN_SECRET` is missing. | from `backend/`: `docker compose -f ../compose.yaml --env-file .env ps` and `... logs ai-service mcp-server` (or `make logs` for the api); restart the one that is unhealthy (`make up`). After 60 s the breaker half-opens and admits one probe call; it closes only if that probe succeeds, otherwise it stays open for another 60 s. Check `AI_SERVICE_URL=http://ai-service:8100` and that `AI_SERVICE_SECRET` is identical for api and ai-service. `/readyz` reports `ai_service: down`; the rest of the API still works. |
 | `assistant.model_unavailable` | ai-service is up but the model call failed. | `AI_MODE=real`: is Ollama running, `ollama list` has `qwen3:14b`, `OLLAMA_HOST` listens beyond loopback, `OLLAMA_URL` is right, host firewall allows port 11434. Memory pressure: `OLLAMA_MAX_LOADED_MODELS=1`. Or switch to `AI_MODE=test`. |
 | `assistant.token_invalid` | A tool call is rejected by the backend: the delegation token is expired (180 s), malformed or signed with another key. | Retry the message (a fresh token is minted per turn). If it persists, `ASSISTANT_TOKEN_SECRET` changed while turns were in flight, or the clocks differ; restart `api`. |
 | `assistant.scope_denied` | The assistant tried an endpoint outside its allow-list (or a write without an approved action). | Expected for out-of-scope requests; nothing was changed. If a legitimate tool is blocked, the mcp-server and backend allow-list (`scope.py`) are out of step: redeploy both. |
 | `assistant.action_expired` | The user approved a card older than 600 s. | Nothing was written. Ask the assistant to propose the action again. Tune with `ASSISTANT_ACTION_TTL_SECONDS`. |
 | `assistant.action_not_pending` | The card was already approved, rejected or superseded (a new message cancels open cards). | Reload the conversation to see its outcome; re-approving with the same idempotency key never posts twice. |
 | `assistant.batch_incomplete` | The decision omitted some of the cards proposed in one turn. | Decide all cards of the batch together (the UI does this). For API clients, send every pending action id. |
-| `assistant.turn_in_progress` | A second message was sent while the previous turn is still running. | Wait for the turn to finish or time out (90 s); then resend. A stuck turn is sealed by the timeout. |
-| `assistant.turn_limit` | The model needed more than 8 tool calls for one answer. | Ask a narrower question. If it loops, check the model (`CHAT_THINK=false`, a larger model) and the `ai_call` rows. |
-| `assistant.daily_limit` | 429: the tenant used its daily turns. | Wait for the next UTC day or raise `ASSISTANT_MAX_TURNS_PER_DAY` and restart `api`. |
+| `assistant.turn_in_progress` | A second message was sent while the previous turn is still running. | Wait for the turn to finish (90 s budget); then resend. A turn whose producer died is failed and sealed by the next message after a stale window of about 120 s (the 90 s budget plus 30 s). |
+| `assistant.turn_limit` | The model needed more than 8 tool calls for one answer, or the turn used up its 90 s budget. | Ask a narrower question. If it loops, check the model (`CHAT_THINK=false`, a larger model) and the `ai_call` rows. |
+| `assistant.daily_limit` | 429: the user used their daily turns. | Wait for the next UTC day or raise `ASSISTANT_MAX_TURNS_PER_DAY` and restart `api`. |
 | `assistant.conversation_not_found` | 404 on a conversation id (wrong tenant, deleted, typo). | Start a new conversation; ids are tenant-scoped. |
 
 ## Health and logs

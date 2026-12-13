@@ -329,12 +329,12 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `AI_SERVICE_URL` | `http://ai-service:8100` | Base URL of the ai-service the assistant streams turns from. |
 | `AI_SERVICE_SECRET` | `change-me-ai-service` | Shared secret sent to ai-service; `make env-check` fails if empty. |
 | `AI_SERVICE_TIMEOUT_SECONDS` | `90` | How long one assistant turn may run before it is abandoned. |
-| `ASSISTANT_MAX_TURNS_PER_DAY` | `500` | Per-tenant daily cap on assistant turns; beyond it 429 `assistant.daily_limit`. |
+| `ASSISTANT_MAX_TURNS_PER_DAY` | `500` | Per-user daily cap on assistant turns (message turns since UTC midnight); beyond it 429 `assistant.daily_limit`. |
 | `ASSISTANT_HISTORY_TURNS` | `12` | Most recent turns of a conversation sent to the model as history. |
 | `ASSISTANT_ACTION_TTL_SECONDS` | `600` | How long a proposed action card can be approved before `assistant.action_expired`. |
-| `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over. |
+| `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over. Must be greater than `AI_SERVICE_TIMEOUT_SECONDS` (startup refuses otherwise). |
 | `PREVIEW_SECRET` | `change-me-preview` | Secret shared by ai-service and mcp-server for the out-of-band preview call; `make env-check` fails if empty. |
-| `AI_MODE` | `test` | ai-service model: `test` (scripted deterministic model, no Ollama: "כמה" searches items and answers, "הוסף" proposes `adjust_stock` of +1) or `real` (local Ollama); see [`docs/runbook-assistant.md`](docs/runbook-assistant.md). |
+| `AI_MODE` | `test` | ai-service model: `test` (scripted deterministic model, no Ollama: "כמה" searches items and answers, "הוסף" proposes `adjust_stock` of +1) or `real` (local Ollama); see [`docs/runbook-assistant.md`](docs/runbook-assistant.md). The api also reads it only to tell the admin (`mode` on `GET /assistant/conversations/{id}`) to show a "test mode" badge. |
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container. |
 | `CHAT_MODEL` | `qwen3:14b` | Chat model the ai-service asks Ollama for. |
 | `CHAT_THINK` | `true` | Whether the model may emit reasoning tokens (slower). |

@@ -45,6 +45,15 @@ created, so the document may or may not have been posted. In that case `invalida
 (JSON object). Idempotency keys are derived deterministically (`uuid5`) from the conversation id,
 tool call id and step, so a retried call replays instead of writing twice.
 
+## How it is tested
+
+The unit tests run against `httpx.MockTransport` and the OpenAPI conformance harness (every
+backend call is checked against the backend's OpenAPI snapshot), not against a real backend. The
+real path (token, scope, preview, write, replay) is covered by `scripts/stack_smoke.py`, which CI
+runs as the `stack-smoke` job. The `uuid5` replay of derived idempotency keys against a real
+backend is covered only in parts: the smoke test replays an approved decision, and the unit tests
+check the derived keys.
+
 ## Regenerating uv.lock
 
 Resolve against public PyPI, off the private network:

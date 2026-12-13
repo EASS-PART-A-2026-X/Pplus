@@ -692,8 +692,8 @@ import-linter contracts: `layers` (`app.api` → `app.modules` → `app.platform
 | 404 | `assistant.conversation_not_found` | the conversation does not exist, or belongs to another user |
 | 409 | `assistant.action_expired` · `assistant.action_not_pending` · `assistant.turn_in_progress` | a proposed action older than its TTL; an action already decided or executed; a message or decision batch sent while the previous turn still streams, or while an action is leased for execution |
 | 422 | `assistant.batch_incomplete` | a decision request that does not cover every pending action of the turn |
-| 429 | `assistant.daily_limit` | `ASSISTANT_MAX_TURNS_PER_DAY` reached for the tenant |
-| 503 | `assistant.unavailable` | the ai-service circuit breaker is open before streaming starts (may also be sent as a stream event) |
+| 429 | `assistant.daily_limit` | `ASSISTANT_MAX_TURNS_PER_DAY` reached for the calling user |
+| 503 | `assistant.unavailable` | `ASSISTANT_TOKEN_SECRET` is not configured, so no turn can start. When the ai-service is down or its circuit breaker is open the response is already a 200 stream and the code arrives as a stream `error` event |
 | 428 | `idempotency.required` | missing/invalid `Idempotency-Key` |
 | 501 | `auth.not_implemented` | `AUTH_MODE=session` in EX1 |
 | 503 | `not_ready` | `/readyz` failure, with the failing check named |
@@ -705,7 +705,7 @@ Sent only as an SSE `error` event (`{code, message_he, message_en}`) mid-stream,
 
 | Code | When |
 |---|---|
-| `assistant.turn_limit` | the model used its 8 tool calls and still wanted more |
+| `assistant.turn_limit` | the model used its 8 tool calls and still wanted more, or the turn used up its 90 s budget |
 | `assistant.model_unavailable` | the model or ai-service failed or timed out during the turn |
 
 ## Appendix D — Kick-off prompt for Claude Code (Phase 0)
