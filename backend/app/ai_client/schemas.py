@@ -105,11 +105,15 @@ class ToolEnd(Strict):
 
 
 class TextDelta(Strict):
+    """A piece of the model's user-visible answer, sent while it is generated (never persisted)."""
+
     type: Literal["text_delta"] = "text_delta"
     text: str
 
 
 class Queued(Strict):
+    """The turn waits for a free model slot; `position` is 1 for the next one to run."""
+
     type: Literal["queued"] = "queued"
     position: Annotated[int, Field(ge=1)]
 
