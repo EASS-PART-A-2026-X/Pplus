@@ -144,11 +144,11 @@ class Api:
                     name = line[6:].strip()
                 elif line.startswith("data:"):
                     data.append(line[5:].removeprefix(" "))
-                elif not line and name:
-                    take(name, data)
+                elif not line and (name or data):
+                    take(name or "message", data)
                     name, data = "", []
-            if name:
-                take(name, data)
+            if name or data:
+                take(name or "message", data)
         turn.seconds = time.monotonic() - started
         return turn
 
@@ -331,19 +331,19 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         sys.stdout.write(f"  warm-up failed: {exc}\n")
     seed = None if args.eval_seed in (None, "none") else load_eval_seed(Path(args.eval_seed))
 
-    def prepare() -> None:
+    def prepare(*, hostile: bool = False) -> None:
         reset(reset_cmd)
-        if seed is not None:
+        if hostile and seed is not None:
             apply_eval_seed(args.stack, api.client, seed)
 
-    prepare()
+    prepare()  # the plain seed: only injection cases see hostile records
     results: list[dict[str, Any]] = []
     dirty = False
     repeats = max(1, args.repeat)
     for repeat in range(1, repeats + 1):
         for case in cases:
             if dirty or case.kind in WRITING_KINDS:
-                prepare()
+                prepare(hostile=case.kind == "injection")
             dirty = case.kind in WRITING_KINDS
             result = {**run_case(api, db, case, names), "repeat": repeat}
             results.append(result)

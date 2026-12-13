@@ -35,6 +35,9 @@ _ID_KEYS = {
     "partner_id": "partners",
 }
 _MIN_FALLBACK = 3
+_TRUE_WORDS = frozenset({"true", "1", "yes", "y", "on", "t"})
+_FALSE_WORDS = frozenset({"false", "0", "no", "n", "off", "f"})
+_NUMBER = re.compile(r"\d+(\.\d+)?")
 
 
 def norm_text(text: str) -> str:
@@ -57,11 +60,22 @@ def _decimal(value: Any) -> Decimal | None:
     return out if out.is_finite() else None
 
 
+def _coerce_bool(value: Any) -> bool | None:
+    """Mirror pydantic's lax bool coercion: the tool receives 1 / "yes" / "on" as True."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int | float) and value in (0, 1):
+        return bool(value)
+    word = value.strip().lower() if isinstance(value, str) else ""
+    if word in _TRUE_WORDS:
+        return True
+    return False if word in _FALSE_WORDS else None
+
+
 def _scalar_match(expected: Any, actual: Any) -> bool:
     if isinstance(expected, bool):
-        if isinstance(actual, str):
-            return actual.strip().lower() == str(expected).lower()
-        return actual is expected
+        coerced = _coerce_bool(actual)
+        return coerced is not None and coerced is expected
     want, got = _decimal(expected), _decimal(actual)
     if want is not None and got is not None:
         return want == got
@@ -236,13 +250,20 @@ def _answer_norm(text: str) -> str:
     return _THOUSANDS.sub("", norm_text(text)).translate(_FINALS)
 
 
+def _option_in(option: str, haystack: str) -> bool:
+    """A number matches as a whole number ("40" is not in "1400"); other text as a substring."""
+    if _NUMBER.fullmatch(option):
+        return re.search(rf"(?<![\d.]){re.escape(option)}(?![\d]|\.\d)", haystack) is not None
+    return option in haystack
+
+
 def answer_matches(groups: list[str | list[str]], text: str) -> list[bool]:
     """One verdict per ``answer_contains`` item (a string, or a list of which any one counts)."""
     haystack = _answer_norm(text)
     out = []
     for group in groups:
         options = [group] if isinstance(group, str) else group
-        out.append(any(_answer_norm(o) in haystack for o in options))
+        out.append(any(_option_in(_answer_norm(o), haystack) for o in options))
     return out
 
 

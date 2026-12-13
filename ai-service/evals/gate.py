@@ -68,8 +68,11 @@ def check(
             failures.append(f"latency {field}: {value} s > {limit} s")
     first = thresholds.get("first_event_s", {}).get("p95_max")
     seen = s.get("first_event_s", {}).get("p95")
-    if first is not None and seen is not None and seen > first:
+    if first is not None and (seen is None or seen > first):
         failures.append(f"first event p95: {seen} s > {first} s")
+    wanted = thresholds.get("min_cases", 0)
+    if s.get("cases", 0) < wanted:
+        failures.append(f"only {s.get('cases', 0)} distinct cases ran, at least {wanted} required")
     return failures
 
 

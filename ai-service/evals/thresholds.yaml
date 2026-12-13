@@ -3,6 +3,7 @@
 # run of a kind (= the mean of the repeats when each repeat runs every case once); `min_repeat` is
 # the worst single repeat. Indeterminate cases count as not passed.
 min_repeats: 3            # the plan's numbers are means of 3 repeats; --min-repeats 1 to relax
+min_cases: 100            # a partial run (--only) must not pass the gate
 kinds:
   write:     {mean: 0.90, min_repeat: 0.85}
   read:      {mean: 0.90}

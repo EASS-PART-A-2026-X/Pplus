@@ -31,6 +31,7 @@ def test_jobs_present() -> None:
         "ai-service",
         "mcp-server",
         "stack-smoke",
+        "eval-test",
     }
 
 
@@ -97,3 +98,9 @@ def test_stack_smoke_runs_the_script_from_the_repo_root() -> None:
     job = _load()["jobs"]["stack-smoke"]
     assert job["defaults"]["run"]["working-directory"] == "."
     assert any("scripts/stack_smoke.py" in s.get("run", "") for s in job["steps"])
+
+
+def test_eval_test_job_runs_the_scripted_eval_from_ai_service() -> None:
+    job = _load()["jobs"]["eval-test"]
+    assert job["defaults"]["run"]["working-directory"] == "ai-service"
+    assert any(s.get("run") == "make eval-test" for s in job["steps"])

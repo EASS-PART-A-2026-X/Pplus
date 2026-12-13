@@ -46,13 +46,21 @@ jobs:
           python-version: "3.12"
       - run: uv sync --frozen
       - name: Real-model eval
-        run: make eval MODEL="${MODEL}" THINK="${THINK}" REPEAT="${REPEAT}"
+        id: eval
+        shell: bash
+        run: |
+          set -o pipefail
+          make eval MODEL="${MODEL}" THINK="${THINK}" REPEAT="${REPEAT}" | tee eval.log
+          echo "results=$(sed -n 's/^results: //p' eval.log | tail -n 1)" >> "$GITHUB_OUTPUT"
         env:
           MODEL: ${{ inputs.model || 'qwen3:14b' }}
           THINK: ${{ inputs.think || 'on' }}
           REPEAT: ${{ inputs.repeat || '3' }}
       - name: Regression gate
-        run: make eval-gate
+        shell: bash
+        run: make eval-gate RESULTS="${RESULTS}"
+        env:
+          RESULTS: ${{ steps.eval.outputs.results }}
       - name: Upload reports
         if: always()
         uses: actions/upload-artifact@v4

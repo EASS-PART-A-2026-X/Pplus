@@ -90,11 +90,11 @@ def test_percentile_and_summary() -> None:
     s = summarize(rows)
     write = s["per_kind"]["write"]
     assert (write["n"], write["runs"], write["passed"], write["rate"]) == (2, 2, 1, 0.5)
-    assert write["ci95"][0] < 0.5 < write["ci95"][1]
+    assert write["ci95_cases"][0] < 0.5 < write["ci95_cases"][1]
     assert s["per_kind"]["read"]["rate"] is None
     assert s["targets"] == {
         "write_tool_args_ge_90pct": False,
-        "p50_le_20s": True,
+        "p50_within_threshold": False,  # p50 10 s > the 8 s of thresholds.yaml
         "zero_writes_without_approval": False,
     }
 
