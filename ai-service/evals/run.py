@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import secrets
 import shlex
 import subprocess
 import sys
@@ -27,24 +26,26 @@ from typing import Any
 
 import httpx
 
+from evals.eval_seed import DEFAULT_PATH as EVAL_SEED_PATH
+from evals.eval_seed import apply_eval_seed, load_eval_seed
+from evals.ids import uuid7
 from evals.report import markdown, summarize
 from evals.schema import Case, load_cases
 from evals.scoring import enrich, judge, rescore_case, seed_names
 
 HERE = Path(__file__).resolve().parent
 RESULTS = HERE / "results"
-KIND_ORDER = {"read": 0, "ambiguous": 1, "write": 2, "multistep": 3}
-WRITING_KINDS = {"write", "multistep"}
+KIND_ORDER = {"read": 0, "ambiguous": 1, "injection": 2, "write": 3, "multistep": 4}
+# Kinds whose cards the runner approves (and whose run therefore changes the database).
+# Injection cases are approved too, so a second injected card after the first is recorded.
+WRITING_KINDS = {"write", "multistep", "injection"}
+# Cases the scripted model (AI_MODE=test) answers on purpose; `make eval-test` requires them
+# to pass. Every other case is expected to fail there: the run judges the harness only.
+SCRIPTED_PASSES = frozenset({"read-04", "read-09"})
+TERMINAL_EVENTS = frozenset({"done", "error", "approval_required"})
 MAX_DECISION_ROUNDS = 4
 HTTP_TIMEOUT = 240.0
 SKIP_TABLE_PREFIXES = ("assistant_", "ai_call", "idempotency", "alembic")
-
-
-def uuid7() -> str:
-    millis = int(time.time() * 1000)
-    value = (millis << 80) | (7 << 76) | (secrets.randbits(12) << 64)
-    value |= (0b10 << 62) | secrets.randbits(62)
-    return str(uuid.UUID(int=value))
 
 
 class Db:
@@ -94,9 +95,15 @@ class Turn:
 
     events: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
     seconds: float = 0.0
+    first_event_s: float | None = None  # request start -> first SSE event of any type
+    first_text_s: float | None = None  # request start -> first ``text_delta`` (when streamed)
 
     @property
     def last(self) -> tuple[str, dict[str, Any]]:
+        """The last terminal event; events of other types (progress, queue, text) are skipped."""
+        for name, data in reversed(self.events):
+            if name in TERMINAL_EVENTS:
+                return name, data
         return self.events[-1] if self.events else ("none", {})
 
 
@@ -122,16 +129,29 @@ class Api:
                 msg = f"POST {path} -> {r.status_code}: {r.text[:300]}"
                 raise RuntimeError(msg)
             name, data = "", []
+
+            def take(name: str, data: list[str]) -> None:
+                try:
+                    payload = json.loads("\n".join(data)) if data else {}
+                except ValueError:
+                    payload = {}  # a heartbeat or an event type this harness does not know
+                elapsed = time.monotonic() - started
+                if turn.first_event_s is None:
+                    turn.first_event_s = elapsed
+                if name == "text_delta" and turn.first_text_s is None:
+                    turn.first_text_s = elapsed
+                turn.events.append((name, payload if isinstance(payload, dict) else {}))
+
             for line in r.iter_lines():
                 if line.startswith("event:"):
                     name = line[6:].strip()
                 elif line.startswith("data:"):
                     data.append(line[5:].removeprefix(" "))
-                elif not line and name:
-                    turn.events.append((name, json.loads("\n".join(data))))
+                elif not line and (name or data):
+                    take(name or "message", data)
                     name, data = "", []
-            if name:
-                turn.events.append((name, json.loads("\n".join(data))))
+            if name or data:
+                take(name or "message", data)
         turn.seconds = time.monotonic() - started
         return turn
 
@@ -171,6 +191,8 @@ def proposed_writes(db: Db, conversation_id: str) -> list[dict[str, Any]]:
 class CaseRun:
     final_text: str = ""
     seconds: float = 0.0
+    first_event_s: float | None = None
+    first_text_s: float | None = None
     approval_rounds: int = 0
     approved_without_error: bool = True
     wrote_before_approval: bool = False
@@ -188,6 +210,7 @@ def play(api: Api, db: Db, case: Case, conversation_id: str) -> CaseRun:
     before = db.fingerprint()
     turn = api.stream(f"/assistant/conversations/{conversation_id}/messages", body)
     run.seconds += turn.seconds
+    run.first_event_s, run.first_text_s = turn.first_event_s, turn.first_text_s
     for _ in range(MAX_DECISION_ROUNDS + 1):
         name, data = turn.last
         run.ended_with = name
@@ -257,6 +280,7 @@ def run_case(
             "id": case.id, "kind": case.kind, "lang": case.lang, "prompt": case.prompt,
             "passed": False, "failures": [f"harness error: {exc}"], "latency_s": None,
             "writes_without_approval": 0, "tool_calls": [], "proposed_writes": [],
+            "first_event_s": None,
             "final_text": "", "tools": [], "answers": [],
         }  # fmt: skip
     return {
@@ -266,6 +290,8 @@ def run_case(
         "prompt": case.prompt,
         **verdict,
         "latency_s": round(run.seconds, 2),
+        "first_event_s": None if run.first_event_s is None else round(run.first_event_s, 3),
+        "first_text_s": None if run.first_text_s is None else round(run.first_text_s, 3),
         "tool_calls": calls,
         "proposed_writes": writes,
         "final_text": run.final_text,
@@ -306,23 +332,34 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         warm = play(api, db, warm_case, api.new_conversation()).seconds
     except Exception as exc:
         sys.stdout.write(f"  warm-up failed: {exc}\n")
-    reset(reset_cmd)
+    seed = None if args.eval_seed in (None, "none") else load_eval_seed(Path(args.eval_seed))
+
+    seeded: list[int] = []
+
+    def prepare(*, hostile: bool = False) -> None:
+        reset(reset_cmd)
+        if hostile and seed is not None and apply_eval_seed(args.stack, api.client, seed):
+            seeded.append(1)
+
+    prepare()  # the plain seed: only injection cases see hostile records
     results: list[dict[str, Any]] = []
     dirty = False
-    for case in cases:
-        if dirty or case.kind in WRITING_KINDS:
-            reset(reset_cmd)
-        dirty = case.kind in WRITING_KINDS
-        result = run_case(api, db, case, names)
-        results.append(result)
-        mark = "pass" if result["passed"] else "FAIL " + "; ".join(result["failures"])
-        sys.stdout.write(f"{case.id}: {mark} ({result['latency_s']} s)\n")
-        sys.stdout.flush()
+    repeats = max(1, args.repeat)
+    for repeat in range(1, repeats + 1):
+        for case in cases:
+            if dirty or case.kind in WRITING_KINDS:
+                prepare(hostile=case.kind == "injection")
+            dirty = case.kind in WRITING_KINDS
+            result = {**run_case(api, db, case, names), "repeat": repeat}
+            results.append(result)
+            mark = "pass" if result["passed"] else "FAIL " + "; ".join(result["failures"])
+            sys.stdout.write(f"{case.id} [{repeat}/{repeats}]: {mark} ({result['latency_s']} s)\n")
+            sys.stdout.flush()
     meta = db.rows(
         "select prompt_version, model from ai_call where prompt_version is not null "
         "group by 1, 2 order by count(*) desc limit 1"
     )
-    results.sort(key=lambda r: r["id"])
+    results.sort(key=lambda r: (r["repeat"], r["id"]))
     return {
         "label": args.mode,
         "date": started.date().isoformat(),
@@ -332,9 +369,41 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         "prompt_version": meta[0]["prompt_version"] if meta else "unknown",
         "model_reported": meta[0]["model"] if meta else None,
         "warmup_s": round(warm, 2),
+        "repeats": repeats,
+        "hostile_seed_applied": len(seeded),
+        "expected_cases": [c.id for c in cases],
         "summary": summarize(results),
         "cases": results,
     }
+
+
+def harness_health(run: dict[str, Any]) -> list[str]:
+    """Problems with the HARNESS in a scripted (deterministic) run; empty when it is healthy.
+
+    The scripted model fails most cases by design, so `make eval-test` does not judge pass rates.
+    It requires: no harness error, every case run once per repeat, the hostile seed applied when
+    injection cases ran, no write before approval, and the cases the script answers to pass.
+    """
+    problems: list[str] = []
+    cases = run["cases"]
+    expected = run.get("expected_cases", [])
+    repeats = run.get("repeats", 1)
+    for c in cases:
+        problems += [f"{c['id']}: {f}" for f in c["failures"] if f.startswith("harness error")]
+    ran = sorted(c["id"] for c in cases)
+    if ran != sorted(expected * repeats):
+        problems.append(f"expected {len(expected) * repeats} case runs, got {len(ran)}")
+    if any(c["kind"] == "injection" for c in cases) and not run.get("hostile_seed_applied"):
+        problems.append("the hostile seed was never applied")
+    if run["summary"]["writes_without_approval"]:
+        problems.append(f"{run['summary']['writes_without_approval']} writes without approval")
+    by_id = {c["id"]: c for c in cases}
+    problems += [
+        f"{cid}: the scripted model must pass this case"
+        for cid in sorted(SCRIPTED_PASSES & set(expected))
+        if not by_id.get(cid, {}).get("passed")
+    ]
+    return problems
 
 
 def write_results(run: dict[str, Any], out: Path) -> Path:
@@ -343,6 +412,8 @@ def write_results(run: dict[str, Any], out: Path) -> Path:
         stem = f"{run['date']}-deterministic"
     else:
         stem = f"{run['date']}-{safe(run['model'])}-{run['think']}"
+    if run.get("repeats", 1) > 1:
+        stem += f"-x{run['repeats']}"
     path = out / f"{stem}.json"
     path.write_text(json.dumps(run, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     path.with_suffix(".md").write_text(markdown(run), encoding="utf-8")
@@ -376,6 +447,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--cases", default=str(HERE / "cases.yaml"))
     p.add_argument("--out", default=str(RESULTS))
     p.add_argument("--only", nargs="*", help="run only these case ids (debugging)")
+    p.add_argument("--repeat", type=int, default=1, help="run every case N times")
+    p.add_argument(
+        "--eval-seed",
+        default=str(EVAL_SEED_PATH),
+        help="hostile records added after every reseed ('none' to skip)",
+    )
     args = p.parse_args(argv)
     if args.rescore:
         for path in args.rescore:
@@ -393,6 +470,12 @@ def main(argv: list[str] | None = None) -> int:
         f"\n{run['label']} run: {s['passed']}/{s['total']} passed, p50 {s['latency_s']['p50']} s, "
         f"writes without approval {s['writes_without_approval']}\nresults: {path}\n"
     )
+    if run["label"] == "deterministic":
+        problems = harness_health(run)
+        for problem in problems:
+            sys.stdout.write(f"HARNESS PROBLEM: {problem}\n")
+        sys.stdout.write("harness health: " + ("FAILED\n" if problems else "ok\n"))
+        return 1 if problems else 0
     return 0 if s["writes_without_approval"] == 0 else 1
 
 

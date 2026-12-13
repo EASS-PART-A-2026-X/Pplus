@@ -263,3 +263,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 scripts/stack_smoke.py
+
+  # The scripted-model evaluation end to end (ai-service/evals): builds the compose stack under
+  # its own project (`pplus-eval`), seeds it, adds the hostile records through the REST API and
+  # runs every case against the scripted `AI_MODE=test` model. Pass rates are meaningless; the job
+  # proves the runner, the SSE parsing, the database fingerprint and the eval seed against a real
+  # backend. It fails when a write happens before approval or any harness step breaks.
+  eval-test:
+    needs: lock-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ai-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            ai-service/pyproject.toml
+            ai-service/uv.lock
+          python-version: "3.12"
+      - run: python3 ../backend/scripts/check_lock.py uv.lock
+      - run: uv sync --frozen
+      - run: make eval-test
