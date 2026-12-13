@@ -267,6 +267,7 @@ class TurnRunner:
             meta = TurnMeta(
                 latency_ms=(time.monotonic_ns() - started) // _NS_PER_MS, in_flight=flight.names()
             )
+            _record_turn(outcome, meta.latency_ms)
             final = await self._store(turn, outcome, meta)
             if not cancelled:
                 await relay.push(RelayEvent(event=str(final["type"]), data=final))
