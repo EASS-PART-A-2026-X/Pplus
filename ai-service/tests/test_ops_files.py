@@ -25,7 +25,8 @@ def exposed() -> set[str]:
     names: set[str] = set()
     for family in metrics.REGISTRY.collect():
         names.add(family.name)
-        names.update(s.name for s in family.samples)
+        suffixes = {"counter": ("_total",), "histogram": _SUFFIXES}.get(family.type, ())
+        names.update(family.name + suffix for suffix in suffixes)
     for base in _NAME.findall(BACKEND_METRICS.read_text(encoding="utf-8")):
         names.add(base)
         names.update(base + suffix for suffix in _SUFFIXES)

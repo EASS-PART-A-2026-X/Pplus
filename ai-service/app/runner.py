@@ -437,7 +437,8 @@ async def _produce(turn: _Turn, coro_args: tuple[Any, ...]) -> None:
         async with (
             deadline,
             turn.services.admission.slot(
-                lambda position: turn.emit(Queued(position=position))
+                lambda position: turn.emit(Queued(position=position)),
+                priority=coro_args[2] is not None,  # a resume executes approved writes
             ) as lease,
         ):
             turn.endpoint = lease.endpoint

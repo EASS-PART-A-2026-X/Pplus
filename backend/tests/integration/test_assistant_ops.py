@@ -273,3 +273,29 @@ async def test_a_busy_ai_service_fails_the_turn_with_assistant_busy(
     assert_stream_error(events, "assistant.busy")
     (row,) = await fetch(migrator_engine, "SELECT outcome, error_code FROM ai_call")
     assert (row["outcome"], row["error_code"]) == ("error", "assistant.busy")
+
+
+@pytest.mark.usefixtures("_frozen")
+async def test_a_busy_refusal_of_a_decision_gives_the_cards_back(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid = await new_conversation(client)
+    fake = install(client, proposing("c1", "c2"))
+    assert names(await send(client, cid, "הצע"))[-1] == "approval_required"
+
+    async def busy(_req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+        yield ErrorEvent(code="assistant.busy", meta=META)
+
+    fake.resume_script = busy
+    assert_stream_error(
+        sse(await decide(client, cid, 1, {"c1": True, "c2": False})), "assistant.busy"
+    )
+    rows = await fetch(
+        migrator_engine,
+        "SELECT status, decision, executing_until FROM assistant_pending_action",
+    )
+    assert {(r["status"], r["decision"], r["executing_until"]) for r in rows} == {
+        ("pending", None, None)
+    }  # nothing ran: not left leased (and later "unknown")
+    fake.resume_script = None
+    assert names(await decide(client, cid, 1, {"c1": True, "c2": False}))[-1] == "done"

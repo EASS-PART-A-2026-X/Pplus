@@ -9,7 +9,6 @@ result. Decision batches (`ResumeRequest`) run through the same runner.
 from __future__ import annotations
 
 import asyncio
-import math
 import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
@@ -54,8 +53,9 @@ if TYPE_CHECKING:
 
 log = structlog.get_logger()
 
-# The browser-side buffer: past this many unread events, `text_delta`s are merged, not queued.
+# Events the browser may leave unread; past it text is merged and other events wait (bounded).
 _BUFFER: Final = 64
+_PUSH_TIMEOUT_S: Final = 5
 _NS_PER_MS: Final = 1_000_000
 _UNAVAILABLE: Final = "assistant.unavailable"
 
@@ -71,14 +71,16 @@ class AiClient(Protocol):
 
 
 class _Relay:
-    """Pushes events to the browser's stream; never blocks the producer on a slow browser.
+    """Pushes events to the browser's stream; a slow browser never stalls the producer for long.
 
-    The stream itself is unbounded; the bound is kept here instead. While more than `_BUFFER`
-    events are unread, `text_delta`s are not queued but merged into one pending delta that is
-    sent with the next event once the browser has caught up (and always before the final
-    event). Nothing is lost: the pending text is only delayed, and `done.text` is the
-    authoritative answer anyway. Every other event (tool progress, `queued`, the final event)
-    is few per turn and is always queued.
+    * `text_delta` never waits: it is sent if the 64-event buffer has room, else merged into a
+      pending delta and sent with a later delta once the browser has caught up.
+    * Pending text is dropped (not sent late) before `tool_start`, `approval_required` and the
+      final event: `done.text` is authoritative and stale text would only confuse the view.
+    * `queued` keeps only the newest position and is dropped while the buffer is full.
+    * Every other event waits at most `_PUSH_TIMEOUT_S` for room; after that the browser is
+      treated as gone (as if it had disconnected) and nothing more is sent. The turn itself is
+      unaffected: the producer stores its outcome before the final push.
     """
 
     def __init__(self, send: MemoryObjectSendStream[RelayEvent]) -> None:
@@ -86,33 +88,46 @@ class _Relay:
         self._open = True
         self._pending = ""
 
-    def _unread(self) -> int:
-        return self._send.statistics().current_buffer_used
+    def _full(self) -> bool:
+        stats = self._send.statistics()
+        return stats.current_buffer_used >= stats.max_buffer_size
 
-    def _put(self, event: RelayEvent) -> None:
+    def _try(self, event: RelayEvent) -> bool:
         try:
             self._send.send_nowait(event)
+        except anyio.WouldBlock:
+            return False
         except (anyio.BrokenResourceError, anyio.ClosedResourceError):
             self._open = False
+        return True
 
-    def _flush(self) -> None:
-        if self._pending:
-            text, self._pending = self._pending, ""
-            self._put(RelayEvent("text_delta", {"type": "text_delta", "text": text}))
+    async def _wait_push(self, event: RelayEvent) -> None:
+        try:
+            with anyio.fail_after(_PUSH_TIMEOUT_S):
+                await self._send.send(event)
+        except TimeoutError:
+            log.warning("assistant_browser_stalled", relayed=event.event)
+            self._open = False
+        except (anyio.BrokenResourceError, anyio.ClosedResourceError):
+            self._open = False
 
     async def push(self, event: RelayEvent) -> None:
         if not self._open:
             return
         if event.event == "text_delta":
             self._pending += str(event.data["text"])
-            if self._unread() < _BUFFER:
-                self._flush()
+            delta = RelayEvent("text_delta", {"type": "text_delta", "text": self._pending})
+            if self._try(delta):
+                self._pending = ""
             return
-        self._flush()  # keep the order: text said before this event goes first
-        self._put(event)
+        if event.event != "queued":
+            self._pending = ""  # late text before a tool step or the end would only mislead
+        elif self._full():
+            return  # a stale position is not worth waiting for
+        if not self._try(event):
+            await self._wait_push(event)
 
     def close(self) -> None:
-        self._flush()
         self._send.close()
 
 
@@ -154,7 +169,7 @@ class TurnRunner:
 
     def start(self, turn: Started) -> MemoryObjectReceiveStream[RelayEvent]:
         """Begin producing `turn`; the returned stream ends after its final event."""
-        send, receive = anyio.create_memory_object_stream[RelayEvent](math.inf)
+        send, receive = anyio.create_memory_object_stream[RelayEvent](_BUFFER)
         task = asyncio.create_task(self._produce(turn, _Relay(send)))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)

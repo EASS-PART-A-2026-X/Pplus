@@ -256,3 +256,27 @@ async def test_waiters_fail_when_the_last_endpoint_goes_down() -> None:
     await h
     with pytest.raises(NoEndpointError):
         await w
+
+
+async def test_priority_turn_jumps_the_line_and_ignores_the_queue_limit() -> None:
+    adm = Admission([endpoint("ep0")], queue_max=1, max_wait=5)
+    release = asyncio.Event()
+    order: list[str] = []
+
+    async def hold() -> None:
+        async with adm.slot():
+            await release.wait()
+
+    async def waiter(name: str, priority: bool = False) -> None:
+        async with adm.slot(priority=priority):
+            order.append(name)
+
+    h = asyncio.create_task(hold())
+    await asyncio.sleep(0)
+    a = asyncio.create_task(waiter("ordinary"))
+    await asyncio.sleep(0)
+    p = asyncio.create_task(waiter("resume", priority=True))  # the queue is full: still admitted
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(h, a, p)
+    assert order == ["resume", "ordinary"]

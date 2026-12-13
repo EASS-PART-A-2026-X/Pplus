@@ -18,7 +18,13 @@ def test_services_and_profile() -> None:
     data = _load()
     services = data["services"]
     assert set(services) == {
-        "db", "api", "seed", "ai-service", "mcp-server", "prometheus", "grafana"
+        "db",
+        "api",
+        "seed",
+        "ai-service",
+        "mcp-server",
+        "prometheus",
+        "grafana",
     }
     assert services["prometheus"]["profiles"] == ["monitoring"]
     assert services["seed"]["profiles"] == ["tools"]

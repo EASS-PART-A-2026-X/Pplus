@@ -75,6 +75,9 @@ _STALE_MARGIN_SECONDS: Final = 30
 _UNAVAILABLE: Final = "assistant.unavailable"
 _MS: Final = timedelta(milliseconds=1)
 
+# Error codes the ai-service sends only before it started the turn: no tool call has run.
+_NOTHING_RAN: Final = frozenset({"assistant.busy", "assistant.model_mismatch"})
+
 CallOutcome = Literal["ok", "timeout", "error", "circuit_open", "model_unavailable"]
 
 
@@ -332,6 +335,20 @@ async def _settle_from_error(
             turn=row.turn,
             contents=[settled_return(row.tool, row.tool_call_id, result, now)],
         )
+
+
+def _release_batch(batch: list[PendingAction]) -> None:
+    """Give a batch's still-leased cards back: the ai-service refused the turn before any write.
+
+    Without this the cards would stay `executing` until the lease lapsed and then count as
+    "unknown", although nothing ran. The user decides again (with a new `Idempotency-Key`).
+    """
+    for row in batch:
+        if row.status == "executing":
+            row.status = "pending"
+            row.decision = None
+            row.executing_until = None
+            row.decision_key = None
 
 
 def _check_batch(
@@ -674,6 +691,8 @@ class AssistantService:
                     event = stream_error(outcome.code).model_dump(mode="json")
                     turn.status, error_code, call_meta = "failed", outcome.code, outcome.meta
                     await _settle_from_error(session, turn, batch, outcome.results, now)
+                    if outcome.code in _NOTHING_RAN:
+                        _release_batch(batch)
                     call = (
                         "model_unavailable"
                         if outcome.code == "assistant.model_unavailable"

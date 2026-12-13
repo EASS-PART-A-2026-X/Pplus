@@ -75,6 +75,7 @@ class ModelEndpoint:
 class _Waiter:
     future: asyncio.Future[ModelEndpoint]
     on_position: Callable[[int], None] | None
+    priority: bool = False
     position: int = 0
 
 
@@ -149,11 +150,18 @@ class Admission:
     # ---- acquire / release ---------------------------------------------------------------
 
     @asynccontextmanager
-    async def slot(self, on_position: Callable[[int], None] | None = None) -> AsyncIterator[Lease]:
-        """Hold a model slot for the body; raises `AdmissionError` when none is available."""
+    async def slot(
+        self, on_position: Callable[[int], None] | None = None, *, priority: bool = False
+    ) -> AsyncIterator[Lease]:
+        """Hold a model slot for the body; raises `AdmissionError` when none is available.
+
+        `priority` (a resume that executes approved writes) is never turned away for a full
+        queue and goes ahead of ordinary turns: its refusal would leave a user's approval
+        undecided.
+        """
         started = time.monotonic()
         try:
-            endpoint = await self._acquire(on_position)
+            endpoint = await self._acquire(on_position, priority)
         except AdmissionError as exc:
             metrics.ADMISSION_REJECTIONS.labels(exc.reason).inc()
             raise
@@ -164,16 +172,22 @@ class Admission:
         finally:
             self._release(lease)
 
-    async def _acquire(self, on_position: Callable[[int], None] | None) -> ModelEndpoint:
+    async def _acquire(
+        self, on_position: Callable[[int], None] | None, priority: bool
+    ) -> ModelEndpoint:
         if not self.usable():
             raise self._no_endpoint()
         if not self._waiters and (ep := self._pick()) is not None:
             self._take(ep)
             return ep
-        if len(self._waiters) >= self.queue_max:
+        if len(self._waiters) >= self.queue_max and not priority:
             raise BusyError("queue_full")
-        waiter = _Waiter(asyncio.get_running_loop().create_future(), on_position)
-        self._waiters.append(waiter)
+        waiter = _Waiter(asyncio.get_running_loop().create_future(), on_position, priority)
+        if priority:
+            ahead = sum(1 for w in self._waiters if w.priority)
+            self._waiters.insert(ahead, waiter)
+        else:
+            self._waiters.append(waiter)
         self._renumber()
         try:
             return await asyncio.wait_for(asyncio.shield(waiter.future), self.max_wait)
