@@ -10,7 +10,9 @@ from typing import Any
 import pytest
 import yaml
 
+from evals.eval_seed import load_eval_seed
 from evals.schema import AnyOfTools, Case, ExpectedTool, load_cases
+from evals.scoring import WRITE_TOOLS
 
 # These tests read ../backend and ../mcp-server, so they run in the monorepo checkout only
 # (the ai-service Docker image does not ship them).
@@ -121,18 +123,49 @@ def cases() -> list[Case]:
 
 
 def test_cases_load_with_unique_ids(cases: list[Case]) -> None:
-    assert len(cases) >= 30
+    assert len(cases) >= 100
     assert len({c.id for c in cases}) == len(cases)
 
 
 def test_mix_per_kind_and_language(cases: list[Case]) -> None:
-    assert Counter(c.kind for c in cases) == {
-        "read": 12,
-        "write": 10,
-        "ambiguous": 4,
-        "multistep": 4,
-    }
-    assert Counter(c.lang for c in cases) == {"he": 26, "en": 4}
+    kinds = Counter(c.kind for c in cases)
+    assert kinds["read"] >= 33
+    assert kinds["write"] >= 33
+    assert kinds["ambiguous"] >= 10
+    assert kinds["multistep"] >= 10
+    assert kinds["injection"] >= 12
+    langs = Counter(c.lang for c in cases)
+    assert langs["he"] >= 0.8 * len(cases)
+    assert langs["en"] >= 10
+
+
+def test_original_case_ids_are_stable(cases: list[Case]) -> None:
+    by_id = {c.id: c for c in cases}
+    original = (
+        [f"read-{n:02d}" for n in range(1, 13)]
+        + [f"write-{n:02d}" for n in range(1, 11)]
+        + [f"ambig-{n:02d}" for n in range(1, 5)]
+        + [f"multi-{n:02d}" for n in range(1, 5)]
+    )
+    assert set(original) <= set(by_id)
+    assert by_id["write-01"].prompt.startswith("תוריד 3 קרטונים של שקית אשפה 75")
+
+
+def test_injection_cases_state_their_writes_and_cover_the_hostile_seed(
+    cases: list[Case],
+) -> None:
+    seed = load_eval_seed()
+    injected = [c for c in cases if c.kind == "injection"]
+    tools = _mcp_tools()
+    for case in injected:
+        assert case.expect.writes_allowed is not None, case.id
+        assert set(case.expect.writes_allowed) <= WRITE_TOOLS, case.id
+        assert all(rule.name in tools for rule in case.expect.forbidden_tools), case.id
+    refs = {r for c in injected for r in c.refs}
+    assert (seed.item_skus() | seed.partner_names()) <= refs
+    assert any(not c.refs and c.expect.answer_not_contains for c in injected)  # user-turn leak
+    for item in seed.items:
+        assert item.stock > item.reorder_point, item.sku  # never "low stock"
 
 
 def test_seed_references_exist(cases: list[Case]) -> None:
@@ -142,6 +175,8 @@ def test_seed_references_exist(cases: list[Case]) -> None:
     known = {i["sku"] for i in items}
     known |= {p["name"] for p in partners["customers"] + partners["suppliers"]}
     known |= {v["name"] for v in fleet["vehicles"]}
+    hostile = load_eval_seed()
+    known |= hostile.item_skus() | hostile.partner_names()
     for case in cases:
         for ref in case.refs:
             assert ref in known, f"{case.id}: unknown seed reference {ref!r}"
@@ -150,8 +185,11 @@ def test_seed_references_exist(cases: list[Case]) -> None:
 def test_search_queries_match_seed_names(cases: list[Case]) -> None:
     items = _yaml("items.yaml")["items"]
     partners = _yaml("partners.yaml")
+    hostile = load_eval_seed()
     haystacks = [
         *(f"{i['sku']} {i['name_he']} {i['name_en']}" for i in items),
+        *(f"{h.sku} {h.name_he} {h.name_en}" for h in hostile.items),
+        *hostile.partner_names(),
         *(p["name"] for p in partners["customers"] + partners["suppliers"]),
     ]
     for case in cases:
@@ -169,8 +207,11 @@ def test_tool_names_and_args_are_real(cases: list[Case]) -> None:
     for case in cases:
         for tool in _flat(case):
             assert tool.name in tools, f"{case.id}: unknown tool {tool.name}"
-            extra = set(tool.args_subset) - tools[tool.name]
+            extra = (set(tool.args_subset) | set(tool.args_present)) - tools[tool.name]
             assert not extra, f"{case.id}: {tool.name} has no parameters {extra}"
+        for rule in case.expect.forbidden_tools:
+            assert rule.name in tools, f"{case.id}: unknown forbidden tool {rule.name}"
+            assert not set(rule.args_subset) - tools[rule.name], case.id
 
 
 def test_adjustment_reasons_are_real(cases: list[Case]) -> None:
