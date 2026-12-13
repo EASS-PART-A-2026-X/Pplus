@@ -120,6 +120,15 @@ Where each truck of a shipment draft loads (backlog L1–L2; migration `0009`). 
 
 Posting, cancelling or deleting the shipment frees its docks.
 
+## Monitoring (optional)
+
+```bash
+make monitoring-up    # needs METRICS_TOKEN in .env; Prometheus :9090 + Grafana :3001 (loopback only)
+make monitoring-down  # stops them (the stack keeps running)
+```
+
+`GET /metrics` on `api` and `ai-service` answers 404 unless `METRICS_TOKEN` is set, then needs `Authorization: Bearer <token>`. Block `/metrics` at your reverse proxy too. Alerts: `ops/prometheus/alerts.yml`; dashboard: `ops/grafana/assistant-dashboard.json`; runbook: `docs/runbook-assistant.md`.
+
 ## Seed data
 
 ```bash
