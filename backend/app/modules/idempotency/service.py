@@ -1,8 +1,11 @@
 """Idempotency keys (spec §4.4, §7.5, plan D4).
 
-A key is claimed in its own short committed transaction (`completed_at IS NULL` = in
-flight), completed in the handler's transaction, and released by a separate transaction
-when the request fails. A row older than the TTL is treated as absent (deleted and claimed
+A key is claimed in the request's own transaction (`completed_at IS NULL` = in flight) and
+completed in the same one, so the claim, the effect and the stored response commit or roll
+back together: a failed request leaves no claim and can be retried. While a request holds the
+key, a transaction-scoped advisory lock answers a concurrent duplicate with 409 at once. The
+request uses one pooled connection (a separate claim transaction needed a second one and
+starved the pool under load). A row older than the TTL is treated as absent (deleted and claimed
 afresh), so a claim stranded by a crashed process stops answering 409 once it expires;
 `purge` deletes expired rows in bulk.
 """
@@ -75,6 +78,8 @@ class IdempotencyService:
             msg = "IdempotencyService.claim needs a tenant-bound UnitOfWork"
             raise RuntimeError(msg)
         session = uow.session
+        if not await IdempotencyRepo.try_lock(session, tenant_id, user_id, key):
+            raise Conflict("idempotency.in_progress")  # a request holds the key right now
         for _ in range(_CLAIM_ATTEMPTS):
             if await IdempotencyRepo.claim(session, tenant_id, user_id, key, request_hash):
                 return

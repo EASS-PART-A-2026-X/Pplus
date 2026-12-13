@@ -9,7 +9,6 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from typing import Annotated, Any, Final
 from uuid import UUID
 
-import anyio
 import structlog
 from fastapi import Depends, Header, Request
 from fastapi.responses import JSONResponse, Response
@@ -303,19 +302,10 @@ def require_idempotency_key(
 IdempotencyKeyDep = Annotated[UUID, Depends(require_idempotency_key)]
 
 
-async def _release(sessions: async_sessionmaker[AsyncSession], idem: Idempotency) -> None:
-    """Delete the in-flight claim in its own transaction; never masks the original error."""
-    with anyio.CancelScope(shield=True):
-        try:
-            async with UnitOfWork(sessions, idem.principal.tenant_id) as uow:
-                await IdempotencyService.release(uow, user_id=idem.principal.user_id, key=idem.key)
-        except Exception:
-            log.exception("idempotency_release_failed", key=str(idem.key))
-
-
 async def get_idempotency(
     request: Request,
     principal: PrincipalDep,
+    uow: UowDep,
     settings: Annotated[Settings, Depends(get_settings_dep)],
     # Documentation only: the key is read from `request.headers` below, so a missing or
     # malformed value stays a 428 (not FastAPI's 422); this just lists it in OpenAPI.
@@ -332,31 +322,26 @@ async def get_idempotency(
         ),
     ] = None,
 ) -> AsyncIterator[Idempotency]:
-    """Validate the key (428), hash the request, claim the key in its own committed
-    transaction (409 in flight / 422 mismatch / `Replay`); release it if the request fails.
+    """Validate the key (428), hash the request and claim the key in the request's own
+    transaction (409 in flight / 422 mismatch / `Replay`).
 
-    Request-scoped on purpose: its exit runs after the function-scoped UnitOfWork has
-    committed or rolled back, so a failed commit also releases the claim. A handler that
-    returns without `idem.respond()` keeps the claim in flight (its effect committed, so a
+    The claim, the handler's effect and the stored response commit or roll back together, so a
+    failed request (an error, or a failed commit) leaves no claim and is retryable, and the
+    request holds one pooled connection, not two. Function-scoped like `UowDep`. A handler that
+    returns without `idem.respond()` commits the claim as in flight (its effect committed, so a
     retry must not re-run it) and is logged as an error; the claim expires after the TTL.
     """
     key = _parse_key(request.headers.get(IDEMPOTENCY_KEY_HEADER))
     digest = request_hash(request.method, request.url.path, await request.body())
-    sessions = _sessions(request)
-    async with UnitOfWork(sessions, principal.tenant_id) as claim_uow:
-        await IdempotencyService.claim(
-            claim_uow,
-            user_id=principal.user_id,
-            key=key,
-            request_hash=digest,
-            ttl_hours=settings.idempotency_ttl_hours,
-        )
+    await IdempotencyService.claim(
+        uow,
+        user_id=principal.user_id,
+        key=key,
+        request_hash=digest,
+        ttl_hours=settings.idempotency_ttl_hours,
+    )
     idem = Idempotency(principal, key)
-    try:
-        yield idem
-    except BaseException:
-        await _release(sessions, idem)
-        raise
+    yield idem
     if not idem.responded:
         route = request.scope.get("route")
         log.error(
@@ -367,4 +352,4 @@ async def get_idempotency(
         )
 
 
-IdempotencyDep = Annotated[Idempotency, Depends(get_idempotency)]
+IdempotencyDep = Annotated[Idempotency, Depends(get_idempotency, scope="function")]

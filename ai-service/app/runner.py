@@ -25,7 +25,7 @@ from pydantic_ai import (
     ToolDenied,
     UsageLimits,
 )
-from pydantic_ai.exceptions import ModelAPIError, UsageLimitExceeded
+from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError, UsageLimitExceeded
 from pydantic_ai.messages import (
     FunctionToolCallEvent,
     FunctionToolResultEvent,
@@ -73,6 +73,7 @@ from app.settings import Settings
 
 Event = ToolStart | ToolEnd | TextDelta | Queued | ApprovalRequired | Done | ErrorEvent
 
+_SERVER_ERROR: Final = 500
 FIXED_FAILURE_TEXT: Final = "לא הצלחתי להכין את הפעולה. נסו לנסח מחדש."
 BATCH_CANCELLED_TEXT: Final = "בוטל יחד עם פעולה לא תקינה באותה בקשה"
 USER_DENIED_TEXT: Final = "המשתמש דחה את הפעולה"
@@ -196,6 +197,20 @@ def classify_error(exc: BaseException, *, turn_expired: bool = False) -> ErrorCo
     return "assistant.unavailable"
 
 
+def is_endpoint_failure(exc: BaseException) -> bool:
+    """True when the model server itself failed: unreachable, timed out or answered 5xx.
+
+    A 4xx (a request Ollama rejects, such as a prompt that is too long) is that request's own
+    problem and must not take the endpoint away from everybody else.
+    """
+    for e in _chain(exc):
+        if isinstance(e, ModelHTTPError):
+            return e.status_code >= _SERVER_ERROR
+        if isinstance(e, ModelAPIError):
+            return True
+    return False
+
+
 def _parse_result(content: Any) -> dict[str, Any]:
     if isinstance(content, dict):
         return content
@@ -218,6 +233,8 @@ class _Turn:
     input_tokens: int = 0
     output_tokens: int = 0
     preview_retried: bool = False
+    # Answer text was streamed and nothing has separated it from what comes next.
+    open_text: bool = False
     results: list[ToolResult] = field(default_factory=list)
     invalidates: list[str] = field(default_factory=list)
     endpoint: ModelEndpoint | None = None  # the model server this turn was admitted to
@@ -293,6 +310,7 @@ class _Turn:
                 else:
                     continue
                 if text:
+                    self.open_text = True
                     self.emit(TextDelta(text=text))
         metrics.MODEL_CALL_SECONDS.labels(endpoint).observe(time.monotonic() - call_started)
 
@@ -423,6 +441,9 @@ class _Turn:
                 )
                 return
             self.preview_retried = True
+            if self.open_text:  # the explanation must not run into the narration before the write
+                self.open_text = False
+                self.emit(TextDelta(text="\n\n"))
             approvals = DeferredToolResults(
                 approvals={cid: ToolDenied(msg) for cid, msg in denials.items()}
             )
@@ -445,11 +466,15 @@ async def _produce(turn: _Turn, coro_args: tuple[Any, ...]) -> None:
             try:
                 await turn.drive(*coro_args)
             except Exception as exc:
-                if classify_error(exc) == "assistant.model_unavailable":
+                if is_endpoint_failure(exc):
                     lease.fail()  # the next turns skip this endpoint for a while
                 raise
     except AdmissionError as exc:
-        turn.emit(ErrorEvent(code=admission_code(exc), meta=turn.meta(), results=turn.results))
+        turn.emit(
+            ErrorEvent(
+                code=admission_code(exc), meta=turn.meta(), results=turn.results, started=False
+            )
+        )
     except Exception as exc:
         code = classify_error(exc, turn_expired=deadline.expired())
         turn.emit(ErrorEvent(code=code, meta=turn.meta(), results=turn.results))

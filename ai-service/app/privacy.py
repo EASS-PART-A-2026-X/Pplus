@@ -8,6 +8,8 @@ is set on purpose. Names are judged lexically: the guard makes no DNS lookup or 
 from __future__ import annotations
 
 import ipaddress
+import re
+import socket
 from typing import Final
 from urllib.parse import urlsplit
 
@@ -15,12 +17,28 @@ import structlog
 
 log = structlog.get_logger()
 
-# Tailscale / carrier-grade NAT range: a private overlay network, not the public internet.
-_SHARED_NET: Final = ipaddress.ip_network("100.64.0.0/10")
+_LOCAL_NETWORKS: Final = tuple(
+    ipaddress.ip_network(n)
+    for n in (
+        "127.0.0.0/8",
+        "10.0.0.0/8",
+        "172.16.0.0/12",
+        "192.168.0.0/16",
+        "169.254.0.0/16",
+        "::1/128",
+        "fc00::/7",
+        "fe80::/10",
+    )
+)
+# IPv6 forms that carry an IPv4 address to anywhere (`is_private` is wrong for some of them).
+_TUNNEL_NETWORKS: Final = tuple(
+    ipaddress.ip_network(n) for n in ("2002::/16", "2001::/32", "64:ff9b::/96", "64:ff9b:1::/48")
+)
 _LOCAL_NAMES: Final = frozenset(
     {"localhost", "host.docker.internal", "host.containers.internal", "gateway.docker.internal"}
 )
-_LOCAL_SUFFIXES: Final = (".localhost", ".internal", ".local", ".lan", ".home.arpa", ".test")
+_LOCAL_SUFFIXES: Final = (".localhost", ".internal")
+_SERVICE_NAME: Final = re.compile(r"[a-z][a-z0-9-]*")
 
 
 class RemoteModelError(ValueError):
@@ -35,15 +53,39 @@ def _host_of(url: str) -> str:
     return parts.hostname.lower()
 
 
-def is_local_host(host: str) -> bool:
-    """True for loopback, private and link-local IPs and for local / compose-internal names."""
+def _address_of(host: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    """The IP a host string denotes, including the integer, hex, octal and short IPv4 forms.
+
+    `134744072`, `0x8080808` and `010.1.1.1` are valid IPv4 hosts to the resolver (`inet_aton`);
+    judging them as names would let 8.8.8.8 pass as a "service name". No DNS lookup is made.
+    """
     try:
-        ip = ipaddress.ip_address(host)
+        return ipaddress.ip_address(host)
     except ValueError:
+        pass
+    try:
+        return ipaddress.IPv4Address(socket.inet_aton(host))
+    except OSError:
+        return None
+
+
+def is_local_host(host: str) -> bool:
+    """True for loopback, RFC 1918, link-local and ULA addresses and for local names.
+
+    Local names are the Docker host aliases, `*.localhost`, `*.internal` and a single label that
+    starts with a letter (a compose service such as `ollama`). Everything else is remote.
+    """
+    ip = _address_of(host)
+    if ip is None:
         if host in _LOCAL_NAMES or host.endswith(_LOCAL_SUFFIXES):
             return True
-        return "." not in host  # a bare service name, e.g. `ollama` inside the compose network
-    return ip.is_loopback or ip.is_private or ip.is_link_local or ip in _SHARED_NET
+        return _SERVICE_NAME.fullmatch(host) is not None
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            ip = ip.ipv4_mapped
+        elif any(ip in net for net in _TUNNEL_NETWORKS):
+            return False
+    return any(ip in net for net in _LOCAL_NETWORKS if net.version == ip.version)
 
 
 def remote_endpoints(urls: list[str]) -> list[str]:

@@ -10,7 +10,7 @@ import importlib
 import json
 from collections.abc import Awaitable, Callable, MutableMapping
 from decimal import Decimal
-from typing import Any, cast
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -34,7 +34,6 @@ from app.modules.audit.service import AuditService
 from app.modules.catalog import service as catalog_service
 from app.modules.catalog.repo import ItemRepo
 from app.modules.catalog.units import UnitTreeError, _finalise, to_base
-from app.modules.idempotency.service import IdempotencyService
 from app.modules.identity.schemas import Principal
 from app.platform.db import UnitOfWork
 from app.platform.errors import AppError
@@ -173,15 +172,6 @@ async def test_idempotency_respond_refuses_a_unit_for_another_tenant() -> None:
     async with UnitOfWork(_factory(_session()), uuid7()) as uow:
         with pytest.raises(RuntimeError, match="tenant-bound"):
             await idem.respond(uow, None, status_code=200)
-
-
-async def test_failed_idempotency_release_is_logged_not_raised(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(IdempotencyService, "release", AsyncMock(side_effect=RuntimeError("gone")))
-    principal = Principal(user_id=uuid7(), tenant_id=uuid7(), role="owner")
-    idem = Idempotency(principal, uuid7())
-    await deps._release(cast(Any, _factory(_session())), idem)
 
 
 # --- OpenAPI post-processing -------------------------------------------------------------------

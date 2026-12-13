@@ -16,7 +16,7 @@ import asyncio
 import time
 from collections import deque
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass, field
 from typing import Final, Literal
 
@@ -66,6 +66,7 @@ class ModelEndpoint:
     digest: str | None = None
     digest_ok: bool | None = None  # None: no pin, or not probed yet
     detail: str = ""  # why it is down (for /health), no secrets
+    down_passive: bool = False  # the cooldown came from a failed turn, not from a probe
 
     def load(self) -> float:
         return self.in_flight / self.slots
@@ -77,6 +78,7 @@ class _Waiter:
     on_position: Callable[[int], None] | None
     priority: bool = False
     position: int = 0
+    told: int = 0  # the last position the turn was sent
 
 
 @dataclass
@@ -120,15 +122,22 @@ class Admission:
     def depth(self) -> int:
         return len(self._waiters)
 
-    def is_usable(self, ep: ModelEndpoint) -> bool:
-        """Not cooling down, not serving other weights than the pin."""
-        return self._clock() >= ep.unhealthy_until and ep.digest_ok is not False
+    def is_usable(self, ep: ModelEndpoint, *, priority: bool = False) -> bool:
+        """Not cooling down, and serving the pinned weights (verified, when there is a pin).
 
-    def usable(self) -> list[ModelEndpoint]:
-        return [ep for ep in self.endpoints if self.is_usable(ep)]
+        A `priority` turn (a resume that executes approved writes) also uses an endpoint that
+        is cooling down only after a failed turn: its writes do not need the model, and refusing
+        it would strand the user's approval. A probe's verdict (unreachable, model missing) holds.
+        """
+        if ep.digest_ok is False or (self.pinned and ep.digest_ok is None):
+            return False
+        return self._clock() >= ep.unhealthy_until or (priority and ep.down_passive)
 
-    def _pick(self) -> ModelEndpoint | None:
-        free = [ep for ep in self.usable() if ep.in_flight < ep.slots]
+    def usable(self, *, priority: bool = False) -> list[ModelEndpoint]:
+        return [ep for ep in self.endpoints if self.is_usable(ep, priority=priority)]
+
+    def _pick(self, *, priority: bool = False) -> ModelEndpoint | None:
+        free = [ep for ep in self.usable(priority=priority) if ep.in_flight < ep.slots]
         return min(free, key=lambda ep: (ep.load(), ep.in_flight), default=None)
 
     def _no_endpoint(self) -> AdmissionError:
@@ -136,13 +145,20 @@ class Admission:
             return ModelMismatchError("model digest mismatch")
         return NoEndpointError("no model endpoint is up")
 
-    def mark_down(self, ep: ModelEndpoint, seconds: float, detail: str) -> None:
+    def mark_down(
+        self, ep: ModelEndpoint, seconds: float, detail: str, *, passive: bool = False
+    ) -> None:
         ep.unhealthy_until = self._clock() + seconds
         ep.detail = detail
+        ep.down_passive = passive
         metrics.ENDPOINT_UP.labels(ep.name).set(0)
+        with suppress(RuntimeError):  # no running loop (a sync test): nothing is waiting
+            # When the cooldown ends, waiting turns may take the endpoint again.
+            asyncio.get_running_loop().call_later(seconds + 0.01, self._dispatch)
 
     def mark_up(self, ep: ModelEndpoint) -> None:
         ep.unhealthy_until = 0.0
+        ep.down_passive = False
         ep.detail = ""
         metrics.ENDPOINT_UP.labels(ep.name).set(1)
         self._dispatch()
@@ -175,9 +191,11 @@ class Admission:
     async def _acquire(
         self, on_position: Callable[[int], None] | None, priority: bool
     ) -> ModelEndpoint:
-        if not self.usable():
+        if self._waiters:
+            self._dispatch()  # a cooldown may have ended since the last release
+        if not self.usable(priority=priority):
             raise self._no_endpoint()
-        if not self._waiters and (ep := self._pick()) is not None:
+        if not self._waiters and (ep := self._pick(priority=priority)) is not None:
             self._take(ep)
             return ep
         if len(self._waiters) >= self.queue_max and not priority:
@@ -215,8 +233,13 @@ class Admission:
         self._dispatch()
 
     def _release(self, lease: Lease) -> None:
-        if lease.failed:
-            self.mark_down(lease.endpoint, PASSIVE_COOLDOWN_SECONDS, "model call failed")
+        # Skip the endpoint for a while, but never the last usable one: with nothing else to
+        # route to, one failed turn must not turn every other user away.
+        others = [ep for ep in self.usable() if ep is not lease.endpoint]
+        if lease.failed and others:
+            self.mark_down(
+                lease.endpoint, PASSIVE_COOLDOWN_SECONDS, "model call failed", passive=True
+            )
         self._release_endpoint(lease.endpoint)
 
     def _drop(self, waiter: _Waiter) -> None:
@@ -227,27 +250,32 @@ class Admission:
     def _renumber(self) -> None:
         metrics.QUEUE_DEPTH.set(len(self._waiters))
         for index, waiter in enumerate(self._waiters, start=1):
-            if waiter.position != index:
-                waiter.position = index
-                if waiter.on_position is not None:
-                    waiter.on_position(index)
+            waiter.position = index
+            # Only a better position is news; a resume jumping the line is not announced.
+            if waiter.on_position is not None and (waiter.told == 0 or index < waiter.told):
+                waiter.told = index
+                waiter.on_position(index)
 
     def _dispatch(self) -> None:
-        """Hand free slots to the front of the line; fail the line when nothing is up."""
+        """Hand free slots to the front of the line; fail the turns that nothing can serve.
+
+        Ordinary turns fail with `NoEndpointError` when no endpoint is usable. Priority turns keep
+        waiting (up to the wait limit) for one: they may use a passively cooled endpoint.
+        """
+        if self._waiters and not self.usable():
+            error = self._no_endpoint()
+            for waiter in [w for w in self._waiters if not w.priority]:
+                self._waiters.remove(waiter)
+                if not waiter.future.done():
+                    waiter.future.set_exception(error)
         while self._waiters:
-            if not self.usable():
-                error = self._no_endpoint()
-                while self._waiters:
-                    waiter = self._waiters.popleft()
-                    if not waiter.future.done():
-                        waiter.future.set_exception(error)
-                break
-            ep = self._pick()
+            first = self._waiters[0]
+            ep = self._pick(priority=first.priority)
             if ep is None:
                 break
-            waiter = self._waiters.popleft()
-            if waiter.future.done():
+            self._waiters.popleft()
+            if first.future.done():
                 continue
             self._take(ep)
-            waiter.future.set_result(ep)
+            first.future.set_result(ep)
         self._renumber()

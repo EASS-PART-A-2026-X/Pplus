@@ -150,6 +150,9 @@ class ErrorEvent(Strict):
     meta: CallMeta | None = None
     # Writes executed before the failure: the backend settles those approved actions from them.
     results: list[ToolResult] = []
+    # False when the service refused the turn before it started (no model call, no tool call, no
+    # write ran): the backend then gives a decision's cards back for a new decision.
+    started: bool = True
 
 
 def _dump(message: ModelMessage) -> dict[str, Any]:

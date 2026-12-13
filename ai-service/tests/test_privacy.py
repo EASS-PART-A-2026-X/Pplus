@@ -20,15 +20,42 @@ from tests.stubs import make_settings
         "192.168.1.50",
         "169.254.1.1",
         "fd00::1",
-        "100.101.102.103",  # tailscale / CGNAT
         "host.docker.internal",
         "ollama",  # a compose service name
-        "gpu-box.local",
+        "gpu-box.localhost",
         "ollama.internal",
-        "gpu.lan",
     ],
 )
 def test_local_hosts_are_allowed(host: str) -> None:
+    assert is_local_host(host)
+
+
+@pytest.mark.parametrize(
+    "host",
+    [
+        "134744072",  # 8.8.8.8 as an integer
+        "0x8080808",  # ... as hex
+        "0100.0.0.1",  # octal-looking and public once parsed? (64.0.0.1)
+        "8.8.2056",  # short form
+        "2002:808:808::1",  # 6to4 of 8.8.8.8
+        "2001:0:4136:e378:8000:63bf:f7f7:f7f7",  # teredo
+        "64:ff9b::808:808",  # nat64 of 8.8.8.8
+        "::ffff:8.8.8.8",
+        "100.101.102.103",  # shared address space: not on the allow-list
+        "gpu.lan",
+        "gpu-box.local",
+        "123",
+        "ollama.",
+    ],
+)
+def test_bypass_forms_are_remote(host: str) -> None:
+    assert not is_local_host(host)
+
+
+@pytest.mark.parametrize(
+    "host", ["0x7f000001", "2130706433", "::ffff:127.0.0.1", "10.1", "fe80::1"]
+)
+def test_local_numeric_forms_are_local(host: str) -> None:
     assert is_local_host(host)
 
 

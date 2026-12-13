@@ -240,9 +240,9 @@ async def test_waiters_fail_when_the_last_endpoint_goes_down() -> None:
     release = asyncio.Event()
 
     async def hold() -> None:
-        async with adm.slot() as lease:
+        async with adm.slot():
             await release.wait()
-            lease.fail()
+            adm.mark_down(adm.endpoints[0], 60, "unreachable")  # a probe's verdict
 
     async def waiting() -> None:
         async with adm.slot():
@@ -280,3 +280,137 @@ async def test_priority_turn_jumps_the_line_and_ignores_the_queue_limit() -> Non
     release.set()
     await asyncio.gather(h, a, p)
     assert order == ["resume", "ordinary"]
+
+
+async def test_the_last_usable_endpoint_is_never_cooled_down_by_a_failed_turn() -> None:
+    adm = Admission([endpoint("ep0")])
+    async with adm.slot() as lease:
+        lease.fail()
+    assert adm.is_usable(adm.endpoints[0])  # nothing else to route to: stay available
+    async with adm.slot():
+        pass
+
+
+async def test_a_failed_turn_cools_down_one_of_two_but_not_the_second() -> None:
+    a, b = endpoint("ep0"), endpoint("ep1")
+    adm = Admission([a, b])
+    async with adm.slot() as lease:
+        lease.fail()
+    assert not adm.is_usable(lease.endpoint)
+    other = b if lease.endpoint is a else a
+    async with adm.slot() as second:
+        assert second.endpoint is other
+        second.fail()
+    assert adm.is_usable(other)
+
+
+async def test_a_priority_turn_may_use_a_passively_cooled_endpoint_but_not_a_probed_down_one() -> (
+    None
+):
+    now = 0.0
+    a, b = endpoint("ep0"), endpoint("ep1")
+    adm = Admission([a, b], clock=lambda: now)
+    adm.mark_down(a, 30, "model call failed", passive=True)
+    adm.mark_down(b, 30, "unreachable")
+    async with adm.slot(priority=True) as lease:
+        assert lease.endpoint is a
+    with pytest.raises(NoEndpointError):
+        async with adm.slot():
+            pass
+
+
+async def test_a_priority_waiter_is_not_failed_when_nothing_is_usable_it_waits_for_recovery() -> (
+    None
+):
+    a = endpoint("ep0")
+    adm = Admission([a], queue_max=2, max_wait=5)
+    release = asyncio.Event()
+
+    async def hold() -> None:
+        async with adm.slot():
+            await release.wait()
+
+    async def resume() -> str:
+        async with adm.slot(priority=True) as lease:
+            return lease.endpoint.name
+
+    h = asyncio.create_task(hold())
+    await asyncio.sleep(0)
+    ordinary = asyncio.create_task(resume_ordinary(adm))
+    p = asyncio.create_task(resume())
+    await asyncio.sleep(0)
+    adm.mark_down(a, 60, "unreachable")  # a probe says down: ordinary fails, priority waits
+    release.set()
+    await h
+    await asyncio.sleep(0.01)
+    with pytest.raises(NoEndpointError):
+        await ordinary
+    assert not p.done()
+    adm.mark_up(a)
+    assert await p == "ep0"
+
+
+async def resume_ordinary(adm: Admission) -> None:
+    async with adm.slot():
+        pass
+
+
+async def test_a_pinned_endpoint_whose_digest_is_unknown_is_not_usable() -> None:
+    ep = endpoint("ep0")
+    adm = Admission([ep], pinned=True)
+    assert ep.digest_ok is None
+    assert not adm.is_usable(ep)
+    ep.digest_ok = True
+    assert adm.is_usable(ep)
+
+
+async def test_a_waiter_gets_the_endpoint_when_its_cooldown_ends() -> None:
+    a, b = endpoint("ep0"), endpoint("ep1")
+    adm = Admission([a, b], queue_max=2, max_wait=5)
+    adm.mark_down(a, 0.05, "model call failed", passive=True)
+    release = asyncio.Event()
+
+    async def hold() -> None:
+        async with adm.slot():
+            await release.wait()
+
+    async def waiter() -> str:
+        async with adm.slot() as lease:
+            return lease.endpoint.name
+
+    h = asyncio.create_task(hold())  # takes ep1
+    await asyncio.sleep(0)
+    w = asyncio.create_task(waiter())
+    await asyncio.sleep(0)
+    assert not w.done()
+    assert await asyncio.wait_for(w, 1) == "ep0"  # served when ep0 recovers, ep1 still busy
+    release.set()
+    await h
+
+
+async def test_a_priority_insert_does_not_send_a_worse_position_to_waiting_turns() -> None:
+    adm = Admission([endpoint("ep0")], queue_max=4, max_wait=5)
+    release = asyncio.Event()
+    seen: list[int] = []
+
+    async def hold() -> None:
+        async with adm.slot():
+            await release.wait()
+
+    async def ordinary() -> None:
+        async with adm.slot(seen.append):
+            pass
+
+    async def resume() -> None:
+        async with adm.slot(priority=True):
+            pass
+
+    h = asyncio.create_task(hold())
+    await asyncio.sleep(0)
+    o = asyncio.create_task(ordinary())
+    await asyncio.sleep(0)
+    r = asyncio.create_task(resume())
+    await asyncio.sleep(0)
+    release.set()
+    await asyncio.gather(h, o, r)
+    assert seen == [1]  # never told 2 after being told 1

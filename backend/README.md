@@ -215,6 +215,7 @@ Maintenance endpoints under `/api/v1/admin`. `POST /admin/ledger/rebuild` is key
 | `GET /api/v1/admin/ledger/checks` | List recorded balance checks (paginated) |
 | `POST /api/v1/admin/idempotency/purge` | Delete the tenant's idempotency keys older than `IDEMPOTENCY_TTL_HOURS` (`make purge`; honours `BASE_URL`, default `http://localhost:8005`) |
 
+
 ## Warehouse map endpoints
 
 Shared floor plans, rack slots as real locations, per-slot balances and transfers for the admin app's 3D map (backlog W1–W4, W7–W9; migration `0007`). All need the `locations` capability (`PATCH /api/v1/tenant/capabilities {"on":["locations"]}`); the full contract, field mapping from the UI `Layout` and error table are in [`docs/specs/warehouse-map-api.md`](../docs/specs/warehouse-map-api.md).
@@ -238,6 +239,9 @@ The chat assistant (EX3). A user's conversations and message turns; a turn strea
 | `GET /api/v1/assistant/conversations/{id}` | The conversation's message text and its pending approval cards (never raw tool payloads); another user's conversation is `404 assistant.conversation_not_found` |
 | `POST /api/v1/assistant/conversations/{id}/messages` | Body `{text (1..4000), page?}`; answers `text/event-stream` with `tool_start`, `tool_end`, then one of `done`, `approval_required` or `error` (`{code, message_he, message_en}`). Needs `Idempotency-Key` (`428` without): a repeat of a finished turn replays its last event, a running one is `409 assistant.turn_in_progress`, as is any second message while a turn runs. Send `Accept: text/event-stream` (the stream is then not gzipped). The turn keeps running and is stored if the client disconnects |
 | `POST /api/v1/assistant/conversations/{id}/actions` | Body `{turn, decisions: [{tool_call_id, approved}]}`: the approve/deny answers for **every** open card of one turn, applied as one batch (`422 assistant.batch_incomplete` otherwise; `409 assistant.action_expired` for a card older than 600 s; `409 assistant.action_not_pending` for one already decided or leased). The rows are leased for 100 s while the assistant resumes and executes the approved writes; answers `text/event-stream` like `/messages` (`done` carries `invalidates`). A failed resume leaves the rows leased (`executing`, shown with `decision` and `executing_until` in the conversation detail): retry the same decisions with a new `Idempotency-Key` once the lease lapses (100 s after a timeout; about 120 s, the stale-turn window, after a backend crash mid-resume). The same key replays the stored error; the same key with other decisions is `422 idempotency.mismatch`. A message or a batch during a live lease is `409 assistant.turn_in_progress`; batches never count toward the daily cap |
+| `POST /api/v1/assistant/conversations/{id}/cancel` | Stop the running message turn (`200 {status: cancelling\|idle}`; its stream ends with `cancelled`; a decision batch is `409 assistant.cancel_not_allowed`; needs `Idempotency-Key`) |
+| `PUT /api/v1/assistant/conversations/{id}/messages/{message_id}/feedback` | Body `{rating: up\|down, comment? (<=500)}`: rate an answer (needs `Idempotency-Key`); `DELETE` takes it back |
+| `DELETE /api/v1/assistant/conversations/{id}` | Hard-delete the caller's conversation with its messages, actions and feedback (audited; `409 assistant.turn_in_progress` while a turn or write runs; needs `Idempotency-Key`) |
 
 ## Profile, notes and the current user (phase B1)
 
@@ -293,6 +297,9 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `CHAT_THINK` | `true` | Whether the model may emit reasoning tokens (slower) |
 | `ASSISTANT_ACTION_TTL_SECONDS` | `600` | How long a proposed action card can be approved before `assistant.action_expired` |
 | `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over. Must be greater than `AI_SERVICE_TIMEOUT_SECONDS` (startup refuses otherwise) |
+| `ASSISTANT_HEARTBEAT_SECONDS` | `3` | How often the producer of a running assistant turn proves it is alive. |
+| `ASSISTANT_HEARTBEAT_STALE_SECONDS` | `9` | A running turn silent this long is a crashed producer: the next message fails and seals it (at least twice the interval). |
+| `ASSISTANT_RETENTION_DAYS` | `90` | `make assistant-purge` hard-deletes assistant conversations idle longer than this, and the AI call log of that age. |
 | `GIT_SHA` | (empty) | Build revision reported by `/health`; leave unset to keep the image's build-time value |
 | `BASE_REGISTRY` | (empty) | Registry prefix for base images, must end with `/`; read by compose interpolation |
 | `TEST_DATABASE_URL` | (unset) | Opt-in external test database (migrator role); see [Tests](#tests) |
@@ -393,3 +400,7 @@ tests/               unit/ and integration/
 | `stock.busy` (409) on a posting | Another transaction holds the same stock row; retry the request once |
 | Integration tests skipped | Start Docker, or set `TEST_DATABASE_URL` |
 | Tests refuse to truncate | The external database name lacks `test`; use a dedicated test database or set `TEST_DATABASE_ALLOW_TRUNCATE=1` |
+
+### Assistant retention
+
+`make assistant-purge` (`TENANT=<slug>` to name a tenant; default `DEV_TENANT_SLUG`) runs `python -m app.modules.assistant.purge` as the runtime role: it hard-deletes conversations idle for `ASSISTANT_RETENTION_DAYS` with their messages, turns, actions and feedback, and the `ai_call` rows that old, and prints counts only. Schedule it daily; see `docs/runbook-assistant.md`.

@@ -234,3 +234,13 @@ async def test_metrics_require_the_bearer_token() -> None:
 async def test_metrics_are_not_in_the_openapi_document() -> None:
     app = create_app(make_settings(metrics_token="m"), model=scripted("x"))
     assert "/metrics" not in app.openapi()["paths"]
+
+
+async def test_metrics_token_must_use_the_bearer_scheme() -> None:
+    app = create_app(make_settings(metrics_token="m3trics"), model=scripted("x"))
+    async with client(app) as c:
+        bare = await c.get("/metrics", headers={"Authorization": "m3trics"})
+        assert bare.status_code == 401
+        assert bare.headers["www-authenticate"] == "Bearer"
+        lower = await c.get("/metrics", headers={"Authorization": "bearer m3trics"})
+        assert lower.status_code == 200

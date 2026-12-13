@@ -209,6 +209,14 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "השיחה לא נמצאה",
         "The conversation was not found.",
     ),
+    "assistant.cancel_not_allowed": (
+        "לא ניתן לעצור פעולה שאושרה וכבר מתבצעת",
+        "An approved action that is already executing cannot be stopped.",
+    ),
+    "assistant.message_not_found": (
+        "התשובה לא נמצאה",
+        "The answer was not found.",
+    ),
     "duplicate": ("הערך כבר קיים", "This value already exists."),
     "unknown": ("הערך אינו מוכר", "This value is not known."),
     "not_ready": ("השירות אינו מוכן", "The service is not ready."),
@@ -223,6 +231,9 @@ ERROR_ITEM_CODES: frozenset[str] = frozenset({"duplicate", "unknown"})
 ASSISTANT_SUPERSEDED_TEXT = "הפעולה בוטלה: נשלחה הודעה חדשה"
 ASSISTANT_UNKNOWN_TEXT = "הסטטוס לא ידוע: ייתכן שהפעולה בוצעה. בדקו בכלי קריאה לפני שחוזרים עליה."
 ASSISTANT_SEAL_TEXT = "לא הצלחתי לענות הפעם."
+# Backend-only history texts (the ai-service treats stored history as opaque).
+ASSISTANT_CANCELLED_TEXT = "המשתמש עצר את התשובה."
+ASSISTANT_DENIED_TEXT = "המשתמש דחה את הפעולה"
 
 DEFAULT_TERMINOLOGY: dict[str, str] = {
     "item": "מוצר",

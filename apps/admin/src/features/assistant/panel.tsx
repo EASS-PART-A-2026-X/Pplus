@@ -1,4 +1,4 @@
-import { Plus, Send, X } from 'lucide-react';
+import { Plus, Send, Square, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useLocation } from 'react-router';
 import { api, unwrap, ApiError } from '@/api/client';
@@ -6,10 +6,9 @@ import { Button, IconButton, Skeleton, Textarea } from '@/components/ui';
 import { cx } from '@/lib/cx';
 import { useMedia } from '@/lib/use-media';
 import { ActionCard } from './action-card';
-import { useConversation, useConversations, useDecideActions, useSendMessage } from './hooks';
+import { useConversation, useConversationBusy, useConversations, useDecideActions, useDeleteConversation, useDocumentVisible, useSendMessage } from './hooks';
 import { EmptyPrompts, ErrorNotice, LiveBubble, MessageList, QueuedLine, StepList, useSlowStart } from './messages';
-import { queuedText } from './copy';
-import { TEST_MODE, TEST_MODE_HELP } from './copy';
+import { STOP_FAILED, DELETE_ASK, DELETE_BUSY, DELETE_CANCEL, DELETE_CONFIRM, DELETE_CONVERSATION, DELETE_FAILED, STOP, STOP_LABEL, TEST_MODE, TEST_MODE_HELP, queuedText } from './copy';
 import { pageContext } from './page-context';
 import type { ConversationSummary, PageContext } from './types';
 
@@ -124,6 +123,19 @@ function Body({ open, phone, onClose }: { open: boolean; phone: boolean; onClose
   );
   const id = chosen !== undefined ? chosen : list.isPending ? undefined : (latest ?? null);
   const [busyNew, setBusyNew] = useState(false);
+  const [askDelete, setAskDelete] = useState(false);
+  const trash = useRef<HTMLButtonElement>(null);
+  const confirmDelete = useRef<HTMLButtonElement>(null);
+  const closeDelete = () => {
+    setAskDelete(false);
+    trash.current?.focus();
+  };
+  useEffect(() => {
+    if (askDelete) confirmDelete.current?.focus();
+  }, [askDelete]);
+  const remove = useDeleteConversation();
+  const running = useConversationBusy(id ?? '');
+  const hasConversation = typeof id === 'string';
 
   return (
     <>
@@ -138,10 +150,65 @@ function Body({ open, phone, onClose }: { open: boolean; phone: boolean; onClose
         >
           שיחה חדשה
         </Button>
+        {hasConversation && (
+          <IconButton
+            ref={trash}
+            label={DELETE_CONVERSATION}
+            aria-expanded={askDelete}
+            onClick={() => {
+              remove.reset();
+              setAskDelete((v) => !v);
+            }}
+          >
+            <Trash2 className="size-5" aria-hidden />
+          </IconButton>
+        )}
         <IconButton label="סגור" onClick={onClose}>
           <X className="size-5" aria-hidden />
         </IconButton>
       </header>
+      {hasConversation && askDelete && (
+        <div
+          role="group"
+          aria-label={DELETE_CONVERSATION}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.stopPropagation(); // closes this prompt, not the panel
+              closeDelete();
+            }
+          }}
+          className="flex flex-col gap-2 border-b border-line bg-danger-tint px-4 py-3">
+          <p className="text-[13.5px] text-ink">{DELETE_ASK}</p>
+          {running && <p className="text-[13px] text-ink-2">{DELETE_BUSY}</p>}
+          {remove.isError && (
+            <p role="alert" className="text-[13px] text-danger">
+              {remove.error instanceof ApiError && remove.error.code === 'assistant.turn_in_progress' ? DELETE_BUSY : DELETE_FAILED}
+            </p>
+          )}
+          <div className="flex gap-2">
+            <Button
+              ref={confirmDelete}
+              size="s"
+              variant="danger"
+              loading={remove.isPending}
+              disabled={running}
+              onClick={() =>
+                remove.mutate(id, {
+                  onSuccess: () => {
+                    setAskDelete(false);
+                    setChosen(null);
+                  },
+                })
+              }
+            >
+              {DELETE_CONFIRM}
+            </Button>
+            <Button size="s" variant="quiet" onClick={closeDelete}>
+              {DELETE_CANCEL}
+            </Button>
+          </div>
+        </div>
+      )}
       {id === undefined ? (
         <div className="flex flex-1 flex-col gap-3 p-4" aria-busy>
           <Skeleton className="h-10 w-3/4" />
@@ -225,10 +292,13 @@ function Conversation({
   initial?: string;
   onInitialSent: () => void;
 }) {
-  const detail = useConversation(id);
+  // A closed panel or a background tab does no polling; opening it again looks once at once.
+  const visible = useDocumentVisible();
+  const active = open && visible;
+  const detail = useConversation(id, active);
   const messages = useMemo(() => detail.data?.messages ?? [], [detail.data]);
   const sender = useSendMessage(id);
-  const decide = useDecideActions(id);
+  const decide = useDecideActions(id, active);
   const busy = sender.busy || decide.busy;
   const [last, setLast] = useState<'send' | 'decide'>('send');
   const [text, setText] = useState('');
@@ -262,7 +332,9 @@ function Conversation({
     if (decide.error) void refetch(); // an expired or half-applied batch: show what the server says now
   }, [decide.error, refetch]);
 
-  const cards = (detail.data?.pending ?? []).filter((a) => a.status === 'pending' || a.status === 'executing' || a.status === 'superseded');
+  const cards = (detail.data?.pending ?? []).filter(
+    (a) => a.status === 'pending' || a.status === 'executing' || a.status === 'superseded' || a.status === 'failed',
+  );
   const multi = decide.cardCount >= 2;
   const steps = last === 'decide' ? decide.steps : sender.steps;
   const liveText = last === 'decide' ? decide.liveText : sender.liveText;
@@ -270,7 +342,8 @@ function Conversation({
   // Shown from the first fragment until the stored answer arrives: no gap, no second bubble.
   const showLive = liveText !== '' && !messages.slice(liveBase).some((m) => m.role === 'assistant');
   const streaming = busy;
-  const slow = useSlowStart(streaming, steps.length);
+  // The loading hint means "nothing has arrived yet": a streamed fragment, a queue position or a step all end it.
+  const slow = useSlowStart(streaming && liveText === '' && queued === null, steps.length);
 
   const scroller = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -285,8 +358,12 @@ function Conversation({
     // A zero-width space on every other step makes a repeated label a new text node, so it is read again.
     if (streaming && lastStep) setAnnounce(lastStep + (stepCount % 2 ? '' : '​'));
   }, [streaming, lastStep, stepCount]);
+  // Announced once, when the turn enters the queue; the visible line then updates silently.
+  const wasQueued = useRef(false);
   useEffect(() => {
-    if (streaming && queued !== null) setAnnounce(queuedText(queued));
+    const now = streaming && queued !== null;
+    if (now && !wasQueued.current && queued !== null) setAnnounce(queuedText(queued));
+    wasQueued.current = now;
   }, [streaming, queued]);
   const lastMsg = messages[messages.length - 1];
   const seen = useRef<number | null>(null);
@@ -318,7 +395,7 @@ function Conversation({
           )}
           {detail.isPending && <Skeleton className="h-10 w-3/4" />}
           {empty && !detail.isPending && <EmptyPrompts onPick={setText} />}
-          <MessageList messages={messages} pendingUser={showSent ? sent.text : undefined} />
+          <MessageList messages={messages} pendingUser={showSent ? sent.text : undefined} conversationId={id} />
           {cards.length > 0 && (
             <div className="flex flex-col gap-3">
               {cards.map((a) => (
@@ -390,6 +467,9 @@ function Conversation({
         value={text}
         onChange={setText}
         disabled={busy}
+        onStop={last === 'send' && sender.streaming ? () => void sender.stop() : undefined}
+        stopping={sender.stopping}
+        stopFailed={sender.stopFailed}
         onSend={(t) => {
           send(t);
           setText('');
@@ -405,14 +485,29 @@ function Composer({
   onChange,
   disabled,
   onSend,
+  onStop,
+  stopping,
+  stopFailed,
 }: {
   open: boolean;
   value: string;
   onChange: (v: string) => void;
   disabled: boolean;
   onSend: (text: string) => void;
+  /** Set while a message turn streams: the button that stops it replaces "שלח". */
+  onStop?: () => void;
+  stopping?: boolean;
+  stopFailed?: boolean;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const stopRef = useRef<HTMLButtonElement>(null);
+  const stoppable = onStop !== undefined;
+  // The textarea is disabled while the answer streams, which drops focus; the stop button takes it so the keyboard has a target.
+  useEffect(() => {
+    if (!open || !stoppable) return;
+    const a = document.activeElement;
+    if (!a || a === document.body || ref.current?.closest('[data-assistant-panel]')?.contains(a)) stopRef.current?.focus();
+  }, [open, stoppable]);
   // On opening: always. When a turn ends: only if focus was in the panel (a disabled composer drops it to body), never from the page.
   useEffect(() => {
     if (open) ref.current?.focus();
@@ -427,6 +522,12 @@ function Composer({
     if (t && !disabled) onSend(t);
   };
   return (
+    <>
+    {stoppable && stopFailed && (
+      <p role="alert" className="border-t border-line bg-paper px-3 pt-2 text-[12.5px] text-danger">
+        {STOP_FAILED}
+      </p>
+    )}
     <form
       className="flex items-end gap-2 border-t border-line bg-paper p-3 pb-[max(12px,env(safe-area-inset-bottom))]"
       onSubmit={(e) => {
@@ -450,9 +551,26 @@ function Composer({
           }
         }}
       />
-      <Button type="submit" variant="primary" disabled={disabled || !value.trim()} icon={<Send className="size-4 -scale-x-100" aria-hidden />}>
-        שלח
-      </Button>
+      {stoppable ? (
+        <Button
+          ref={stopRef}
+          type="button"
+          variant="secondary"
+          aria-label={STOP_LABEL}
+          aria-disabled={stopping || undefined}
+          icon={<Square className="size-4" aria-hidden />}
+          onClick={() => {
+            if (!stopping) onStop();
+          }}
+        >
+          {STOP}
+        </Button>
+      ) : (
+        <Button type="submit" variant="primary" disabled={disabled || !value.trim()} icon={<Send className="size-4 -scale-x-100" aria-hidden />}>
+          שלח
+        </Button>
+      )}
     </form>
+    </>
   );
 }

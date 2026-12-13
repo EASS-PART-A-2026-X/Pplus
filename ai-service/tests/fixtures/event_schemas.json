@@ -591,6 +591,11 @@
         "title": "Results",
         "type": "array"
       },
+      "started": {
+        "default": true,
+        "title": "Started",
+        "type": "boolean"
+      },
       "type": {
         "const": "error",
         "default": "error",

@@ -29,7 +29,10 @@ class Settings(BaseSettings):
     mcp_preview_url: str = "http://mcp-server:8200/internal/preview"
     preview_secret: SecretStr
     ai_service_secret: SecretStr
-    turn_timeout_seconds: int = 90
+    # Kept strictly inside the backend's AI_SERVICE_TIMEOUT_SECONDS (90 s, which its settings
+    # require to be at least 5 s longer: AI_TURN_BUDGET_SECONDS there mirrors this value), so the
+    # service always ends a turn, and reports the writes it ran, before the backend gives up.
+    turn_timeout_seconds: int = 80
     max_tool_calls: int = 8
     prompt_version: str = "assistant.v1"
     # Comma-separated Ollama base URLs (one model server each); empty means just `ollama_url`.
@@ -39,7 +42,7 @@ class Settings(BaseSettings):
     # `assistant.busy`. The wait counts toward `turn_timeout_seconds`.
     model_slots_per_endpoint: int = Field(default=1, ge=1)
     queue_max_length: int = Field(default=8, ge=0)
-    queue_max_wait_seconds: int = Field(default=30, ge=1)
+    queue_max_wait_seconds: int = Field(default=30, ge=0)
     # Seconds between endpoint health/digest probes; 0 probes only at startup.
     endpoint_probe_seconds: int = Field(default=15, ge=0)
     # Privacy guard: model endpoints must be local/private unless this is set on purpose.
@@ -86,6 +89,20 @@ class Settings(BaseSettings):
         """The model servers, in order: `OLLAMA_BASE_URLS` or else `OLLAMA_URL`."""
         urls = [u.strip().rstrip("/") for u in self.ollama_base_urls.split(",") if u.strip()]
         return list(dict.fromkeys(urls)) or [self.ollama_url.rstrip("/")]
+
+    @model_validator(mode="after")
+    def _queue_wait_inside_the_turn_budget(self) -> Self:
+        if self.queue_max_wait_seconds >= self.turn_timeout_seconds:
+            msg = "QUEUE_MAX_WAIT_SECONDS must be shorter than TURN_TIMEOUT_SECONDS"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _pin_needs_probing(self) -> Self:
+        if self.model_digest and self.endpoint_probe_seconds == 0:
+            msg = "MODEL_DIGEST needs ENDPOINT_PROBE_SECONDS > 0 (the pin is checked by the probe)"
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def _prompt_file_exists(self) -> Self:

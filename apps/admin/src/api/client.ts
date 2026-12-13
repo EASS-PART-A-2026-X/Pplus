@@ -76,7 +76,7 @@ export class ApiError extends Error {
 
 export const isNetworkError = (e: unknown) => e instanceof TypeError;
 
-const MUTATING = new Set(['POST', 'PATCH', 'PUT']);
+const MUTATING = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 
 /** Every mutating request carries a fresh Idempotency-Key (CLAUDE.md non-negotiables). */
 const idempotency: Middleware = {

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 
-from pydantic_ai.exceptions import ModelAPIError
+from pydantic_ai.exceptions import ModelAPIError, ModelHTTPError
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -157,3 +157,55 @@ async def test_turn_model_tool_and_token_metrics() -> None:
     assert sample("pplus_ai_turns_total", outcome="done") == done_before + 1
     assert sample("pplus_ai_tokens_total", direction="in") > tokens_before
     assert sample("pplus_ai_slots_in_use", endpoint="ep0") == 0
+
+
+def _failing(exc: Exception) -> ModelEndpoint:
+    def broken(_m: list[ModelMessage], _i: AgentInfo) -> ModelResponse:
+        raise exc
+
+    return ModelEndpoint("ep0", function_model(broken))
+
+
+async def _two_endpoint_turn(exc: Exception) -> Admission:
+    server, _ = build_server()
+    a = _failing(exc)
+    b = ModelEndpoint("ep1", scripted("from b"))
+    adm = Admission([a, b])
+    async with mcp_transport(server) as t:
+        services = make_services(t, scripted("x"), admission=adm)
+        await collect_all(run_turn(chat(), services))
+    return adm
+
+
+async def test_a_400_from_the_model_server_does_not_take_the_endpoint_away() -> None:
+    adm = await _two_endpoint_turn(ModelHTTPError(400, "m", "context too long"))
+    assert adm.is_usable(adm.endpoints[0])
+
+
+async def test_a_5xx_or_a_connection_error_cools_the_endpoint_down() -> None:
+    adm = await _two_endpoint_turn(ModelHTTPError(503, "m", "busy"))
+    assert not adm.is_usable(adm.endpoints[0])
+    adm = await _two_endpoint_turn(ModelAPIError("m", "connection refused"))
+    assert not adm.is_usable(adm.endpoints[0])
+
+
+async def test_admission_refusals_say_nothing_started_and_other_errors_say_started() -> None:
+    server, _ = build_server()
+    gate = asyncio.Event()
+    model = gated(gate)
+    adm = Admission([ModelEndpoint("ep0", model)], queue_max=0)
+    async with mcp_transport(server) as t:
+        services = make_services(t, model, admission=adm)
+        first = asyncio.create_task(collect_all(run_turn(chat("a"), services)))
+        await asyncio.sleep(0.05)
+        (busy,) = await collect_all(run_turn(chat("b"), services))
+        gate.set()
+        await first
+        failing = make_services(t, function_model(_raise_model_error))
+        (failed,) = await collect_all(run_turn(chat("c"), failing))
+    assert isinstance(busy, ErrorEvent) and busy.started is False
+    assert isinstance(failed, ErrorEvent) and failed.started is True
+
+
+def _raise_model_error(_m: list[ModelMessage], _i: AgentInfo) -> ModelResponse:
+    raise ModelAPIError("m", "down")

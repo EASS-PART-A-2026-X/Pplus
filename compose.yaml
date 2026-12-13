@@ -67,6 +67,7 @@ services:
       CHAT_THINK: ${CHAT_THINK:-true}
       # Operations (docs/runbook-assistant.md); all optional, no secret except the metrics token.
       OLLAMA_BASE_URLS: ${OLLAMA_BASE_URLS:-}
+      TURN_TIMEOUT_SECONDS: ${AI_TURN_BUDGET_SECONDS:-80}
       MODEL_SLOTS_PER_ENDPOINT: ${MODEL_SLOTS_PER_ENDPOINT:-1}
       QUEUE_MAX_LENGTH: ${QUEUE_MAX_LENGTH:-8}
       QUEUE_MAX_WAIT_SECONDS: ${QUEUE_MAX_WAIT_SECONDS:-30}
@@ -125,10 +126,15 @@ services:
   grafana:
     image: ${BASE_REGISTRY:-}grafana/grafana:11.3.1
     profiles: ["monitoring"]
+    # No default password: Grafana would fall back to admin/admin when it is empty, so refuse to start.
+    entrypoint:
+      - /bin/sh
+      - -c
+      - '[ -n "$$GF_SECURITY_ADMIN_PASSWORD" ] || { echo "GRAFANA_ADMIN_PASSWORD is required" >&2; exit 1; }; exec /run.sh'
     depends_on:
       - prometheus
     environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"

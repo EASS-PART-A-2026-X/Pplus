@@ -2,11 +2,11 @@
 # Targets whose phase has not arrived exit 1 with a message.
 .DEFAULT_GOAL := help
 BASE_URL ?= http://localhost:8005
-.PHONY: help install lock dev monitoring-up monitoring-down env-check db-up db-down migrate migration seed seed-local reseed lint type lint-imports coverage-gate test test-fast check	openapi-snapshot openapi-check build up down down-volumes logs restart-check purge
+.PHONY: help install lock dev env-check db-up db-down migrate migration seed seed-local reseed lint type lint-imports coverage-gate test test-fast check	openapi-snapshot openapi-check build up down down-volumes logs restart-check purge assistant-purge monitoring-up monitoring-down
 
 help:
 	@echo "Targets: install lock dev db-up db-down migrate migration seed seed-local reseed lint type test test-fast check"
-	@echo "         openapi-snapshot openapi-check build up down down-volumes logs restart-check purge"
+	@echo "         openapi-snapshot openapi-check build up down down-volumes logs restart-check purge assistant-purge"
 	@echo "         monitoring-up monitoring-down"
 
 install:
@@ -110,11 +110,12 @@ logs: env-check
 	$(COMPOSE) logs -f api
 
 # Optional monitoring (compose profile `monitoring`, loopback only): Prometheus :9090, Grafana :3001
-# (admin / GRAFANA_ADMIN_PASSWORD, default `admin`). Needs METRICS_TOKEN in .env; the token is written
+# (user admin, password GRAFANA_ADMIN_PASSWORD, required). Needs METRICS_TOKEN in .env; the token is written
 # to the git-ignored ../ops/prometheus/metrics_token for Prometheus, and api + ai-service are
 # recreated so they serve /metrics with it. See docs/runbook-assistant.md.
 monitoring-up: env-check
 	@grep -Eq "^METRICS_TOKEN=[^[:space:]#]" .env || { echo "backend/.env: set METRICS_TOKEN=<random> first (openssl rand -hex 32)" >&2; exit 1; }
+	@grep -Eq "^GRAFANA_ADMIN_PASSWORD=[^[:space:]#]" .env || [ -n "$$GRAFANA_ADMIN_PASSWORD" ] || { echo "backend/.env: set GRAFANA_ADMIN_PASSWORD=<password> first (no default)" >&2; exit 1; }
 	@grep -E "^METRICS_TOKEN=" .env | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*$$//' | tr -d '\015\012' > ../ops/prometheus/metrics_token
 	$(COMPOSE) --profile monitoring up -d --build --wait api ai-service mcp-server prometheus grafana
 
@@ -129,3 +130,9 @@ restart-check: env-check
 # Deletes idempotency keys older than IDEMPOTENCY_TTL_HOURS; needs the API running (override BASE_URL if needed).
 purge:
 	curl -fsS -X POST $(BASE_URL)/api/v1/admin/idempotency/purge
+
+# Retention: hard-deletes assistant conversations idle longer than ASSISTANT_RETENTION_DAYS (default 90)
+# and the AI call log of that age, for one tenant (`make assistant-purge TENANT=slug`; default
+# DEV_TENANT_SLUG). Runs as DATABASE_URL (pplus_app). Schedule it daily; see docs/runbook-assistant.md.
+assistant-purge:
+	uv run python -m app.modules.assistant.purge $(if $(TENANT),--tenant "$(TENANT)")

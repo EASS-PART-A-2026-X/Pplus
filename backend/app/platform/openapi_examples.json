@@ -431,5 +431,11 @@
         }
       ]
     }
+  ],
+  "FeedbackIn": [
+    {
+      "rating": "down",
+      "comment": "המספר שגוי"
+    }
   ]
 }

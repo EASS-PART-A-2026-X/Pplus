@@ -171,9 +171,9 @@ def create_app(
         expected = request.app.state.settings.metrics_token.get_secret_value()
         if not expected:
             raise HTTPException(status_code=404)
-        given = request.headers.get("authorization", "").removeprefix("Bearer ")
-        if not hmac.compare_digest(given.encode(), expected.encode()):
-            raise HTTPException(status_code=401)
+        scheme, _, given = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not hmac.compare_digest(given.encode(), expected.encode()):
+            raise HTTPException(status_code=401, headers={"WWW-Authenticate": "Bearer"})
         return Response(metrics.render(), media_type="text/plain; version=0.0.4; charset=utf-8")
 
     @app.post("/v1/chat", dependencies=[Depends(require_secret)])

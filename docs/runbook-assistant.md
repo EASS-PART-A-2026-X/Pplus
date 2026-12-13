@@ -31,7 +31,7 @@ Only the local `ollama` provider is allowed; a remote provider needs personal-da
 
 ## Limits
 
-Turn timeout 90 s; at most 8 tool calls per turn; pending actions expire after 600 s; the delegation token lives 180 s; execution lease 100 s; circuit breaker opens after 5 consecutive failures for 60 s; queue wait 30 s inside that budget (`QUEUE_MAX_WAIT_SECONDS`), 8 waiting turns (`QUEUE_MAX_LENGTH`); 500 turns per user per day (`ASSISTANT_MAX_TURNS_PER_DAY`); the last 12 turns are sent as history (`ASSISTANT_HISTORY_TURNS`).
+Turn timeout 80 s in the ai-service (90 s in the api); at most 8 tool calls per turn; pending actions expire after 600 s; the delegation token lives 180 s; execution lease 100 s; circuit breaker opens after 5 consecutive failures for 60 s; queue wait 30 s inside that budget (`QUEUE_MAX_WAIT_SECONDS`), 8 waiting turns (`QUEUE_MAX_LENGTH`); 500 turns per user per day (`ASSISTANT_MAX_TURNS_PER_DAY`); the last 12 turns are sent as history (`ASSISTANT_HISTORY_TURNS`).
 
 ## Symptoms and fixes
 
@@ -44,11 +44,12 @@ Turn timeout 90 s; at most 8 tool calls per turn; pending actions expire after 6
 | `assistant.action_expired` | The user approved a card older than 600 s. | Nothing was written. Ask the assistant to propose the action again. Tune with `ASSISTANT_ACTION_TTL_SECONDS`. |
 | `assistant.action_not_pending` | The card was already approved, rejected or superseded (a new message cancels open cards). | Reload the conversation to see its outcome; re-approving with the same idempotency key never posts twice. |
 | `assistant.batch_incomplete` | The decision omitted some of the cards proposed in one turn. | Decide all cards of the batch together (the UI does this). For API clients, send every pending action id. |
-| `assistant.turn_in_progress` | A second message was sent while the previous turn is still running. | Wait for the turn to finish (90 s budget); then resend. A turn whose producer died is failed and sealed by the next message after a stale window of about 120 s (the 90 s budget plus 30 s). |
+| `assistant.turn_in_progress` | A second message was sent while the previous turn is still running. | Wait for the turn to finish (90 s budget); then resend. A turn whose producer died is noticed within 9 s of its last heartbeat (`ASSISTANT_HEARTBEAT_STALE_SECONDS`) and is failed and sealed by the next message. An approved write whose outcome is unknown keeps its 100 s lease (messages wait; the card then shows "unknown"); after a failure the service reports as known (no write started), the card is `failed` at once and nothing waits. |
 | `assistant.turn_limit` | The model needed more than 8 tool calls for one answer, or the turn used up its 90 s budget. | Ask a narrower question. If it loops, check the model (`CHAT_THINK=false`, a larger model) and the `ai_call` rows. |
 | `assistant.daily_limit` | 429: the user used their daily turns. | Wait for the next UTC day or raise `ASSISTANT_MAX_TURNS_PER_DAY` and restart `api`. |
 | `assistant.busy` | Every model slot is taken and the wait line is full, or the wait ran out. Nothing ran. A decision (approve/deny) is never turned away for a full line: it goes first. If a decision does hit it, its cards go back to pending. | Tell the user to retry (a decision needs a new `Idempotency-Key`). Persistent: look at `pplus_ai_queue_depth` and the p95 model latency; raise `MODEL_SLOTS_PER_ENDPOINT` (only if the GPU can run turns in parallel: `OLLAMA_NUM_PARALLEL`) or add a server to `OLLAMA_BASE_URLS`; see `docs/assistant-capacity.md`. |
 | `assistant.model_mismatch` | `MODEL_DIGEST` is set and the model server serves other weights (`/health` shows `digest mismatch`). | See "Pinning the model digest" below. |
+| `assistant.cancel_not_allowed` | Stop was pressed while approved actions are executing. | Wait: an approved write is never cancelled; it finishes or its lease (100 s) lapses to "unknown". |
 | `assistant.conversation_not_found` | 404 on a conversation id (wrong tenant, deleted, typo). | Start a new conversation; ids are tenant-scoped. |
 
 ## Health and logs
@@ -65,15 +66,15 @@ ai-service: `GET /health` on 8100. mcp-server: `GET /health` on 8200. Neither is
 ### Metrics
 
 `GET /metrics` on `api` (:8000) and `ai-service` (:8100) is **off** unless `METRICS_TOKEN` is set (404); then it needs `Authorization: Bearer <token>` (401 otherwise). ai-service publishes no host port; `api` is published on loopback only. Also deny `/metrics` at any reverse proxy in front of `api`. Labels are fixed words and endpoint indexes only, never user text or ids.
-`make monitoring-up` (from `backend/`; needs `METRICS_TOKEN` in `.env`) starts Prometheus (:9090) and Grafana (:3001, loopback; password `GRAFANA_ADMIN_PASSWORD`, default `admin`: change it) from the `monitoring` compose profile, with `ops/prometheus/alerts.yml` and the dashboard `ops/grafana/assistant-dashboard.json`. `make monitoring-down` stops them.
+`make monitoring-up` (from `backend/`; needs `METRICS_TOKEN` and `GRAFANA_ADMIN_PASSWORD` in `.env`) starts Prometheus (:9090) and Grafana (:3001, loopback; user `admin`, password `GRAFANA_ADMIN_PASSWORD`, required: there is no default) from the `monitoring` compose profile, with `ops/prometheus/alerts.yml` and the dashboard `ops/grafana/assistant-dashboard.json`. `make monitoring-down` stops them.
 
 ### Scaling the model
 
-`MODEL_SLOTS_PER_ENDPOINT` (default 1) turns run at once per model server; up to `QUEUE_MAX_LENGTH` more wait at most `QUEUE_MAX_WAIT_SECONDS`, told their position by `queued` events; beyond that `assistant.busy`. The wait counts inside the 90 s turn budget, so a turn that queued has less time to run and the 100 s execution lease still outlives every turn (a turn never runs longer than 90 s in total, so queueing cannot cause an "unknown" outcome). Several servers: `OLLAMA_BASE_URLS=http://gpu1:11434,http://gpu2:11434`; each turn goes to the least busy healthy one; a server that fails a turn or a health probe is skipped for a while. `/health` lists every endpoint (`usable`, `reason`, `in_flight`).
+`MODEL_SLOTS_PER_ENDPOINT` (default 1) turns run at once per model server; up to `QUEUE_MAX_LENGTH` more wait at most `QUEUE_MAX_WAIT_SECONDS`, told their position by `queued` events; beyond that `assistant.busy`. The wait counts inside the ai-service's turn budget (`TURN_TIMEOUT_SECONDS`, default 80 s; the api passes it as `AI_TURN_BUDGET_SECONDS`), so a turn that queued has less time to run. The budgets nest: ai-service 80 s < api `AI_SERVICE_TIMEOUT_SECONDS` 90 s (startup requires 5 s or more of margin) < execution lease 100 s, and `QUEUE_MAX_WAIT_SECONDS` must stay below the turn budget. The ai-service therefore ends a turn, and reports the writes it ran, before the api gives up; a turn that nevertheless dies can leave an "unknown" outcome only through a crash or a lost connection, never through queueing alone. Several servers: `OLLAMA_BASE_URLS=http://gpu1:11434,http://gpu2:11434`; each turn goes to the least busy healthy one; a server whose turn failed with a connection error, a timeout or a 5xx (not a 4xx, which is that request's own problem) or that fails a health probe is skipped for a while, but a failed turn never takes the last usable server away. A resume with approved writes may still use a server that is only cooling down after a failed turn. Resumes go first in the line and are never refused for a full line; if one still gets `assistant.busy` after the wait, or no server is up, the ai-service marks the error `started: false` and the api puts its cards back to pending (decide again with a new `Idempotency-Key`). A pinned `MODEL_DIGEST` makes an endpoint unusable until a probe has verified it, so `MODEL_DIGEST` needs `ENDPOINT_PROBE_SECONDS` above 0. `/health` lists every endpoint (`usable`, `reason`, `in_flight`).
 
 ### Privacy guard
 
-ai-service refuses to start when a model URL is not loopback, a private/link-local address (or Tailscale 100.64/10) or a local name (`localhost`, `host.docker.internal`, `*.internal`, `*.local`, a bare compose service name). To use a remote model on purpose set `ALLOW_REMOTE_MODEL=true`: the service logs a loud warning and `pplus_ai_remote_model_allowed` is 1 (alert `AssistantRemoteModelAllowed`). Personal data then leaves your network: do this only with masking in place.
+ai-service refuses to start when a model URL is not loopback, an RFC 1918, link-local or ULA address or a local name (`localhost`, `host.docker.internal`, `*.localhost`, `*.internal`, a single-label name starting with a letter such as a compose service). Integer, hex and octal IPv4 forms are read as the addresses they are, and 6to4, Teredo and NAT64 forms count as remote; Tailscale's 100.64/10 needs `ALLOW_REMOTE_MODEL=true`. The api applies the same rule to `SCAN_OLLAMA_URL` (receipt images). To use a remote model on purpose set `ALLOW_REMOTE_MODEL=true`: the service logs a loud warning and `pplus_ai_remote_model_allowed` is 1 (alert `AssistantRemoteModelAllowed`). Personal data then leaves your network: do this only with masking in place.
 
 ### Pinning the model digest
 
@@ -145,3 +146,15 @@ runner that drives the real `/assistant` API on a private compose project (`pplu
 ## Secrets
 
 Never put `DATABASE_URL`, `POSTGRES_PASSWORD` or `ASSISTANT_TOKEN_SECRET` into the ai-service or mcp-server environment. Compose gives those two services only the variables they need through `environment:`; verify with `docker compose -f compose.yaml --env-file backend/.env config`.
+
+## Privacy: deleting and retention
+
+Users delete their own conversation from the panel (trash icon): a hard delete of its messages, turns, actions and feedback, recorded in the audit trail (entity `conversation`, no text). `ai_call` rows survive without the conversation id (they hold no text).
+
+Retention: `make assistant-purge` (from `backend/`; `TENANT=<slug>`, default `DEV_TENANT_SLUG`) hard-deletes conversations idle longer than `ASSISTANT_RETENTION_DAYS` (default 90) and `ai_call` rows that old, per tenant, printing counts only. Schedule it once a day, for example `0 3 * * * cd /srv/pplus/backend && make assistant-purge TENANT=acme` in cron, or `docker compose -f ../compose.yaml --env-file .env exec api python -m app.modules.assistant.purge --tenant acme` from any scheduler (Task Scheduler, a Kubernetes CronJob). It runs as the runtime role, so it respects row-level security: one run per tenant slug. The default run covers only `DEV_TENANT_SLUG`; every other tenant needs its own `--tenant` run. `--days` must be at least 1.
+
+Logs never contain message text or tool arguments (a test guards this); a crashed turn logs only the exception class.
+
+## Stop and heartbeat
+
+The producer of every running turn stamps `assistant_turn.heartbeat_at` every `ASSISTANT_HEARTBEAT_SECONDS` (3 s). The same beat reads `cancel_requested`, which `POST …/cancel` sets, so a stop reaches the producer even on another worker.

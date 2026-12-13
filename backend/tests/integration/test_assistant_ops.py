@@ -284,7 +284,7 @@ async def test_a_busy_refusal_of_a_decision_gives_the_cards_back(
     assert names(await send(client, cid, "הצע"))[-1] == "approval_required"
 
     async def busy(_req: ResumeRequest) -> AsyncGenerator[AiEvent]:
-        yield ErrorEvent(code="assistant.busy", meta=META)
+        yield ErrorEvent(code="assistant.busy", meta=META, started=False)
 
     fake.resume_script = busy
     assert_stream_error(
@@ -299,3 +299,48 @@ async def test_a_busy_refusal_of_a_decision_gives_the_cards_back(
     }  # nothing ran: not left leased (and later "unknown")
     fake.resume_script = None
     assert names(await decide(client, cid, 1, {"c1": True, "c2": False}))[-1] == "done"
+
+
+@pytest.mark.usefixtures("_frozen")
+async def test_a_refusal_that_says_started_keeps_the_cards_leased(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    """Only `started=false` releases the cards: any other error may have run a write."""
+    cid = await new_conversation(client)
+    fake = install(client, proposing("c1"))
+    assert names(await send(client, cid, "הצע"))[-1] == "approval_required"
+
+    async def unavailable(_req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+        yield ErrorEvent(code="assistant.model_unavailable", meta=META)  # started
+
+    fake.resume_script = unavailable
+    sse(await decide(client, cid, 1, {"c1": True}))
+    (row,) = await fetch(migrator_engine, "SELECT status FROM assistant_pending_action")
+    assert row["status"] != "pending"
+
+
+@pytest.mark.usefixtures("_frozen")
+async def test_no_endpoint_refusal_also_releases_the_cards(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    cid = await new_conversation(client)
+    fake = install(client, proposing("c1"))
+    assert names(await send(client, cid, "הצע"))[-1] == "approval_required"
+
+    async def none_up(_req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+        yield ErrorEvent(code="assistant.model_unavailable", meta=META, started=False)
+
+    fake.resume_script = none_up
+    assert_stream_error(
+        sse(await decide(client, cid, 1, {"c1": True})), "assistant.model_unavailable"
+    )
+    (row,) = await fetch(migrator_engine, "SELECT status, decision FROM assistant_pending_action")
+    assert (row["status"], row["decision"]) == ("pending", None)
+
+
+async def test_metrics_token_needs_the_bearer_scheme(client_factory: ClientFactory) -> None:
+    client = client_factory(metrics_token="m3")
+    bare = await client.get("/metrics", headers={"Authorization": "m3"})
+    assert bare.status_code == 401
+    assert bare.headers["www-authenticate"] == "Bearer"
+    assert (await client.get("/metrics", headers={"Authorization": "bearer m3"})).status_code == 200
