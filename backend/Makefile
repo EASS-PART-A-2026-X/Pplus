@@ -2,11 +2,11 @@
 # Targets whose phase has not arrived exit 1 with a message.
 .DEFAULT_GOAL := help
 BASE_URL ?= http://localhost:8005
-.PHONY: help install lock dev env-check db-up db-down migrate migration seed seed-local reseed lint type lint-imports coverage-gate test test-fast check	openapi-snapshot openapi-check build up down down-volumes logs restart-check purge
+.PHONY: help install lock dev env-check db-up db-down migrate migration seed seed-local reseed lint type lint-imports coverage-gate test test-fast check	openapi-snapshot openapi-check build up down down-volumes logs restart-check purge assistant-purge
 
 help:
 	@echo "Targets: install lock dev db-up db-down migrate migration seed seed-local reseed lint type test test-fast check"
-	@echo "         openapi-snapshot openapi-check build up down down-volumes logs restart-check purge"
+	@echo "         openapi-snapshot openapi-check build up down down-volumes logs restart-check purge assistant-purge"
 
 install:
 	uv sync --frozen
@@ -116,3 +116,9 @@ restart-check: env-check
 # Deletes idempotency keys older than IDEMPOTENCY_TTL_HOURS; needs the API running (override BASE_URL if needed).
 purge:
 	curl -fsS -X POST $(BASE_URL)/api/v1/admin/idempotency/purge
+
+# Retention: hard-deletes assistant conversations idle longer than ASSISTANT_RETENTION_DAYS (default 90)
+# and the AI call log of that age, for one tenant (`make assistant-purge TENANT=slug`; default
+# DEV_TENANT_SLUG). Runs as DATABASE_URL (pplus_app). Schedule it daily; see docs/runbook-assistant.md.
+assistant-purge:
+	uv run python -m app.modules.assistant.purge $(if $(TENANT),--tenant "$(TENANT)")

@@ -597,3 +597,20 @@ async def test_thinking_is_never_streamed() -> None:
         events = await collect_all(run_turn(chat(), make_services(t, function_model(fn))))
     assert _text_of(events) == "גלוי"
     assert "סודי" not in json.dumps([e.model_dump() for e in events if e.type == "text_delta"])
+
+
+async def test_a_preview_failure_rerun_separates_the_narration_from_the_explanation() -> None:
+    server, _ = build_server()
+
+    def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if any(m.kind == "response" for m in messages):
+            return ModelResponse(parts=[TextPart("הפריט לא קיים")])
+        call = ToolCallPart("adjust_stock", {"item": "bad", "qty": "5"}, tool_call_id="c1")
+        return ModelResponse(parts=[TextPart("בודק"), call])
+
+    async with mcp_transport(server) as t:
+        events = await collect_all(run_turn(chat(), make_services(t, function_model(fn))))
+    assert _text_of(events) == "בודק\n\nהפריט לא קיים"  # noqa: RUF001
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert done.text == "הפריט לא קיים"

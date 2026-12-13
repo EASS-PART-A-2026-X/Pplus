@@ -6,9 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const get = vi.hoisted(() => vi.fn());
 const post = vi.hoisted(() => vi.fn());
+const put = vi.hoisted(() => vi.fn());
+const del = vi.hoisted(() => vi.fn());
 vi.mock('../../api/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../api/client')>();
-  return { ...actual, api: { GET: get, POST: post, PATCH: vi.fn(), PUT: vi.fn(), DELETE: vi.fn(), use: vi.fn() } };
+  return { ...actual, api: { GET: get, POST: post, PATCH: vi.fn(), PUT: put, DELETE: del, use: vi.fn() } };
 });
 
 import { AssistantPanel } from './panel';
@@ -58,8 +60,10 @@ beforeEach(() => {
   detailBody = { id: 'c1', title: null, messages: [], pending: [] };
   get.mockReset();
   post.mockReset();
+  put.mockReset();
+  del.mockReset();
   get.mockImplementation((path: string) =>
-    Promise.resolve(path.endsWith('/conversations') ? ok(conversations) : ok(detailBody)),
+    Promise.resolve(path.endsWith('/conversations') ? ok(conversations) : ok(structuredClone(detailBody))),
   );
   post.mockImplementation(() => Promise.resolve({ data: { id: 'c1', title: null, created_at: '2026-12-12T08:00:00Z' }, error: undefined, response: new Response(null, { status: 201 }) }));
   fetchMock = vi.fn();
@@ -608,5 +612,227 @@ describe('live answer text and queue status', () => {
     await waitFor(() => expect(screen.queryByTestId('assistant-queued')).toBeNull());
     act(() => live.push(['done', { text: 'שלום', invalidates: [] }]));
     act(() => live.close());
+  });
+});
+
+describe('WS3: recovery, stop, feedback, privacy, polling', () => {
+  const conv = { id: 'c1', title: null, created_at: '2026-12-12T08:00:00Z' };
+  const answer = { id: 'm-ans', role: 'assistant', text: 'יש 12 יחידות', at: '2026-12-12T08:00:01Z', feedback: null };
+  const prompt = { id: 'm-q', role: 'user', text: 'כמה יש?', at: '2026-12-12T08:00:00Z' };
+  const detailCalls = () => get.mock.calls.filter(([p]) => String(p).endsWith('/{conversation_id}')).length;
+
+  async function startTurn(live: ReturnType<typeof liveStream>) {
+    conversations = [conv];
+    fetchMock.mockResolvedValue(live.res);
+    renderPanel();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'הודעה לעוזר' }), 'שלום');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  }
+
+  it('does not show the loading hint once text or a queue position has arrived (fake timers)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const live = liveStream();
+      await startTurn(live);
+      act(() => live.push(['queued', { position: 1 }]));
+      await screen.findByTestId('assistant-queued');
+      act(() => void vi.advanceTimersByTime(3500));
+      expect(screen.queryByText(/המודל נטען/)).not.toBeInTheDocument();
+      act(() => live.push(['text_delta', { text: 'שלום' }]));
+      await waitFor(() => expect(panelBox().querySelector('[data-live="true"]')).not.toBeNull());
+      act(() => void vi.advanceTimersByTime(5000));
+      expect(screen.queryByText(/המודל נטען/)).not.toBeInTheDocument();
+      act(() => live.close());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('announces the queue once, when the turn enters it', async () => {
+    const live = liveStream();
+    await startTurn(live);
+    const region = panelBox().querySelector('[role="status"][aria-live="polite"]')!;
+    act(() => live.push(['queued', { position: 3 }]));
+    await waitFor(() => expect(region).toHaveTextContent('ממתין בתור (מקום 3)'));
+    act(() => live.push(['queued', { position: 2 }]));
+    await waitFor(() => expect(screen.getByTestId('assistant-queued')).toHaveTextContent('מקום 2'));
+    expect(region).toHaveTextContent('ממתין בתור (מקום 3)'); // still the first announcement
+    act(() => live.close());
+  });
+
+  it('a connection lost mid-answer drops the partial text, shows the network error and frees the composer', async () => {
+    const live = liveStream();
+    await startTurn(live);
+    act(() => live.push(['text_delta', { text: 'חלק מהתשובה' }]));
+    await waitFor(() => expect(panelBox().querySelector('[data-live="true"]')).toHaveTextContent('חלק מהתשובה'));
+    act(() => live.close()); // no terminal event
+    expect(await screen.findByRole('alert')).toHaveTextContent(errorText('assistant.network'));
+    expect(panelBox().querySelector('[data-live="true"]')).toBeNull();
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'הודעה לעוזר' })).toBeEnabled());
+  });
+
+  it('batches fragments per frame and still shows all of them', async () => {
+    const live = liveStream();
+    await startTurn(live);
+    act(() => live.push(['text_delta', { text: 'א' }], ['text_delta', { text: 'ב' }], ['text_delta', { text: 'ג' }]));
+    await waitFor(() => expect(panelBox().querySelector('[data-live="true"]')).toHaveTextContent('אבג'));
+    act(() => live.close());
+  });
+
+  it('cards cannot be decided while a message streams', async () => {
+    detailBody.messages = [prompt, answer];
+    detailBody.pending = [card('x1')];
+    const live = liveStream();
+    await startTurn(live);
+    expect(screen.getByRole('button', { name: 'אשר x1' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'בטל' })).toBeDisabled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    act(() => live.close());
+  });
+
+  it('stop: the button replaces שלח while a message streams, calls cancel and the stream ends with cancelled', async () => {
+    const live = liveStream();
+    await startTurn(live);
+    post.mockImplementation(() => Promise.resolve({ data: { status: 'cancelling' }, error: undefined, response: new Response(null, { status: 200 }) }));
+    const stop = await screen.findByRole('button', { name: 'עצור את התשובה' });
+    expect(screen.queryByRole('button', { name: 'שלח' })).not.toBeInTheDocument();
+    await waitFor(() => expect(stop).toHaveFocus()); // keyboard users land on it
+    const before = detailCalls();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/api/v1/assistant/conversations/{conversation_id}/cancel', { params: { path: { conversation_id: 'c1' } } }),
+    );
+    act(() => live.push(['cancelled', {}]));
+    act(() => live.close());
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'הודעה לעוזר' })).toBeEnabled());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument(); // stopping is not an error
+    await waitFor(() => expect(detailCalls()).toBeGreaterThan(before)); // the stored seal is fetched
+    expect(screen.getByRole('button', { name: 'שלח' })).toBeInTheDocument();
+  });
+
+  it('a decision run that ends in an error refetches the conversation and the card shows as failed', async () => {
+    conversations = [conv];
+    detailBody.messages = [prompt, answer];
+    detailBody.pending = [card('x1')];
+    fetchMock.mockImplementation(() => {
+      // What the server settled before it sent the error: the card failed, with its reason.
+      detailBody.pending = [
+        card('x1', { status: 'failed', error_code: 'assistant.model_unavailable', error_message_he: 'מודל השפה אינו זמין כרגע', unknown: false }),
+      ];
+      return Promise.resolve(sse(['error', { code: 'assistant.model_unavailable', message_he: 'x', message_en: 'x' }]));
+    });
+    renderPanel();
+    const before = detailCalls();
+    await userEvent.click(await screen.findByRole('button', { name: 'אשר x1' }));
+    await waitFor(() => expect(detailCalls()).toBeGreaterThan(before + 0));
+    const failed = await screen.findByRole('group', { name: 'עדכון מלאי x1' });
+    await waitFor(() => expect(failed).toHaveAttribute('data-state', 'failed'));
+    expect(within(failed).getByText('הפעולה לא בוצעה')).toBeInTheDocument();
+    expect(within(failed).getByText('מודל השפה אינו זמין כרגע')).toBeInTheDocument();
+    expect(within(failed).queryByRole('button')).toBeNull();
+  });
+
+  it('a failed card with an unknown outcome shows the unknown text', async () => {
+    conversations = [conv];
+    detailBody.messages = [prompt, answer];
+    detailBody.pending = [card('x1', { status: 'failed', unknown: true })];
+    renderPanel();
+    const c = await screen.findByRole('group', { name: 'עדכון מלאי x1' });
+    expect(c).toHaveAttribute('data-state', 'unknown');
+    expect(within(c).getByText('לא ידוע אם בוצע')).toBeInTheDocument();
+  });
+
+  it('thumbs: rating saves at once, the pressed thumb can be pressed again to take it back, and a comment can be added', async () => {
+    conversations = [conv];
+    detailBody.messages = [prompt, answer];
+    put.mockImplementation((_p: string, init: { body: { rating: string; comment: string | null } }) => {
+      detailBody.messages = [prompt, { ...answer, feedback: init.body }];
+      return Promise.resolve(ok(init.body));
+    });
+    del.mockImplementation(() => Promise.resolve({ data: undefined, error: undefined, response: new Response(null, { status: 204 }) }));
+    renderPanel();
+    const group = await screen.findByRole('group', { name: 'דירוג התשובה' });
+    const up = within(group).getByRole('button', { name: 'תשובה מועילה' });
+    expect(up).toHaveAttribute('aria-pressed', 'false');
+    await userEvent.click(up);
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith('/api/v1/assistant/conversations/{conversation_id}/messages/{message_id}/feedback', {
+        params: { path: { conversation_id: 'c1', message_id: 'm-ans' } },
+        body: { rating: 'up', comment: null },
+      }),
+    );
+    await waitFor(() => expect(within(group).getByRole('button', { name: 'תשובה מועילה' })).toHaveAttribute('aria-pressed', 'true'));
+    await userEvent.click(within(group).getByRole('button', { name: 'הוסיפו הערה' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'הערה על התשובה' }), 'מדויק');
+    await userEvent.click(screen.getByRole('button', { name: 'שמור הערה' }));
+    await waitFor(() =>
+      expect(put).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ body: { rating: 'up', comment: 'מדויק' } })),
+    );
+    await userEvent.click(within(group).getByRole('button', { name: 'תשובה מועילה' }));
+    await waitFor(() => expect(del).toHaveBeenCalled());
+    expect(del.mock.calls[0]![1]).toEqual({ params: { path: { conversation_id: 'c1', message_id: 'm-ans' } } });
+  });
+
+  it('a stopped or failed seal has no thumbs (no id)', async () => {
+    conversations = [conv];
+    detailBody.messages = [prompt, { ...answer, id: null, text: 'המשתמש עצר את התשובה.' }];
+    renderPanel();
+    await screen.findByText('המשתמש עצר את התשובה.');
+    expect(screen.queryByRole('group', { name: 'דירוג התשובה' })).toBeNull();
+  });
+
+  it('deleting a conversation asks first, then deletes and returns to the starter', async () => {
+    conversations = [conv];
+    detailBody.messages = [prompt, answer];
+    del.mockImplementation(() => Promise.resolve({ data: undefined, error: undefined, response: new Response(null, { status: 204 }) }));
+    renderPanel();
+    await screen.findByText('יש 12 יחידות');
+    await userEvent.click(screen.getByRole('button', { name: 'מחק שיחה' }));
+    expect(del).not.toHaveBeenCalled();
+    expect(screen.getByText(/למחוק את השיחה/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'ביטול' }));
+    expect(screen.queryByText(/למחוק את השיחה/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'מחק שיחה' }));
+    conversations = [];
+    await userEvent.click(screen.getByRole('button', { name: 'מחק לצמיתות' }));
+    await waitFor(() =>
+      expect(del).toHaveBeenCalledWith('/api/v1/assistant/conversations/{conversation_id}', { params: { path: { conversation_id: 'c1' } } }),
+    );
+    await waitFor(() => expect(screen.queryByText('יש 12 יחידות')).toBeNull());
+    expect(await screen.findByRole('button', { name: PROMPTS[0] })).toBeInTheDocument();
+  });
+
+  it('while a write executes the panel polls every 10 s, and stops polling when hidden', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      conversations = [conv];
+      detailBody.messages = [prompt, answer];
+      const future = new Date(Date.now() + 100_000).toISOString();
+      detailBody.pending = [card('x1', { status: 'executing', decision: 'approve', executing_until: future })];
+      const r = renderPanel();
+      await screen.findByText('הפעולה בביצוע');
+      const base = detailCalls();
+      await act(async () => void vi.advanceTimersByTime(10_500));
+      expect(detailCalls()).toBeGreaterThan(base); // polling while open
+      r.rerenderOpen(false);
+      const closed = detailCalls();
+      await act(async () => void vi.advanceTimersByTime(35_000));
+      expect(detailCalls()).toBe(closed); // closed: no polling at all
+      r.rerenderOpen(true);
+      await waitFor(() => expect(detailCalls()).toBeGreaterThan(closed)); // shown again: one look at once
+
+      // A background tab does not poll either.
+      const seen = detailCalls();
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await act(async () => void vi.advanceTimersByTime(35_000));
+      expect(detailCalls()).toBe(seen);
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+      act(() => void document.dispatchEvent(new Event('visibilitychange')));
+      await waitFor(() => expect(detailCalls()).toBeGreaterThan(seen));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { api, unwrap } from '../../api/client';
 import { qk } from '../../api/hooks';
 import { ProblemError, postStream, type AssistantEvent } from './stream';
-import type { ConversationDetail, ConversationSummary, Decision, DecisionsIn, PageContext, PendingAction, Step } from './types';
+import type { ConversationDetail, ConversationSummary, Decision, DecisionsIn, FeedbackRating, PageContext, PendingAction, Step } from './types';
 
 /** Backend invalidation tags (the `done` event) to the query keys the admin app already uses. */
 export const INVALIDATION: Record<string, readonly unknown[][]> = {
@@ -24,14 +24,36 @@ export function useConversations() {
   });
 }
 
-export function useConversation(id: string | undefined) {
+/** True while the page is in the foreground tab (the Page Visibility API); background tabs do no polling. */
+export function useDocumentVisible(): boolean {
+  return useSyncExternalStore(
+    (fn) => {
+      document.addEventListener('visibilitychange', fn);
+      return () => document.removeEventListener('visibilitychange', fn);
+    },
+    () => !document.hidden,
+    () => true,
+  );
+}
+
+/**
+ * `active` = the panel is open and the page is visible. A hidden panel does no polling at all (the lease poll and the
+ * lease timer both stop); coming back refetches once, so what happened meanwhile shows at once.
+ */
+export function useConversation(id: string | undefined, active = true) {
+  const qc = useQueryClient();
+  const wasActive = useRef(active);
+  useEffect(() => {
+    if (active && !wasActive.current && id) void qc.invalidateQueries({ queryKey: [...conversationKey(id)] });
+    wasActive.current = active;
+  }, [active, id, qc]);
   return useQuery({
     queryKey: conversationKey(id ?? ''),
     enabled: !!id,
     // While a decision is being executed the server settles it on its own: look again so a finished card goes away.
     refetchInterval: (q) => {
       const d = q.state.data as ConversationDetail | undefined;
-      return d?.pending.some((a) => a.status === 'executing') ? LEASE_POLL_MS : false;
+      return active && d?.pending.some((a) => a.status === 'executing') ? LEASE_POLL_MS : false;
     },
     queryFn: () =>
       unwrap(
@@ -107,6 +129,7 @@ function useTurnStream(conversationId: string) {
   // The answer so far (`text_delta`); after `done` it holds `done.text` until the stored message replaces it.
   const [liveText, setLiveText] = useState('');
   const [queued, setQueued] = useState<number | null>(null);
+  const [stopped, setStopped] = useState(false);
 
   const terminal = useRef(false);
   const errored = useRef(false);
@@ -115,15 +138,42 @@ function useTurnStream(conversationId: string) {
   // Closing the panel stops reading; the server keeps processing the turn by design.
   useEffect(() => () => controller.current?.abort(), []);
 
+  // Text fragments arrive per token: they are gathered and shown once per animation frame, so a long answer does
+  // not re-render (and re-scroll) the panel hundreds of times. Every other event shows what is gathered first.
+  const gathered = useRef('');
+  const frame = useRef<number | null>(null);
+  const flushText = useCallback(() => {
+    if (frame.current !== null) {
+      cancelAnimationFrame(frame.current);
+      frame.current = null;
+    }
+    const t = gathered.current;
+    gathered.current = '';
+    if (t) setLiveText((x) => x + t);
+  }, []);
+  useEffect(
+    () => () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+    },
+    [],
+  );
+
   const onEvent = useCallback(
     (e: AssistantEvent) => {
       if (e.type !== 'queued') setQueued(null); // any other event means the turn left the queue
+      if (e.type !== 'text_delta') flushText();
       switch (e.type) {
         case 'queued':
           setQueued(e.position);
           break;
         case 'text_delta':
-          setLiveText((t) => t + e.text);
+          gathered.current += e.text;
+          frame.current ??= requestAnimationFrame(() => {
+            frame.current = null;
+            const t = gathered.current;
+            gathered.current = '';
+            if (t) setLiveText((x) => x + t);
+          });
           break;
         case 'tool_start':
           setLiveText(''); // text before a tool call is not the answer: `done.text` is only what follows the last one
@@ -142,6 +192,13 @@ function useTurnStream(conversationId: string) {
           setPending(e.actions);
           void qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
           break;
+        case 'cancelled':
+          terminal.current = true; // the user stopped the turn: the stored prompt and its seal replace the live state
+          setLiveText('');
+          setStopped(true);
+          void qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
+          void qc.invalidateQueries({ queryKey: [...conversationsKey] });
+          break;
         case 'done':
           terminal.current = true;
           setLiveText(e.text); // exactly what is stored, so the hand-over to the stored message does not jump
@@ -155,10 +212,12 @@ function useTurnStream(conversationId: string) {
           setLiveText('');
           setError(e.code);
           setErrorMessage(e.message_he);
+          // The server settled what it knew (a failed card, a released turn): show it now, not on the next poll.
+          void qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
           break;
       }
     },
-    [qc, conversationId],
+    [qc, conversationId, flushText],
   );
 
   const run = useCallback(
@@ -175,8 +234,10 @@ function useTurnStream(conversationId: string) {
       setErrorMessage(undefined);
       setSteps([]);
       setPending([]);
+      gathered.current = '';
       setLiveText('');
       setQueued(null);
+      setStopped(false);
       try {
         for await (const e of postStream(path, body, key, ctl.signal)) onEvent(e);
         if (ctl.signal.aborted) return 'network';
@@ -203,11 +264,12 @@ function useTurnStream(conversationId: string) {
   );
 
   const busy = useConversationBusy(conversationId);
-  return { steps, streaming, error, errorMessage, pending, liveText, queued, run, inFlight, busy };
+  return { steps, streaming, error, errorMessage, pending, liveText, queued, stopped, run, inFlight, busy };
 }
 
 export function useSendMessage(conversationId: string) {
-  const { steps, streaming, error, errorMessage, pending, liveText, queued, run, inFlight, busy } = useTurnStream(conversationId);
+  const { steps, streaming, error, errorMessage, pending, liveText, queued, stopped, run, inFlight, busy } = useTurnStream(conversationId);
+  const [stopping, setStopping] = useState(false);
   // One key per send; a retry of the same send reuses it so the server replays instead of duplicating.
   const last = useRef<{ body: { text: string; page?: PageContext }; key: string } | null>(null);
   const path = `/api/v1/assistant/conversations/${conversationId}/messages`;
@@ -233,7 +295,19 @@ export function useSendMessage(conversationId: string) {
     if (last.current) await attempt(last.current);
   }, [attempt]);
 
-  return { send, retry, steps, streaming, busy, error, errorMessage, pending, liveText, queued };
+  /** Asks the server to stop the running answer; the stream then ends with `cancelled` (a decision batch is refused). */
+  const stop = useCallback(async () => {
+    setStopping(true);
+    try {
+      await unwrap(api.POST('/api/v1/assistant/conversations/{conversation_id}/cancel', { params: { path: { conversation_id: conversationId } } }));
+    } catch {
+      // The turn goes on and the stream still ends by itself; the button comes back.
+    } finally {
+      setStopping(false);
+    }
+  }, [conversationId]);
+
+  return { send, retry, stop, stopping, stopped, steps, streaming, busy, error, errorMessage, pending, liveText, queued };
 }
 
 /**
@@ -247,7 +321,7 @@ const leased = (a: PendingAction, now: number, fetchedAt: number) => {
 };
 
 /** When the next lease ends, look at the server again and re-render with what it says. */
-function useLeaseClock(conversationId: string, cards: PendingAction[]) {
+function useLeaseClock(conversationId: string, cards: PendingAction[], active: boolean) {
   const qc = useQueryClient();
   const [, bump] = useReducer((n: number) => n + 1, 0);
   const next = cards.reduce<number>((m, a) => {
@@ -255,19 +329,19 @@ function useLeaseClock(conversationId: string, cards: PendingAction[]) {
     return a.status === 'executing' && t > Date.now() ? Math.min(m, t) : m;
   }, Infinity);
   useEffect(() => {
-    if (next === Infinity) return;
+    if (next === Infinity || !active) return;
     const t = setTimeout(() => {
       bump();
       void qc.refetchQueries({ queryKey: [...conversationKey(conversationId)] });
     }, Math.max(0, next - Date.now()) + 20);
     return () => clearTimeout(t);
-  }, [next, qc, conversationId]);
+  }, [next, qc, conversationId, active]);
 }
 
-export function useDecideActions(conversationId: string) {
-  const { data, dataUpdatedAt } = useConversation(conversationId);
+export function useDecideActions(conversationId: string, active = true) {
+  const { data, dataUpdatedAt } = useConversation(conversationId, active);
   const cards = (data?.pending ?? []).filter((a) => a.status === 'pending' || a.status === 'executing');
-  useLeaseClock(conversationId, cards);
+  useLeaseClock(conversationId, cards, active);
   const now = Date.now();
   const isLeased = (a: PendingAction) => leased(a, now, dataUpdatedAt);
   /**
@@ -358,4 +432,44 @@ export function useDecideActions(conversationId: string) {
     error,
     errorMessage,
   };
+}
+
+/** Thumbs up/down (with an optional short comment) on an answer; rating the same way again takes it back. */
+export function useFeedback(conversationId: string) {
+  const qc = useQueryClient();
+  const refresh = () => qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
+  const path = { conversation_id: conversationId };
+  const rate = useMutation({
+    mutationFn: ({ messageId, rating, comment }: { messageId: string; rating: FeedbackRating; comment?: string | null }) =>
+      unwrap(
+        api.PUT('/api/v1/assistant/conversations/{conversation_id}/messages/{message_id}/feedback', {
+          params: { path: { ...path, message_id: messageId } },
+          body: { rating, comment: comment ?? null },
+        }),
+      ),
+    onSettled: refresh,
+  });
+  const clear = useMutation({
+    mutationFn: (messageId: string) =>
+      unwrap(
+        api.DELETE('/api/v1/assistant/conversations/{conversation_id}/messages/{message_id}/feedback', {
+          params: { path: { ...path, message_id: messageId } },
+        }),
+      ),
+    onSettled: refresh,
+  });
+  return { rate, clear };
+}
+
+/** Hard-deletes a conversation of the user (the server audits it); 409 while a turn or a write is running. */
+export function useDeleteConversation() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      unwrap(api.DELETE('/api/v1/assistant/conversations/{conversation_id}', { params: { path: { conversation_id: id } } })),
+    onSuccess: (_d, id) => {
+      qc.removeQueries({ queryKey: [...conversationKey(id)] });
+      void qc.invalidateQueries({ queryKey: [...conversationsKey] });
+    },
+  });
 }

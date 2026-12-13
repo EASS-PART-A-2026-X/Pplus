@@ -184,6 +184,8 @@ class _Turn:
     input_tokens: int = 0
     output_tokens: int = 0
     preview_retried: bool = False
+    # Answer text was streamed and nothing has separated it from what comes next.
+    open_text: bool = False
     results: list[ToolResult] = field(default_factory=list)
     invalidates: list[str] = field(default_factory=list)
 
@@ -246,6 +248,7 @@ class _Turn:
                 else:
                     continue
                 if text:
+                    self.open_text = True
                     self.emit(TextDelta(text=text))
 
     async def _stream_tools(
@@ -372,6 +375,9 @@ class _Turn:
                 )
                 return
             self.preview_retried = True
+            if self.open_text:  # the explanation must not run into the narration before the write
+                self.open_text = False
+                self.emit(TextDelta(text="\n\n"))
             approvals = DeferredToolResults(
                 approvals={cid: ToolDenied(msg) for cid, msg in denials.items()}
             )

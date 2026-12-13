@@ -86,6 +86,7 @@ async def client_assistant_errors() -> AsyncIterator[httpx.AsyncClient]:
         "turn-in-progress": Conflict("assistant.turn_in_progress"),
         "daily-limit": TooManyRequests("assistant.daily_limit"),
         "conversation-not-found": AppError("assistant.conversation_not_found", 404),
+        "cancel-not-allowed": Conflict("assistant.cancel_not_allowed"),
     }
 
     def raiser_for(err: AppError) -> Callable[[], None]:

@@ -23,6 +23,8 @@ from app.ai_client.schemas import (
     ErrorEvent,
     ResumeRequest,
     ToolResult,
+    cancelled_reply,
+    denied_return,
     seal_reply,
     settled_return,
     superseded_return,
@@ -31,24 +33,29 @@ from app.ai_client.schemas import (
 )
 from app.modules.assistant.actions import can_start
 from app.modules.assistant.history import MessageRow, trim_to_turns
-from app.modules.assistant.models import AiCall, Conversation, PendingAction, Turn
+from app.modules.assistant.models import AiCall, Conversation, Feedback, PendingAction, Turn
 from app.modules.assistant.repo import AssistantRepo
 from app.modules.assistant.schemas import (
+    CancelOut,
     ChatMessageOut,
     ConversationDetailOut,
     ConversationOut,
     DecisionsIn,
+    FeedbackIn,
+    FeedbackOut,
     MessageIn,
     PendingActionOut,
     PreviewOut,
     Replay,
     Started,
     StreamApprovalRequired,
+    StreamCancelled,
     StreamDone,
     TurnStart,
     stream_error,
 )
 from app.modules.assistant.token import DelegationClaims, mint_token
+from app.modules.audit.service import AuditAction, AuditEntity, AuditService
 from app.platform.clock import utcnow
 from app.platform.db import UnitOfWork
 from app.platform.errors import (
@@ -57,6 +64,11 @@ from app.platform.errors import (
     ServiceUnavailable,
     TooManyRequests,
     Unprocessable,
+)
+from app.platform.messages import (
+    ASSISTANT_CANCELLED_TEXT,
+    ASSISTANT_SEAL_TEXT,
+    MESSAGES,
 )
 
 if TYPE_CHECKING:
@@ -69,12 +81,13 @@ if TYPE_CHECKING:
 
 _LIST_LIMIT: Final = 20
 _TITLE_CHARS: Final = 60
-# A running turn this much older than the AI budget is a crashed one (spec 5.2).
-_STALE_MARGIN_SECONDS: Final = 30
+_FEEDBACK_COMMENT_CHARS: Final = 500
+# Stored replies of turns that gave no answer: there is nothing to rate.
+_SEALS: Final = frozenset({ASSISTANT_SEAL_TEXT, ASSISTANT_CANCELLED_TEXT})
 _UNAVAILABLE: Final = "assistant.unavailable"
 _MS: Final = timedelta(milliseconds=1)
 
-CallOutcome = Literal["ok", "timeout", "error", "circuit_open", "model_unavailable"]
+CallOutcome = Literal["ok", "timeout", "error", "circuit_open", "model_unavailable", "cancelled"]
 
 
 @dataclass(frozen=True)
@@ -89,11 +102,26 @@ class Interrupted:
 
 
 @dataclass(frozen=True)
+class Cancelled:
+    """The user stopped a message turn before it proposed anything."""
+
+
+@dataclass(frozen=True)
 class TurnMeta:
     latency_ms: int
+    # Tools the ai-service started but did not report finished: an approved write of such a tool
+    # may have run, so its outcome stays unknown (the long lease keeps protecting it).
+    in_flight: frozenset[str] = frozenset()
 
 
-Outcome = Done | ApprovalRequired | ErrorEvent | Interrupted
+@dataclass(frozen=True)
+class PurgeResult:
+    conversations: int
+    messages: int
+    ai_calls: int
+
+
+Outcome = Done | ApprovalRequired | ErrorEvent | Interrupted | Cancelled
 
 
 def _not_found() -> AppError:
@@ -110,7 +138,15 @@ def _preview_out(preview: dict[str, Any]) -> PreviewOut:
     )
 
 
+def _alive(turn: Turn, now: datetime, settings: Settings) -> bool:
+    """Is the producer of this `running` turn still beating? (silent for the stale window = no)"""
+    seen = turn.heartbeat_at or turn.started_at
+    return seen > now - timedelta(seconds=settings.assistant_heartbeat_stale_seconds)
+
+
 def action_out(row: PendingAction) -> PendingActionOut:
+    outcome = row.outcome or {}
+    code = outcome.get("error_code") if row.status == "failed" else None
     return PendingActionOut(
         id=row.id,
         turn=row.turn,
@@ -122,13 +158,21 @@ def action_out(row: PendingAction) -> PendingActionOut:
         expires_at=row.expires_at,
         decision=row.decision,
         executing_until=row.executing_until,
+        error_code=code if isinstance(code, str) else None,
+        error_message_he=MESSAGES[code][0] if isinstance(code, str) and code in MESSAGES else None,
+        unknown=row.status == "failed" and outcome.get("unknown") is True,
     )
 
 
 async def seal_failed_turn(
-    session: AsyncSession, conversation: Conversation, turn: Turn, at: datetime
+    session: AsyncSession,
+    conversation: Conversation,
+    turn: Turn,
+    at: datetime,
+    *,
+    cancelled: bool = False,
 ) -> None:
-    """Store `[user prompt, "couldn't answer"]` for a failed message turn.
+    """Store `[user prompt, "couldn't answer"]` for a failed (or stopped) message turn.
 
     Keeps the history valid model input: the prompt is stored exactly once (the turn row held
     it until now) and is followed by a reply, so the next prompt never follows a prompt.
@@ -138,7 +182,10 @@ async def seal_failed_turn(
         tenant_id=conversation.tenant_id,
         conversation_id=conversation.id,
         turn=turn.turn,
-        contents=[user_prompt(turn.user_text or "", at), seal_reply(at)],
+        contents=[
+            user_prompt(turn.user_text or "", at),
+            cancelled_reply(at) if cancelled else seal_reply(at),
+        ],
     )
 
 
@@ -219,17 +266,36 @@ def _when(message: dict[str, Any], fallback: datetime) -> datetime:
     return fallback
 
 
-def render_messages(rows: list[Any]) -> list[ChatMessageOut]:
+def render_messages(
+    rows: list[Any], feedback: dict[UUID, FeedbackOut] | None = None
+) -> list[ChatMessageOut]:
     out: list[ChatMessageOut] = []
+    thumbs = feedback or {}
     for row in rows:
         at = _when(row.content, row.created_at)
         texts = _text_parts(row.content)
         if row.content.get("kind") == "response":
-            joined = "\n".join(t for _, t in texts if t)
+            # One rule at every layer: the answer is the text of the response that ends the run,
+            # joined with a blank line as the model's own `text` is. Text before a tool call is
+            # narration: the live view drops it (`tool_start`), so the history does too.
+            if any(
+                isinstance(p, dict) and p.get("part_kind") == "tool-call"
+                for p in row.content.get("parts") or []
+            ):
+                continue
+            joined = "\n\n".join(t for _, t in texts if t)
             if joined:
-                out.append(ChatMessageOut(role="assistant", text=joined, at=at))
+                out.append(
+                    ChatMessageOut(
+                        id=None if joined in _SEALS else row.id,
+                        role="assistant",
+                        text=joined,
+                        at=at,
+                        feedback=thumbs.get(row.id),
+                    )
+                )
             continue
-        out.extend(ChatMessageOut(role=r, text=t, at=at) for r, t in texts if t)
+        out.extend(ChatMessageOut(id=row.id, role=r, text=t, at=at) for r, t in texts if t)
     return out
 
 
@@ -328,6 +394,48 @@ async def _settle_from_error(
         )
 
 
+async def _settle_unexecuted(
+    session: AsyncSession,
+    turn: Turn,
+    batch: list[PendingAction],
+    now: datetime,
+    *,
+    in_flight: frozenset[str],
+    code: str,
+) -> None:
+    """A decision run failed and its outcome is known: release every row that cannot have run.
+
+    A denied row ran nothing. An approved row without a result whose tool is not in flight never
+    started (the service reports every write it starts), so it is `failed` with the run's code:
+    the card shows it and the conversation unlocks at once. A row whose tool was started and not
+    reported finished may have run: it keeps its lease (the unknown rule, R38).
+    """
+    for row in batch:
+        if row.status != "executing":
+            continue
+        if row.decision == "deny":
+            row.status = "denied"
+            content = denied_return(row.tool, row.tool_call_id, now)
+        elif row.tool in in_flight:
+            continue
+        else:
+            result = ToolResult(tool_call_id=row.tool_call_id, ok=False, error_code=code)
+            row.status = "failed"
+            row.outcome = _outcome_of(result)
+            content = settled_return(row.tool, row.tool_call_id, result, now)
+        await AssistantRepo.add_messages(
+            session,
+            tenant_id=turn.tenant_id,
+            conversation_id=turn.conversation_id,
+            turn=row.turn,
+            contents=[content],
+        )
+
+
+def _error_call(code: str) -> CallOutcome:
+    return "model_unavailable" if code == "assistant.model_unavailable" else "error"
+
+
 def _check_batch(
     rows: list[PendingAction], body: DecisionsIn, now: datetime
 ) -> list[PendingAction]:
@@ -381,7 +489,17 @@ class AssistantService:
         conv = await AssistantRepo.get_conversation(session, conversation_id)
         if conv is None or conv.user_id != actor.principal.user_id:
             raise _not_found()
-        messages = render_messages(list(await AssistantRepo.messages(session, conversation_id)))
+        thumbs = {
+            f.message_id: FeedbackOut(
+                rating="up" if f.rating == "up" else "down", comment=f.comment
+            )
+            for f in await AssistantRepo.feedback_of_user(
+                session, conversation_id, actor.principal.user_id
+            )
+        }
+        messages = render_messages(
+            list(await AssistantRepo.messages(session, conversation_id)), thumbs
+        )
         # A turn still streaming has not stored its prompt yet: show it so a reopened panel
         # is not missing the user's last message.
         for turn in await AssistantRepo.running_turns(session, conversation_id):
@@ -389,7 +507,7 @@ class AssistantService:
                 messages.append(
                     ChatMessageOut(role="user", text=turn.user_text, at=turn.started_at)
                 )
-        pending = await AssistantRepo.visible_actions(session, conversation_id)
+        pending = await AssistantRepo.visible_actions(session, conversation_id, conv.turn_count)
         return ConversationDetailOut(
             id=conv.id,
             title=conv.title,
@@ -415,9 +533,6 @@ class AssistantService:
         if conv is None or conv.user_id != p.user_id:
             raise _not_found()
         now = utcnow()
-        stale_before = now - timedelta(
-            seconds=settings.ai_service_timeout_seconds + _STALE_MARGIN_SECONDS
-        )
 
         # An already used key: replay its outcome (the same message), or say it is running.
         existing = await AssistantRepo.turn_by_key(session, conversation_id, key)
@@ -425,7 +540,7 @@ class AssistantService:
             if existing.kind != "message" or existing.user_text != body.text:
                 raise Unprocessable("idempotency.mismatch")
             if existing.status == "running":
-                if existing.started_at > stale_before:
+                if _alive(existing, now, settings):
                     raise Conflict("assistant.turn_in_progress")
                 await _fail_stale(session, conv, existing, now)
             return Replay(
@@ -434,7 +549,7 @@ class AssistantService:
 
         # One request at a time per conversation; a crashed one is failed and sealed.
         running = await AssistantRepo.running_turns(session, conversation_id)
-        if any(t.started_at > stale_before for t in running):
+        if any(_alive(t, now, settings) for t in running):
             raise Conflict("assistant.turn_in_progress")
         for turn in running:
             await _fail_stale(session, conv, turn, now)
@@ -466,6 +581,7 @@ class AssistantService:
                 client_key=key,
                 status="running",
                 started_at=now,
+                heartbeat_at=now,
             ),
         )
         rows = [
@@ -503,9 +619,6 @@ class AssistantService:
         if conv is None or conv.user_id != p.user_id:
             raise _not_found()
         now = utcnow()
-        stale_before = now - timedelta(
-            seconds=settings.ai_service_timeout_seconds + _STALE_MARGIN_SECONDS
-        )
 
         existing = await AssistantRepo.turn_by_key(session, conversation_id, key)
         if existing is not None:
@@ -515,7 +628,7 @@ class AssistantService:
             ) != (body.turn, _fingerprint(body)):
                 raise Unprocessable("idempotency.mismatch")
             if existing.status == "running":
-                if existing.started_at > stale_before:
+                if _alive(existing, now, settings):
                     raise Conflict("assistant.turn_in_progress")
                 await _fail_stale(session, conv, existing, now)
             return Replay(
@@ -523,7 +636,7 @@ class AssistantService:
             )
 
         running = await AssistantRepo.running_turns(session, conversation_id)
-        live = [t for t in running if t.started_at > stale_before]
+        live = [t for t in running if _alive(t, now, settings)]
         if any(t.kind == "message" for t in live):
             raise Conflict("assistant.turn_in_progress")
 
@@ -554,6 +667,7 @@ class AssistantService:
                 client_key=key,
                 status="running",
                 started_at=now,
+                heartbeat_at=now,
             ),
         )
         stored = [
@@ -580,7 +694,7 @@ class AssistantService:
         )
 
     @staticmethod
-    async def finish_turn(
+    async def finish_turn(  # noqa: PLR0915  # one match arm per outcome, each a few lines
         sessions: async_sessionmaker[AsyncSession],
         principal: Principal,
         turn_id: UUID,
@@ -666,16 +780,24 @@ class AssistantService:
                     event = stream_error(outcome.code).model_dump(mode="json")
                     turn.status, error_code, call_meta = "failed", outcome.code, outcome.meta
                     await _settle_from_error(session, turn, batch, outcome.results, now)
-                    call = (
-                        "model_unavailable"
-                        if outcome.code == "assistant.model_unavailable"
-                        else "error"
+                    await _settle_unexecuted(
+                        session, turn, batch, now, in_flight=meta.in_flight, code=outcome.code
                     )
+                    call = _error_call(outcome.code)
                 case Interrupted():
                     event = stream_error(outcome.code).model_dump(mode="json")
                     turn.status, error_code, call = "failed", outcome.code, outcome.reason
-            if turn.status == "failed" and turn.kind == "message":
-                await seal_failed_turn(session, conv, turn, now)
+                    if outcome.reason == "circuit_open":  # nothing was sent: no write can have run
+                        await _settle_unexecuted(
+                            session, turn, batch, now, in_flight=frozenset(), code=outcome.code
+                        )
+                case Cancelled():
+                    event = StreamCancelled().model_dump(mode="json")
+                    turn.status, call = "cancelled", "cancelled"
+            if turn.status in ("failed", "cancelled") and turn.kind == "message":
+                await seal_failed_turn(
+                    session, conv, turn, now, cancelled=turn.status == "cancelled"
+                )
             turn.final_event = event
             turn.finished_at = now
             await AssistantRepo.add_ai_call(
@@ -685,3 +807,172 @@ class AssistantService:
                 ),
             )
             return event
+
+    # ---- liveness, cancel -------------------------------------------------------------
+
+    @staticmethod
+    async def heartbeat(
+        sessions: async_sessionmaker[AsyncSession], principal: Principal, turn_id: UUID
+    ) -> bool | None:
+        """Stamp the turn's heartbeat in its own short transaction.
+
+        Returns whether a cancel was requested, or None once the turn is no longer `running`.
+        """
+        async with UnitOfWork(sessions, principal.tenant_id) as uow:
+            return await AssistantRepo.beat(uow.session, turn_id, utcnow())
+
+    @staticmethod
+    async def cancel(
+        uow: UnitOfWork, actor: Actor, conversation_id: UUID, *, settings: Settings
+    ) -> tuple[CancelOut, list[UUID]]:
+        """Ask the running message turn to stop; returns the answer and the turns to stop here.
+
+        A decision batch is never cancelled: its approved writes may be executing, and only the
+        lease / unknown rule governs them (409 `assistant.cancel_not_allowed`). A running turn
+        whose producer stopped beating is failed and sealed at once instead.
+        """
+        session = uow.session
+        conv = await AssistantRepo.get_conversation(session, conversation_id, lock=True)
+        if conv is None or conv.user_id != actor.principal.user_id:
+            raise _not_found()
+        now = utcnow()
+        running = await AssistantRepo.running_turns(session, conversation_id)
+        live = [t for t in running if _alive(t, now, settings)]
+        if any(t.kind == "decision" for t in live):
+            raise Conflict("assistant.cancel_not_allowed")
+        for turn in running:
+            if turn not in live:
+                await _fail_stale(session, conv, turn, now)
+        for turn in live:
+            turn.cancel_requested = True
+        status: Literal["cancelling", "idle"] = "cancelling" if live else "idle"
+        return CancelOut(status=status), [t.id for t in live]
+
+    # ---- feedback ---------------------------------------------------------------------
+
+    @staticmethod
+    async def set_feedback(
+        uow: UnitOfWork,
+        actor: Actor,
+        conversation_id: UUID,
+        message_id: UUID,
+        body: FeedbackIn,
+    ) -> FeedbackOut:
+        """Store (or change) the user's thumbs on an assistant answer, with its prompt/model."""
+        session = uow.session
+        p = actor.principal
+        conv = await AssistantRepo.get_conversation(session, conversation_id)
+        if conv is None or conv.user_id != p.user_id:
+            raise _not_found()
+        message = await AssistantRepo.message_by_id(session, conversation_id, message_id)
+        if message is None or not _is_answer(message.content):
+            raise AppError("assistant.message_not_found", 404)
+        comment = (body.comment or "").strip()[:_FEEDBACK_COMMENT_CHARS] or None
+        call = await AssistantRepo.answering_call(session, conversation_id, message.created_at)
+        row = await AssistantRepo.get_feedback(session, message_id, p.user_id)
+        if row is None:
+            await AssistantRepo.add_feedback(
+                session,
+                Feedback(
+                    tenant_id=conv.tenant_id,
+                    conversation_id=conversation_id,
+                    message_id=message_id,
+                    user_id=p.user_id,
+                    rating=body.rating,
+                    comment=comment,
+                    prompt_version=None if call is None else call.prompt_version,
+                    model=None if call is None else call.model,
+                ),
+            )
+        else:
+            row.rating, row.comment = body.rating, comment
+            row.prompt_version = None if call is None else call.prompt_version
+            row.model = None if call is None else call.model
+            await session.flush()
+        return FeedbackOut(rating=body.rating, comment=comment)
+
+    @staticmethod
+    async def clear_feedback(
+        uow: UnitOfWork, actor: Actor, conversation_id: UUID, message_id: UUID
+    ) -> None:
+        session = uow.session
+        p = actor.principal
+        conv = await AssistantRepo.get_conversation(session, conversation_id)
+        if conv is None or conv.user_id != p.user_id:
+            raise _not_found()
+        row = await AssistantRepo.get_feedback(session, message_id, p.user_id)
+        if row is not None:
+            await AssistantRepo.delete_feedback(session, row)
+
+    # ---- privacy: delete and retention ------------------------------------------------
+
+    @staticmethod
+    async def delete_conversation(
+        uow: UnitOfWork, actor: Actor, conversation_id: UUID, *, settings: Settings
+    ) -> None:
+        """Hard-delete the user's conversation with everything under it (audited).
+
+        Refused (409 `assistant.turn_in_progress`) while a turn streams or an approved action is
+        leased: deleting under a running write would lose its outcome. The audit row carries no
+        message text, only the turn count.
+        """
+        session = uow.session
+        conv = await AssistantRepo.get_conversation(session, conversation_id, lock=True)
+        if conv is None or conv.user_id != actor.principal.user_id:
+            raise _not_found()
+        now = utcnow()
+        running = await AssistantRepo.running_turns(session, conversation_id)
+        if any(_alive(t, now, settings) for t in running) or await AssistantRepo.has_live_lease(
+            session, conversation_id, now
+        ):
+            raise Conflict("assistant.turn_in_progress")
+        await AuditService.record(
+            uow,
+            entity=AuditEntity.conversation,
+            entity_id=conversation_id,
+            action=AuditAction.delete,
+            diff={"turn_count": {"from": conv.turn_count, "to": None}},
+            actor=actor,
+        )
+        await AssistantRepo.delete_conversation(session, conversation_id)
+
+    @staticmethod
+    async def purge_older_than(
+        sessions: async_sessionmaker[AsyncSession],
+        tenant_id: UUID,
+        *,
+        now: datetime,
+        days: int,
+        batch: int = 200,
+    ) -> PurgeResult:
+        """Delete the tenant's conversations idle for `days` days, and `ai_call` rows that old.
+
+        Conversations go in batches of `batch`, each in its own transaction, with their messages,
+        turns, actions and feedback. Nothing is logged but the counts.
+        """
+        cutoff = now - timedelta(days=days)
+        conversations = messages = 0
+        while True:
+            async with UnitOfWork(sessions, tenant_id) as uow:
+                ids = await AssistantRepo.idle_conversation_ids(uow.session, cutoff, batch)
+                if not ids:
+                    break
+                messages += await AssistantRepo.count_messages(uow.session, ids)
+                await AssistantRepo.delete_conversations(uow.session, ids)
+                conversations += len(ids)
+        async with UnitOfWork(sessions, tenant_id) as uow:
+            calls = await AssistantRepo.delete_calls_before(uow.session, cutoff)
+        return PurgeResult(conversations=conversations, messages=messages, ai_calls=calls)
+
+
+def _is_answer(content: dict[str, Any]) -> bool:
+    """Is this stored message a model response that carries text (an answer to rate)?"""
+    texts = [t for r, t in _text_parts(content) if r == "assistant" and t]
+    narration = any(
+        isinstance(p, dict) and p.get("part_kind") == "tool-call"
+        for p in content.get("parts") or []
+    )
+    joined = "\n\n".join(texts)
+    return (
+        content.get("kind") == "response" and bool(texts) and not narration and joined not in _SEALS
+    )

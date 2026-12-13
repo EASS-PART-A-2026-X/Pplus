@@ -41,6 +41,12 @@ class Settings(BaseSettings):
     assistant_history_turns: int = 12
     assistant_action_ttl_seconds: int = 600
     assistant_lease_seconds: int = 100
+    # A running turn's producer beats every `heartbeat_seconds`; one silent for `stale_seconds` is a
+    # crashed producer (its turn may be failed and sealed by the next request).
+    assistant_heartbeat_seconds: int = 3
+    assistant_heartbeat_stale_seconds: int = 9
+    # Conversations with no activity for this many days are deleted by `make assistant-purge`.
+    assistant_retention_days: int = 90
     # Which model the ai-service runs (the same AI_MODE it reads); only reported to the admin app.
     ai_mode: Literal["real", "test"] = "test"
 
@@ -56,6 +62,16 @@ class Settings(BaseSettings):
         # A batch owns its actions for the lease; it must outlast the ai-service call.
         if self.assistant_lease_seconds <= self.ai_service_timeout_seconds:
             msg = "ASSISTANT_LEASE_SECONDS must be greater than AI_SERVICE_TIMEOUT_SECONDS"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _heartbeat_tolerates_a_missed_beat(self) -> Self:
+        if self.assistant_heartbeat_seconds < 1 or self.assistant_retention_days < 1:
+            msg = "ASSISTANT_HEARTBEAT_SECONDS and ASSISTANT_RETENTION_DAYS must be at least 1"
+            raise ValueError(msg)
+        if self.assistant_heartbeat_stale_seconds < 2 * self.assistant_heartbeat_seconds:
+            msg = "ASSISTANT_HEARTBEAT_STALE_SECONDS must be at least twice the heartbeat interval"
             raise ValueError(msg)
         return self
 

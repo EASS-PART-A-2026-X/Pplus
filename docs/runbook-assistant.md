@@ -44,9 +44,10 @@ Turn timeout 90 s; at most 8 tool calls per turn; pending actions expire after 6
 | `assistant.action_expired` | The user approved a card older than 600 s. | Nothing was written. Ask the assistant to propose the action again. Tune with `ASSISTANT_ACTION_TTL_SECONDS`. |
 | `assistant.action_not_pending` | The card was already approved, rejected or superseded (a new message cancels open cards). | Reload the conversation to see its outcome; re-approving with the same idempotency key never posts twice. |
 | `assistant.batch_incomplete` | The decision omitted some of the cards proposed in one turn. | Decide all cards of the batch together (the UI does this). For API clients, send every pending action id. |
-| `assistant.turn_in_progress` | A second message was sent while the previous turn is still running. | Wait for the turn to finish (90 s budget); then resend. A turn whose producer died is failed and sealed by the next message after a stale window of about 120 s (the 90 s budget plus 30 s). |
+| `assistant.turn_in_progress` | A second message was sent while the previous turn is still running. | Wait for the turn to finish (90 s budget); then resend. A turn whose producer died is noticed within 9 s of its last heartbeat (`ASSISTANT_HEARTBEAT_STALE_SECONDS`) and is failed and sealed by the next message. An approved write whose outcome is unknown keeps its 100 s lease (messages wait; the card then shows "unknown"); after a failure the service reports as known (no write started), the card is `failed` at once and nothing waits. |
 | `assistant.turn_limit` | The model needed more than 8 tool calls for one answer, or the turn used up its 90 s budget. | Ask a narrower question. If it loops, check the model (`CHAT_THINK=false`, a larger model) and the `ai_call` rows. |
 | `assistant.daily_limit` | 429: the user used their daily turns. | Wait for the next UTC day or raise `ASSISTANT_MAX_TURNS_PER_DAY` and restart `api`. |
+| `assistant.cancel_not_allowed` | Stop was pressed while approved actions are executing. | Wait: an approved write is never cancelled; it finishes or its lease (100 s) lapses to "unknown". |
 | `assistant.conversation_not_found` | 404 on a conversation id (wrong tenant, deleted, typo). | Start a new conversation; ids are tenant-scoped. |
 
 ## Health and logs
@@ -65,3 +66,15 @@ ai-service: `GET /health` on 8100. mcp-server: `GET /health` on 8200. Neither is
 ## Secrets
 
 Never put `DATABASE_URL`, `POSTGRES_PASSWORD` or `ASSISTANT_TOKEN_SECRET` into the ai-service or mcp-server environment. Compose gives those two services only the variables they need through `environment:`; verify with `docker compose -f compose.yaml --env-file backend/.env config`.
+
+## Privacy: deleting and retention
+
+Users delete their own conversation from the panel (trash icon): a hard delete of its messages, turns, actions and feedback, recorded in the audit trail (entity `conversation`, no text). `ai_call` rows survive without the conversation id (they hold no text).
+
+Retention: `make assistant-purge` (from `backend/`; `TENANT=<slug>`, default `DEV_TENANT_SLUG`) hard-deletes conversations idle longer than `ASSISTANT_RETENTION_DAYS` (default 90) and `ai_call` rows that old, per tenant, printing counts only. Schedule it once a day, for example `0 3 * * * cd /srv/pplus/backend && make assistant-purge TENANT=acme` in cron, or `docker compose -f ../compose.yaml --env-file .env exec api python -m app.modules.assistant.purge --tenant acme` from any scheduler (Task Scheduler, a Kubernetes CronJob). It runs as the runtime role, so it respects row-level security: one run per tenant slug.
+
+Logs never contain message text or tool arguments (a test guards this); a crashed turn logs only the exception class.
+
+## Stop and heartbeat
+
+The producer of every running turn stamps `assistant_turn.heartbeat_at` every `ASSISTANT_HEARTBEAT_SECONDS` (3 s). The same beat reads `cancel_requested`, which `POST …/cancel` sets, so a stop reaches the producer even on another worker.

@@ -27,6 +27,8 @@ APPENDIX_C_CODES = [
     "assistant.turn_in_progress",
     "assistant.daily_limit",
     "assistant.conversation_not_found",
+    "assistant.cancel_not_allowed",
+    "assistant.message_not_found",
     "dock.taken",
     "dock.unknown",
     "document.kind_mismatch",

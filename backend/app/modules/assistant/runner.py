@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections import Counter
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from typing import TYPE_CHECKING, Final, Protocol
@@ -40,11 +41,18 @@ from app.modules.assistant.schemas import (
     StreamToolStart,
     stream_error,
 )
-from app.modules.assistant.service import AssistantService, Interrupted, Outcome, TurnMeta
+from app.modules.assistant.service import (
+    AssistantService,
+    Cancelled,
+    Interrupted,
+    Outcome,
+    TurnMeta,
+)
 from app.platform.errors import ServiceUnavailable
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from uuid import UUID
 
     from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -65,6 +73,22 @@ class AiClient(Protocol):
     def resume(self, req: ResumeRequest) -> AsyncGenerator[AiEvent]: ...
 
     async def aclose(self) -> None: ...
+
+
+class _Flight:
+    """Tools the ai-service started and has not reported finished (writes that may be running)."""
+
+    def __init__(self) -> None:
+        self._open: Counter[str] = Counter()
+
+    def start(self, tool: str) -> None:
+        self._open[tool] += 1
+
+    def end(self, tool: str) -> None:
+        self._open[tool] -= 1
+
+    def names(self) -> frozenset[str]:
+        return frozenset(t for t, n in self._open.items() if n > 0)
 
 
 class _Relay:
@@ -105,6 +129,9 @@ class TurnRunner:
         self._client = client
         self._settings = settings
         self._tasks: set[asyncio.Task[None]] = set()
+        # The streaming part of each running message turn: what a user's stop cancels (never the
+        # storing of the outcome, which must finish).
+        self._consuming: dict[UUID, asyncio.Task[Done | ApprovalRequired | ErrorEvent]] = {}
 
     def start(self, turn: Started) -> MemoryObjectReceiveStream[RelayEvent]:
         """Begin producing `turn`; the returned stream ends after its final event."""
@@ -113,6 +140,16 @@ class TurnRunner:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
         return receive
+
+    def cancel(self, turn_id: UUID) -> bool:
+        """Stop the streaming of a running turn of this process; its outcome is then stored as
+        cancelled. False when the turn is not running here (another worker's beat will find the
+        request in the database)."""
+        task = self._consuming.get(turn_id)
+        if task is None or task.done():
+            return False
+        task.cancel()
+        return True
 
     async def drain(self, timeout: int) -> None:  # noqa: ASYNC109  # the API is specified
         """Wait up to `timeout` seconds for the producers that are running."""
@@ -130,15 +167,46 @@ class TurnRunner:
 
     # ---- the producer -----------------------------------------------------------------
 
+    async def _beat(self, turn: Started) -> None:
+        """Prove the producer is alive every few seconds, and notice a stop request."""
+        interval = self._settings.assistant_heartbeat_seconds
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                wanted = await AssistantService.heartbeat(
+                    self._sessions, turn.principal, turn.turn_id
+                )
+            except Exception as exc:
+                # A missed beat is not fatal; enough of them make the turn look crashed.
+                log.warning(
+                    "assistant_heartbeat_failed",
+                    turn_id=str(turn.turn_id),
+                    error=type(exc).__name__,
+                )
+                continue
+            if wanted is None:
+                return
+            if wanted and turn.kind == "message":
+                self.cancel(turn.turn_id)
+
     async def _produce(self, turn: Started, relay: _Relay) -> None:
         started = time.monotonic_ns()
         cancelled = False
         outcome: Outcome
+        flight = _Flight()
+        consuming = asyncio.create_task(self._consume(turn, relay, flight))
+        self._consuming[turn.turn_id] = consuming
+        beat = asyncio.create_task(self._beat(turn))
         try:
-            outcome = await self._consume(turn, relay)
+            outcome = await consuming
         except asyncio.CancelledError:
-            cancelled = True
-            outcome = Interrupted("error")
+            me = asyncio.current_task()
+            if me is not None and me.cancelling():  # this whole task: the server is shutting down
+                cancelled = True
+                consuming.cancel()
+                outcome = Interrupted("error")
+            else:  # only the streaming was cancelled: the user stopped the turn
+                outcome = Cancelled()
         except TimeoutError:  # the turn budget
             outcome = Interrupted("timeout", "assistant.turn_limit")
         except ServiceUnavailable as exc:
@@ -147,17 +215,27 @@ class TurnRunner:
             outcome = Interrupted("timeout")
         except httpx.HTTPError:
             outcome = Interrupted("error")
-        except Exception:
-            log.exception("assistant_turn_crashed", turn_id=str(turn.turn_id))
+        except Exception as exc:
+            # The class only: an exception message or traceback may quote the user's text or args.
+            log.error(  # noqa: TRY400  # no traceback on purpose
+                "assistant_turn_crashed", turn_id=str(turn.turn_id), error=type(exc).__name__
+            )
             outcome = Interrupted("error")
-        meta = TurnMeta(latency_ms=(time.monotonic_ns() - started) // _NS_PER_MS)
+        finally:
+            beat.cancel()
+            self._consuming.pop(turn.turn_id, None)
+        meta = TurnMeta(
+            latency_ms=(time.monotonic_ns() - started) // _NS_PER_MS, in_flight=flight.names()
+        )
         try:
             final = await AssistantService.finish_turn(
                 self._sessions, turn.principal, turn.turn_id, outcome, meta, settings=self._settings
             )
-        except Exception:
+        except Exception as exc:
             # The turn stays `running`; the next message treats it as stale and seals it.
-            log.exception("assistant_finish_turn_failed", turn_id=str(turn.turn_id))
+            log.error(  # noqa: TRY400  # no traceback on purpose
+                "assistant_finish_turn_failed", turn_id=str(turn.turn_id), error=type(exc).__name__
+            )
             final = stream_error(_UNAVAILABLE).model_dump(mode="json")
         if not cancelled:
             await relay.push(RelayEvent(event=str(final["type"]), data=final))
@@ -165,7 +243,9 @@ class TurnRunner:
         if cancelled:
             raise asyncio.CancelledError
 
-    async def _consume(self, turn: Started, relay: _Relay) -> Done | ApprovalRequired | ErrorEvent:
+    async def _consume(
+        self, turn: Started, relay: _Relay, flight: _Flight
+    ) -> Done | ApprovalRequired | ErrorEvent:
         client = self._client()
         request = turn.request
         stream = (
@@ -175,9 +255,11 @@ class TurnRunner:
             async with aclosing(stream) as events:
                 async for event in events:
                     if isinstance(event, ToolStart):
+                        flight.start(event.tool)
                         data = StreamToolStart(tool=event.tool, label_he=event.label_he)
                         await relay.push(RelayEvent("tool_start", data.model_dump(mode="json")))
                     elif isinstance(event, ToolEnd):
+                        flight.end(event.tool)
                         end = StreamToolEnd(tool=event.tool, ok=event.ok)
                         await relay.push(RelayEvent("tool_end", end.model_dump(mode="json")))
                     elif isinstance(event, TextDelta):
