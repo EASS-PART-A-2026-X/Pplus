@@ -385,7 +385,9 @@ class _Turn:
             if tag not in self.invalidates:
                 self.invalidates.append(str(tag))
 
-    async def verify(self, messages: list[ModelMessage], calls: list[ToolCallPart]) -> str | None:
+    async def verify(
+        self, messages: list[ModelMessage], calls: list[ToolCallPart], cards: list[str]
+    ) -> str | None:
         """The verifier's question for the user, or None. Fails open: approval still follows."""
         s = self.services.settings
         if not (s.verify_writes and s.ai_mode == "real"):
@@ -396,6 +398,7 @@ class _Turn:
                 messages,
                 calls,
                 max_tokens=s.verify_max_tokens,
+                cards=cards,
             )
         except Exception as exc:
             LOG.warning(
@@ -468,10 +471,15 @@ class _Turn:
                     else None
                     for c in calls
                 ]
-            elif objected := await self.verify(messages, calls):
-                previews = [PreviewFailure(objected)] * len(calls)
             else:
                 previews = await self.previews(calls)
+                # Only a write that can be shown is worth the second look; the verifier sees
+                # what each card says, so a name the tool resolved is judged by its result.
+                shown = [p for p in previews if isinstance(p, Preview)]
+                if len(shown) == len(previews) and (
+                    objected := await self.verify(messages, calls, [_card_text(p) for p in shown])
+                ):
+                    previews = [PreviewFailure(objected)] * len(calls)
             if all(isinstance(p, Preview) for p in previews):
                 self.emit(
                     ApprovalRequired(
@@ -530,6 +538,14 @@ class _Turn:
             )
             # Resume so the model explains; later messages continue after `base`.
             history, prompt, exec_by_call = messages, None, {}
+
+
+def _card_text(preview: Preview) -> str:
+    lines = "; ".join(
+        f"{line.label_he}: {line.before + ' -> ' if line.before else ''}{line.after or ''}"
+        for line in preview.lines
+    )
+    return f"{preview.title_en} | {lines}"
 
 
 async def _produce(turn: _Turn, coro_args: tuple[Any, ...]) -> None:

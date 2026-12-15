@@ -29,7 +29,10 @@ from pydantic_ai.settings import ModelSettings
 
 LOG = logging.getLogger(__name__)
 PROMPT: Final = """You check write actions proposed by an inventory assistant before the user sees
-them. You get the user's request, the data the assistant looked up, and the PROPOSED actions.
+them. You get the user's request, the data the assistant looked up, the PROPOSED actions and, as
+RESOLVED lines, what each action will really do (the tools resolve names, units and quantities
+themselves: quantity 20 with unit carton means 20 cartons, and a raw name the tool resolved to
+the right item is fine).
 Judge ONLY the proposed actions; other parts of the request (a later write, a question to answer,
 a calculation) are not your concern. Reply with exactly one line: OK, or one of these codes
 followed by a colon and a short reason in English:
@@ -66,7 +69,11 @@ def _clip(value: Any, limit: int = 1500) -> str:
     return text if len(text) <= limit else text[:limit] + "..."
 
 
-def transcript(messages: list[ModelMessage], proposed: list[ToolCallPart]) -> str:
+def transcript(
+    messages: list[ModelMessage],
+    proposed: list[ToolCallPart],
+    cards: list[str] | None = None,
+) -> str:
     """The latest user request onward: lookups and results, then the proposed writes."""
     start = 0
     for i, m in enumerate(messages):
@@ -88,6 +95,7 @@ def transcript(messages: list[ModelMessage], proposed: list[ToolCallPart]) -> st
                 elif isinstance(q, TextPart) and q.content.strip():
                     lines.append(f"ASSISTANT: {_clip(q.content, 400)}")
     lines.extend(f"PROPOSED {c.tool_name}({_clip(c.args_as_dict(), 600)})" for c in proposed)
+    lines.extend(f"RESOLVED: {card}" for card in cards or [])
     return "\n".join(lines)
 
 
@@ -112,6 +120,7 @@ async def objection(
     proposed: list[ToolCallPart],
     *,
     max_tokens: int,
+    cards: list[str] | None = None,
 ) -> str | None:
     """The reason to stop and ask, or None to go on."""
     agent: Agent[None, str] = Agent(
@@ -127,8 +136,8 @@ async def objection(
             extra_body={"reasoning_effort": "high"},
         ),
     )
-    text = transcript(messages, proposed)
+    text = transcript(messages, proposed, cards)
     result = await agent.run(text)
     verdict = parse(result.output)
-    LOG.info("write check: %s", "ok" if verdict is None else "objection")
+    LOG.warning("write check: %s", "ok" if verdict is None else verdict.split(":", 1)[0])
     return verdict

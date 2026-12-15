@@ -101,3 +101,10 @@ async def test_verification_can_be_switched_off() -> None:
         ]
     assert [e.type for e in events] == ["approval_required"]
     assert seen == []
+
+
+def test_transcript_shows_what_the_cards_resolved_to() -> None:
+    text = transcript(
+        [], [ToolCallPart("publish_item", {"item": "x"}, tool_call_id="a")], ["Publish item | x"]
+    )
+    assert text.splitlines()[-1] == "RESOLVED: Publish item | x"
