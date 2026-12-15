@@ -120,7 +120,7 @@ def model_settings(settings: Settings) -> ModelSettings:
 
 def _resample_after_glitch(ctx: RunContext[RunDeps]) -> ModelSettings:
     if was_told_of_stray_script(ctx.messages):
-        return ModelSettings(temperature=0.9, top_p=0.95)
+        return ModelSettings(temperature=0.6, top_p=0.95, extra_body={"reasoning_effort": "high"})
     return ModelSettings()
 
 

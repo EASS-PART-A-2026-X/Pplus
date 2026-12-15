@@ -88,13 +88,13 @@ def retry_hint(chars: str, messages: list[ModelMessage]) -> str:
 
 
 def was_told_of_stray_script(messages: list[ModelMessage]) -> bool:
-    """The latest request carries our rewrite hint: sample more freely this time, because the
-    same low-temperature answer would repeat the same glitch."""
-    if not messages or not isinstance(messages[-1], ModelRequest):
-        return False
+    """A recent request carries our rewrite hint: sample more freely this time, because the same
+    low-temperature answer would repeat the same glitch."""
     return any(
         isinstance(part, RetryPromptPart | ToolReturnPart) and "another script" in str(part.content)
-        for part in messages[-1].parts
+        for message in messages[-3:]
+        if isinstance(message, ModelRequest)
+        for part in message.parts
     )
 
 
