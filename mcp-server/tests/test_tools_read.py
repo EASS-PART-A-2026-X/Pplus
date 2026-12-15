@@ -396,3 +396,9 @@ async def test_search_tolerates_a_hebrew_prefix_on_a_word(call: Any) -> None:
     out = await call("search_items", {"query": "הגליל ניילון"})
     assert [i["sku"] for i in out["items"]] == ["NYL-200x100-100"]
     assert "note" not in out
+
+
+async def test_search_with_one_close_match_says_to_use_it_if_it_fits(call: Any) -> None:
+    out = await call("search_items", {"query": "nylon 200x100"})
+    assert [i["sku"] for i in out["items"]] == ["NYL-200x100-100"]
+    assert "one close match" in out["note"]

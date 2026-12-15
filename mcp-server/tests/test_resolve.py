@@ -130,3 +130,11 @@ def test_word_matching_tolerates_prefixes_and_plurals() -> None:
     for word in ("שקיות", "מתכלות", "המתקן", "מתקנים", "לכלבים"):
         assert Resolver._word_in(norm(word), text), word
     assert not Resolver._word_in(norm("קשירות"), text)
+
+
+async def test_one_close_match_on_real_words_is_accepted_but_a_fuzzy_guess_is_not(
+    resolver: Resolver,
+) -> None:
+    assert (await resolver.item("nylon 200x100"))["id"] == ROLL  # one word fits, one candidate
+    with pytest.raises(ToolError, match="is not a sku"):
+        await resolver.item("zzz qqq")  # no word fits anything

@@ -27,7 +27,13 @@ class LineArg(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     item: Annotated[
-        str, Field(description="Item SKU exactly as returned by search_items (or its id)")
+        str,
+        Field(
+            description=(
+                "Item SKU as returned by search_items in this conversation; "
+                "never type one from memory (or its id)"
+            )
+        ),
     ]
     quantity: Annotated[
         Decimal, Field(description="Positive number in `unit`, e.g. 3 (not text, no commas)")

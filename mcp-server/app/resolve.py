@@ -137,6 +137,7 @@ class Resolver:
         self._items: dict[str, dict[str, Any]] = {}
         self._units: dict[str, list[UnitInfo]] = {}
         self._uoms: list[dict[str, Any]] | None = None
+        self.some_words_matched = False  # of the last find_items: partial, but on real words
 
     # --- items ---------------------------------------------------------------------------
 
@@ -178,6 +179,7 @@ class Resolver:
         query = query.replace(
             "_", " "
         )  # a made-up identifier such as bag_90x110 still carries words
+        self.some_words_matched = False
         fuzzy: list[dict[str, Any]] = []
         for variant in x_variants(query):
             rows, _more = await self._items_q(variant)
@@ -191,8 +193,10 @@ class Resolver:
             by_id: dict[str, dict[str, Any]] = {}
             for word in words:
                 seen: set[str] = set()
-                bare = [word[1:]] if len(word) >= MIN_PREFIXED and word[0] in _PREFIXES else []
-                for variant in [*x_variants(word), *bare]:
+                bare = word[1:] if len(word) >= MIN_PREFIXED and word[0] in _PREFIXES else word
+                stem = _PLURAL.sub("", bare)  # שקיות -> שקי: what the backend can find in שקית
+                extra = [v for v in (bare, stem) if v != word and len(v) >= MIN_STEM]
+                for variant in [*x_variants(word), *extra]:
                     rows, _ = await self._items_q(variant)
                     for row in self._strong(rows, word) or []:
                         if row["id"] not in seen:
@@ -200,6 +204,7 @@ class Resolver:
                             hits[row["id"]] = hits.get(row["id"], 0) + 1
                             by_id[row["id"]] = row
             if hits:
+                self.some_words_matched = True
                 best = max(hits.values())
                 rows = [by_id[i] for i, n in hits.items() if n == best]
                 return rows, False, best < len(words)
@@ -224,8 +229,9 @@ class Resolver:
             return self._items[ref]
         rows, _more, partial = await self.find_items(ref)
         exact = [r for r in rows if norm(str(r["sku"])) == norm(ref)]
-        chosen = exact or ([] if partial else rows)
-        if len(chosen) == 1:  # an exact SKU, or words that single out one item
+        lone_close = partial and len(rows) == 1 and self.some_words_matched
+        chosen = exact or (rows if lone_close or not partial else [])
+        if len(chosen) == 1:  # an exact SKU, words that single out one item, or one close match
             return await self.item(str(chosen[0]["id"]))
         if not rows:
             raise fail(
