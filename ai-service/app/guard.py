@@ -29,7 +29,9 @@ RETRY_HINT: Final = (
     "Your text contained characters from another script ({chars}) that are not in the user's "
     "message or the tool results. Write it again with only Hebrew or English letters. Copy "
     "names, SKUs and words exactly, letter by letter, from the user's message or the tool "
-    "results; never transliterate or translate them. The user wrote: {words}"
+    "results; never transliterate or translate them. Do not write a name from memory: call "
+    "search_items or search_partners with the user's own words first and use what it "
+    "returns. The user wrote: {words}"
 )
 
 
@@ -93,4 +95,35 @@ def was_told_of_stray_script(messages: list[ModelMessage]) -> bool:
     return any(
         isinstance(part, RetryPromptPart | ToolReturnPart) and "another script" in str(part.content)
         for part in messages[-1].parts
+    )
+
+
+_ANNOUNCES = re.compile(
+    r"(\b(let me|i will|i'll|i need to|i am going to)\b.{0,40}\b(search|look|check|find|fetch)"
+    r"|^\W*(אבדוק|אחפש|אני אבדוק|אני אחפש|בוא אבדוק))",
+    re.IGNORECASE | re.DOTALL,
+)
+MAX_ANNOUNCEMENT: Final = 300
+
+
+def announces_instead_of_acting(text: str, messages: list[ModelMessage]) -> bool:
+    """A short answer that only says a lookup is coming ("let me search"), with no lookup made.
+
+    The model sometimes ends its turn this way; the user would be left waiting for nothing.
+    """
+    if len(text) > MAX_ANNOUNCEMENT or not _ANNOUNCES.search(text):
+        return False
+    start = max(
+        (
+            i
+            for i, m in enumerate(messages)
+            if isinstance(m, ModelRequest) and any(isinstance(p, UserPromptPart) for p in m.parts)
+        ),
+        default=0,
+    )
+    return not any(
+        isinstance(p, ToolReturnPart)
+        for m in messages[start:]
+        if isinstance(m, ModelRequest)
+        for p in m.parts
     )

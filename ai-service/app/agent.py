@@ -18,7 +18,13 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
 
 from app.context import EXEC_CTX, ExecHeaders, add_headers
-from app.guard import retry_hint, scrub, stray_chars, was_told_of_stray_script
+from app.guard import (
+    announces_instead_of_acting,
+    retry_hint,
+    scrub,
+    stray_chars,
+    was_told_of_stray_script,
+)
 from app.schemas import PageContext
 from app.settings import Settings
 
@@ -162,6 +168,10 @@ def build_agent(
     ) -> str | DeferredToolRequests:
         if not isinstance(output, str):
             return output
+        if ctx.retry < ctx.max_retries and announces_instead_of_acting(output, ctx.messages):
+            raise ModelRetry(
+                "Do not announce a lookup: call the tool now and answer from its result."
+            )
         stray = stray_chars(output, ctx.messages)
         if not stray:
             return output

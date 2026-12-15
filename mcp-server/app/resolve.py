@@ -149,13 +149,11 @@ class Resolver:
         """The word is in the text, also without a Hebrew one-letter prefix (ה, ו, ב, ל, מ, ש...)."""
         if word in text:
             return True
-        forms = {word}
-        if len(word) >= MIN_PREFIXED and word[0] in _PREFIXES:
-            forms.add(word[1:])
-        for form in forms:
-            stem = _PLURAL_NORM.sub("", form)  # שקיות -> שקי (שקית), מתקנימ -> מתקנ (מתקן)
-            if len(stem) >= MIN_STEM:
-                forms.add(stem)
+        bare = word[1:] if len(word) >= MIN_PREFIXED and word[0] in _PREFIXES else word
+        forms = {word, bare}
+        # שקיות -> שקי (שקית), מתקנימ -> מתקנ (מתקן)
+        forms |= {_PLURAL_NORM.sub("", f) for f in (word, bare)}
+        forms = {f for f in forms if len(f) >= MIN_STEM}
         return any(f in text for f in forms)
 
     @staticmethod

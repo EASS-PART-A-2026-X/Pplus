@@ -34,3 +34,14 @@ def test_a_rewrite_hint_in_the_latest_request_is_detected() -> None:
     asked = [*CTX, ModelRequest(parts=[RetryPromptPart(hint, tool_name="search_items")])]
     assert was_told_of_stray_script(asked)
     assert "wrote" in hint
+
+
+def test_an_announced_lookup_without_a_tool_call_is_detected() -> None:
+    from app.guard import announces_instead_of_acting  # noqa: PLC0415
+
+    assert announces_instead_of_acting("Let me search for that item.", CTX[:1])
+    assert announces_instead_of_acting("אבדוק את זה עכשיו", CTX[:1])
+    assert not announces_instead_of_acting("There are 40 units.", CTX[:1])
+    # after a tool result the same words are a normal answer
+    assert not announces_instead_of_acting("Let me know if you need more.", CTX)
+    assert not announces_instead_of_acting("Let me search " + "x" * 400, CTX[:1])
