@@ -398,7 +398,9 @@ class _Turn:
                 max_tokens=s.verify_max_tokens,
             )
         except Exception as exc:
-            LOG.warning("write check failed, continuing: %s", exc)  # must not block the user
+            LOG.warning(
+                "write check failed, continuing: %s", type(exc).__name__
+            )  # never blocks the user
             return None
         return None if question is None else VERIFY_DENIED_TEXT.format(question=question)
 
@@ -423,7 +425,7 @@ class _Turn:
                     raise
                 # The model kept answering with nothing usable: end the turn with a plain
                 # refusal instead of an error, keeping the user's message in the history.
-                LOG.warning("no usable answer: %s", exc)
+                LOG.warning("no usable answer: %s", type(exc).__name__)
                 fallback: list[ModelMessage] = [
                     ModelRequest(parts=[UserPromptPart(prompt)]),
                     ModelResponse(parts=[TextPart(NO_ANSWER_TEXT)]),
@@ -466,10 +468,13 @@ class _Turn:
                     else None
                     for c in calls
                 ]
-            elif objected := await self.verify(messages, calls):
-                previews = [PreviewFailure(objected)] * len(calls)
             else:
                 previews = await self.previews(calls)
+                # Only a write that can be shown is worth the second look.
+                if all(isinstance(p, Preview) for p in previews) and (
+                    objected := await self.verify(messages, calls)
+                ):
+                    previews = [PreviewFailure(objected)] * len(calls)
             if all(isinstance(p, Preview) for p in previews):
                 self.emit(
                     ApprovalRequired(
@@ -556,7 +561,7 @@ async def _produce(turn: _Turn, coro_args: tuple[Any, ...]) -> None:
         )
     except Exception as exc:
         code = classify_error(exc, turn_expired=deadline.expired())
-        LOG.warning("turn failed: %s (%s)", code, exc, exc_info=exc)
+        LOG.warning("turn failed: %s (%s)", code, type(exc).__name__)
         turn.emit(ErrorEvent(code=code, meta=turn.meta(), results=turn.results))
     finally:
         turn.queue.put_nowait(None)

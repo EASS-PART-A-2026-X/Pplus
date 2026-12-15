@@ -156,13 +156,6 @@ def build_agent(
         if not isinstance(output, str):
             return output
         stray = stray_chars(output, ctx.messages)
-        LOG.info(
-            "output check retry=%s/%s stray=%r text=%r",
-            ctx.retry,
-            ctx.max_retries,
-            stray,
-            output[:80],
-        )
         if not stray:
             return output
         if ctx.retry >= ctx.max_retries:

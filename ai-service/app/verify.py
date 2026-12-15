@@ -32,8 +32,13 @@ PROMPT: Final = """You check write actions proposed by an inventory assistant be
 them.
 You get the user's request, the data the assistant looked up, and the PROPOSED actions.
 Answer exactly OK if every proposed action is precisely what the user asked for, otherwise
-answer ASK: <one short question for the user, in the user's language>.
+answer ASK: <the concrete problem and the one question for the user, in English, one
+sentence>.
 
+Judge ONLY the proposed actions. Parts of the request that are not a proposed action (a second
+write that comes in a later step, a question to answer, a calculation) are not a problem here.
+The assistant must not convert units itself: check that quantity and unit are what the user said
+("one carton" is quantity 1, unit carton, never 60 cartons because a carton holds 60 units).
 Answer ASK only for a real problem, when one of these is true. A search that found exactly one
 item for the user's words, or a customer or supplier the user named, is NOT a problem. If the
 proposal matches the request, answer OK.
@@ -113,5 +118,6 @@ async def objection(
     )
     text = transcript(messages, proposed)
     result = await agent.run(text)
-    LOG.info("write check: %r", result.output[:200])
-    return parse(result.output)
+    verdict = parse(result.output)
+    LOG.info("write check: %s", "ok" if verdict is None else "objection")
+    return verdict

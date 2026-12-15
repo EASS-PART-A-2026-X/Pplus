@@ -84,7 +84,11 @@ async def _unit_factors(resolver: Resolver, raw: dict[str, Any]) -> list[str]:
     """ "1 pallet = 12 roll": how many base units each other unit holds."""
     base = str(raw["base_uom_code"])
     units = await resolver.units(raw)
-    return [f"1 {u.code} = {format(u.factor_to_base, 'f')} {base}" for u in units if u.code != base]
+    return [
+        f"1 {u.code} ({u.name_he}) = {format(u.factor_to_base, 'f')} {base}"
+        for u in units
+        if u.code != base
+    ]
 
 
 @mcp.tool(annotations=_READ_ONLY, meta={"label_he": "רשימת קטגוריות"})

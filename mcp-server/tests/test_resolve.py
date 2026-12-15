@@ -115,3 +115,11 @@ async def test_reason_synonyms(resolver: Resolver) -> None:
     assert (await resolver.reason("count error"))["code"] == "count_error"
     with pytest.raises(ToolError, match="Valid: shrinkage"):
         await resolver.reason("אחרת")
+
+
+async def test_a_made_up_identifier_still_resolves_when_its_words_single_out_one_item(
+    resolver: Resolver,
+) -> None:
+    assert (await resolver.item("bag_75x90_28"))["id"] == BAG28
+    with pytest.raises(ToolError, match=r"matches several items"):
+        await resolver.item("bag_75x90")

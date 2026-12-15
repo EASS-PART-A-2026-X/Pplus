@@ -147,10 +147,14 @@ async def test_search_items_returns_compact_items_with_unit_factors(
             "name_he": "שקית אשפה 75×90 ס״מ, 28 מיקרון",
             "base_unit": "unit",
             "on_hand": "7500",
-            "on_hand_text": "30 carton",
+            "on_hand_text": "7500 unit = 30 cartons",
             "reorder_point": "5000",
             "published": True,
-            "unit_factors": ["1 roll = 25 unit", "1 carton = 250 unit", "1 pallet = 12000 unit"],
+            "unit_factors": [
+                "1 roll (גליל) = 25 unit",
+                "1 carton (קרטון) = 250 unit",
+                "1 pallet (משטח) = 12000 unit",
+            ],
         }
     ]
     assert out["shown"] == 1
@@ -196,7 +200,7 @@ async def test_get_item_by_sku(call: Any) -> None:
     out = await call("get_item", {"item": "NYL-200x100-100"})
     assert out["sku"] == "NYL-200x100-100"
     assert out["on_hand_text"] == "25 roll"
-    assert out["unit_factors"] == ["1 pallet = 12 roll"]
+    assert out["unit_factors"] == ["1 pallet (משטח) = 12 roll"]
     assert "below_reorder_by" not in out
 
 
@@ -386,3 +390,9 @@ async def test_backend_error_surfaces_as_tool_error(call: Any) -> None:
 def test_data_envelope_is_a_fixed_notice() -> None:
     assert tools_read._data({"a": 1}) == {"data": {"a": 1}, "notice": tools_read.NOTICE}
     assert BAG40  # imported for the shared world
+
+
+async def test_search_tolerates_a_hebrew_prefix_on_a_word(call: Any) -> None:
+    out = await call("search_items", {"query": "הגליל ניילון"})
+    assert [i["sku"] for i in out["items"]] == ["NYL-200x100-100"]
+    assert "note" not in out

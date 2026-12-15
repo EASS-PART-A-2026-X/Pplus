@@ -23,6 +23,8 @@ from app.validation import dec_str, fail, validate_reorder_point
 
 MAX_FETCH: Final = 200
 MAX_CANDIDATES: Final = 6
+_PREFIXES: Final = "הוכלבמש"  # Hebrew one-letter prefixes: the, and, like, to, in, from, that
+MIN_PREFIXED: Final = 4
 MIN_WORD: Final = 2  # shorter words are noise in a search
 MIN_WORDS: Final = 2  # one word has nothing to intersect
 _MARKS = re.compile("[\u0591-\u05c7\u200e\u200f\u202a-\u202e\u2066-\u2069]")  # niqqud, bidi
@@ -141,6 +143,13 @@ class Resolver:
         return list(page["items"]), page.get("next_cursor") is not None
 
     @staticmethod
+    def _word_in(word: str, text: str) -> bool:
+        """The word is in the text, also without a Hebrew one-letter prefix (ה, ו, ב, ל, מ, ש...)."""
+        if word in text:
+            return True
+        return len(word) >= MIN_PREFIXED and word[0] in _PREFIXES and word[1:] in text
+
+    @staticmethod
     def _strong(rows: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
         """Rows whose name/SKU contain every word of the query (the backend also returns fuzzy hits)."""
         words = [w for w in norm(query).split(" ") if w]
@@ -149,7 +158,7 @@ class Resolver:
         out = []
         for r in rows:
             text = norm(f"{r['sku']} {r['name_he']} {r.get('name_en') or ''}")
-            if all(w in text for w in words):
+            if all(Resolver._word_in(w, text) for w in words):
                 out.append(r)
         return out
 
@@ -159,6 +168,9 @@ class Resolver:
         Tries the query as typed (and with x/× swapped); rows containing every word beat fuzzy
         hits. Then each word on its own, keeping the items that match the most words (``partial``).
         """
+        query = query.replace(
+            "_", " "
+        )  # a made-up identifier such as bag_90x110 still carries words
         fuzzy: list[dict[str, Any]] = []
         for variant in x_variants(query):
             rows, _more = await self._items_q(variant)
@@ -172,7 +184,8 @@ class Resolver:
             by_id: dict[str, dict[str, Any]] = {}
             for word in words:
                 seen: set[str] = set()
-                for variant in x_variants(word):
+                bare = [word[1:]] if len(word) >= MIN_PREFIXED and word[0] in _PREFIXES else []
+                for variant in [*x_variants(word), *bare]:
                     rows, _ = await self._items_q(variant)
                     for row in self._strong(rows, word) or []:
                         if row["id"] not in seen:
@@ -336,6 +349,7 @@ class Resolver:
 
     async def find_partners(self, kind: str, query: str) -> tuple[list[dict[str, Any]], bool]:
         """(rows, partial): the name as typed, else the rows matching the most words."""
+        query = query.replace("_", " ")
         rows = await self._partners_q(kind, query.strip())
         if rows:
             return rows, False
