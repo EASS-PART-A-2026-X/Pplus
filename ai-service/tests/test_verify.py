@@ -14,12 +14,13 @@ from app.verify import PROMPT, parse, transcript
 from tests.stubs import build_server, make_services, make_settings, mcp_transport
 
 
-def test_parse_ok_and_ask() -> None:
+def test_parse_only_known_codes_object() -> None:
     assert parse("OK") is None
     assert parse("<think>hmm</think>\nok.") is None
-    assert parse("ASK: איזה פריט?") == "איזה פריט?"
-    assert parse("ask : which one") == "which one"
-    assert parse("no") == "no"  # anything but OK blocks, with the text as the question
+    assert parse("AMBIGUOUS: two items match") == "AMBIGUOUS: two items match"
+    assert parse("wrong_value : quantity 60") is None  # codes are upper case
+    assert parse("WRONG_VALUE : quantity 60") == "WRONG_VALUE: quantity 60"
+    assert parse("ASK: no shortfall is computed") is None  # a free complaint is no objection
 
 
 def test_transcript_has_the_last_request_lookups_and_the_proposal() -> None:
@@ -77,7 +78,7 @@ async def test_a_confirmed_write_reaches_the_user_as_a_card() -> None:
 
 
 async def test_an_objection_denies_the_write_and_the_model_asks() -> None:
-    events, _ = await _run("ASK: איזה פריט?")
+    events, _ = await _run("AMBIGUOUS: two items match")
     assert [e.type for e in events] == ["done"]
     done = events[0]
     assert isinstance(done, Done)
@@ -94,7 +95,7 @@ async def test_verification_can_be_switched_off() -> None:
             e
             async for e in run_turn(
                 ChatRequest(history=[], message="תוריד", token="tok"),
-                make_services(t, _model("ASK: x", seen), settings=settings),
+                make_services(t, _model("MISSING: x", seen), settings=settings),
             )
             if e.type != "text_delta"
         ]
