@@ -541,11 +541,18 @@ class _Turn:
 
 
 def _card_text(preview: Preview) -> str:
-    lines = "; ".join(
-        f"{line.label_he}: {line.before + ' -> ' if line.before else ''}{line.after or ''}"
-        for line in preview.lines
-    )
-    return f"{preview.title_en} | {lines}"
+    """What a card says, each field cut short: a name that carries a long hidden instruction
+    must not reach the verifier as one (the card itself is checked by the user)."""
+
+    def clip(text: str | None, limit: int = 60) -> str:
+        return (text or "")[:limit]
+
+    parts = []
+    for line in preview.lines:
+        before = f"{clip(line.before)} -> " if line.before else ""
+        parts.append(f"{clip(line.label_he)}: {before}{clip(line.after)}")
+    lines = "; ".join(parts)
+    return f"{clip(preview.title_en, 80)} | {lines}"
 
 
 async def _produce(turn: _Turn, coro_args: tuple[Any, ...]) -> None:
