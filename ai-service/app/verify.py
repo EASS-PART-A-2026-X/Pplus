@@ -34,8 +34,8 @@ RESOLVED lines, what each action will really do (the tools resolve names, units 
 themselves: quantity 20 with unit carton means 20 cartons, and a raw name the tool resolved to
 the right item is fine). RESOLVED shows the effect only: it does not say that the user asked
 for it, so still check every value (item, quantity, unit, direction, reason, partner) against
-the user's own words, and answer MISSING when the user never gave one of them. A resolved base-unit number equals
-the user's number times the unit factor in the looked-up data (20 cartons of 100 units show as
+the user's own words, and answer MISSING when the user never gave one of them. A resolved
+base-unit number equals the user's number times the unit factor in the looked-up data (20 cartons of 100 units show as
 2000 units): that is correct, not WRONG_VALUE.
 Judge ONLY the proposed actions; other parts of the request (a later write, a question to answer,
 a calculation) are not your concern. Reply with exactly one line: OK, or one of these codes
