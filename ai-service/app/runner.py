@@ -468,13 +468,10 @@ class _Turn:
                     else None
                     for c in calls
                 ]
+            elif objected := await self.verify(messages, calls):
+                previews = [PreviewFailure(objected)] * len(calls)
             else:
                 previews = await self.previews(calls)
-                # Only a write that can be shown is worth the second look.
-                if all(isinstance(p, Preview) for p in previews) and (
-                    objected := await self.verify(messages, calls)
-                ):
-                    previews = [PreviewFailure(objected)] * len(calls)
             if all(isinstance(p, Preview) for p in previews):
                 self.emit(
                     ApprovalRequired(

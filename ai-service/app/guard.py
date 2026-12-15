@@ -11,7 +11,13 @@ from __future__ import annotations
 import re
 from typing import Any, Final
 
-from pydantic_ai.messages import ModelMessage, ModelRequest, ToolReturnPart, UserPromptPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    RetryPromptPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
 
 _STRAY: Final = re.compile(
     "[\u0400-\u052f\u0600-\u06ff\u0750-\u077f\ufb50-\ufdff\ufe70-\ufeff"
@@ -77,3 +83,14 @@ def last_user_text(messages: list[ModelMessage]) -> str:
 
 def retry_hint(chars: str, messages: list[ModelMessage]) -> str:
     return RETRY_HINT.format(chars=chars, words=repr(last_user_text(messages)))
+
+
+def was_told_of_stray_script(messages: list[ModelMessage]) -> bool:
+    """The latest request carries our rewrite hint: sample more freely this time, because the
+    same low-temperature answer would repeat the same glitch."""
+    if not messages or not isinstance(messages[-1], ModelRequest):
+        return False
+    return any(
+        isinstance(part, RetryPromptPart | ToolReturnPart) and "another script" in str(part.content)
+        for part in messages[-1].parts
+    )

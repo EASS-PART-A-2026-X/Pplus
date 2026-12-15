@@ -18,7 +18,7 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
 
 from app.context import EXEC_CTX, ExecHeaders, add_headers
-from app.guard import retry_hint, scrub, stray_chars
+from app.guard import retry_hint, scrub, stray_chars, was_told_of_stray_script
 from app.schemas import PageContext
 from app.settings import Settings
 
@@ -112,6 +112,12 @@ def model_settings(settings: Settings) -> ModelSettings:
     )
 
 
+def _resample_after_glitch(ctx: RunContext[RunDeps]) -> ModelSettings:
+    if was_told_of_stray_script(ctx.messages):
+        return ModelSettings(temperature=0.9, top_p=0.95)
+    return ModelSettings()
+
+
 def build_ollama_model(
     settings: Settings, base_url: str | None = None
 ) -> tuple[Model, AsyncOpenAI]:
@@ -146,6 +152,7 @@ def build_agent(
         instructions=prompt,
         toolsets=[mcp.approval_required(_needs_approval)],
         retries=3,
+        model_settings=_resample_after_glitch,
     )
     agent.instructions(_page_instruction)
 

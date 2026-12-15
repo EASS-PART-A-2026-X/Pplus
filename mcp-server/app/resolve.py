@@ -25,6 +25,7 @@ MAX_FETCH: Final = 200
 MAX_CANDIDATES: Final = 6
 _PREFIXES: Final = "הוכלבמש"  # Hebrew one-letter prefixes: the, and, like, to, in, from, that
 MIN_PREFIXED: Final = 4
+MIN_STEM: Final = 3
 MIN_WORD: Final = 2  # shorter words are noise in a search
 MIN_WORDS: Final = 2  # one word has nothing to intersect
 _MARKS = re.compile("[\u0591-\u05c7\u200e\u200f\u202a-\u202e\u2066-\u2069]")  # niqqud, bidi
@@ -33,6 +34,7 @@ _SPACES = re.compile(r"\s+")
 _X = re.compile(r"(?<=\d)\s*[x×*✕]\s*(?=\d)", re.IGNORECASE)
 _FINALS = str.maketrans("ךםןףץ", "כמנפצ")
 _PLURAL = re.compile(r"(ים|ות)$")
+_PLURAL_NORM = re.compile(r"(ימ|ות)$")  # the same on text already folded by `norm`
 
 # Words people use for the standard units (the stored names are abbreviations such as "יח׳").
 _UNIT_WORDS: Final[dict[str, tuple[str, ...]]] = {
@@ -147,7 +149,14 @@ class Resolver:
         """The word is in the text, also without a Hebrew one-letter prefix (ה, ו, ב, ל, מ, ש...)."""
         if word in text:
             return True
-        return len(word) >= MIN_PREFIXED and word[0] in _PREFIXES and word[1:] in text
+        forms = {word}
+        if len(word) >= MIN_PREFIXED and word[0] in _PREFIXES:
+            forms.add(word[1:])
+        for form in forms:
+            stem = _PLURAL_NORM.sub("", form)  # שקיות -> שקי (שקית), מתקנימ -> מתקנ (מתקן)
+            if len(stem) >= MIN_STEM:
+                forms.add(stem)
+        return any(f in text for f in forms)
 
     @staticmethod
     def _strong(rows: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
@@ -228,6 +237,13 @@ class Resolver:
                 "words and pass the sku it returns.",
             )
         listing = "; ".join(f"{r['sku']} ({r['name_he']})" for r in rows[:MAX_CANDIDATES])
+        if len(rows) == 1:
+            raise fail(
+                f"{ref!r} אינו מק״ט. הפריט הקרוב ביותר: {listing}. אם הוא מה שהמשתמש התכוון אליו, "
+                "קרא שוב עם המק״ט שלו.",
+                f"{ref!r} is not a sku. The closest item is {listing}. If the user's words match "
+                "it, call again with its sku.",
+            )
         raise fail(
             f"{ref!r} מתאים ליותר מפריט אחד או לא במדויק: {listing}. אם המשתמש לא ציין איזה, "
             "שאל אותו; אחרת השתמש במק״ט המדויק.",

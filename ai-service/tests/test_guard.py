@@ -22,3 +22,15 @@ def test_script_the_user_or_a_tool_result_used_is_allowed() -> None:
 def test_scrub_removes_only_the_stray_characters() -> None:
     assert scrub("שלום 接下 עולם", CTX) == "שלום עולם"
     assert scrub("שלום", CTX) == "שלום"
+
+
+def test_a_rewrite_hint_in_the_latest_request_is_detected() -> None:
+    from pydantic_ai.messages import RetryPromptPart  # noqa: PLC0415
+
+    from app.guard import retry_hint, was_told_of_stray_script  # noqa: PLC0415
+
+    hint = retry_hint("x", CTX)
+    assert not was_told_of_stray_script(CTX)
+    asked = [*CTX, ModelRequest(parts=[RetryPromptPart(hint, tool_name="search_items")])]
+    assert was_told_of_stray_script(asked)
+    assert "wrote" in hint

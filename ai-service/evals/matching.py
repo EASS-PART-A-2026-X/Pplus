@@ -92,7 +92,8 @@ def _scalar_match(expected: Any, actual: Any) -> bool:
 def _query_match(expected: str, actual: str) -> bool:
     """A search query matches when either text contains the other (case, x and bidi aside)."""
     want, got = norm_text(expected), norm_text(actual)
-    return bool(want) and bool(got) and (want in got or got in want)
+    stem = want[:-1] if len(want) > _MIN_FALLBACK else want  # a Hebrew plural or final letter
+    return bool(want) and bool(got) and (want in got or got in want or stem in got)
 
 
 def value_matches(expected: Any, actual: Any, *, key: str | None = None) -> bool:

@@ -123,3 +123,10 @@ async def test_a_made_up_identifier_still_resolves_when_its_words_single_out_one
     assert (await resolver.item("bag_75x90_28"))["id"] == BAG28
     with pytest.raises(ToolError, match=r"matches several items"):
         await resolver.item("bag_75x90")
+
+
+def test_word_matching_tolerates_prefixes_and_plurals() -> None:
+    text = norm("שקית לצואת כלבים, מתכלה מתקן")
+    for word in ("שקיות", "מתכלות", "המתקן", "מתקנים", "לכלבים"):
+        assert Resolver._word_in(norm(word), text), word
+    assert not Resolver._word_in(norm("קשירות"), text)
