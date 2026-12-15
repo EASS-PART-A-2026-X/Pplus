@@ -19,6 +19,7 @@ turns to it; tools come from the internal `mcp-server`. Run `make check` before 
 | `CHAT_TOP_P` | `0.8` | nucleus sampling |
 | `MAX_OUTPUT_TOKENS` | `2048` | cap of one model call |
 | `MAX_WRITE_PROPOSALS` | `5` | write actions per approval batch |
+| `PROGRESS_EVENT` | `true` | immediate `tool_start`/`tool_end` pair `thinking` before any queue or model wait (first event < 1 s) |
 | `VERIFY_WRITES` | `true` | second reasoning call confirms a proposed write before its card (`AI_MODE=real` only) |
 | `PROVIDER` | `ollama` | only `ollama` (masking is required before a non-local provider) |
 | `MCP_URL` | `http://mcp-server:8200/mcp` | MCP endpoint |

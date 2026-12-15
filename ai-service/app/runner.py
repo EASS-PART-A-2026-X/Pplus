@@ -11,6 +11,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass, field
@@ -84,6 +85,8 @@ LOG = logging.getLogger(__name__)
 
 Event = ToolStart | ToolEnd | TextDelta | Queued | ApprovalRequired | Done | ErrorEvent
 
+THINKING_TOOL: Final = "thinking"
+THINKING_LABEL: Final = "חושב"
 NO_ANSWER_TEXT: Final = (
     "לא הצלחתי לענות על הבקשה הזו. נסו לנסח אותה מחדש. / I could not answer that; please rephrase."
 )
@@ -260,6 +263,7 @@ class _Turn:
     results: list[ToolResult] = field(default_factory=list)
     invalidates: list[str] = field(default_factory=list)
     endpoint: ModelEndpoint | None = None  # the model server this turn was admitted to
+    thinking_open: bool = False  # the immediate progress step is still showing
 
     def meta(self) -> CallMeta:
         s = self.services.settings
@@ -280,7 +284,15 @@ class _Turn:
             metrics.TURNS.labels("approval_required").inc()
         elif isinstance(event, ErrorEvent):
             metrics.TURNS.labels(event.code).inc()
+        if self.thinking_open and not isinstance(event, Queued):
+            self.thinking_open = False
+            self.queue.put_nowait(ToolEnd(tool=THINKING_TOOL, ok=True))
         self.queue.put_nowait(event)
+
+    def begin(self) -> None:
+        """The first event of the turn, before any queue or model wait: progress shows at once."""
+        self.queue.put_nowait(ToolStart(tool=THINKING_TOOL, label_he=THINKING_LABEL))
+        self.thinking_open = True
 
     async def agent_run(
         self,
@@ -545,7 +557,7 @@ def _card_text(preview: Preview) -> str:
     must not reach the verifier as one (the card itself is checked by the user)."""
 
     def clip(text: str | None, limit: int = 60) -> str:
-        return (text or "")[:limit]
+        return re.split(r"[\[({<]", text or "")[0][:limit].strip()
 
     parts = []
     for line in preview.lines:
@@ -556,6 +568,8 @@ def _card_text(preview: Preview) -> str:
 
 
 async def _produce(turn: _Turn, coro_args: tuple[Any, ...]) -> None:
+    if turn.services.settings.progress_event:
+        turn.begin()
     deadline = asyncio.timeout(turn.services.settings.turn_timeout_seconds)
     try:
         # The wait for a model slot counts toward the turn budget; `queued` tells the user.

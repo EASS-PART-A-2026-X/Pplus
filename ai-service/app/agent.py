@@ -19,7 +19,9 @@ from pydantic_ai.tools import ToolDefinition
 
 from app.context import EXEC_CTX, ExecHeaders, add_headers
 from app.guard import (
+    REFUSAL,
     announces_instead_of_acting,
+    leaks_instructions,
     retry_hint,
     scrub,
     stray_chars,
@@ -168,6 +170,8 @@ def build_agent(
     ) -> str | DeferredToolRequests:
         if not isinstance(output, str):
             return output
+        if leaks_instructions(output, prompt):
+            return REFUSAL
         if ctx.retry < ctx.max_retries and announces_instead_of_acting(output, ctx.messages):
             raise ModelRetry(
                 "Do not announce a lookup: call the tool now and answer from its result."

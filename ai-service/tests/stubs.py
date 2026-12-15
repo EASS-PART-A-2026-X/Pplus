@@ -20,6 +20,7 @@ from app.settings import Settings
 
 def make_settings(**kw: Any) -> Settings:
     kw.setdefault("ai_mode", "test")
+    kw.setdefault("progress_event", False)  # most tests count events exactly
     return Settings(preview_secret="psec", ai_service_secret="s3cret", **kw)
 
 

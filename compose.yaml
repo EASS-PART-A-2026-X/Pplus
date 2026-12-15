@@ -71,6 +71,7 @@ services:
       MAX_TOOL_CALLS: ${MAX_TOOL_CALLS:-12}
       MAX_WRITE_PROPOSALS: ${MAX_WRITE_PROPOSALS:-5}
       VERIFY_WRITES: ${VERIFY_WRITES:-true}
+      PROGRESS_EVENT: ${PROGRESS_EVENT:-true}
       # Operations (docs/runbook-assistant.md); all optional, no secret except the metrics token.
       OLLAMA_BASE_URLS: ${OLLAMA_BASE_URLS:-}
       TURN_TIMEOUT_SECONDS: ${AI_TURN_BUDGET_SECONDS:-80}

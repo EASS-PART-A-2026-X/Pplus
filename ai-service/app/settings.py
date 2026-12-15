@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     max_write_proposals: int = 5
     # A second, reasoning call that confirms every proposed write before a card is shown.
     verify_writes: bool = True
+    # An immediate `tool_start`/`tool_end` pair ("thinking") so the first event of a turn never
+    # waits for the model; the unit tests that count events turn it off.
+    progress_event: bool = True
     verify_max_tokens: int = 3000
     # Comma-separated Ollama base URLs (one model server each); empty means just `ollama_url`.
     ollama_base_urls: str = ""
