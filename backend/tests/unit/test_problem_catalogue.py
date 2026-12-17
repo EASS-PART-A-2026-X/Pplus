@@ -80,6 +80,15 @@ APPENDIX_C: list[tuple[int, str]] = [
     (401, "auth.invalid_credentials"),
     (401, "auth.unauthenticated"),
     (403, "auth.csrf_invalid"),
+    (401, "auth.mfa_required"),
+    (422, "auth.mfa_invalid"),
+    (403, "auth.forbidden"),
+    (409, "auth.last_admin"),
+    (409, "auth.totp_already_enabled"),
+    (409, "auth.totp_not_enrolled"),
+    (404, "auth.reset_invalid"),
+    (404, "invitation.invalid"),
+    (409, "user.email_taken"),
     (503, "not_ready"),
     (500, "internal"),
 ]
@@ -142,7 +151,7 @@ def asserted_problem_codes(path: Path) -> set[tuple[int, str]]:
 
 
 def test_appendix_c_matches_spec() -> None:
-    assert len(APPENDIX_C) == len(set(APPENDIX_C)) == 64
+    assert len(APPENDIX_C) == len(set(APPENDIX_C)) == 73
     assert spec_appendix_c() == set(APPENDIX_C)
 
 

@@ -45,6 +45,7 @@ import { AutosaveStatusText } from '@/components/form-status';
 import { ConfirmDialog, Modal, ModalClose } from '@/components/overlay';
 import { ORDER } from '@/features/guide/content';
 import { ChapterList, useGuide } from '@/features/guide/guide';
+import { UsersTab } from '@/features/users/users-tab';
 import { capabilityEffect, dependents } from '@/features/settings/capability-effects';
 import { CapabilityDependents, CapabilityGroups } from '@/features/settings/capability-groups';
 import { LEDGER_RECENT, LedgerVerdict, latestCheck, newestFirst } from '@/features/settings/ledger-verdict';
@@ -113,13 +114,8 @@ function SettingsNav({ tab }: { tab: SettingsTab }) {
   const [q, setQ] = useState('');
   const navigate = useNavigate();
   const query = q.trim();
-  /* "Users and permissions" only lists what is coming later, so nav and search skip it; its link still works, and it shows while open. */
-  const hits = useMemo(() => (query ? searchSettings(query).filter((h) => h.tab !== 'users') : []), [query]);
-  const tabs = SETTINGS_TABS.filter(
-    (t) =>
-      (t.id !== 'users' || tab === 'users') &&
-      (!query || matchesSearch(`${t.label} ${t.kw}`, query) || hits.some((h) => h.tab === t.id)),
-  );
+  const hits = useMemo(() => (query ? searchSettings(query) : []), [query]);
+  const tabs = SETTINGS_TABS.filter((t) => !query || matchesSearch(`${t.label} ${t.kw}`, query) || hits.some((h) => h.tab === t.id));
   const go = (to: string) => {
     navigate(to);
     setQ('');
@@ -1323,44 +1319,6 @@ function ReasonsTab() {
         </form>
       </Modal>
     </div>
-  );
-}
-
-/* ── Users and permissions (SET-2): honest placeholder until R2 ────── */
-
-function UsersTab() {
-  const coming: [string, string][] = [
-    ['רשימת משתמשים', 'מי עובד במערכת, באיזה תפקיד ומתי נכנס לאחרונה. משתמש שעזב משביתים, והפעולות שלו נשארות ביומן.'],
-    ['הזמנת משתמש', 'הזמנה במייל; המוזמן קובע סיסמה, מפעיל אימות דו-שלבי ומקבל קודי שחזור.'],
-    ['תפקידים', 'בעלים: הכול חוץ מיכולות ומשתמשים. מנהל מערכת: הכול, כולל המסך הזה.'],
-    ['חיבורים פעילים', 'רשימת המכשירים המחוברים, והתנתקות מכולם בלחיצה.'],
-    ['שחזור גישה', 'קוד שחזור, או קישור איפוס חד-פעמי שהמנהל שולח.'],
-  ];
-  return (
-    <section id="users" aria-labelledby="users-h" className="rounded-m border border-line p-5">
-      <div className="flex flex-wrap items-center gap-3">
-        <Users className="size-5 text-ink-2" aria-hidden />
-        <h2 id="users-h" className="text-title-s font-semibold">
-          משתמשים והרשאות
-        </h2>
-        <Chip tone="signal">בקרוב</Chip>
-      </div>
-      <p className="mt-2 max-w-[60ch] text-[13.5px] text-ink-2">
-        כרגע יש משתמש אחד, ומנהל ההתקנה עובד בשמו. כל פעולה כבר נרשמת ביומן עם המשתמש שביצע אותה, כך שכשיתווספו
-        משתמשים, ההיסטוריה תהיה מלאה. בשלב הבא יופיעו כאן:
-      </p>
-      <ul className="mt-4 space-y-3">
-        {coming.map(([t, d]) => (
-          <li key={t} className="flex items-start gap-3">
-            <span aria-hidden className="mt-2 size-1.5 shrink-0 rounded-full bg-ink-3" />
-            <div>
-              <div className="text-[14px] font-medium">{t}</div>
-              <div className="text-[13px] text-ink-2">{d}</div>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </section>
   );
 }
 

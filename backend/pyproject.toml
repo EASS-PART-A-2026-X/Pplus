@@ -20,6 +20,7 @@ dependencies = [
     "prometheus-client>=0.26.0",
     "pillow>=13.0.0",
     "argon2-cffi>=25.1.0",
+    "pyotp>=2.12.5",
 ]
 
 [dependency-groups]
@@ -38,6 +39,10 @@ dev = [
 
 [tool.uv]
 package = false
+
+[[tool.uv.index]]
+url = "https://pypi.org/simple"
+default = true
 
 [tool.ruff]
 line-length = 100

@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.modules.identity.models import User, UserSession
 from app.modules.identity.passwords import verify_password
 from app.modules.identity.repo import SessionRepo, UserRepo
-from app.modules.identity.schemas import MeOut, MeTenant, Principal, Role
+from app.modules.identity.schemas import AuthUser, MeTenant, Principal, Role
 from app.modules.identity.service import IdentityService
 from app.modules.tenant.service import TenantService
 from app.platform.db import UnitOfWork
@@ -88,13 +88,16 @@ class ResolvedSession:
     principal: Principal
     session_id: UUID
     csrf_token: str
+    # The second factor is still owed: only the MFA routes accept this session.
+    mfa_pending: bool = False
 
 
 @dataclass(frozen=True)
 class NewSession:
-    me: MeOut
+    me: AuthUser
     cookie: str
     csrf_token: str
+    mfa_required: bool = False
 
 
 class SessionService:
@@ -123,6 +126,7 @@ class SessionService:
                 user = await UserRepo.get_by_email(uow.session, email)
         if not await asyncio.to_thread(credentials_ok, user, password) or user is None:
             return None
+        mfa_required = user.totp_enabled_at is not None
         async with UnitOfWork(sessions, user.tenant_id) as uow:
             token = secrets.token_urlsafe(32)
             csrf = secrets.token_urlsafe(32)
@@ -137,24 +141,31 @@ class SessionService:
                     last_seen_at=now,
                     expires_at=expires_at,
                     idle_expires_at=idle_expires_at,
+                    mfa_verified_at=None if mfa_required else now,
                     ip_address=ip_address,
                     user_agent=(user_agent or "")[:500] or None,
                 ),
             )
             me = await SessionService.me(uow, user.id)
-        return NewSession(me=me, cookie=cookie_value(user.tenant_id, token), csrf_token=csrf)
+        return NewSession(
+            me=me,
+            cookie=cookie_value(user.tenant_id, token),
+            csrf_token=csrf,
+            mfa_required=mfa_required,
+        )
 
     @staticmethod
-    async def me(uow: UnitOfWork, user_id: UUID) -> MeOut:
-        """The user `user_id` and the bound tenant, as `GET /me` shows them."""
+    async def me(uow: UnitOfWork, user_id: UUID) -> AuthUser:
+        """The user `user_id` and the bound tenant, as `/auth/me` shows them."""
         user = await IdentityService.user(uow, user_id)
         tenant_id, slug, name_he = await TenantService.tenant_ref(uow)
-        return MeOut(
+        return AuthUser(
             id=user.id,
             email=user.email,
             display_name=user.display_name,
             role=cast(Role, user.role),
             tenant=MeTenant(id=tenant_id, slug=slug, name_he=name_he),
+            totp_enabled=user.totp_enabled_at is not None,
         )
 
     @staticmethod
@@ -171,7 +182,12 @@ class SessionService:
             row.idle_expires_at = slid_idle_expiry(now, row.expires_at)
             await uow.session.flush()
         principal = Principal(user_id=user.id, tenant_id=user.tenant_id, role=cast(Role, user.role))
-        return ResolvedSession(principal=principal, session_id=row.id, csrf_token=row.csrf_token)
+        return ResolvedSession(
+            principal=principal,
+            session_id=row.id,
+            csrf_token=row.csrf_token,
+            mfa_pending=row.mfa_verified_at is None,
+        )
 
     @staticmethod
     async def revoke(uow: UnitOfWork, token: str, now: datetime) -> None:

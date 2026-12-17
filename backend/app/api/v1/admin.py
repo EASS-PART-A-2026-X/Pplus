@@ -7,7 +7,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query, Response
 
-from app.api.deps import ActorDep, IdempotencyDep, UowDep, get_settings_dep
+from app.api.deps import ActorDep, IdempotencyDep, UowDep, get_settings_dep, require_role
 from app.api.v1.docs import KEYED, problems
 from app.modules.audit.schemas import AuditFilters, AuditOut
 from app.modules.audit.service import AuditService
@@ -19,7 +19,7 @@ from app.platform.clock import utcnow
 from app.platform.pagination import Page, PageParams
 from app.platform.settings import Settings
 
-router = APIRouter(prefix="/admin", tags=["admin"])
+router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_role("admin"))])
 # `/audit` is not under the `/admin` prefix (spec §6.6).
 audit_router = APIRouter(tags=["admin"])
 

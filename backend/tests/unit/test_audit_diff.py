@@ -60,7 +60,10 @@ def test_enum_values_match_spec() -> None:
     assert {e.value for e in AuditEntity} == {
         "item", "document", "tenant", "customer", "supplier", "category", "uom",
         "conversation",  # EX3 hardening WS3: deleting an assistant conversation is audited
+        "user", "invitation",  # B3/B4: account changes are audited
     }  # fmt: skip
     assert {a.value for a in AuditAction} == {
         "create", "update", "delete", "post", "cancel", "reverse", "capabilities", "rules",
+        "totp_enabled", "totp_reset", "recovery_used", "invited", "accepted", "reset_link",
+        "password_reset",
     }  # fmt: skip

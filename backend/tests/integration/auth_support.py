@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from uuid import UUID
 
 import httpx
@@ -11,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.modules.identity.passwords import hash_password
+from app.modules.identity.schemas import Role
 from app.modules.identity.service import IdentityService
 from app.platform.db import UnitOfWork
 
@@ -46,11 +48,16 @@ async def set_password(
     tenant_id: UUID,
     email: str = ADMIN,
     password: str = PASSWORD,
-) -> None:
-    """Give the seeded user `email` a password (the seed leaves test users without one)."""
+    role: Role = "admin",
+) -> UUID:
+    """Give the seeded user `email` a password (the seed leaves test users without one).
+
+    The user becomes an `admin` by default: the seed's `owner` may not use the admin-only routes
+    (B4), and most session tests exercise those. Returns the user id.
+    """
     async with uow_factory(tenant_id) as uow:
-        await IdentityService.ensure_user(
-            uow, tenant_id, email, "Admin", "owner", password_hash=hash_password(password)
+        return await IdentityService.ensure_user(
+            uow, tenant_id, email, "Admin", role, password_hash=hash_password(password)
         )
 
 
@@ -83,3 +90,13 @@ async def login_session(
         csrf_cookie=_cookie(r, "pplus_csrf"),
         csrf_token=r.json()["csrf_token"],
     )
+
+
+class Clock:
+    """A movable test clock; pair with `set_clock(lambda: clock.now)`."""
+
+    def __init__(self, now: datetime) -> None:
+        self.now = now
+
+    def advance(self, delta: timedelta) -> None:
+        self.now += delta

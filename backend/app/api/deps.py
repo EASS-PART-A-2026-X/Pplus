@@ -21,7 +21,7 @@ from app.modules.assistant.runner import TurnRunner
 from app.modules.assistant.scope import is_allowed
 from app.modules.assistant.token import TOKEN_PREFIX, verify_token
 from app.modules.idempotency.service import IdempotencyService, request_hash
-from app.modules.identity.schemas import Actor, Principal
+from app.modules.identity.schemas import Actor, Principal, Role
 from app.modules.identity.service import IdentityService
 from app.modules.identity.sessions import (
     SessionService,
@@ -50,6 +50,15 @@ IDEMPOTENCY_REPLAYED_HEADER: Final = "Idempotency-Replayed"
 SESSION_COOKIE: Final = "pplus_session"
 CSRF_COOKIE: Final = "pplus_csrf"
 CSRF_HEADER: Final = "X-CSRF-Token"
+# The only routes a session that still owes its second factor may call (B3).
+MFA_PENDING_ALLOWED: Final = frozenset(
+    {
+        ("POST", "/api/v1/auth/totp"),
+        ("POST", "/api/v1/auth/recovery"),
+        ("POST", "/api/v1/auth/logout"),
+        ("GET", "/api/v1/auth/me"),
+    }
+)
 
 
 def get_settings_dep(request: Request) -> Settings:
@@ -115,8 +124,13 @@ async def _session_principal(request: Request) -> Principal:
         resolved.csrf_token, request.headers.get(CSRF_HEADER)
     ):
         raise Forbidden("auth.csrf_invalid")
+    path = request.url.path.removeprefix(request.scope.get("root_path", ""))
+    if resolved.mfa_pending and (request.method.upper(), path) not in MFA_PENDING_ALLOWED:
+        raise Unauthorized("auth.mfa_required")
     request.state.csrf_token = resolved.csrf_token
     request.state.session_token = token
+    request.state.session_id = resolved.session_id
+    request.state.mfa_pending = resolved.mfa_pending
     return resolved.principal
 
 
@@ -200,6 +214,22 @@ TenantCtxDep = Annotated[TenantContext, Depends(get_tenant_ctx)]
 PrincipalDep = Annotated[Principal, Depends(get_principal)]
 
 
+def require_role(*roles: Role) -> Callable[..., Awaitable[None]]:
+    """Route dependency: 403 `auth.forbidden` unless the caller's live role is in `roles` (B4).
+
+    Assistant delegation tokens resolve to their user's real role, so they are held to the same
+    check. `AUTH_MODE=dev` has no login: its configured user acts as every role.
+    """
+
+    async def _require(principal: PrincipalDep, settings: SettingsDep) -> None:
+        if settings.auth_mode == "dev" and principal.via == "user":
+            return
+        if principal.role not in roles:
+            raise Forbidden("auth.forbidden", detail=principal.role)
+
+    return _require
+
+
 def get_receipt_scanner(request: Request) -> ReceiptScanner:
     scanner: ReceiptScanner = request.app.state.receipt_scanner
     return scanner
@@ -241,16 +271,20 @@ def require_capability(cap: Capability) -> Callable[..., Awaitable[None]]:
     return _require
 
 
-def get_actor(principal: PrincipalDep, request: Request) -> Actor:
-    """The principal plus the request id (D8), for `AuditService.record` and services."""
+def request_id_of(request: Request) -> UUID | None:
+    """The request id (D8) as a UUID, or None when there is none or it is not one."""
     raw = getattr(request.state, "request_id", None)
-    request_id: UUID | None = None
     if raw:
         try:
-            request_id = UUID(str(raw))
+            return UUID(str(raw))
         except ValueError:
-            request_id = None
-    return Actor(principal=principal, request_id=request_id)
+            return None
+    return None
+
+
+def get_actor(principal: PrincipalDep, request: Request) -> Actor:
+    """The principal plus the request id (D8), for `AuditService.record` and services."""
+    return Actor(principal=principal, request_id=request_id_of(request))
 
 
 ActorDep = Annotated[Actor, Depends(get_actor)]

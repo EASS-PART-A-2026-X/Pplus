@@ -249,7 +249,7 @@ Unique partial index (duplicate delivery-note guard): `(tenant_id, partner_id, l
 
 **`idempotency`** — `tenant_id`, `user_id`, `key uuid`, `request_hash bytea NN` (sha256 of method + path + canonical JSON body), `response_status smallint`, `response_body jsonb`, `created_at NN`, `completed_at`; PK `(tenant_id, user_id, key)`. A row with `completed_at IS NULL` means in-flight → concurrent duplicate gets `409 idempotency.in_progress`.
 
-**`audit_log`** — `id`, `tenant_id`, `entity NN` (`item|document|tenant|customer|supplier|category|uom`), `entity_id NN`, `action NN` (`create|update|delete|post|cancel|reverse|capabilities|rules`), `diff jsonb NN` (`{field: {from, to}}`), `user_id`, `request_id`, `at NN`. Written by services via `AuditService.record(...)` in the same transaction. Index `(tenant_id, entity, entity_id, at desc)`.
+**`audit_log`** — `id`, `tenant_id`, `entity NN` (`item|document|tenant|customer|supplier|category|uom|conversation|user|invitation`), `entity_id NN`, `action NN` (`create|update|delete|post|cancel|reverse|capabilities|rules|totp_enabled|totp_reset|recovery_used|invited|accepted|reset_link|password_reset`), `diff jsonb NN` (`{field: {from, to}}`), `user_id`, `request_id`, `at NN`. Written by services via `AuditService.record(...)` in the same transaction. Index `(tenant_id, entity, entity_id, at desc)`.
 
 **`outbox`** — `id`, `tenant_id`, `event_type NN`, `schema_version smallint NN default 1`, `payload jsonb NN`, `created_at NN`, `published_at`, `attempts int NN default 0`, `last_error`. Events in EX1: `document.posted`, `document.reversed`, `item.low_stock`, `item.updated`, `balance.drift`. Payloads are Pydantic models in `modules/outbox/events.py`.
 
@@ -332,7 +332,7 @@ All paths below are under `/api/v1`. `🔑` = `Idempotency-Key` required. `v` = 
 
 ### 6.7 Principal & tenant resolution
 
-- `get_principal()` → `Principal {user_id, tenant_id, role}`. `AUTH_MODE=dev`: resolves `settings.dev_user_email` within `settings.dev_tenant_slug` (both default to the seed values) — **refused at startup if `APP_ENV=production`**. `AUTH_MODE=session` (B2): the principal comes from the `pplus_session` cookie (`<tenant id>.<token>`; only the token's SHA-256 is stored in `session`); no or a dead session is `401 auth.unauthenticated`; mutating requests need a matching `X-CSRF-Token` (`403 auth.csrf_invalid`).
+- `get_principal()` → `Principal {user_id, tenant_id, role}`. `AUTH_MODE=dev`: resolves `settings.dev_user_email` within `settings.dev_tenant_slug` (both default to the seed values) — **refused at startup if `APP_ENV=production`**. `AUTH_MODE=session` (B2): the principal comes from the `pplus_session` cookie (`<tenant id>.<token>`; only the token's SHA-256 is stored in `session`); no or a dead session is `401 auth.unauthenticated`; mutating requests need a matching `X-CSRF-Token` (`403 auth.csrf_invalid`). A session of a user with TOTP starts pending (`session.mfa_verified_at IS NULL`) and is `401 auth.mfa_required` everywhere but the four MFA routes (B3). `require_role("admin")` (B4) guards tenant settings, `/admin/*`, users and invitations with `403 auth.forbidden`; it holds assistant delegation-token principals to their user's live role, and `AUTH_MODE=dev` bypasses it.
 - `get_tenant_ctx()` → `TenantContext {tenant_id, capabilities: frozenset[Capability], rules: Rules, terminology}` loaded once per request (cached per request, not globally).
 - `get_uow()` yields a `UnitOfWork` bound to the principal's tenant; the transaction is opened lazily on first use and committed on handler success, rolled back on any exception.
 
@@ -690,6 +690,13 @@ import-linter contracts: `layers` (`app.api` → `app.modules` → `app.platform
 | 401 | `auth.invalid_credentials` | `POST /auth/login` with an unknown tenant or email, a wrong password or a deactivated user (one uniform answer) |
 | 401 | `auth.unauthenticated` | `AUTH_MODE=session`: no session cookie, or the session is unknown, revoked, idle for 12 h or older than 30 days |
 | 403 | `auth.csrf_invalid` | `AUTH_MODE=session`: a `POST`/`PUT`/`PATCH`/`DELETE` made with the session cookie whose `X-CSRF-Token` header is missing or differs from the session's token (delegation-token requests and `POST /auth/login` are exempt) |
+| 401 | `auth.mfa_required` | `AUTH_MODE=session`: the session was made by a login of a user with two-step verification and has not yet answered it; only `POST /auth/totp`, `POST /auth/recovery`, `POST /auth/logout` and `GET /auth/me` accept it |
+| 422 | `auth.mfa_invalid` | a wrong TOTP or recovery code (`POST /auth/totp`, `/auth/recovery`, `/auth/totp/confirm`); the fifth miss on a pending session revokes it |
+| 403 | `auth.forbidden` | the caller's role is not allowed on the route (tenant settings, `/admin/*`, users and invitations need `admin`; also for an assistant delegation token of an `owner`); `AUTH_MODE=dev` acts as every role |
+| 409 | `auth.last_admin` | `PATCH /users/{id}` would demote or deactivate the last active admin |
+| 409 | `auth.totp_already_enabled` · `auth.totp_not_enrolled` | `POST /auth/totp/enroll` or `/confirm` when TOTP is already on; `/confirm` without a pending enrolment |
+| 404 | `auth.reset_invalid` · `invitation.invalid` | a reset token or an invitation token that is unknown, used, revoked or older than 24 h |
+| 409 | `user.email_taken` | an invitation for, or its acceptance by, an email that already has a user |
 | 401 | `assistant.token_invalid` | a `Bearer pda1.…` delegation token that is malformed, badly signed, expired, or names no active user of its tenant |
 | 403 | `assistant.scope_denied` | a delegation token used on a route outside the assistant allow-list (admin, tenant settings, deletes, `/assistant/*`) |
 | 404 | `assistant.conversation_not_found` | the conversation does not exist, or belongs to another user |

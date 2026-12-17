@@ -38,6 +38,25 @@ export function useLogin() {
   });
 }
 
+/**
+ * The second step of a sign-in: a 6-digit app code (`/auth/totp`) or a recovery code (`/auth/recovery`).
+ * The pending session becomes a full one, so the answer replaces the bootstrap data.
+ */
+export function useSecondFactor() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ kind, code }: { kind: 'totp' | 'recovery'; code: string }) =>
+      unwrap(api.POST(kind === 'totp' ? '/api/v1/auth/totp' : '/api/v1/auth/recovery', { body: { code } })),
+    onSuccess: (session) => {
+      setCsrfToken(session.csrf_token ?? null);
+      qc.clear();
+      qc.setQueryData(AUTH_KEY, session);
+    },
+  });
+}
+
+export const AUTH_QUERY_KEY = AUTH_KEY;
+
 export function useLogout() {
   const qc = useQueryClient();
   const navigate = useNavigate();
@@ -69,6 +88,10 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, [qc]);
   if (auth.isError && isSignedOut(auth.error)) {
+    return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  }
+  // A session that still owes its second factor can call nothing else: finish the sign-in first.
+  if (auth.data?.mfa_required) {
     return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
   }
   if (auth.isPending) return <div role="status" aria-label="טוען" className="min-h-dvh" />;

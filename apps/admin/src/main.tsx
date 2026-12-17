@@ -16,6 +16,8 @@ import { RouteError } from './pages/route-error';
 // Every screen is its own chunk, so the shell paints before a screen's code (and, for the map,
 // three.js) arrives; the main chunk stays in budget (00 §9).
 const LoginPage = lazy(() => import('./pages/login').then((m) => ({ default: m.LoginPage })));
+const InvitePage = lazy(() => import('./pages/account-links').then((m) => ({ default: m.InvitePage })));
+const ResetPage = lazy(() => import('./pages/account-links').then((m) => ({ default: m.ResetPage })));
 const WarehousePage = lazy(() => import('./pages/warehouse').then((m) => ({ default: m.WarehousePage })));
 const TodayPage = lazy(() => import('./pages/today').then((m) => ({ default: m.TodayPage })));
 const ItemsPage = lazy(() => import('./pages/items').then((m) => ({ default: m.ItemsPage })));
@@ -55,6 +57,25 @@ const router = createBrowserRouter([
     element: (
       <Suspense fallback={null}>
         <LoginPage />
+      </Suspense>
+    ),
+  },
+  {
+    // One-time links from an admin: no session yet, so also outside the shell and the gate.
+    path: '/invite/:token',
+    errorElement: <RouteError />,
+    element: (
+      <Suspense fallback={null}>
+        <InvitePage />
+      </Suspense>
+    ),
+  },
+  {
+    path: '/reset/:token',
+    errorElement: <RouteError />,
+    element: (
+      <Suspense fallback={null}>
+        <ResetPage />
       </Suspense>
     ),
   },

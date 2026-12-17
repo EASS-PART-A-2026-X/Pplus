@@ -22,6 +22,8 @@ from app.ai_client.schemas import AiEvent, ChatRequest, ErrorEvent, ToolStart
 from app.modules.assistant.token import DelegationClaims, mint_token
 from app.modules.catalog.schemas import ItemOut
 from app.modules.documents.schemas import DocumentOutT
+from app.modules.identity import totp
+from app.platform.clock import utcnow
 from app.platform.db import UnitOfWork
 from app.platform.ids import uuid7
 from tests.conftest import ClientFactory, key
@@ -43,7 +45,7 @@ from tests.factories import (
 )
 from tests.helpers import admin_id, assert_problem, assert_stream_error
 from tests.integration.assistant_support import install, new_conversation, send, sse
-from tests.integration.auth_support import login_session, set_password, tenant_id_of
+from tests.integration.auth_support import LoggedIn, login_session, set_password, tenant_id_of
 
 UowFactory = Callable[[UUID | None], UnitOfWork]
 CAPS = "/api/v1/tenant/capabilities"
@@ -511,6 +513,124 @@ async def test_auth_csrf_invalid(
     session = await login_session(client)
     r = await client.post("/api/v1/auth/logout", headers={"Cookie": session.cookie_header})
     assert_problem(r, 403, "auth.csrf_invalid")
+
+
+async def _admin_session(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> tuple[httpx.AsyncClient, LoggedIn]:
+    await set_password(uow_factory, await tenant_id_of(app_engine))
+    client = client_factory(auth_mode="session")
+    return client, await login_session(client)
+
+
+def _keyed(session: LoggedIn) -> dict[str, str]:
+    return {**key(), **session.mutating_headers}
+
+
+async def test_auth_forbidden(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    tenant = await tenant_id_of(app_engine)
+    await set_password(uow_factory, tenant, "owner@pplus.local", "an owner password 123", "owner")
+    client = client_factory(auth_mode="session")
+    session = await login_session(
+        client, email="owner@pplus.local", password="an owner password 123"
+    )
+    r = await client.get("/api/v1/users", headers={"Cookie": session.cookie_header})
+    assert_problem(r, 403, "auth.forbidden")
+
+
+async def test_auth_last_admin(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    client, session = await _admin_session(client_factory, app_engine, uow_factory)
+    me = session.response.json()["user"]["id"]
+    r = await client.patch(
+        f"/api/v1/users/{me}", json={"is_active": False}, headers=_keyed(session)
+    )
+    assert_problem(r, 409, "auth.last_admin")
+
+
+async def test_user_email_taken(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    client, session = await _admin_session(client_factory, app_engine, uow_factory)
+    r = await client.post(
+        "/api/v1/invitations",
+        json={"email": "admin@pplus.local", "role": "owner"},
+        headers=_keyed(session),
+    )
+    assert_problem(r, 409, "user.email_taken")
+
+
+async def test_invitation_invalid(client_factory: ClientFactory) -> None:
+    r = await client_factory(auth_mode="session").post(
+        "/api/v1/invitations/nope/accept",
+        json={"full_name": "N N", "password": "a long enough password"},
+    )
+    assert_problem(r, 404, "invitation.invalid")
+
+
+async def test_auth_reset_invalid(client_factory: ClientFactory) -> None:
+    r = await client_factory(auth_mode="session").post(
+        "/api/v1/auth/reset-password",
+        json={"token": "nope", "password": "a long enough password"},
+    )
+    assert_problem(r, 404, "auth.reset_invalid")
+
+
+async def test_auth_totp_not_enrolled(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    client, session = await _admin_session(client_factory, app_engine, uow_factory)
+    r = await client.post(
+        "/api/v1/auth/totp/confirm", json={"code": "123456"}, headers=session.mutating_headers
+    )
+    assert_problem(r, 409, "auth.totp_not_enrolled")
+
+
+async def _totp_user(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> tuple[httpx.AsyncClient, LoggedIn, str]:
+    """A session-mode client and its (verified) session of a user whose TOTP is on."""
+    client, session = await _admin_session(client_factory, app_engine, uow_factory)
+    secret = (
+        await client.post("/api/v1/auth/totp/enroll", headers=session.mutating_headers)
+    ).json()["secret"]
+    code = totp.code_at(secret, totp.step_of(utcnow()))
+    r = await client.post(
+        "/api/v1/auth/totp/confirm", json={"code": code}, headers=session.mutating_headers
+    )
+    assert r.status_code == 200, r.text
+    return client, session, secret
+
+
+async def test_auth_totp_already_enabled(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    client, session, _ = await _totp_user(client_factory, app_engine, uow_factory)
+    r = await client.post("/api/v1/auth/totp/enroll", headers=session.mutating_headers)
+    assert_problem(r, 409, "auth.totp_already_enabled")
+
+
+async def test_auth_mfa_required(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    client, _, _ = await _totp_user(client_factory, app_engine, uow_factory)
+    pending = await login_session(client)
+    r = await client.get("/api/v1/tenant/shape", headers={"Cookie": pending.cookie_header})
+    assert_problem(r, 401, "auth.mfa_required")
+
+
+async def test_auth_mfa_invalid(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    client, _, _ = await _totp_user(client_factory, app_engine, uow_factory)
+    pending = await login_session(client)
+    r = await client.post(
+        "/api/v1/auth/recovery", json={"code": "ZZZZZ-ZZZZZ"}, headers=pending.mutating_headers
+    )
+    assert_problem(r, 422, "auth.mfa_invalid")
 
 
 async def test_not_ready(client_nodb: httpx.AsyncClient) -> None:
