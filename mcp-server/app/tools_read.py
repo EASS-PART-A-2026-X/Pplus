@@ -45,6 +45,15 @@ def _occurred_from(since: date | None) -> str | None:
     )
 
 
+def _occurred_to(until: date | None) -> str | None:
+    """The last instant of local (Asia/Jerusalem) day ``until`` as an aware UTC timestamp."""
+    if until is None:
+        return None
+    return (
+        datetime.combine(until, time.max, tzinfo=_TZ).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    )
+
+
 def _clean(params: dict[str, Any]) -> dict[str, Any]:
     return {k: str(v) if isinstance(v, UUID) else v for k, v in params.items() if v is not None}
 
@@ -98,19 +107,70 @@ async def list_categories() -> dict[str, Any]:
     return _data({"categories": [compact_category(c) for c in page["items"]]})
 
 
+def _search_note(rows: list[dict[str, Any]], query: str, *, partial: bool) -> str | None:
+    if not rows:
+        return "no items found; try fewer or different words"
+    if partial and len(rows) == 1 and Resolver.distinguishing_misses(rows[0], query):
+        return (
+            "the closest item does not match a number or colour the user gave: it is probably a "
+            "different item. Tell the user and ask"
+        )
+    if partial and len(rows) == 1:
+        return "one close match (not every word fits); use it if it is what the user means"
+    if partial:
+        return "no item matches exactly; these are the closest. Ask the user which one."
+    if len(rows) > 1:
+        return (
+            f"{len(rows)} items match. If the user's words do not single out one, ask which; "
+            "never write to several or all of them."
+        )
+    return None
+
+
 @mcp.tool(annotations=_READ_ONLY, meta={"group": "core", "label_he": "חיפוש פריטים"})
 async def search_items(
     query: Annotated[
-        str, Field(description="Words from the item name, size or SKU, e.g. 75×90 or קשירות")
-    ],
+        str,
+        Field(
+            description="Words from the item name, size or SKU, e.g. 75×90 or קשירות; may be empty with a filter"
+        ),
+    ] = "",
     limit: Limit = 10,
+    category: Annotated[
+        str | None, Field(description="Filter: category slug or name from list_categories")
+    ] = None,
+    is_active: Annotated[
+        bool | None, Field(description="Filter: active (true) or inactive items")
+    ] = None,
+    is_published: Annotated[
+        bool | None, Field(description="Filter: published in the catalog (true) or not")
+    ] = None,
+    barcode: Annotated[str | None, Field(description="Exact barcode (scanner lookup)")] = None,
 ) -> dict[str, Any]:
-    """Find items by name, size or SKU (חיפוש פריט, מק"ט). Returns sku, stock in base units
+    """Find items by name, size or SKU (חיפוש פריט, מק"ט), or list them by category / barcode / published / active (ברקוד, לא מפורסמים). Returns sku, stock in base units
     (on_hand) and in the display unit (on_hand_text); with <=5 results also `unit_factors`
     (how many base units in one carton/roll/pallet). Use the sku in write tools."""
     resolver = Resolver(client_from_request())
+    filtered = any(v is not None for v in (category, is_active, is_published, barcode))
+    if not query.strip() and not filtered:
+        msg = "validation.failed: give words to search or at least one filter / חסרות מילות חיפוש או סינון"
+        raise ToolError(msg)
     try:
-        rows, more, partial = await resolver.find_items(query)
+        if filtered:
+            params: dict[str, Any] = {
+                "q": query.strip()[:100] or None,
+                "is_active": is_active,
+                "is_published": is_published,
+                "barcode": barcode,
+                "limit": min(limit + 1, MAX_FETCH),
+            }
+            if category is not None:
+                params["category_id"] = (await resolver.category(category))["id"]
+            page = await _get("/api/v1/items", params)
+            rows, more, partial = list(page["items"]), page.get("next_cursor") is not None, False
+            rows, more = rows[:limit], more or len(rows) > limit
+        else:
+            rows, more, partial = await resolver.find_items(query)
     except BackendError as exc:
         raise ToolError(f"{exc.code}: {exc.message_he} / {exc.message_en}") from exc
     out = _slice(rows, limit, more)
@@ -119,22 +179,12 @@ async def search_items(
         for compact, raw in zip(items, rows, strict=False):
             compact["unit_factors"] = await _unit_factors(resolver, raw)
     out["items"] = items
-    if partial and len(rows) == 1 and Resolver.distinguishing_misses(rows[0], query):
-        out["note"] = (
-            "the closest item does not match a number or colour the user gave: it is probably a "
-            "different item. Tell the user and ask"
-        )
-    elif partial and len(rows) == 1:
-        out["note"] = "one close match (not every word fits); use it if it is what the user means"
-    elif partial:
-        out["note"] = "no item matches exactly; these are the closest. Ask the user which one."
-    elif len(rows) > 1:
-        out["note"] = (
-            f"{len(rows)} items match. If the user's words do not single out one, ask which; "
-            "never write to several or all of them."
-        )
-    if not rows:
-        out["note"] = "no items found; try fewer or different words"
+    if filtered:
+        if not rows:
+            out["note"] = "no items match these filters"
+        return _data(out)
+    if note := _search_note(rows, query, partial=partial):
+        out["note"] = note
     return _data(out)
 
 
@@ -188,19 +238,36 @@ async def list_moves(
     item: Annotated[str | None, Field(description="SKU or id; omit for all items")] = None,
     since: Annotated[date | None, Field(description="YYYY-MM-DD, Israel time")] = None,
     limit: Limit = 20,
+    until: Annotated[date | None, Field(description="YYYY-MM-DD, Israel time, inclusive")] = None,
+    document_id: Annotated[
+        UUID | None, Field(description="Only the moves of this document")
+    ] = None,
+    document_kind: Annotated[
+        DocKind | None, Field(description="Only moves of this kind of document")
+    ] = None,
+    location: Annotated[
+        str | None, Field(description="Location name or code from list_locations")
+    ] = None,
 ) -> dict[str, Any]:
-    """Stock moves of ONE item or all items (תנועות מלאי), newest first. For "adjustments / receipts / shipments made" use search_documents instead."""
-    item_id = None
-    if item is not None:
-        try:
-            item_id = (await Resolver(client_from_request()).item(item))["id"]
-        except BackendError as exc:
-            raise ToolError(f"{exc.code}: {exc.message_he} / {exc.message_en}") from exc
+    """Stock moves of ONE item or all items (תנועות מלאי), newest first; filter by dates, document or location. For "adjustments / receipts / shipments made" use search_documents instead."""
+    item_id = location_id = None
+    resolver = Resolver(client_from_request())
+    try:
+        if item is not None:
+            item_id = (await resolver.item(item))["id"]
+        if location is not None:
+            location_id = (await resolver.location(location))["id"]
+    except BackendError as exc:
+        raise ToolError(f"{exc.code}: {exc.message_he} / {exc.message_en}") from exc
     page = await _get(
         "/api/v1/moves",
         {
             "item_id": item_id,
+            "document_id": document_id,
+            "document_kind": document_kind,
+            "location_id": location_id,
             "occurred_from": _occurred_from(since),
+            "occurred_to": _occurred_to(until),
             "limit": min(limit + 1, MAX_FETCH),
         },
     )
@@ -217,9 +284,20 @@ async def search_documents(
     partner: Annotated[str | None, Field(description="The `id` from search_partners")] = None,
     since: Annotated[date | None, Field(description="YYYY-MM-DD, Israel time")] = None,
     limit: Limit = 20,
+    until: Annotated[date | None, Field(description="YYYY-MM-DD, Israel time, inclusive")] = None,
+    item_sku: Annotated[
+        str | None,
+        Field(description="Only documents with a line of this item (sku from search_items)"),
+    ] = None,
 ) -> dict[str, Any]:
-    """Search stock documents (מסמכים: קבלות, משלוחים, התאמות, העברות; טיוטות): receipt, shipment, adjustment, transfer; by status (draft, posted), partner, date. Use for 'recent adjustments' and 'open drafts'."""
+    """Search stock documents (מסמכים: קבלות, משלוחים, התאמות, העברות; טיוטות): receipt, shipment, adjustment, transfer; by status (draft, posted), partner, item, dates. Use for 'recent adjustments' and 'open drafts'."""
     partner_id = None
+    item_id = None
+    if item_sku is not None:
+        try:
+            item_id = (await Resolver(client_from_request()).item(item_sku))["id"]
+        except BackendError as exc:
+            raise ToolError(f"{exc.code}: {exc.message_he} / {exc.message_en}") from exc
     if partner is not None:
         resolver = Resolver(client_from_request())
         found = None
@@ -244,7 +322,9 @@ async def search_documents(
             "kind": kind,
             "status": status,
             "partner_id": partner_id,
+            "item_id": item_id,
             "occurred_from": _occurred_from(since),
+            "occurred_to": _occurred_to(until),
             "limit": min(limit + 1, MAX_FETCH),
         },
     )

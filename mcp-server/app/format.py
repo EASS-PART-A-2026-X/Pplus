@@ -5,6 +5,7 @@ Versions, audit timestamps and other bookkeeping stay out: the model must not se
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 from typing import Any
 
@@ -171,3 +172,61 @@ def compact_unit(raw: dict[str, Any]) -> dict[str, Any]:
 
 def compact_reason(raw: dict[str, Any]) -> dict[str, Any]:
     return _pick(raw, ("code", "name_he", "requires_note"))
+
+
+def compact_vehicle(raw: dict[str, Any]) -> dict[str, Any]:
+    return _pick(
+        raw,
+        (
+            "id",
+            "name",
+            "plate",
+            "kind",
+            "payload_kg",
+            "cargo_length_m",
+            "cargo_width_m",
+            "cargo_height_m",
+            "pallet_spots",
+            "driver_name",
+            "is_active",
+        ),
+    )
+
+
+def compact_balance(raw: dict[str, Any], names: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    """A stock-balance row; ``names`` maps item id to the item (sku, name) when it is known."""
+    out: dict[str, Any] = {"item_id": raw["item_id"]}
+    known = names.get(str(raw["item_id"]))
+    if known is not None:
+        out["sku"] = known["sku"]
+        out["name_he"] = known["name_he"]
+    out["on_hand"] = raw["on_hand"]
+    out["on_hand_display"] = raw["on_hand_display"]
+    out["display_uom_code"] = raw["display_uom_code"]
+    return out
+
+
+def compact_note(raw: dict[str, Any]) -> dict[str, Any]:
+    """Note text is user data (fenced by the caller); the author is a name, never a user id."""
+    return _pick(raw, ("id", "body", "author_name", "created_at"))
+
+
+def compact_dock(raw: dict[str, Any], vehicles: dict[str, dict[str, Any]]) -> dict[str, Any]:
+    out = _pick(raw, ("dock_id", "document_id", "document_number", "document_date", "partner_name"))
+    vehicle = vehicles.get(str(raw["vehicle_id"]))
+    out["vehicle_id"] = raw["vehicle_id"]
+    if vehicle is not None:
+        out["vehicle_name"] = vehicle.get("name")
+        out["plate"] = vehicle.get("plate")
+    return out
+
+
+MAX_DIFF_CHARS = 400
+
+
+def compact_audit(raw: dict[str, Any]) -> dict[str, Any]:
+    """An audit event without user ids or request ids: when, what, and whether via the assistant."""
+    out = _pick(raw, ("at", "action", "entity", "via"))
+    diff = json.dumps(raw.get("diff") or {}, ensure_ascii=False, default=str)
+    out["diff"] = diff if len(diff) <= MAX_DIFF_CHARS else diff[:MAX_DIFF_CHARS] + "..."
+    return out
