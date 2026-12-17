@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -16,6 +17,13 @@ from tests.world import BAG28, BAG40, CAT, CUS, DOC, LOC_A, LOC_B, ROLL, SUP, wo
 
 Factory = Callable[[Responses], httpx.AsyncClient]
 Call = Callable[..., Awaitable[httpx.Response]]
+SCRIPTED_FIXTURE = (
+    Path(__file__).resolve().parents[2]
+    / "ai-service"
+    / "tests"
+    / "fixtures"
+    / "scripted_write_args.json"
+)
 BAG_NAME = "שקית אשפה 75×90 ס״מ, 28 מיקרון"
 
 
@@ -458,16 +466,8 @@ async def test_the_scripted_models_write_passes_the_real_preview_argument_valida
     """Review I-R2-1: the AI_MODE=test model's call, from the fixture ai-service also checks."""
     import asyncio  # noqa: PLC0415
     import json  # noqa: PLC0415
-    from pathlib import Path  # noqa: PLC0415
 
-    fixture = (
-        Path(__file__).resolve().parents[2]
-        / "ai-service"
-        / "tests"
-        / "fixtures"
-        / "scripted_write_args.json"
-    )
-    fx = json.loads(await asyncio.to_thread(fixture.read_text, encoding="utf-8"))
+    fx = json.loads(await asyncio.to_thread(SCRIPTED_FIXTURE.read_text, encoding="utf-8"))
     resp = await post(fx["tool"], fx["args"])
     assert resp.status_code == 200, resp.text  # not a validation refusal: a card
     assert resp.json()["lines"][0]["after"] == "7501 unit"
