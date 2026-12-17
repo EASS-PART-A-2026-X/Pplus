@@ -108,11 +108,7 @@ async def test_unclear_adjustments_are_422_with_a_helpful_message(
 ) -> None:
     resp = await post("adjust_stock", {**ADJUST, **args})
     assert resp.status_code == 422
-    expected = (
-        "reference.search_first"
-        if "item" in args and "is not a sku" in message
-        else "validation.failed"
-    )
+    expected = "reference.search_first" if "is not a sku" in message else "validation.failed"
     assert resp.json()["code"] == expected
     assert message in resp.json()["message_he"]  # carries the English half too
 
