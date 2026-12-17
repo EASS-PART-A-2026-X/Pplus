@@ -266,7 +266,7 @@ async def test_search_documents_resolves_the_partner_by_name(
 ) -> None:
     out = await call(
         "search_documents",
-        {"kind": "receipt", "status": "draft", "partner": "פלסטופק", "since": "2026-12-01"},
+        {"kind": "receipt", "status": "draft", "partner": SUP, "since": "2026-12-01"},
         {("GET", "/api/v1/documents"): fx("documents_draft")},
     )
     docs = next(r for r in recorded if r.url.path == "/api/v1/documents")
@@ -321,8 +321,8 @@ async def test_search_partners_nothing_found_warns_against_creating(call: Any) -
     assert "do NOT create" in out["note"]
 
 
-async def test_get_partner_by_name_or_id(call: Any) -> None:
-    assert (await call("get_partner", {"kind": "supplier", "partner": "פלסטופק"}))["id"] == SUP
+async def test_get_partner_by_id(call: Any) -> None:
+    assert (await call("get_partner", {"kind": "supplier", "partner": SUP}))["id"] == SUP
     assert (await call("get_partner", {"kind": "customer", "partner": CUS}))[
         "name"
     ] == "עיריית חולון"
@@ -402,3 +402,22 @@ async def test_search_with_one_close_match_says_to_use_it_if_it_fits(call: Any) 
     out = await call("search_items", {"query": "nylon 200x100"})
     assert [i["sku"] for i in out["items"]] == ["NYL-200x100-100"]
     assert "one close match" in out["note"]
+
+
+async def test_a_partner_name_is_not_an_id_for_documents_or_details(call: Any) -> None:
+    with pytest.raises(ToolError, match="identified by the `id`"):
+        await call("get_partner", {"kind": "supplier", "partner": "פלסטופק"})
+    with pytest.raises(ToolError, match="no customer or supplier matches"):
+        await call("search_documents", {"partner": "פלסטופק"}, {})
+
+
+async def test_moves_and_documents_say_when_more_exist_than_shown(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    rows = fx("moves")["items"] * 3  # 3 rows for a limit of 2: one more than shown was fetched
+    out = await call(
+        "list_moves", {"limit": 2}, {("GET", "/api/v1/moves"): {"items": rows, "next_cursor": None}}
+    )
+    assert out["shown"] == 2
+    assert out["total"] == "2+"
+    assert out["truncated"] == "showing 2 of 2+; more exist, narrow the query"

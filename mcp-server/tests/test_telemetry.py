@@ -137,7 +137,7 @@ async def test_preview_route_forwards_traceparent_to_backend(
     with TestClient(build_app()) as client:
         r = client.post(
             "/internal/preview",
-            json={"tool": "publish_item", "args": {"item": "SKU-1"}},
+            json={"tool": "publish_item", "args": {"item_sku": "SKU-1"}},
             headers={
                 "Authorization": "Bearer user-tok",
                 "X-Preview-Secret": "test-secret",

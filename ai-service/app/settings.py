@@ -45,7 +45,10 @@ class Settings(BaseSettings):
     # An immediate `tool_start`/`tool_end` pair ("thinking") so the first event of a turn never
     # waits for the model; the unit tests that count events turn it off.
     progress_event: bool = True
-    verify_max_tokens: int = 3000
+    verify_max_tokens: int = 1024
+    # Own deadline of that call: past it (or on any error) the card is shown unchecked, because
+    # the user's approval still gates the write. Also capped by what is left of the turn budget.
+    verify_timeout_seconds: float = Field(default=20.0, gt=0)
     # Comma-separated Ollama base URLs (one model server each); empty means just `ollama_url`.
     ollama_base_urls: str = ""
     # Concurrent turns per endpoint (a local GPU serves about one at a time) and the wait line

@@ -31,7 +31,7 @@ Only the local `ollama` provider is allowed; a remote provider needs personal-da
 
 ## Limits
 
-Turn timeout 80 s in the ai-service (90 s in the api); at most 8 tool calls per turn; pending actions expire after 600 s; the delegation token lives 180 s; execution lease 100 s; circuit breaker opens after 5 consecutive failures for 60 s; queue wait 30 s inside that budget (`QUEUE_MAX_WAIT_SECONDS`), 8 waiting turns (`QUEUE_MAX_LENGTH`); 500 turns per user per day (`ASSISTANT_MAX_TURNS_PER_DAY`); the last 12 turns are sent as history (`ASSISTANT_HISTORY_TURNS`).
+Turn timeout 80 s in the ai-service (90 s in the api); at most `MAX_TOOL_CALLS` (12) tool calls per model run (a turn that has a write denied runs the model a second time); pending actions expire after 600 s; the delegation token lives 180 s; execution lease 100 s; circuit breaker opens after 5 consecutive failures for 60 s; queue wait 30 s inside that budget (`QUEUE_MAX_WAIT_SECONDS`), 8 waiting turns (`QUEUE_MAX_LENGTH`); 500 turns per user per day (`ASSISTANT_MAX_TURNS_PER_DAY`); the last 12 turns are sent as history (`ASSISTANT_HISTORY_TURNS`).
 
 ## Symptoms and fixes
 
@@ -162,7 +162,8 @@ The producer of every running turn stamps `assistant_turn.heartbeat_at` every `A
 ## Accuracy guards (WS2)
 
 - **Exact references.** Write tools and per-item reads take a SKU (or id) and a partner name from `search_items` / `search_partners`, or words that single out exactly one; several matches or a fuzzy hit is refused with the candidates so the model asks. Quantities are given with a unit (`quantity` 3, `unit` carton) and converted by the tool; the approval card shows both.
-- **Write verifier** (`VERIFY_WRITES`, default on, `AI_MODE=real` only): before a card is shown a second call with reasoning on checks the proposal against the request and the looked-up data. A doubt becomes a denial the model turns into a question. It adds about 5-15 s to a turn that proposes a write. If the check itself fails, the card is shown anyway (the user still approves).
+- **Write verifier** (`VERIFY_WRITES`, default on, `AI_MODE=real` only): before a card is shown a second call with reasoning on checks the proposal against the request and the looked-up data. A doubt becomes a denial the model turns into a question. It adds about 5-15 s to a turn that proposes a write. If the check itself times out (`VERIFY_TIMEOUT_SECONDS`) or fails, the card is shown anyway (the user still approves) and `pplus_ai_verify_failures_total{reason}` counts it.
 - **Stray-script guard.** The model sometimes drifts into Chinese, Arabic, Korean or Cyrillic inside an answer or a tool argument. A character from those scripts that is not in the user's message or a tool result is a glitch: the model is asked to write it again (up to 3 times, then the characters are dropped).
 - **Caps.** `MAX_TOOL_CALLS` (12) per turn ends the turn with `assistant.turn_limit`; more than `MAX_WRITE_PROPOSALS` (5) write actions in one batch are denied and the model is told to propose fewer.
 - Roll back the prompt with `PROMPT_VERSION=assistant.v1`. Keep the model warm with `OLLAMA_KEEP_ALIVE` (the `/v1` endpoint cannot set it per request).
+- **Refused proposals.** A write the service refuses before any card (an item or partner named instead of found with a search, a garbled name, too many writes, a verifier doubt, a failed preview) stays in the stored turn with a coded denial (`[reference.search_first] ...`) and is counted in `pplus_ai_refused_proposals_total{code}`. A high `reference.search_first` rate means the model skips the search: check the prompt version and the model.

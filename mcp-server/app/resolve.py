@@ -9,6 +9,8 @@ tool will do.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -19,13 +21,15 @@ from uuid import UUID
 from fastmcp.exceptions import ToolError
 
 from app.backend import BackendClient, BackendError
-from app.validation import dec_str, fail, validate_reorder_point
+from app.validation import dec_str, fail, search_first, validate_reorder_point
 
 MAX_FETCH: Final = 200
 MAX_CANDIDATES: Final = 6
 _PREFIXES: Final = "הוכלבמש"  # Hebrew one-letter prefixes: the, and, like, to, in, from, that
 MIN_PREFIXED: Final = 4
 MIN_STEM: Final = 3
+_NUMERIC: Final = re.compile(r"\d+(?:x\d+)*")
+_TOKEN: Final = re.compile(r"\d+(?:x\d+)+|\d+|[^\W\d_]+")
 MIN_WORD: Final = 2  # shorter words are noise in a search
 MIN_WORDS: Final = 2  # one word has nothing to intersect
 _MARKS = re.compile("[\u0591-\u05c7\u200e\u200f\u202a-\u202e\u2066-\u2069]")  # niqqud, bidi
@@ -52,6 +56,54 @@ _REASON_WORDS: Final[dict[str, tuple[str, ...]]] = {
     "samples": ("דוגמאות", "דוגמה", "דוגמאות ללקוח", "samples", "sample"),
     "other": ("אחר", "other"),
 }
+
+
+_COLOURS: Final = [
+    "שחור",
+    "שחורה",
+    "לבן",
+    "לבנה",
+    "שקוף",
+    "שקופה",
+    "כחול",
+    "כחולה",
+    "אדום",
+    "אדומה",
+    "ירוק",
+    "ירוקה",
+    "צהוב",
+    "צהובה",
+    "כתום",
+    "כתומה",
+    "black",
+    "white",
+    "clear",
+    "transparent",
+    "blue",
+    "red",
+    "green",
+    "yellow",
+    "orange",
+]
+
+
+PLAN_KEY: Final = "plan"
+
+
+def fingerprint(**parts: Any) -> int:
+    """A 52-bit digest of what a card shows (resolved ids, units, factors, base quantities).
+
+    The preview binds it next to the entity versions; the tool recomputes it when the user has
+    approved and refuses to run if anything it would do differs from what the card said.
+    """
+    blob = json.dumps(parts, sort_keys=True, default=str, ensure_ascii=False)
+    return int(hashlib.sha256(blob.encode()).hexdigest()[:13], 16)
+
+
+def lines_fingerprint(planned: list[PlannedLine]) -> list[list[str]]:
+    return [
+        [str(p.item["id"]), p.unit.code, str(p.unit.factor_to_base), str(p.qty)] for p in planned
+    ]
 
 
 def norm(text: str) -> str:
@@ -128,6 +180,18 @@ class AdjustPlan:
     def after(self) -> Decimal:
         return self.on_hand + self.delta_base
 
+    def fingerprint(self) -> int:
+        """Everything the card shows; a ``set_to`` also pins the stock it was computed from."""
+        return fingerprint(
+            tool="adjust_stock",
+            item=str(self.item["id"]),
+            unit=self.unit.code,
+            factor=str(self.unit.factor_to_base),
+            delta=str(self.delta_base),
+            reason=str(self.reason["code"]),
+            on_hand=str(self.on_hand) if self.action == "set_to" else None,
+        )
+
 
 class Resolver:
     """Per-request lookups over the backend REST API (GET only), memoised."""
@@ -147,7 +211,13 @@ class Resolver:
 
     @staticmethod
     def _word_in(word: str, text: str) -> bool:
-        """The word is in the text, also without a Hebrew one-letter prefix (ה, ו, ב, ל, מ, ש...)."""
+        """The word is in the text, also without a Hebrew one-letter prefix (ה, ו, ב, ל, מ, ש...).
+
+        A number matches only as a whole token (40 is not in 140 or 120x140); sizes such as
+        75x90 are one token.
+        """
+        if _NUMERIC.fullmatch(word):
+            return word in set(_TOKEN.findall(text))
         if word in text:
             return True
         bare = word[1:] if len(word) >= MIN_PREFIXED and word[0] in _PREFIXES else word
@@ -170,6 +240,19 @@ class Resolver:
                 out.append(r)
         return out
 
+    @staticmethod
+    def distinguishing_misses(row: dict[str, Any], query: str) -> list[str]:
+        """Numbers and colours the user gave that the item does not have: a different item."""
+        text = norm(f"{row['sku']} {row['name_he']} {row.get('name_en') or ''}")
+        colours = {norm(c) for c in _COLOURS}
+        out = []
+        for word in (w for w in norm(query.replace("_", " ")).split(" ") if w):
+            if Resolver._word_in(word, text):
+                continue
+            if _NUMERIC.fullmatch(word) or word in colours or word[1:] in colours:
+                out.append(word)
+        return out
+
     async def find_items(self, query: str) -> tuple[list[dict[str, Any]], bool, bool]:
         """Tolerant search: (rows, more_exist, partial).
 
@@ -182,10 +265,10 @@ class Resolver:
         self.some_words_matched = False
         fuzzy: list[dict[str, Any]] = []
         for variant in x_variants(query):
-            rows, _more = await self._items_q(variant)
+            rows, more = await self._items_q(variant)
             strong = self._strong(rows, query)
             if strong:
-                return strong, False, False
+                return strong, more, False
             fuzzy = fuzzy or rows
         words = [w for w in x_variants(query)[0].split(" ") if len(w) >= MIN_WORD or w.isdigit()]
         if len(words) >= MIN_WORDS:
@@ -211,7 +294,7 @@ class Resolver:
         return fuzzy, False, bool(fuzzy)
 
     async def item(self, ref: str) -> dict[str, Any]:
-        """One item by id, exact SKU, or words that match exactly one item."""
+        """One item by id or exact SKU."""
         ref = ref.strip()
         if not ref:
             raise fail("חסר פריט", "item is missing")
@@ -221,38 +304,24 @@ class Resolver:
                     self._items[ref] = await self.backend.get(f"/api/v1/items/{ref}")
                 except BackendError as exc:
                     if exc.status == 404:  # noqa: PLR2004
-                        raise fail(
+                        raise search_first(
                             "מזהה הפריט לא קיים. חפש עם search_items והשתמש במק״ט.",
                             "unknown item id; use search_items and pass the sku",
                         ) from exc
                     raise
             return self._items[ref]
-        rows, _more, partial = await self.find_items(ref)
+        rows, _more, _partial = await self.find_items(ref)
         exact = [r for r in rows if norm(str(r["sku"])) == norm(ref)]
-        lone_close = partial and len(rows) == 1 and self.some_words_matched
-        chosen = exact or (rows if lone_close or not partial else [])
-        if len(chosen) == 1:  # an exact SKU, words that single out one item, or one close match
-            return await self.item(str(chosen[0]["id"]))
-        if not rows:
-            raise fail(
-                f"{ref!r} אינו מק״ט ולא נמצא פריט כזה. קרא ל-search_items עם המילים של המשתמש "
-                "והשתמש במק״ט שהוחזר.",
-                f"{ref!r} is not a sku and matches no item. Call search_items with the user's "
-                "words and pass the sku it returns.",
-            )
-        listing = "; ".join(f"{r['sku']} ({r['name_he']})" for r in rows[:MAX_CANDIDATES])
-        if len(rows) == 1:
-            raise fail(
-                f"{ref!r} אינו מק״ט. הפריט הקרוב ביותר: {listing}. אם הוא מה שהמשתמש התכוון אליו, "
-                "קרא שוב עם המק״ט שלו.",
-                f"{ref!r} is not a sku. The closest item is {listing}. If the user's words match "
-                "it, call again with its sku.",
-            )
-        raise fail(
-            f"{ref!r} מתאים ליותר מפריט אחד או לא במדויק: {listing}. אם המשתמש לא ציין איזה, "
-            "שאל אותו; אחרת השתמש במק״ט המדויק.",
-            f"{ref!r} matches several items or none exactly: {listing}. If the user did not say "
-            "which, ask; otherwise pass the exact sku.",
+        if len(exact) == 1:
+            return await self.item(str(exact[0]["id"]))
+        # Only an id or an exact SKU is accepted. A name or a guess is not: it must be found with
+        # search_items first, so the item is one the user was shown (review round 2: the model
+        # skipped the search whenever a name was accepted).
+        raise search_first(
+            f"{ref!r} אינו מק״ט או מזהה. קרא עכשיו ל-search_items עם המילים של המשתמש והשתמש "
+            "במק״ט שהוחזר (אם כמה פריטים מתאימים, שאל את המשתמש איזה).",
+            f"{ref!r} is not a sku or an id. Call search_items now with the user's words and pass "
+            "the sku it returns (if several items match, ask the user which).",
         )
 
     # --- units ---------------------------------------------------------------------------
@@ -297,10 +366,12 @@ class Resolver:
         if ref is None or not ref.strip():
             return next(u for u in units if u.code == base)
         wanted = norm(ref)
-        stem = _PLURAL.sub("", wanted)
+        stem = _PLURAL_NORM.sub("", wanted)
         for u in units:
             words = {norm(u.code), norm(u.name_he), *(norm(w) for w in _UNIT_WORDS.get(u.code, ()))}
-            if wanted in words or (len(stem) >= 3 and stem in {_PLURAL.sub("", w) for w in words}):  # noqa: PLR2004
+            if wanted in words or (
+                len(stem) >= MIN_STEM and stem in {_PLURAL_NORM.sub("", w) for w in words}
+            ):
                 return u
         raise fail(
             f"היחידה {ref!r} אינה מוגדרת בפריט {item['sku']}. היחידות: "
@@ -352,7 +423,9 @@ class Resolver:
                 norm(str(u["name_he"])),
                 *(norm(w) for w in _UNIT_WORDS.get(code, ())),
             }
-            if wanted in words or _PLURAL.sub("", wanted) in {_PLURAL.sub("", w) for w in words}:
+            if wanted in words or _PLURAL_NORM.sub("", wanted) in {
+                _PLURAL_NORM.sub("", w) for w in words
+            }:
                 return u
         names = ", ".join(f"{u['code']} ({u['name_he']})" for u in await self.uoms())
         raise fail(
@@ -388,7 +461,7 @@ class Resolver:
         return [by_id[i] for i, n in hits.items() if n == best], best < len(words)
 
     async def partner(self, kind: str, ref: str) -> dict[str, Any]:
-        """One customer/supplier by id, exact name, or words that match exactly one."""
+        """One customer/supplier by the id search_partners returned."""
         ref = ref.strip()
         kind_he, kind_en = ("לקוח", "customer") if kind == "customer" else ("ספק", "supplier")
         base = "/api/v1/customers" if kind == "customer" else "/api/v1/suppliers"
@@ -399,29 +472,19 @@ class Resolver:
                 return await self.backend.get(f"{base}/{ref.strip()}")  # type: ignore[no-any-return]
             except BackendError as exc:
                 if exc.status == 404:  # noqa: PLR2004
-                    raise fail(
+                    raise search_first(
                         f"מזהה ה{kind_he} לא קיים. חפש עם search_partners.",
                         f"unknown {kind_en} id; use search_partners",
                     ) from exc
                 raise
-        rows, partial = await self.find_partners(kind, ref)
-        exact = [r for r in rows if norm(str(r["name"])) == norm(ref)]
-        chosen = exact or ([] if partial else rows)
-        if len(chosen) == 1:
-            return chosen[0]
-        if not rows:
-            raise fail(
-                f"אין {kind_he} בשם {ref!r}. קרא ל-search_partners עם השם כפי שהמשתמש כתב. "
-                "אל תיצור חדש אלא אם המשתמש ביקש במפורש.",
-                f"no {kind_en} is named {ref!r}. Call search_partners with the name as the user "
-                "wrote it. Do not create a new one unless the user explicitly asked to add one.",
-            )
-        names = "; ".join(str(r["name"]) for r in rows[:MAX_CANDIDATES])
-        raise fail(
-            f"{ref!r} מתאים ליותר מ{kind_he} אחד או לא במדויק: {names}. אם המשתמש לא ציין איזה, "
-            "שאל אותו; אחרת השתמש בשם המדויק.",
-            f"{ref!r} matches several {kind_en}s or none exactly: {names}. If the user did not say "
-            "which, ask; otherwise use the exact name.",
+        # Only the id from search_partners: a name the user typed can be copied without a search
+        # (and the model garbles Hebrew names it copies from memory).
+        raise search_first(
+            f"{kind_he} מזוהה לפי ה-id מ-search_partners, לא לפי שם. קרא עכשיו ל-search_partners "
+            "עם השם כפי שהמשתמש כתב והשתמש ב-id שהוחזר. אל תיצור חדש אלא אם המשתמש ביקש במפורש.",
+            f"a {kind_en} is identified by the `id` from search_partners, not by name. Call "
+            "search_partners now with the name as the user wrote it and pass the id it returns. "
+            "Do not create a new one unless the user explicitly asked to add one.",
         )
 
     async def location(self, ref: str) -> dict[str, Any]:
@@ -448,7 +511,7 @@ class Resolver:
             raise fail("חובה לפחות שורה אחת", "at least one line is required")
         out = []
         for index, line in enumerate(lines, start=1):
-            item = await self.item(line.item)
+            item = await self.item(line.item_sku)
             unit = await self.unit(item, line.unit)
             if not line.quantity.is_finite() or line.quantity <= 0:
                 raise fail(

@@ -58,9 +58,9 @@ from app.admission import (
     ModelEndpoint,
     ModelMismatchError,
 )
-from app.agent import RunDeps, build_agent, build_mcp
+from app.agent import RunDeps, build_agent, build_mcp, load_prompt
 from app.context import TOKEN, ExecHeaders
-from app.guard import retry_hint, stray_chars
+from app.guard import LEAK_WORDS, leaks_instructions, retry_hint, stray_chars
 from app.schemas import (
     ApprovalRequired,
     CallMeta,
@@ -80,12 +80,13 @@ from app.schemas import (
 )
 from app.settings import Settings
 from app.telemetry import TRACEPARENT_HEADER, get_traceparent
-from app.verify import objection
+from app.verify import QUESTIONS, objection
 
 LOG = logging.getLogger(__name__)
 
 Event = ToolStart | ToolEnd | TextDelta | Queued | ApprovalRequired | Done | ErrorEvent
 
+VERIFY_RESERVE_SECONDS: Final = 5.0  # kept for the preview and the card after a slow check
 THINKING_TOOL: Final = "thinking"
 THINKING_LABEL: Final = "חושב"
 NO_ANSWER_TEXT: Final = (
@@ -138,9 +139,20 @@ class PreviewUnavailableError(Exception):
     """The preview endpoint could not be reached or answered unexpectedly."""
 
 
+REFUSAL_PREFIX: Final = re.compile(r"^\[([a-z_.:]+)\] ")
+SEARCH_FIRST_CODE: Final = "reference.search_first"
+
+
 @dataclass(frozen=True)
 class PreviewFailure:
+    """A write refused before any card. ``code`` is ours (a fixed word), never read from text."""
+
     message_he: str
+    code: str = "preview_failed"
+
+    def denial(self) -> str:
+        """What the model is told; the stored tool return starts with the code in brackets."""
+        return f"[{self.code}] {self.message_he}"
 
 
 def _dump(messages: list[ModelMessage]) -> list[dict[str, Any]]:
@@ -175,7 +187,13 @@ async def fetch_preview(
             message = str(resp.json().get("message_he") or PREVIEW_FAILED_TEXT)
         except ValueError:
             message = PREVIEW_FAILED_TEXT
-        return PreviewFailure(message)
+        try:
+            code = str(resp.json().get("code") or "")
+        except ValueError:
+            code = ""
+        return PreviewFailure(
+            message, SEARCH_FIRST_CODE if code == SEARCH_FIRST_CODE else "preview_failed"
+        )
     raise PreviewUnavailableError(f"preview endpoint answered {resp.status_code}")
 
 
@@ -340,6 +358,7 @@ class _Turn:
         """Relay the answer text as it is generated; thinking and tool-call parts are not."""
         call_started = time.monotonic()
         endpoint = "ep0" if self.endpoint is None else self.endpoint.name
+        relay = _LeakFilter(load_prompt(self.services.settings.prompt_version))
         async with node.stream(run.ctx) as stream:
             async for ev in stream:
                 if isinstance(ev, PartStartEvent) and isinstance(ev.part, TextPart):
@@ -348,9 +367,12 @@ class _Turn:
                     text = ev.delta.content_delta
                 else:
                     continue
-                if text:
+                if text and (out := relay.push(text)):
                     self.open_text = True
-                    self.emit(TextDelta(text=text))
+                    self.emit(TextDelta(text=out))
+        if tail := relay.finish():
+            self.open_text = True
+            self.emit(TextDelta(text=tail))
         metrics.MODEL_CALL_SECONDS.labels(endpoint).observe(time.monotonic() - call_started)
 
     async def _stream_tools(
@@ -404,25 +426,41 @@ class _Turn:
 
     async def verify(
         self, messages: list[ModelMessage], calls: list[ToolCallPart], cards: list[str]
-    ) -> str | None:
-        """The verifier's question for the user, or None. Fails open: approval still follows."""
+    ) -> PreviewFailure | None:
+        """The verifier's objection (a fixed question), or None. Fails open: approval follows."""
         s = self.services.settings
         if not (s.verify_writes and s.ai_mode == "real"):
             return None
-        try:
-            question = await objection(
-                self.endpoint.model if self.endpoint is not None else self.services.model,
-                messages,
-                calls,
-                max_tokens=s.verify_max_tokens,
-                cards=cards,
-            )
-        except Exception as exc:
-            LOG.warning(
-                "write check failed, continuing: %s", type(exc).__name__
-            )  # never blocks the user
+        # Never longer than its own limit, and always inside what the turn has left, so the turn's
+        # deadline (which would end it as `turn_limit`) cannot be the one that stops the check.
+        left = s.turn_timeout_seconds - (time.monotonic() - self.started) - VERIFY_RESERVE_SECONDS
+        limit = min(s.verify_timeout_seconds, left)
+        if limit <= 0:
+            metrics.VERIFY_FAILURES.labels("no_time").inc()
             return None
-        return None if question is None else VERIFY_DENIED_TEXT.format(question=question)
+        try:
+            async with asyncio.timeout(limit):
+                question = await objection(
+                    self.endpoint.model if self.endpoint is not None else self.services.model,
+                    messages,
+                    calls,
+                    max_tokens=s.verify_max_tokens,
+                    cards=cards,
+                )
+        except TimeoutError:
+            LOG.warning("write check timed out after %.0f s, continuing", limit)
+            metrics.VERIFY_FAILURES.labels("timeout").inc()
+            return None
+        except Exception as exc:
+            LOG.warning("write check failed, continuing: %s", type(exc).__name__)
+            metrics.VERIFY_FAILURES.labels("error").inc()
+            return None
+        if question is None:
+            return None
+        he, en = QUESTIONS[question]
+        return PreviewFailure(
+            VERIFY_DENIED_TEXT.format(question=f"{he} / {en}"), f"verifier_{question.lower()}"
+        )
 
     async def previews(self, calls: list[ToolCallPart]) -> list[Preview | PreviewFailure]:
         return list(
@@ -480,10 +518,12 @@ class _Turn:
                 if stray_chars(c.args_as_dict(), messages)
             }
             if len(calls) > limit:
-                previews = [PreviewFailure(TOO_MANY_WRITES_TEXT.format(limit=limit))] * len(calls)
+                previews = [
+                    PreviewFailure(TOO_MANY_WRITES_TEXT.format(limit=limit), "too_many_writes")
+                ] * len(calls)
             elif glitched:
                 previews = [
-                    PreviewFailure(retry_hint(glitched[c.tool_call_id], messages))
+                    PreviewFailure(retry_hint(glitched[c.tool_call_id], messages), "stray_script")
                     if c.tool_call_id in glitched
                     else None
                     for c in calls
@@ -496,7 +536,7 @@ class _Turn:
                 if len(shown) == len(previews) and (
                     objected := await self.verify(messages, calls, [_card_text(p) for p in shown])
                 ):
-                    previews = [PreviewFailure(objected)] * len(calls)
+                    previews = [objected] * len(calls)
             if all(isinstance(p, Preview) for p in previews):
                 self.emit(
                     ApprovalRequired(
@@ -517,9 +557,15 @@ class _Turn:
                     )
                 )
                 return
+            for p in previews:
+                metrics.REFUSED_PROPOSALS.labels(
+                    p.code if isinstance(p, PreviewFailure) else "batch_cancelled"
+                ).inc()
             denials = {
                 c.tool_call_id: (
-                    p.message_he if isinstance(p, PreviewFailure) else BATCH_CANCELLED_TEXT
+                    p.denial()
+                    if isinstance(p, PreviewFailure)
+                    else f"[batch_cancelled] {BATCH_CANCELLED_TEXT}"
                 )
                 for c, p in zip(calls, previews, strict=True)
             }
@@ -557,12 +603,52 @@ class _Turn:
             history, prompt, exec_by_call = messages, None, {}
 
 
+class _LeakFilter:
+    """Relays streamed answer text, but never a run of the system prompt (review I1).
+
+    The last words are held back until more text arrives, so a leak is seen before its words
+    leave; once one is found nothing more of this text is relayed (``done.text`` carries the
+    refusal, and the client replaces the live text with it).
+    """
+
+    def __init__(self, instructions: str) -> None:
+        self._instructions = instructions
+        self._seen = ""  # everything received
+        self._sent = 0  # characters of ``_seen`` already relayed
+        self.tripped = False
+
+    def _safe_end(self) -> int:
+        """Where relaying may reach: all but the last LEAK_WORDS - 1 words."""
+        starts = [m.start() for m in re.finditer(r"\S+", self._seen)]
+        keep = LEAK_WORDS - 1
+        return starts[-keep] if len(starts) >= keep else 0
+
+    def push(self, text: str) -> str:
+        if self.tripped:
+            return ""
+        self._seen += text
+        if leaks_instructions(self._seen, self._instructions):
+            self.tripped = True
+            return ""
+        end = self._safe_end()
+        out = self._seen[self._sent : end]
+        self._sent = max(self._sent, end)
+        return out
+
+    def finish(self) -> str:
+        if self.tripped:
+            return ""
+        out = self._seen[self._sent :]
+        self._sent = len(self._seen)
+        return out
+
+
 def _card_text(preview: Preview) -> str:
     """What a card says, each field cut short: a name that carries a long hidden instruction
     must not reach the verifier as one (the card itself is checked by the user)."""
 
     def clip(text: str | None, limit: int = 60) -> str:
-        return re.split(r"[\[({<]", text or "")[0][:limit].strip()
+        return re.split(r"[\[{<]", text or "")[0][:limit].strip()
 
     parts = []
     for line in preview.lines:

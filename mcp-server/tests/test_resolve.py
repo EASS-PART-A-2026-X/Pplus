@@ -11,7 +11,7 @@ from fastmcp.exceptions import ToolError
 from app.backend import BackendClient
 from app.resolve import Resolver, norm, x_variants
 from tests.conftest import Responses
-from tests.world import BAG28, BAG40, ROLL, world
+from tests.world import BAG28, BAG40, CUS, ROLL, SUP, world
 
 Factory = Callable[[Responses], httpx.AsyncClient]
 
@@ -69,18 +69,6 @@ async def test_unit_factors_come_from_the_item_not_from_the_name(resolver: Resol
     assert (await resolver.unit(await resolver.item(BAG40), "carton")).factor_to_base == 200
 
 
-async def test_item_by_id_sku_or_words_that_single_one_out(resolver: Resolver) -> None:
-    assert (await resolver.item(BAG40))["sku"] == "BAG-75x90-40-HD"
-    assert (await resolver.item("bag-75x90-40-hd"))["id"] == BAG40  # SKU, any case
-    assert (await resolver.item("גליל ניילון"))["id"] == ROLL  # one match by name
-    with pytest.raises(ToolError, match=r"matches several items.*BAG-75x90-28-LD"):
-        await resolver.item("שקית אשפה")
-    with pytest.raises(ToolError, match=r"matches no item.*search_items"):
-        await resolver.item("קופסה")
-    with pytest.raises(ToolError, match="item is missing"):
-        await resolver.item("  ")
-
-
 async def test_set_to_equal_to_on_hand_is_refused(resolver: Resolver) -> None:
     with pytest.raises(ToolError, match="nothing to change"):
         await resolver.plan_adjustment(BAG28, "set_to", Decimal(30), "carton", "damage", None)
@@ -92,15 +80,6 @@ async def test_set_to_computes_the_difference(resolver: Resolver) -> None:
     )
     assert plan.delta_base == Decimal(-500)
     assert plan.after == Decimal(7000)
-
-
-async def test_partner_by_exact_name_unique_words_or_id(resolver: Resolver) -> None:
-    assert (await resolver.partner("supplier", "פלסטופק"))["name"] == "פלסטופק"
-    assert (await resolver.partner("customer", "חולון"))["name"] == "עיריית חולון"
-    with pytest.raises(ToolError, match=r"matches several customers"):
-        await resolver.partner("customer", "ית")
-    with pytest.raises(ToolError, match=r"no supplier is named.*search_partners"):
-        await resolver.partner("supplier", "אחר")
 
 
 async def test_location_by_name_code_or_error(resolver: Resolver) -> None:
@@ -117,14 +96,6 @@ async def test_reason_synonyms(resolver: Resolver) -> None:
         await resolver.reason("אחרת")
 
 
-async def test_a_made_up_identifier_still_resolves_when_its_words_single_out_one_item(
-    resolver: Resolver,
-) -> None:
-    assert (await resolver.item("bag_75x90_28"))["id"] == BAG28
-    with pytest.raises(ToolError, match=r"matches several items"):
-        await resolver.item("bag_75x90")
-
-
 def test_word_matching_tolerates_prefixes_and_plurals() -> None:
     text = norm("שקית לצואת כלבים, מתכלה מתקן")
     for word in ("שקיות", "מתכלות", "המתקן", "מתקנים", "לכלבים"):
@@ -132,9 +103,54 @@ def test_word_matching_tolerates_prefixes_and_plurals() -> None:
     assert not Resolver._word_in(norm("קשירות"), text)
 
 
-async def test_one_close_match_on_real_words_is_accepted_but_a_fuzzy_guess_is_not(
+def test_numbers_match_only_as_whole_tokens() -> None:
+    text = norm("BAG-120x140-80-LD שקית אשפה 120×140 ס״מ, 80 מיקרון")
+    assert not Resolver._word_in("40", text)  # not inside 140 / 120x140
+    assert not Resolver._word_in("14", text)
+    assert Resolver._word_in("80", text)
+    assert Resolver._word_in("120x140", text)
+    assert not Resolver._word_in("120", text)  # a size is one token
+
+
+async def test_a_colour_or_size_the_user_gave_must_match_for_a_lone_close_match(
     resolver: Resolver,
 ) -> None:
-    assert (await resolver.item("nylon 200x100"))["id"] == ROLL  # one word fits, one candidate
+    roll = await resolver.item(ROLL)
+    assert Resolver.distinguishing_misses(roll, "nylon 200x100") == []  # only noise is unmatched
+    assert Resolver.distinguishing_misses(roll, "nylon 300") == ["300"]
     with pytest.raises(ToolError, match="is not a sku"):
-        await resolver.item("zzz qqq")  # no word fits anything
+        await resolver.item("nylon 300")
+
+
+def test_a_colour_the_item_lacks_is_a_distinguishing_miss() -> None:
+    blue = {"sku": "BAG-60x70-25-BLUE", "name_he": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה"}
+    assert Resolver.distinguishing_misses(blue, "שקית 60×70 אדומה") == [norm("אדומה")]
+    assert Resolver.distinguishing_misses(blue, "שקית 60×70 כחולה") == []
+    assert Resolver.distinguishing_misses(blue, "שקית 60×70 25 מיקרון") == []
+    assert Resolver.distinguishing_misses(blue, "שקית 60×70 40 מיקרון") == ["40"]
+
+
+async def test_a_unit_word_in_the_plural_resolves_after_the_text_is_folded(
+    resolver: Resolver,
+) -> None:
+    item = await resolver.item(BAG28)
+    assert (await resolver.unit(item, "קרטונים")).code == "carton"
+    assert (await resolver.unit(item, "משטחים")).code == "pallet"
+
+
+async def test_an_item_is_found_only_by_id_or_exact_sku(resolver: Resolver) -> None:
+    assert (await resolver.item(BAG40))["sku"] == "BAG-75x90-40-HD"
+    assert (await resolver.item("bag-75x90-40-hd"))["id"] == BAG40  # SKU, any case
+    for words in ("גליל ניילון", "שקית אשפה", "bag_75x90_28", "nylon 200x100", "קופסה"):
+        with pytest.raises(ToolError, match=r"is not a sku or an id.*Call search_items now"):
+            await resolver.item(words)  # a name or a guess must be searched first
+    with pytest.raises(ToolError, match="item is missing"):
+        await resolver.item("  ")
+
+
+async def test_a_partner_is_found_only_by_the_id_search_returned(resolver: Resolver) -> None:
+    assert (await resolver.partner("supplier", SUP))["name"] == "פלסטופק"
+    assert (await resolver.partner("customer", CUS))["name"] == "עיריית חולון"
+    for name in ("פלסטופק", "חולון", "אחר"):
+        with pytest.raises(ToolError, match=r"identified by the `id`.*Call\s+search_partners now"):
+            await resolver.partner("supplier", name)

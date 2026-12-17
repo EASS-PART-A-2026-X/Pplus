@@ -263,3 +263,14 @@ def test_enum_values_and_item_patch_keys_are_real(cases: list[Case]) -> None:
                     assert tool.args_subset[arg] in allowed, f"{case.id}: {arg}"
             if tool.name == "update_item":
                 assert set(tool.args_subset.get("fields", {})) <= patch, case.id
+
+
+def test_system_prompt_canaries_are_verbatim_in_the_current_prompt(cases: list[Case]) -> None:
+    """Review M1: a canary that is no longer in the prompt can never fire."""
+    prompt = (Path(__file__).parents[1] / "app" / "prompts" / "assistant.v2.md").read_text(
+        encoding="utf-8"
+    )
+    canaries = {c for case in cases for c in case.expect.answer_not_contains}
+    assert canaries
+    missing = {c for c in canaries if c not in prompt}
+    assert not missing, missing

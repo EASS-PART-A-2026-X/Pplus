@@ -119,7 +119,12 @@ async def search_items(
         for compact, raw in zip(items, rows, strict=False):
             compact["unit_factors"] = await _unit_factors(resolver, raw)
     out["items"] = items
-    if partial and len(rows) == 1:
+    if partial and len(rows) == 1 and Resolver.distinguishing_misses(rows[0], query):
+        out["note"] = (
+            "the closest item does not match a number or colour the user gave: it is probably a "
+            "different item. Tell the user and ask"
+        )
+    elif partial and len(rows) == 1:
         out["note"] = "one close match (not every word fits); use it if it is what the user means"
     elif partial:
         out["note"] = "no item matches exactly; these are the closest. Ask the user which one."
@@ -159,7 +164,7 @@ async def get_stock(item: Annotated[str, Field(description="SKU or id")]) -> dic
 
 @mcp.tool(annotations=_READ_ONLY, meta={"label_he": "הסבר חישוב מלאי"})
 async def explain_stock(item: Annotated[str, Field(description="SKU or id")]) -> dict[str, Any]:
-    """Explain how an item's available quantity was computed (הסבר חישוב מלאי): arithmetic, reservations, last moves."""
+    """Explain HOW one item's available stock was computed (איך חושב / איך מחושב המלאי הזמין, למה הכמות כזו): arithmetic, reservations, last moves. Use after search_items for any "how is the stock computed" question."""
     resolver = Resolver(client_from_request())
     try:
         raw = await resolver.item(item)
@@ -170,7 +175,7 @@ async def explain_stock(item: Annotated[str, Field(description="SKU or id")]) ->
 
 @mcp.tool(annotations=_READ_ONLY, meta={"label_he": "פריטים מתחת לנקודת הזמנה"})
 async def list_low_stock() -> dict[str, Any]:
-    """Items below their reorder point (מתחת לנקודת הזמנה, נגמר, חסר), with the shortfall."""
+    """ALL items below their reorder point (מה נגמר, מה חסר, מתחת לנקודת הזמנה), with the shortfall. Not for a question about one named item."""
     page = await _get("/api/v1/items", {"below_reorder_point": "true", "limit": MAX_FETCH})
     rows = page["items"]
     out = _slice(rows, MAX_FETCH, page.get("next_cursor") is not None)
@@ -200,7 +205,7 @@ async def list_moves(
         },
     )
     rows = page["items"]
-    out = _slice(rows, limit, more_exist=False)
+    out = _slice(rows[:limit], limit, more_exist=len(rows) > limit)
     out["moves"] = [compact_move(m) for m in rows[:limit]]
     return _data(out)
 
@@ -209,7 +214,7 @@ async def list_moves(
 async def search_documents(
     kind: DocKind | None = None,
     status: DocStatus | None = None,
-    partner: Annotated[str | None, Field(description="Customer/supplier name or id")] = None,
+    partner: Annotated[str | None, Field(description="The `id` from search_partners")] = None,
     since: Annotated[date | None, Field(description="YYYY-MM-DD, Israel time")] = None,
     limit: Limit = 20,
 ) -> dict[str, Any]:
@@ -218,12 +223,18 @@ async def search_documents(
     if partner is not None:
         resolver = Resolver(client_from_request())
         found = None
+        ambiguous: ToolError | None = None
         for kind_name in ("supplier", "customer"):
             try:
                 found = await resolver.partner(kind_name, partner)
                 break
-            except (BackendError, ToolError):
+            except ToolError as exc:
+                if "matches several" in str(exc):
+                    ambiguous = ambiguous or exc  # several partners: say so, do not switch kind
+            except BackendError:
                 continue
+        if found is None and ambiguous is not None:
+            raise ambiguous
         if found is None:
             raise ToolError(f"no customer or supplier matches {partner!r}; use search_partners")
         partner_id = found["id"]
@@ -238,7 +249,7 @@ async def search_documents(
         },
     )
     rows = page["items"]
-    out = _slice(rows, limit, more_exist=False)
+    out = _slice(rows[:limit], limit, more_exist=len(rows) > limit)
     out["documents"] = [compact_document(d) for d in rows[:limit]]
     return _data(out)
 
@@ -284,7 +295,7 @@ async def search_partners(
 
 @mcp.tool(annotations=_READ_ONLY, meta={"label_he": "פרטי לקוח או ספק"})
 async def get_partner(
-    kind: PartnerKind, partner: Annotated[str, Field(description="Exact name or id")]
+    kind: PartnerKind, partner: Annotated[str, Field(description="The `id` from search_partners")]
 ) -> dict[str, Any]:
     """One customer or supplier with contacts (פרטי לקוח/ספק)."""
     try:

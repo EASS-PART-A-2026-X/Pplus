@@ -5,9 +5,9 @@ Two scripts, keyed on the user's message (everything else gets a canned answer):
 * "כמה" (how many): call `search_items`, then answer with what was found.
 * "סיבות התאמה" (adjustment reasons) and "סיכום של היום" (today's summary): one read-only tool
   call, then an answer built from its result (the eval harness's deterministic pass path).
-* "הוסף" (add): call `search_items`, then `adjust_stock(delta="1")` on the first item the search
-  returned (a real id from the tool result) with a reason code the backend accepts, then
-  confirm once the approved write has run.
+* "הוסף" (add): call `search_items`, then `adjust_stock(item_sku=<sku>, action=add, quantity=1)`
+  on the first item the search returned (a real sku from the tool result) with a reason code
+  the backend accepts, then confirm once the approved write has run.
 
 The stack smoke test relies on this to exercise backend <-> ai-service <-> mcp-server end to end.
 """
@@ -64,11 +64,14 @@ def _last_prompt_and_returns(messages: list[ModelMessage]) -> tuple[str, dict[st
 
 
 def _as_dict(content: Any) -> dict[str, Any]:
+    """A tool result as a dict; the read tools wrap theirs as ``{"data": {...}, "notice": ...}``."""
     if isinstance(content, str):
         try:
             content = json.loads(content)
         except ValueError:
             return {}
+    if isinstance(content, dict) and isinstance(content.get("data"), dict):
+        return content["data"]  # type: ignore[no-any-return]
     return content if isinstance(content, dict) else {}
 
 
@@ -123,7 +126,12 @@ def _search_flow(prompt: str, returns: dict[str, Any]) -> ModelResponse:
     if not wants_add:
         return _text(f"נמצא {item.get('name_he', '')}: {item.get('on_hand', '0')} יחידות במלאי.")
     if "adjust_stock" not in returns:
-        args = {"item_id": item["id"], "delta": "1", "reason_code": REASON_CODE}
+        args = {
+            "item_sku": item["sku"],
+            "action": "add",
+            "quantity": "1",
+            "reason_code": REASON_CODE,
+        }
         return _call("adjust_stock", args)
     # Only claim success when the write actually ran: a denial (a plain-text tool return) or a
     # failed write ({"ok": false}) must not be reported as done.

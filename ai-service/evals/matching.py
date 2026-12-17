@@ -35,6 +35,7 @@ _ID_KEYS = {
     "customer_id": "partners",
     "partner_id": "partners",
     "item": "items",
+    "item_sku": "items",
     "supplier": "partners",
     "customer": "partners",
     "partner": "partners",
@@ -92,8 +93,7 @@ def _scalar_match(expected: Any, actual: Any) -> bool:
 def _query_match(expected: str, actual: str) -> bool:
     """A search query matches when either text contains the other (case, x and bidi aside)."""
     want, got = norm_text(expected), norm_text(actual)
-    stem = want[:-1] if len(want) > _MIN_FALLBACK else want  # a Hebrew plural or final letter
-    return bool(want) and bool(got) and (want in got or got in want or stem in got)
+    return bool(want) and bool(got) and (want in got or got in want)
 
 
 def value_matches(expected: Any, actual: Any, *, key: str | None = None) -> bool:
@@ -222,9 +222,7 @@ def tool_matches(expected: ExpectedTool, calls: list[dict[str, Any]], ctx: Conte
             state = identity_state(call, ctx.refs)
             if state == "ok" or (state == "unknown" and ctx.optimistic):
                 return True
-    # The tools resolve a SKU / name themselves (one match, or an error that lists the candidates),
-    # so a later call that acted on the case's own entity found it, with or without a search call.
-    return is_search and _targets_ref(calls, ctx.refs, kind, optimistic=False)
+    return False
 
 
 def expectation_matches(

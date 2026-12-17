@@ -15,8 +15,9 @@ from fastmcp.exceptions import ToolError
 from app import tools_write, validation
 from app.backend import BackendClient, ExecContext, idem_key
 from app.main import mcp
-from tests.conftest import Responses
-from tests.world import BAG28, BAG40, CAT, CUS, DOC, LOC_A, LOC_B, ROLL, SUP, world
+from app.preview import build_preview
+from tests.conftest import Responses, backend_mock
+from tests.world import BAG28, BAG40, CAT, CUS, DOC, ITEMS, LOC_A, LOC_B, ROLL, SUP, world
 
 CONV = UUID("018f0000-0000-7000-8000-0000000000c1")
 REVERSAL = "018f0000-0000-7000-8000-000000000051"
@@ -56,6 +57,19 @@ def call(make_http: Factory, monkeypatch: pytest.MonkeyPatch) -> Callable[..., A
         bound: dict[str, int] | None = None,
     ) -> Any:
         http = make_http(world(responses))
+        if bound is None:  # what the user approved: the card the preview built for these args
+            for answers in (responses, None):  # a failure injected for the tool is not the card's
+                quiet = httpx.AsyncClient(
+                    transport=backend_mock(world(answers)), base_url="http://api"
+                )
+                try:
+                    card = await build_preview(name, args, BackendClient(quiet, "t", None))
+                except Exception:
+                    continue
+                bound = card.bound_versions
+                break
+            else:
+                bound = {}
         monkeypatch.setattr(
             tools_write,
             "client_from_request",
@@ -128,7 +142,7 @@ async def test_adjust_stock_converts_cartons_to_base_units(
     out = await call(
         "adjust_stock",
         {
-            "item": "BAG-75x90-28-LD",
+            "item_sku": "BAG-75x90-28-LD",
             "action": "remove",
             "quantity": "3",
             "unit": "carton",
@@ -174,7 +188,7 @@ async def test_adjust_stock_units_and_set_to(
         ("POST", "/api/v1/adjustments"): doc_json(1),
         ("POST", f"/api/v1/documents/{DOC}/post"): doc_json(2),
     }
-    full = {"item": BAG28, "reason_code": "count_error", **args}
+    full = {"item_sku": BAG28, "reason_code": "count_error", **args}
     if qty == "0":
         with pytest.raises(ToolError, match="nothing to change"):
             await call("adjust_stock", full, responses)
@@ -189,7 +203,7 @@ async def test_adjust_stock_accepts_reason_by_hebrew_name(
 ) -> None:
     await call(
         "adjust_stock",
-        {"item": BAG28, "action": "remove", "quantity": "5", "reason_code": "נזק"},
+        {"item_sku": BAG28, "action": "remove", "quantity": "5", "reason_code": "נזק"},
         {
             ("POST", "/api/v1/adjustments"): doc_json(1),
             ("POST", f"/api/v1/documents/{DOC}/post"): doc_json(2),
@@ -201,20 +215,20 @@ async def test_adjust_stock_accepts_reason_by_hebrew_name(
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        ({"item": "BAG-75x90", "unit": "carton"}, "matches several items"),
-        ({"item": "NOPE-1"}, "matches no item"),
-        ({"item": BAG28, "unit": "container"}, "not defined for BAG-75x90-28-LD"),
-        ({"item": BAG28, "reason_code": "weather"}, "unknown reason_code"),
-        ({"item": BAG28, "reason_code": "other"}, "requires a note"),
-        ({"item": BAG28, "quantity": "-3"}, "greater than zero"),
-        ({"item": BAG28, "quantity": "0"}, "greater than zero"),
+        ({"item_sku": "BAG-75x90", "unit": "carton"}, "is not a sku or an id"),
+        ({"item_sku": "NOPE-1"}, "is not a sku or an id"),
+        ({"item_sku": BAG28, "unit": "container"}, "not defined for BAG-75x90-28-LD"),
+        ({"item_sku": BAG28, "reason_code": "weather"}, "unknown reason_code"),
+        ({"item_sku": BAG28, "reason_code": "other"}, "requires a note"),
+        ({"item_sku": BAG28, "quantity": "-3"}, "greater than zero"),
+        ({"item_sku": BAG28, "quantity": "0"}, "greater than zero"),
     ],
 )
 async def test_adjust_stock_refuses_unclear_requests_without_writing(
     args: dict[str, Any], message: str, call: Any, recorded: list[httpx.Request]
 ) -> None:
     full = {
-        "item": BAG28,
+        "item_sku": BAG28,
         "action": "remove",
         "quantity": "1",
         "reason_code": "damage",
@@ -225,18 +239,31 @@ async def test_adjust_stock_refuses_unclear_requests_without_writing(
     assert posts(recorded) == []
 
 
-async def test_words_that_single_out_one_item_resolve_it(
+async def test_words_are_not_accepted_in_place_of_a_sku(
     call: Any, recorded: list[httpx.Request]
 ) -> None:
-    await call(
-        "adjust_stock",
-        {"item": "28 מיקרון 75×90", "action": "add", "quantity": "1", "reason_code": "damage"},
-        {
-            ("POST", "/api/v1/adjustments"): doc_json(1),
-            ("POST", f"/api/v1/documents/{DOC}/post"): doc_json(2),
-        },
-    )
-    assert body(posts(recorded)[0])["lines"][0]["item_id"] == BAG28
+    with pytest.raises(ToolError, match="Call search_items now"):
+        await call(
+            "adjust_stock",
+            {
+                "item_sku": "28 מיקרון 75×90",
+                "action": "add",
+                "quantity": "1",
+                "reason_code": "damage",
+            },
+        )
+    assert posts(recorded) == []
+
+
+async def test_a_partner_name_is_refused_and_the_model_is_told_to_search(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    with pytest.raises(ToolError, match="Call search_partners now"):
+        await call(
+            "create_receipt",
+            {"supplier_id": "פלסטופק", "lines": [{"item_sku": BAG28, "quantity": "1"}]},
+        )
+    assert posts(recorded) == []
 
 
 async def test_partial_failure_keeps_draft_and_reports_error(
@@ -244,7 +271,7 @@ async def test_partial_failure_keeps_draft_and_reports_error(
 ) -> None:
     out = await call(
         "adjust_stock",
-        {"item": BAG28, "action": "remove", "quantity": "500", "reason_code": "damage"},
+        {"item_sku": BAG28, "action": "remove", "quantity": "500", "reason_code": "damage"},
         {
             ("POST", "/api/v1/adjustments"): doc_json(1),
             ("POST", f"/api/v1/documents/{DOC}/post"): problem(422, "stock.negative"),
@@ -262,7 +289,7 @@ async def test_replay_sends_identical_keys(call: Any, recorded: list[httpx.Reque
         ("POST", "/api/v1/adjustments"): doc_json(1),
         ("POST", f"/api/v1/documents/{DOC}/post"): doc_json(2),
     }
-    args = {"item": BAG28, "action": "add", "quantity": "2", "reason_code": "damage"}
+    args = {"item_sku": BAG28, "action": "add", "quantity": "2", "reason_code": "damage"}
     await call("adjust_stock", args, responses)
     await call("adjust_stock", args, responses)
     keys = [key(r) for r in posts(recorded)]
@@ -278,8 +305,8 @@ async def test_shipment_by_name_with_approval_rule_runs_create_approve_post(
     out = await call(
         "create_shipment",
         {
-            "customer": "עיריית חולון",
-            "lines": [{"item": "NYL-200x100-100", "quantity": "2", "unit": "משטחים"}],
+            "customer_id": CUS,
+            "lines": [{"item_sku": "NYL-200x100-100", "quantity": "2", "unit": "משטחים"}],
             "post": True,
         },
         {
@@ -308,7 +335,7 @@ async def test_receipt_without_post_only_creates_draft(
 ) -> None:
     out = await call(
         "create_receipt",
-        {"supplier": "פלסטופק", "lines": [{"item": BAG40, "quantity": "10", "unit": "carton"}]},
+        {"supplier_id": SUP, "lines": [{"item_sku": BAG40, "quantity": "10", "unit": "carton"}]},
         {("POST", "/api/v1/receipts"): doc_json(1, "RCP-0001")},
     )
     assert [r.url.path for r in posts(recorded)] == ["/api/v1/receipts"]
@@ -323,7 +350,7 @@ async def test_receipt_without_post_only_creates_draft(
 async def test_lines_accept_the_old_field_names(call: Any, recorded: list[httpx.Request]) -> None:
     await call(
         "create_receipt",
-        {"supplier": SUP, "lines": [{"item_id": BAG40, "qty": "4", "uom_code": "roll"}]},
+        {"supplier_id": SUP, "lines": [{"item_id": BAG40, "qty": "4", "uom_code": "roll"}]},
         {("POST", "/api/v1/receipts"): doc_json(1, "RCP-0001")},
     )
     assert body(posts(recorded)[0])["lines"] == [{"item_id": BAG40, "qty": "4", "uom_code": "roll"}]
@@ -335,7 +362,7 @@ async def test_unknown_supplier_says_do_not_create_one(
     with pytest.raises(ToolError, match="Do not create a new one unless the user explicitly"):
         await call(
             "create_receipt",
-            {"supplier": "ספק דמיוני", "lines": [{"item": BAG28, "quantity": "1"}]},
+            {"supplier_id": "ספק דמיוני", "lines": [{"item_sku": BAG28, "quantity": "1"}]},
         )
     assert posts(recorded) == []
 
@@ -343,7 +370,7 @@ async def test_unknown_supplier_says_do_not_create_one(
 async def test_failure_before_anything_changed_invalidates_nothing(call: Any) -> None:
     out = await call(
         "create_receipt",
-        {"supplier": SUP, "lines": [{"item": BAG28, "quantity": "1"}]},
+        {"supplier_id": SUP, "lines": [{"item_sku": BAG28, "quantity": "1"}]},
         {("POST", "/api/v1/receipts"): problem(404, "supplier.not_found")},
     )
     assert out["ok"] is False
@@ -360,8 +387,8 @@ async def test_transfer_resolves_locations_by_name_and_copies_them(
             "from_location": "מחסן ראשי",
             "to_location": "WH2",
             "lines": [
-                {"item": BAG28, "quantity": "2", "unit": "carton"},
-                {"item": ROLL, "quantity": "1.5"},
+                {"item_sku": BAG28, "quantity": "2", "unit": "carton"},
+                {"item_sku": ROLL, "quantity": "1.5"},
             ],
         },
         {("POST", "/api/v1/transfers"): doc_json(1, "TRF-0001")},
@@ -391,7 +418,7 @@ async def test_post_timeout_after_create_reports_the_draft(call: Any) -> None:
 
     out = await call(
         "create_receipt",
-        {"supplier": SUP, "lines": [{"item": BAG28, "quantity": "1"}], "post": True},
+        {"supplier_id": SUP, "lines": [{"item_sku": BAG28, "quantity": "1"}], "post": True},
         {
             ("POST", "/api/v1/receipts"): doc_json(1, "RCP-0005"),
             ("POST", f"/api/v1/documents/{DOC}/post"): boom,
@@ -407,7 +434,7 @@ async def test_post_timeout_after_create_reports_the_draft(call: Any) -> None:
 async def test_non_json_reply_at_post_step_invalidates_stock(call: Any) -> None:
     out = await call(
         "create_receipt",
-        {"supplier": SUP, "lines": [{"item": BAG28, "quantity": "1"}], "post": True},
+        {"supplier_id": SUP, "lines": [{"item_sku": BAG28, "quantity": "1"}], "post": True},
         {
             ("POST", "/api/v1/receipts"): doc_json(1, "RCP-0008"),
             ("POST", f"/api/v1/documents/{DOC}/post"): httpx.Response(200, content=b"<html>"),
@@ -420,7 +447,7 @@ async def test_non_json_reply_at_post_step_invalidates_stock(call: Any) -> None:
 async def test_non_json_reply_before_post_keeps_documents_only(call: Any) -> None:
     out = await call(
         "create_receipt",
-        {"supplier": SUP, "lines": [{"item": BAG28, "quantity": "1"}], "post": True},
+        {"supplier_id": SUP, "lines": [{"item_sku": BAG28, "quantity": "1"}], "post": True},
         {
             ("POST", "/api/v1/receipts"): doc_json(1, "RCP-0009"),
             ("GET", "/api/v1/tenant/rules"): httpx.Response(200, content=b"<html>"),
@@ -439,7 +466,12 @@ async def test_update_item_converts_reorder_point_and_sends_bound_version(
 ) -> None:
     out = await call(
         "update_item",
-        {"item": "BAG-75x90-28-LD", "reorder_point": "20", "unit": "carton", "name_he": HEAVY_BAG},
+        {
+            "item_sku": "BAG-75x90-28-LD",
+            "reorder_point": "20",
+            "unit": "carton",
+            "name_he": HEAVY_BAG,
+        },
         {("PATCH", f"/api/v1/items/{BAG28}"): {"id": BAG28, "version": 5}},
         bound={BAG28: 4},
     )
@@ -452,13 +484,13 @@ async def test_update_item_converts_reorder_point_and_sends_bound_version(
 
 async def test_update_item_without_fields_is_refused(call: Any) -> None:
     with pytest.raises(ToolError, match="no fields to change"):
-        await call("update_item", {"item": BAG28}, bound={BAG28: 1})
+        await call("update_item", {"item_sku": BAG28}, bound={BAG28: 1})
 
 
 async def test_update_item_version_conflict_surfaces_code(call: Any) -> None:
     out = await call(
         "update_item",
-        {"item": BAG28, "name_en": "x"},
+        {"item_sku": BAG28, "name_en": "x"},
         {("PATCH", f"/api/v1/items/{BAG28}"): problem(409, "version.conflict")},
         bound={BAG28: 1},
     )
@@ -471,8 +503,9 @@ async def test_update_item_without_bound_version_raises(call: Any) -> None:
     with pytest.raises(ToolError):
         await call(
             "update_item",
-            {"item": BAG28, "name_en": "x"},
+            {"item_sku": BAG28, "name_en": "x"},
             {("PATCH", f"/api/v1/items/{BAG28}"): {"id": BAG28, "version": 2}},
+            bound={},
         )
 
 
@@ -481,7 +514,7 @@ async def test_publish_toggles(name: str, call: Any, recorded: list[httpx.Reques
     action = name.split("_", maxsplit=1)[0]
     out = await call(
         name,
-        {"item": "BAG-75x90-28-LD"},
+        {"item_sku": "BAG-75x90-28-LD"},
         {("POST", f"/api/v1/items/{BAG28}/{action}"): {"id": BAG28, "version": 3}},
     )
     assert posts(recorded)[0].content == b""
@@ -616,11 +649,11 @@ async def test_similar_partner_can_be_created_once_confirmed(
 async def test_add_partner_note_by_name(
     kind: str, call: Any, recorded: list[httpx.Request]
 ) -> None:
-    name = "פלסטופק" if kind == "supplier" else "עיריית חולון"
     partner = SUP if kind == "supplier" else CUS
+    name = partner
     out = await call(
         "add_partner_note",
-        {"kind": kind, "partner": name, "body": "מעדיפים ימי ראשון"},
+        {"kind": kind, "partner_id": name, "body": "מעדיפים ימי ראשון"},
         {("POST", f"/api/v1/{kind}s/{partner}/notes"): {"id": DOC, "body": "x"}},
     )
     assert body(posts(recorded)[0]) == {"body": "מעדיפים ימי ראשון"}
@@ -635,19 +668,19 @@ async def test_add_partner_note_by_name(
     [
         (
             "adjust_stock",
-            {"item": BAG28, "action": "add", "quantity": "NaN", "reason_code": "damage"},
+            {"item_sku": BAG28, "action": "add", "quantity": "NaN", "reason_code": "damage"},
         ),
         (
             "adjust_stock",
-            {"item": BAG28, "action": "add", "quantity": "Infinity", "reason_code": "damage"},
+            {"item_sku": BAG28, "action": "add", "quantity": "Infinity", "reason_code": "damage"},
         ),
         (
             "adjust_stock",
-            {"item": BAG28, "action": "multiply", "quantity": "1", "reason_code": "damage"},
+            {"item_sku": BAG28, "action": "multiply", "quantity": "1", "reason_code": "damage"},
         ),
-        ("create_receipt", {"supplier": SUP, "lines": [{"item": BAG28, "quantity": "0"}]}),
-        ("create_shipment", {"customer": CUS, "lines": [{"item": BAG28, "quantity": "-1"}]}),
-        ("create_receipt", {"supplier": SUP, "lines": []}),
+        ("create_receipt", {"supplier_id": SUP, "lines": [{"item_sku": BAG28, "quantity": "0"}]}),
+        ("create_shipment", {"customer_id": CUS, "lines": [{"item_sku": BAG28, "quantity": "-1"}]}),
+        ("create_receipt", {"supplier_id": SUP, "lines": []}),
         (
             "create_item",
             {
@@ -658,7 +691,7 @@ async def test_add_partner_note_by_name(
                 "reorder_point": "-1",
             },
         ),
-        ("update_item", {"item": BAG28, "reorder_point": "-2"}),
+        ("update_item", {"item_sku": BAG28, "reorder_point": "-2"}),
     ],
 )
 async def test_invalid_arguments_fail_before_any_write(
@@ -678,7 +711,7 @@ def test_validators_unit() -> None:
         validation.validate_reorder_point(Decimal("-0.001"))
     validation.validate_reorder_point(Decimal(0))
     with pytest.raises(ToolError, match=r"validation\.failed"):
-        validation.validate_lines([validation.LineArg(item="x", quantity=Decimal(0))])
+        validation.validate_lines([validation.LineArg(item_sku="x", quantity=Decimal(0))])
     assert validation.dec_str(Decimal("1E+3")) == "1000"
     assert validation.dec_str(Decimal("-5")) == "-5"
 
@@ -695,3 +728,92 @@ async def test_write_tool_without_execution_context_makes_no_write(
                 {"sku": "A", "name_he": "א", "category": "שקיות", "base_unit": "unit"},
             )
     assert posts(recorded) == []
+
+
+# --- the approved card pins the effect (review I6) -----------------------------------------
+
+
+STALE = {"plan": 1}
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "responses"),
+    [
+        (
+            "adjust_stock",
+            {"item_sku": BAG28, "action": "remove", "quantity": "3", "reason_code": "damage"},
+            {},
+        ),
+        (
+            "create_receipt",
+            {"supplier_id": SUP, "lines": [{"item_sku": BAG28, "quantity": "1"}]},
+            {},
+        ),
+        (
+            "create_shipment",
+            {"customer_id": CUS, "lines": [{"item_sku": BAG28, "quantity": "1"}]},
+            {},
+        ),
+        (
+            "create_transfer",
+            {
+                "from_location": "WH1",
+                "to_location": "WH2",
+                "lines": [{"item_sku": BAG28, "quantity": "1"}],
+            },
+            {},
+        ),
+        ("add_partner_note", {"kind": "supplier", "partner_id": SUP, "body": "x"}, {}),
+        ("publish_item", {"item_sku": BAG28}, {}),
+        ("unpublish_item", {"item_sku": BAG28}, {}),
+    ],
+)
+async def test_a_changed_plan_is_refused_with_a_clear_conflict_and_nothing_is_written(
+    name: str, args: dict[str, Any], responses: Responses, call: Any, recorded: list[httpx.Request]
+) -> None:
+    out = await call(name, args, responses, bound=STALE)
+    assert out["ok"] is False
+    assert out["error"]["code"] == "version.conflict"
+    assert out["invalidates"] == []
+    assert posts(recorded) == []
+
+
+async def test_a_set_to_whose_stock_moved_since_the_card_is_refused_not_recomputed(
+    make_http: Factory, monkeypatch: pytest.MonkeyPatch, recorded: list[httpx.Request]
+) -> None:
+    args = {
+        "item_sku": BAG28,
+        "action": "set_to",
+        "quantity": "28",
+        "unit": "carton",
+        "reason_code": "count_error",
+    }
+    quiet = httpx.AsyncClient(transport=backend_mock(world()), base_url="http://api")
+    card = await build_preview("adjust_stock", args, BackendClient(quiet, "t", None))
+    # the stock moved after the card (7500 -> 7400): the same delta would land on another total
+    moved = dict(ITEMS_MOVED)
+    http = make_http(world({("GET", f"/api/v1/items/{BAG28}"): moved}))
+    monkeypatch.setattr(
+        tools_write,
+        "client_from_request",
+        lambda: BackendClient(http, "t", ctx_of(card.bound_versions)),
+    )
+    async with Client(mcp) as client:
+        out = (await client.call_tool("adjust_stock", args)).structured_content
+    assert out["error"]["code"] == "version.conflict"
+    assert posts(recorded) == []
+
+
+ITEMS_MOVED = {
+    **ITEMS[0],
+    "stat": {**ITEMS[0]["stat"], "on_hand": "7400", "on_hand_display": "29.6"},
+}
+
+
+async def test_the_card_binds_the_same_digest_the_tool_checks(call: Any) -> None:
+    out = await call(
+        "publish_item",
+        {"item_sku": BAG28},
+        {("POST", f"/api/v1/items/{BAG28}/publish"): {"id": BAG28, "version": 3}},
+    )
+    assert out["ok"] is True  # the auto-bound card digest matches a fresh resolution

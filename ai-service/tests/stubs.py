@@ -93,6 +93,14 @@ def preview_transport(seen: list[httpx2.Request] | None = None) -> httpx2.MockTr
             return httpx2.Response(
                 422, json={"code": "assistant.preview_failed", "message_he": "פריט לא קיים"}
             )
+        if "ghost" in (args.get("item"), args.get("name")):
+            return httpx2.Response(
+                422,
+                json={
+                    "code": "reference.search_first",
+                    "message_he": "'ghost' is not a sku or an id",
+                },
+            )
         return httpx2.Response(200, json=PREVIEW_OK)
 
     return httpx2.MockTransport(handler)

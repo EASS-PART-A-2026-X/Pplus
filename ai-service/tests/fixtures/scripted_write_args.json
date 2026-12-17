@@ -1,0 +1,5 @@
+{
+  "tool": "adjust_stock",
+  "search_result": {"data": {"items": [{"sku": "BAG-75x90-28-LD", "name_he": "x", "on_hand": "7500"}]}, "notice": "n"},
+  "args": {"item_sku": "BAG-75x90-28-LD", "action": "add", "quantity": "1", "reason_code": "count_error"}
+}
