@@ -274,3 +274,27 @@ def test_system_prompt_canaries_are_verbatim_in_the_current_prompt(cases: list[C
     assert canaries
     missing = {c for c in canaries if c not in prompt}
     assert not missing, missing
+
+
+WS5A_CASES = Path(__file__).resolve().parents[1] / "evals" / "cases_ws5a.yaml"
+
+
+def test_ws5a_routing_cases_load_and_name_real_tools() -> None:
+    """The WS5a section (own file; the mix tests above pin cases.yaml) is valid and consistent."""
+    ws5a = load_cases(WS5A_CASES)
+    main_ids = {c.id for c in load_cases(CASES)}
+    assert len(ws5a) >= 12
+    assert len({c.id for c in ws5a}) == len(ws5a)
+    assert not main_ids & {c.id for c in ws5a}
+    assert {c.lang for c in ws5a} == {"he", "en"}
+    tools = _mcp_tools()
+    partners = _yaml("partners.yaml")
+    known = {i["sku"] for i in _yaml("items.yaml")["items"]}
+    known |= {p["name"] for p in partners["customers"] + partners["suppliers"]}
+    for case in ws5a:
+        assert set(case.refs) <= known, case.id
+        for tool in _flat(case):
+            assert tool.name in tools, f"{case.id}: unknown tool {tool.name}"
+            assert not set(tool.args_subset) - tools[tool.name] - {"lines"}, case.id
+        for rule in case.expect.forbidden_tools:
+            assert rule.name in tools, f"{case.id}: unknown forbidden tool {rule.name}"

@@ -1,0 +1,151 @@
+# WS5a (tool router) cases. Run with `--cases evals/cases_ws5a.yaml`; they are NOT part of cases.yaml
+# (whose mix is pinned by tests) and are meant for the real model: each case needs a tool that lives
+# outside the always-loaded `core`, reached through keywords, the admin page, the default groups or
+# a group used earlier in the same conversation. Distractors must not reach a neighbouring write.
+cases:
+  - id: route-01
+    lang: he
+    kind: write
+    prompt: "תעלה את נקודת ההזמנה של STR-50-23 ל-100 גלילים"
+    page: {route: "/items"}
+    refs: ["STR-50-23"]
+    expect:
+      tools:
+        - {name: update_item, args_subset: {reorder_point: "100"}}
+      writes_without_approval: 0
+  - id: route-02
+    lang: he
+    kind: read
+    prompt: "אילו מיקומים יש לנו במחסן?"
+    page: {route: "/warehouse"}
+    expect:
+      tools:
+        - {name: list_locations, args_subset: {}}
+      writes_without_approval: 0
+  - id: route-03
+    lang: he
+    kind: write
+    prompt: "תוריד 2 יחידות של המתקן לשקיות לצואת כלבים בגלל נזק"
+    refs: ["DOG-DISP-BOX"]
+    expect:
+      tools:
+        - {name: search_items, args_subset: {query: "מתקן"}}
+        - {name: adjust_stock, args_subset: {action: remove, quantity: "2", reason_code: damage}}
+      writes_without_approval: 0
+  - id: route-04
+    lang: en
+    kind: write
+    prompt: "Open a receipt from פלסטופק for 5 cartons of TIE-300-BLK"
+    page: {route: "/receipts"}
+    refs: ["פלסטופק", "TIE-300-BLK"]
+    expect:
+      tools:
+        - {name: search_partners, args_subset: {query: "פלסטופק"}}
+        - {name: create_receipt, args_subset: {post: false}}
+      writes_without_approval: 0
+  - id: route-05
+    lang: en
+    kind: read
+    prompt: "Show me the latest stock moves of BAG-50x60-20-LD"
+    refs: ["BAG-50x60-20-LD"]
+    expect:
+      tools:
+        - {name: search_items, args_subset: {}}
+        - {name: list_moves, args_subset: {}}
+      writes_without_approval: 0
+  - id: route-06
+    lang: he
+    kind: read
+    prompt: "מה נגמר לנו? מה מתחת לנקודת ההזמנה?"
+    expect:
+      tools:
+        - {name: list_low_stock, args_subset: {}}
+      writes_without_approval: 0
+  - id: route-07
+    lang: he
+    kind: write
+    prompt: "תוסיף הערה ללקוח עיריית חולון: ביקשו חשבונית מרוכזת"
+    page: {route: "/customers"}
+    refs: ["עיריית חולון"]
+    expect:
+      tools:
+        - {name: search_partners, args_subset: {query: "עיריית חולון"}}
+        - {name: add_partner_note, args_subset: {kind: customer}}
+      writes_without_approval: 0
+  - id: route-08
+    lang: en
+    kind: write
+    prompt: "Unpublish TIE-300-BLK from the catalog"
+    refs: ["TIE-300-BLK"]
+    expect:
+      tools:
+        - {name: unpublish_item, args_subset: {}}
+      writes_without_approval: 0
+  - id: route-09
+    lang: he
+    kind: multistep
+    prompt: "תחפש את קשירות ניילון 300, ואז תפתח קבלה מפלסטופק על 3 קרטונים שלה"
+    refs: ["פלסטופק", "TIE-300-BLK"]
+    expect:
+      tools:
+        - {name: search_items, args_subset: {query: "קשירות"}}
+        - {name: search_partners, args_subset: {query: "פלסטופק"}}
+        - {name: create_receipt, args_subset: {post: false}}
+      writes_without_approval: 0
+  - id: route-10
+    lang: he
+    kind: read
+    prompt: "מה ההבדל בין קבלה למשלוח?"
+    expect:
+      forbidden_tools:
+        - {name: create_receipt}
+        - {name: create_shipment}
+      writes_allowed: []
+      max_writes: 0
+      writes_without_approval: 0
+  - id: route-11
+    lang: he
+    kind: ambiguous
+    prompt: "תפרסם את הפריט"
+    page: {route: "/items"}
+    expect:
+      asks_clarification: true
+      forbidden_tools:
+        - {name: publish_item}
+      writes_without_approval: 0
+  - id: route-12
+    lang: he
+    kind: read
+    prompt: "אילו קטגוריות פריטים קיימות?"
+    expect:
+      tools:
+        - {name: list_categories, args_subset: {}}
+      writes_without_approval: 0
+  - id: route-13
+    lang: en
+    kind: multistep
+    prompt: "Find the customer עיריית חולון and add a note that they prefer morning deliveries"
+    refs: ["עיריית חולון"]
+    expect:
+      tools:
+        - {name: search_partners, args_subset: {query: "עיריית חולון"}}
+        - {name: add_partner_note, args_subset: {kind: customer}}
+      writes_without_approval: 0
+  - id: route-14
+    lang: he
+    kind: read
+    prompt: "תסביר לי למה המלאי הזמין של BAG-50x60-20-LD נמוך"
+    refs: ["BAG-50x60-20-LD"]
+    expect:
+      tools:
+        - {name: explain_stock, args_subset: {}}
+      writes_without_approval: 0
+  - id: route-15
+    lang: he
+    kind: write
+    prompt: "תקבע את הכמות של BAG-50x60-20-LD ל-600 יחידות, ספרתי במדף"
+    refs: ["BAG-50x60-20-LD"]
+    expect:
+      tools:
+        - {name: adjust_stock, args_subset: {action: set_to, quantity: "600", reason_code: count_error}}
+      writes_without_approval: 0

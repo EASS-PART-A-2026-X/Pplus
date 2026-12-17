@@ -50,6 +50,8 @@ def eval_command(stack: Stack, args: argparse.Namespace) -> list[str]:
         "--reset-cmd",
         " ".join(reset_cmd),
     ]
+    if args.cases:
+        cmd += ["--cases", args.cases]
     if args.only:
         cmd += ["--only", *args.only]
     if args.repeat > 1:
@@ -65,6 +67,9 @@ def main() -> int:
     parser.add_argument("--model", default="qwen3:8b")
     parser.add_argument("--think", choices=["on", "off"], default="off")
     parser.add_argument("--project", default="pplus-eval", help="compose project name")
+    parser.add_argument(
+        "--cases", help="cases file (default evals/cases.yaml), e.g. evals/cases_ws5a.yaml"
+    )
     parser.add_argument("--only", nargs="*", help="run only these case ids")
     parser.add_argument("--repeat", type=int, default=1, help="run every case N times")
     parser.add_argument("--keep", action="store_true", help="leave the stack running afterwards")
