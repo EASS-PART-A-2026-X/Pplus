@@ -359,6 +359,9 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `SCRIPTED_DELAY_MS` | `0` | `AI_MODE=test` only: pause before every scripted model response, so load tests can imitate a slow model. |
 | `GRAFANA_ADMIN_PASSWORD` | unset | Required by `make monitoring-up`: the Grafana admin password (the container refuses to start without one; there is no default). |
 | `METRICS_TOKEN` | unset | Bearer token for `GET /metrics` on `api` and `ai-service`. Unset disables `/metrics` (404). Also block `/metrics` at the reverse proxy. |
+| `RATE_LIMIT_ENABLED` | unset | Postgres token-bucket rate limiter (no Redis; shared by all api workers). Unset means on when `APP_ENV=production` and off otherwise; `true`/`false` overrides. A refused request is `429 rate_limit.exceeded` with `Retry-After` (seconds). Run uvicorn with `--proxy-headers` behind a proxy so the client address is the real one. |
+| `RATE_LIMIT_AUTH_PER_MINUTE` | `10` | Requests per minute and client address to `POST /api/v1/auth/login` (failed attempts count). |
+| `RATE_LIMIT_ASSISTANT_PER_MINUTE` | `30` | Requests per minute and user to the assistant's message and decision endpoints. |
 
 **Tests**
 

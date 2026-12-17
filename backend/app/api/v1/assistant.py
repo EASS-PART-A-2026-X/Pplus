@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from anyio.streams.memory import MemoryObjectReceiveStream
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Depends, Request, Response
 from sse_starlette import EventSourceResponse
 
 from app.api.deps import (
@@ -18,6 +18,7 @@ from app.api.deps import (
     SettingsDep,
     TurnRunnerDep,
     UowDep,
+    get_principal,
 )
 from app.api.v1.docs import KEYED, problems
 from app.modules.assistant.schemas import (
@@ -33,11 +34,24 @@ from app.modules.assistant.schemas import (
 )
 from app.modules.assistant.service import AssistantService
 from app.platform.db import UnitOfWork
+from app.platform.ratelimit import require_rate_limit
 
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator
 
 router = APIRouter(prefix="/assistant", tags=["assistant"])
+
+
+async def _user_key(request: Request) -> str:
+    principal = await get_principal(request, request.app.state.settings)
+    return f"{principal.tenant_id}:{principal.user_id}"
+
+
+_turn_limit = Depends(
+    require_rate_limit(
+        "assistant.turn", capacity_attr="rate_limit_assistant_per_minute", key_builder=_user_key
+    )
+)
 
 _STREAM_HEADERS = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
 
@@ -117,6 +131,7 @@ _STREAM_RESPONSE: dict[int | str, dict[str, Any]] = {
 @router.post(
     "/conversations/{conversation_id}/messages",
     response_class=EventSourceResponse,
+    dependencies=[_turn_limit],
     summary="Send a message and stream the answer",
     description=(
         "Stores the message as a new turn and streams the assistant's progress and answer. "
@@ -125,7 +140,7 @@ _STREAM_RESPONSE: dict[int | str, dict[str, Any]] = {
         "`assistant.turn_in_progress`); the daily message cap is 429 `assistant.daily_limit`. "
         "Send `Accept: text/event-stream`: the stream is then not gzip-compressed."
     ),
-    responses={**_STREAM_RESPONSE, **problems(404, 409, 422, 428)},
+    responses={**_STREAM_RESPONSE, **problems(404, 409, 422, 428, 429)},
 )
 async def send_message(
     conversation_id: UUID,
@@ -151,6 +166,7 @@ async def send_message(
 @router.post(
     "/conversations/{conversation_id}/actions",
     response_class=EventSourceResponse,
+    dependencies=[_turn_limit],
     summary="Decide the approval cards of a paused turn and stream the result",
     description=(
         "Applies the user's approve/deny decisions for **every** open action of one turn as a "
@@ -165,7 +181,7 @@ async def send_message(
         "`Idempotency-Key`; a repeated key of a finished batch replays its last event. "
         "Decision batches never count toward the daily cap. Send `Accept: text/event-stream`."
     ),
-    responses={**_STREAM_RESPONSE, **problems(404, 409, 422, 428)},
+    responses={**_STREAM_RESPONSE, **problems(404, 409, 422, 428, 429)},
 )
 async def decide_actions(
     conversation_id: UUID,

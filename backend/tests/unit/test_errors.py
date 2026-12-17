@@ -18,6 +18,7 @@ from app.platform.messages import ERROR_ITEM_CODES, MESSAGES, message
 from tests.helpers import assert_problem
 
 APPENDIX_C_CODES = [
+    "rate_limit.exceeded",
     "assistant.token_invalid",
     "assistant.scope_denied",
     "assistant.unavailable",

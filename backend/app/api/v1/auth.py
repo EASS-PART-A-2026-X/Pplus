@@ -24,9 +24,13 @@ from app.modules.identity.sessions import ABSOLUTE_TTL, SessionService, parse_co
 from app.platform.clock import utcnow
 from app.platform.db import UnitOfWork
 from app.platform.errors import Unauthorized
+from app.platform.ratelimit import require_rate_limit
 from app.platform.settings import Settings
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+# Spent before the password check and committed on its own: a failed login still counts.
+_login_limit = require_rate_limit("auth.login", capacity_attr="rate_limit_auth_per_minute")
 
 
 def _set_cookies(response: Response, settings: Settings, cookie: str, csrf: str) -> None:
@@ -52,15 +56,17 @@ def _clear_cookies(response: Response, settings: Settings) -> None:
     response_model=AuthOut,
     status_code=200,
     summary="Sign in",
+    dependencies=[Depends(_login_limit)],
     description=(
         "Checks the email and password (Argon2id) and starts a session: sets the `HttpOnly`"
         " `pplus_session` cookie and the readable `pplus_csrf` cookie, and returns the user and"
         " the CSRF token to send as `X-CSRF-Token` on every later `POST`, `PUT`, `PATCH` and"
         " `DELETE`. An unknown email, a wrong password and a deactivated user all answer the"
         " same `401 auth.invalid_credentials`. A session ends after 12 hours without use or"
-        " 30 days after login."
+        " 30 days after login. Rate-limited per client address (`429 rate_limit.exceeded` with"
+        " `Retry-After`)."
     ),
-    responses=problems(401, 422),
+    responses=problems(401, 422, 429),
 )
 async def login(
     body: LoginIn, request: Request, sessions: SessionsDep, settings: SettingsDep

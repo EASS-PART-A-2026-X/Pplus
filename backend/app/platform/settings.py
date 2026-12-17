@@ -79,6 +79,29 @@ class Settings(BaseSettings):
     preview_secret: SecretStr = SecretStr("")
     # Bearer token for GET /metrics; empty disables the endpoint (404).
     metrics_token: SecretStr = SecretStr("")
+    # Postgres token-bucket limiter. Unset: on in production, off elsewhere (tests, dev).
+    rate_limit_enabled: bool = False
+    rate_limit_auth_per_minute: int = 10
+    rate_limit_assistant_per_minute: int = 30
+
+    @model_validator(mode="before")
+    @classmethod
+    def _rate_limit_on_in_production(cls, data: object) -> object:
+        if isinstance(data, dict) and data.get("rate_limit_enabled") is None:
+            data = dict(data)
+            data.pop("rate_limit_enabled", None)
+            if data.get("app_env") == "production":
+                data["rate_limit_enabled"] = True
+        return data
+
+    @model_validator(mode="after")
+    def _rate_limits_positive(self) -> Self:
+        if self.rate_limit_auth_per_minute < 1 or self.rate_limit_assistant_per_minute < 1:
+            msg = (
+                "RATE_LIMIT_AUTH_PER_MINUTE and RATE_LIMIT_ASSISTANT_PER_MINUTE must be at least 1"
+            )
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def _refuse_dev_auth_in_production(self) -> Self:

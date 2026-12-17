@@ -441,6 +441,15 @@ async def test_assistant_daily_limit(client_assistant_errors: httpx.AsyncClient)
     assert_problem(r, 429, "assistant.daily_limit")
 
 
+async def test_rate_limit_exceeded(client_factory: ClientFactory) -> None:
+    c = client_factory(rate_limit_enabled=True, rate_limit_auth_per_minute=1)
+    body = {"email": "nobody@pplus.local", "password": "wrong password"}
+    await c.post("/api/v1/auth/login", json=body)
+    r = await c.post("/api/v1/auth/login", json=body)
+    assert_problem(r, 429, "rate_limit.exceeded")
+    assert int(r.headers["Retry-After"]) >= 1
+
+
 async def test_assistant_conversation_not_found(
     client_assistant_errors: httpx.AsyncClient,
 ) -> None:

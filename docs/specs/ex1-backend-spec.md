@@ -698,6 +698,7 @@ import-linter contracts: `layers` (`app.api` → `app.modules` → `app.platform
 | 409 | `assistant.action_expired` · `assistant.action_not_pending` · `assistant.turn_in_progress` | a proposed action older than its TTL; an action already decided or executed; a message or decision batch sent while the previous turn still streams, or while an action is leased for execution; also `DELETE` of a conversation in that state |
 | 422 | `assistant.batch_incomplete` | a decision request that does not cover every pending action of the turn |
 | 429 | `assistant.daily_limit` | `ASSISTANT_MAX_TURNS_PER_DAY` reached for the calling user |
+| 429 | `rate_limit.exceeded` | the Postgres token bucket of the caller is empty (`RATE_LIMIT_AUTH_PER_MINUTE` per address on login, `RATE_LIMIT_ASSISTANT_PER_MINUTE` per user on assistant turns); carries `Retry-After` (whole seconds, at least 1) and `X-RateLimit-Limit` / `X-RateLimit-Remaining: 0` |
 | 503 | `assistant.unavailable` | `ASSISTANT_TOKEN_SECRET` is not configured, so no turn can start. When the ai-service is down or its circuit breaker is open the response is already a 200 stream and the code arrives as a stream `error` event |
 | 428 | `idempotency.required` | missing/invalid `Idempotency-Key` |
 | 503 | `not_ready` | `/readyz` failure, with the failing check named |

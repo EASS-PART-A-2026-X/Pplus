@@ -85,6 +85,7 @@ _DEFAULT_TEXT: Final = {
     409: "Conflict (state, version or an in-flight `Idempotency-Key`).",
     422: "Validation failed (`validation.failed` or a domain rule code).",
     428: "`Idempotency-Key` header missing or not a UUID (`idempotency.required`).",
+    429: "Too many requests (`rate_limit.exceeded`); wait `Retry-After` seconds.",
     503: "Not ready (`not_ready`).",
 }
 
