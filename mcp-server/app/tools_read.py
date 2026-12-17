@@ -91,14 +91,14 @@ async def _unit_factors(resolver: Resolver, raw: dict[str, Any]) -> list[str]:
     ]
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "רשימת קטגוריות"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "setup", "label_he": "רשימת קטגוריות"})
 async def list_categories() -> dict[str, Any]:
     """List item categories (קטגוריות): id, slug, name."""
     page = await _get("/api/v1/categories")
     return _data({"categories": [compact_category(c) for c in page["items"]]})
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "חיפוש פריטים"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "core", "label_he": "חיפוש פריטים"})
 async def search_items(
     query: Annotated[
         str, Field(description="Words from the item name, size or SKU, e.g. 75×90 or קשירות")
@@ -138,7 +138,7 @@ async def search_items(
     return _data(out)
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "פרטי פריט"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "core", "label_he": "פרטי פריט"})
 async def get_item(item: Annotated[str, Field(description="SKU or id")]) -> dict[str, Any]:
     """Get one item by SKU or id (פרטי פריט): stock, reorder point, units."""
     resolver = Resolver(client_from_request())
@@ -151,7 +151,7 @@ async def get_item(item: Annotated[str, Field(description="SKU or id")]) -> dict
     return _data(out)
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "מלאי פריט"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "core", "label_he": "מלאי פריט"})
 async def get_stock(item: Annotated[str, Field(description="SKU or id")]) -> dict[str, Any]:
     """Stock of an item (מלאי): physical, reserved, available, per location."""
     resolver = Resolver(client_from_request())
@@ -162,7 +162,7 @@ async def get_stock(item: Annotated[str, Field(description="SKU or id")]) -> dic
     return _data(compact_stock(await _get(f"/api/v1/items/{raw['id']}/availability")))
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "הסבר חישוב מלאי"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "stock", "label_he": "הסבר חישוב מלאי"})
 async def explain_stock(item: Annotated[str, Field(description="SKU or id")]) -> dict[str, Any]:
     """Explain HOW one item's available stock was computed (איך חושב / איך מחושב המלאי הזמין, למה הכמות כזו): arithmetic, reservations, last moves. Use after search_items for any "how is the stock computed" question."""
     resolver = Resolver(client_from_request())
@@ -173,7 +173,7 @@ async def explain_stock(item: Annotated[str, Field(description="SKU or id")]) ->
     return _data(compact_explain(await _get(f"/api/v1/items/{raw['id']}/explain")))
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "פריטים מתחת לנקודת הזמנה"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "stock", "label_he": "פריטים מתחת לנקודת הזמנה"})
 async def list_low_stock() -> dict[str, Any]:
     """ALL items below their reorder point (מה נגמר, מה חסר, מתחת לנקודת הזמנה), with the shortfall. Not for a question about one named item."""
     page = await _get("/api/v1/items", {"below_reorder_point": "true", "limit": MAX_FETCH})
@@ -183,7 +183,7 @@ async def list_low_stock() -> dict[str, Any]:
     return _data(out)
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "תנועות מלאי"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "stock", "label_he": "תנועות מלאי"})
 async def list_moves(
     item: Annotated[str | None, Field(description="SKU or id; omit for all items")] = None,
     since: Annotated[date | None, Field(description="YYYY-MM-DD, Israel time")] = None,
@@ -210,7 +210,7 @@ async def list_moves(
     return _data(out)
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "חיפוש מסמכים"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "core", "label_he": "חיפוש מסמכים"})
 async def search_documents(
     kind: DocKind | None = None,
     status: DocStatus | None = None,
@@ -254,13 +254,13 @@ async def search_documents(
     return _data(out)
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "פרטי מסמך"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "core", "label_he": "פרטי מסמך"})
 async def get_document(document_id: UUID) -> dict[str, Any]:
     """One stock document with its lines (פרטי מסמך)."""
     return _data(compact_document(await _get(f"/api/v1/documents/{document_id}")))
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "חיפוש לקוחות וספקים"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "core", "label_he": "חיפוש לקוחות וספקים"})
 async def search_partners(
     query: Annotated[str, Field(description="Part of the name, e.g. חולון, פלסטופק")],
     kind: Annotated[
@@ -293,7 +293,7 @@ async def search_partners(
     return _data(out)
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "פרטי לקוח או ספק"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "partners", "label_he": "פרטי לקוח או ספק"})
 async def get_partner(
     kind: PartnerKind, partner: Annotated[str, Field(description="The `id` from search_partners")]
 ) -> dict[str, Any]:
@@ -305,14 +305,14 @@ async def get_partner(
     return _data(compact_partner(raw, kind))
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "רשימת מיקומים"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "setup", "label_he": "רשימת מיקומים"})
 async def list_locations() -> dict[str, Any]:
     """Warehouse locations (מיקומים במחסן)."""
     page = await _get("/api/v1/locations")
     return _data({"locations": [compact_location(loc) for loc in page["items"]]})
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "יחידות מידה"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "setup", "label_he": "יחידות מידה"})
 async def list_units(
     item: Annotated[str | None, Field(description="SKU or id; omit for all units")] = None,
 ) -> dict[str, Any]:
@@ -336,14 +336,14 @@ async def list_units(
     )
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "סיבות התאמה"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "setup", "label_he": "סיבות התאמה"})
 async def list_adjustment_reasons() -> dict[str, Any]:
     """Reasons for stock adjustments (סיבות התאמה): code and Hebrew name."""
     page = await _get("/api/v1/adjustment-reasons")
     return _data({"reasons": [compact_reason(r) for r in page["items"]]})
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"label_he": "סיכום להיום"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "core", "label_he": "סיכום להיום"})
 async def today_summary() -> dict[str, Any]:
     """Quick summary (סיכום להיום): items below reorder point, open drafts, last 5 posted documents."""
     low = await _get("/api/v1/items", {"below_reorder_point": "true", "limit": MAX_FETCH})

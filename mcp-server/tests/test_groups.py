@@ -1,0 +1,38 @@
+"""Every MCP tool declares a loading group (WS5 shared interface); `core` stays small."""
+
+from __future__ import annotations
+
+from app.main import mcp
+
+GROUPS = {"core", "items", "stock", "documents", "partners", "setup", "reports"}
+CORE = {
+    "search_items",
+    "get_item",
+    "get_stock",
+    "search_partners",
+    "search_documents",
+    "get_document",
+    "today_summary",
+}
+
+
+async def test_every_tool_declares_a_known_group_and_a_hebrew_label() -> None:
+    tools = await mcp.get_tools()
+    for name, tool in tools.items():
+        meta = tool.meta or {}
+        assert meta.get("group") in GROUPS, name
+        assert meta.get("label_he"), name
+
+
+async def test_core_is_small_and_exact() -> None:
+    tools = await mcp.get_tools()
+    core = {n for n, t in tools.items() if (t.meta or {}).get("group") == "core"}
+    assert core == CORE
+    assert len(core) <= 7
+
+
+async def test_core_tools_are_all_read_only() -> None:
+    tools = await mcp.get_tools()
+    for name in CORE:
+        assert tools[name].annotations is not None
+        assert tools[name].annotations.readOnlyHint is True, name
