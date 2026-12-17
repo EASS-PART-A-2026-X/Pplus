@@ -119,7 +119,12 @@ async def search_items(
         for compact, raw in zip(items, rows, strict=False):
             compact["unit_factors"] = await _unit_factors(resolver, raw)
     out["items"] = items
-    if partial and len(rows) == 1:
+    if partial and len(rows) == 1 and Resolver.distinguishing_misses(rows[0], query):
+        out["note"] = (
+            "the closest item does not match a number or colour the user gave: it is probably a "
+            "different item. Tell the user and ask"
+        )
+    elif partial and len(rows) == 1:
         out["note"] = "one close match (not every word fits); use it if it is what the user means"
     elif partial:
         out["note"] = "no item matches exactly; these are the closest. Ask the user which one."

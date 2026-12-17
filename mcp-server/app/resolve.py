@@ -26,6 +26,8 @@ MAX_CANDIDATES: Final = 6
 _PREFIXES: Final = "הוכלבמש"  # Hebrew one-letter prefixes: the, and, like, to, in, from, that
 MIN_PREFIXED: Final = 4
 MIN_STEM: Final = 3
+_NUMERIC: Final = re.compile(r"\d+(?:x\d+)*")
+_TOKEN: Final = re.compile(r"\d+(?:x\d+)+|\d+|[^\W\d_]+")
 MIN_WORD: Final = 2  # shorter words are noise in a search
 MIN_WORDS: Final = 2  # one word has nothing to intersect
 _MARKS = re.compile("[\u0591-\u05c7\u200e\u200f\u202a-\u202e\u2066-\u2069]")  # niqqud, bidi
@@ -52,6 +54,35 @@ _REASON_WORDS: Final[dict[str, tuple[str, ...]]] = {
     "samples": ("דוגמאות", "דוגמה", "דוגמאות ללקוח", "samples", "sample"),
     "other": ("אחר", "other"),
 }
+
+
+_COLOURS: Final = [
+    "שחור",
+    "שחורה",
+    "לבן",
+    "לבנה",
+    "שקוף",
+    "שקופה",
+    "כחול",
+    "כחולה",
+    "אדום",
+    "אדומה",
+    "ירוק",
+    "ירוקה",
+    "צהוב",
+    "צהובה",
+    "כתום",
+    "כתומה",
+    "black",
+    "white",
+    "clear",
+    "transparent",
+    "blue",
+    "red",
+    "green",
+    "yellow",
+    "orange",
+]
 
 
 def norm(text: str) -> str:
@@ -147,7 +178,13 @@ class Resolver:
 
     @staticmethod
     def _word_in(word: str, text: str) -> bool:
-        """The word is in the text, also without a Hebrew one-letter prefix (ה, ו, ב, ל, מ, ש...)."""
+        """The word is in the text, also without a Hebrew one-letter prefix (ה, ו, ב, ל, מ, ש...).
+
+        A number matches only as a whole token (40 is not in 140 or 120x140); sizes such as
+        75x90 are one token.
+        """
+        if _NUMERIC.fullmatch(word):
+            return word in set(_TOKEN.findall(text))
         if word in text:
             return True
         bare = word[1:] if len(word) >= MIN_PREFIXED and word[0] in _PREFIXES else word
@@ -168,6 +205,19 @@ class Resolver:
             text = norm(f"{r['sku']} {r['name_he']} {r.get('name_en') or ''}")
             if all(Resolver._word_in(w, text) for w in words):
                 out.append(r)
+        return out
+
+    @staticmethod
+    def distinguishing_misses(row: dict[str, Any], query: str) -> list[str]:
+        """Numbers and colours the user gave that the item does not have: a different item."""
+        text = norm(f"{row['sku']} {row['name_he']} {row.get('name_en') or ''}")
+        colours = {norm(c) for c in _COLOURS}
+        out = []
+        for word in (w for w in norm(query.replace("_", " ")).split(" ") if w):
+            if Resolver._word_in(word, text):
+                continue
+            if _NUMERIC.fullmatch(word) or word in colours or word[1:] in colours:
+                out.append(word)
         return out
 
     async def find_items(self, query: str) -> tuple[list[dict[str, Any]], bool, bool]:
@@ -229,7 +279,12 @@ class Resolver:
             return self._items[ref]
         rows, _more, partial = await self.find_items(ref)
         exact = [r for r in rows if norm(str(r["sku"])) == norm(ref)]
-        lone_close = partial and len(rows) == 1 and self.some_words_matched
+        lone_close = (
+            partial
+            and len(rows) == 1
+            and self.some_words_matched
+            and not self.distinguishing_misses(rows[0], ref)
+        )
         chosen = exact or (rows if lone_close or not partial else [])
         if len(chosen) == 1:  # an exact SKU, words that single out one item, or one close match
             return await self.item(str(chosen[0]["id"]))

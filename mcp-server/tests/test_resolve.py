@@ -138,3 +138,41 @@ async def test_one_close_match_on_real_words_is_accepted_but_a_fuzzy_guess_is_no
     assert (await resolver.item("nylon 200x100"))["id"] == ROLL  # one word fits, one candidate
     with pytest.raises(ToolError, match="is not a sku"):
         await resolver.item("zzz qqq")  # no word fits anything
+
+
+def test_numbers_match_only_as_whole_tokens() -> None:
+    text = norm("BAG-120x140-80-LD שקית אשפה 120×140 ס״מ, 80 מיקרון")
+    assert not Resolver._word_in("40", text)  # not inside 140 / 120x140
+    assert not Resolver._word_in("14", text)
+    assert Resolver._word_in("80", text)
+    assert Resolver._word_in("120x140", text)
+    assert not Resolver._word_in("120", text)  # a size is one token
+
+
+async def test_a_number_the_item_lacks_is_a_different_item_not_a_close_match(
+    resolver: Resolver,
+) -> None:
+    # "שקית 40": only the 40-micron bag has a 40 token (140 / 120x140 do not count)
+    assert (await resolver.item("שקית 40"))["id"] == BAG40
+    # "ניילון 100" is the 100-micron roll (a 100 token of its SKU); "ניילון 150" is no item here
+    assert (await resolver.item("ניילון 100"))["id"] == ROLL
+    with pytest.raises(ToolError, match="is not a sku"):
+        await resolver.item("ניילון 150")
+
+
+async def test_a_colour_or_size_the_user_gave_must_match_for_a_lone_close_match(
+    resolver: Resolver,
+) -> None:
+    roll = await resolver.item(ROLL)
+    assert Resolver.distinguishing_misses(roll, "nylon 200x100") == []  # only noise is unmatched
+    assert Resolver.distinguishing_misses(roll, "nylon 300") == ["300"]
+    with pytest.raises(ToolError, match="is not a sku"):
+        await resolver.item("nylon 300")
+
+
+def test_a_colour_the_item_lacks_is_a_distinguishing_miss() -> None:
+    blue = {"sku": "BAG-60x70-25-BLUE", "name_he": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה"}
+    assert Resolver.distinguishing_misses(blue, "שקית 60×70 אדומה") == [norm("אדומה")]
+    assert Resolver.distinguishing_misses(blue, "שקית 60×70 כחולה") == []
+    assert Resolver.distinguishing_misses(blue, "שקית 60×70 25 מיקרון") == []
+    assert Resolver.distinguishing_misses(blue, "שקית 60×70 40 מיקרון") == ["40"]
