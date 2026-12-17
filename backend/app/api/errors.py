@@ -67,6 +67,7 @@ async def _app_error_handler(request: Request, exc: Exception) -> ProblemRespons
         detail=exc.detail,
         errors=exc.errors,
         extra=exc.extra,
+        headers=exc.headers,
     )
 
 

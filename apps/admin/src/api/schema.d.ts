@@ -295,7 +295,7 @@ export interface paths {
         put?: never;
         /**
          * Sign in
-         * @description Checks the email and password (Argon2id) and starts a session: sets the `HttpOnly` `pplus_session` cookie and the readable `pplus_csrf` cookie, and returns the user and the CSRF token to send as `X-CSRF-Token` on every later `POST`, `PUT`, `PATCH` and `DELETE`. An unknown email, a wrong password and a deactivated user all answer the same `401 auth.invalid_credentials`. A session ends after 12 hours without use or 30 days after login. For a user with two-step verification the session is created pending (`mfa_required: true`) and only `POST /auth/totp`, `POST /auth/recovery`, `POST /auth/logout` and `GET /auth/me` accept it.
+         * @description Checks the email and password (Argon2id) and starts a session: sets the `HttpOnly` `pplus_session` cookie and the readable `pplus_csrf` cookie, and returns the user and the CSRF token to send as `X-CSRF-Token` on every later `POST`, `PUT`, `PATCH` and `DELETE`. An unknown email, a wrong password and a deactivated user all answer the same `401 auth.invalid_credentials`. A session ends after 12 hours without use or 30 days after login. For a user with two-step verification the session is created pending (`mfa_required: true`) and only `POST /auth/totp`, `POST /auth/recovery`, `POST /auth/logout` and `GET /auth/me` accept it. Rate-limited per client address (`429 rate_limit.exceeded` with `Retry-After`).
          */
         post: operations["login_api_v1_auth_login_post"];
         delete?: never;
@@ -5751,6 +5751,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemOut"];
                 };
             };
+            /** @description Too many requests (`rate_limit.exceeded`); wait `Retry-After` seconds. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
         };
     };
     cancel_turn_api_v1_assistant_conversations__conversation_id__cancel_post: {
@@ -5870,6 +5879,15 @@ export interface operations {
             };
             /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Too many requests (`rate_limit.exceeded`); wait `Retry-After` seconds. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6072,6 +6090,15 @@ export interface operations {
             };
             /** @description Validation failed (`validation.failed` or a domain rule code). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Too many requests (`rate_limit.exceeded`); wait `Retry-After` seconds. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

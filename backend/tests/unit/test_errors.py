@@ -27,6 +27,7 @@ APPENDIX_C_CODES = [
     "auth.reset_invalid",
     "invitation.invalid",
     "user.email_taken",
+    "rate_limit.exceeded",
     "assistant.token_invalid",
     "assistant.scope_denied",
     "assistant.unavailable",

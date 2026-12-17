@@ -30,7 +30,8 @@ import app.modules.ledger.models
 import app.modules.outbox.models
 import app.modules.partners.models
 import app.modules.tenant.models
-import app.modules.warehouse.models  # noqa: F401  # every model module registers on Base.metadata
+import app.modules.warehouse.models
+import app.platform.ratelimit  # noqa: F401  # every model module registers on Base.metadata
 from app.platform.orm import Base
 
 config = context.config

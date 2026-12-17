@@ -88,11 +88,34 @@ class Settings(BaseSettings):
     sentry_traces_sample_rate: Decimal = Decimal("0")
     # Optional service name tag for telemetry / tracing.
     otel_service_name: str = ""
+    # Postgres token-bucket limiter. Unset: on in production, off elsewhere (tests, dev).
+    rate_limit_enabled: bool = False
+    rate_limit_auth_per_minute: int = 10
+    rate_limit_assistant_per_minute: int = 30
+
+    @model_validator(mode="before")
+    @classmethod
+    def _rate_limit_on_in_production(cls, data: object) -> object:
+        if isinstance(data, dict) and data.get("rate_limit_enabled") is None:
+            data = dict(data)
+            data.pop("rate_limit_enabled", None)
+            if data.get("app_env") == "production":
+                data["rate_limit_enabled"] = True
+        return data
 
     @model_validator(mode="after")
     def _valid_sentry_sample_rate(self) -> Self:
         if not (Decimal("0") <= self.sentry_traces_sample_rate <= Decimal("1")):
             msg = "SENTRY_TRACES_SAMPLE_RATE must be between 0 and 1"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _rate_limits_positive(self) -> Self:
+        if self.rate_limit_auth_per_minute < 1 or self.rate_limit_assistant_per_minute < 1:
+            msg = (
+                "RATE_LIMIT_AUTH_PER_MINUTE and RATE_LIMIT_ASSISTANT_PER_MINUTE must be at least 1"
+            )
             raise ValueError(msg)
         return self
 

@@ -245,6 +245,10 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "העוזר הגיע למגבלת הפעולות בתשובה אחת",
         "The assistant reached its limit of steps for one answer.",
     ),
+    "rate_limit.exceeded": (
+        "יותר מדי בקשות, נסו שוב בעוד רגע",
+        "Too many requests; try again shortly.",
+    ),
     "assistant.daily_limit": (
         "הושגה מגבלת ההודעות היומית לעוזר",
         "The daily assistant message limit has been reached.",
