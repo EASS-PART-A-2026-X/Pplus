@@ -19,6 +19,8 @@ turns to it; tools come from the internal `mcp-server`. Run `make check` before 
 | `CHAT_TOP_P` | `0.8` | nucleus sampling |
 | `MAX_OUTPUT_TOKENS` | `2048` | cap of one model call |
 | `MAX_WRITE_PROPOSALS` | `5` | write actions per approval batch |
+| `TOOL_ROUTING` | `true` | send `core` plus only the tool groups the request needs, with compact schemas (see Tool router); `false` sends every tool every turn |
+| `TOOL_SCHEMA_MAX_TOKENS` | `3000` | hard cap (estimated tokens) on the tool schemas of one model call; past it the least certain groups are dropped first (never the group of a tool awaiting approval) |
 | `VERIFY_TIMEOUT_SECONDS` | `20` | own deadline of the write check (also capped by the turn budget left); on timeout or error the card is shown unchecked and `pplus_ai_verify_failures_total` counts it |
 | `VERIFY_MAX_TOKENS` | `1024` | reasoning budget of the write check |
 | `PROGRESS_EVENT` | `true` | immediate `tool_start`/`tool_end` pair `thinking` before any queue or model wait (first event < 1 s) |
@@ -40,6 +42,39 @@ turns to it; tools come from the internal `mcp-server`. Run `make check` before 
 | `MODEL_DIGEST` | (empty) | pin of the model weights (>= 12 hex of `ollama list`); mismatch degrades `/health` and refuses chat |
 | `SCRIPTED_DELAY_MS` | `0` | test mode: delay of every scripted model response |
 | `METRICS_TOKEN` | (empty) | bearer token for `GET /metrics`; empty = 404 |
+
+## Tool router
+
+The model window is small, so a turn does not send every tool. `app/router.py` picks the tools:
+
+- **Groups.** Every MCP tool declares `meta={"group": ...}`: `core` (always sent), `items`, `stock`,
+  `documents`, `partners`, `setup`, `reports`. A tool with no group is `core` (until the mcp-server
+  declares them, `FALLBACK_GROUPS` in the router maps today's tools; a declared group always wins).
+- **Selection per turn** = union of (a) keywords in the user's message (Hebrew with the usual
+  one-letter prefixes, and English stems), (b) the admin page context, (c) the groups of every tool
+  already used in the conversation (sticky; a call to `load_tools` counts too). If nothing matched,
+  `stock` and `documents` are loaded. A turn resumed after an approval re-reads the stored history,
+  so it sees the same tools as the turn that proposed the write.
+- **Page context.** `POST /v1/chat` takes the optional `page` field (`{route, entity?, entity_id?}`;
+  the admin panel sends it, the backend relays it unchanged; it is in the OpenAPI snapshot). The
+  resume request carries no page: the proposed write's group is already sticky.
+- **`load_tools(group)`** is offered while some group is not loaded. The model calls it when the tool
+  it needs is missing; the group stays for the rest of the turn and the call counts against
+  `MAX_TOOL_CALLS`.
+- **Compact schemas.** The model sees schemas without JSON-schema `title`s and `default: null`,
+  parameter descriptions cut to their first sentence (80 characters), and an optional `X | null`
+  as plain `X`. Names, types, enums and `required` are unchanged, and arguments are still validated
+  against the server's full schema. Tool descriptions are kept whole (their Hebrew trigger words
+  drive tool choice).
+- **Budget.** The estimated tokens of the chosen schemas are logged each turn and observed in
+  `pplus_ai_tool_schema_tokens`; above `TOOL_SCHEMA_MAX_TOKENS` groups are dropped from the least
+  certain (default groups, then page, then keywords, then sticky) and counted in
+  `pplus_ai_tool_groups_dropped_total`. `pplus_ai_tool_group_loads_total{group,source}` shows why
+  groups were loaded.
+
+Routing cases for the real model are in `evals/cases_ws5a.yaml` (`--cases evals/cases_ws5a.yaml`).
+`tests/fixtures/mcp_tools.json` is the real tool list; regenerate the golden compact schemas with
+`UPDATE_GOLDEN=1 uv run pytest tests/test_router.py`.
 
 ## Message fixtures
 
