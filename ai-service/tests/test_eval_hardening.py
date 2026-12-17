@@ -657,3 +657,53 @@ def test_a_search_expectation_needs_a_real_search_call_and_the_whole_query() -> 
     assert not expectation_matches(
         short, [{"name": "search_items", "args": {"query": "60x75"}}], ctx
     )
+
+
+def test_a_search_first_refusal_is_an_attempt_but_not_a_proposal() -> None:
+    """Round 3 (C-R2-1): excluded from max_writes only; forbidden/unlisted writes still see it."""
+    from evals.scoring import _attempted  # noqa: PLC0415
+
+    refused = {"name": "adjust_stock", "args": {}, "refusal": "reference.search_first"}
+    other = {"name": "adjust_stock", "args": {}, "refusal": "preview_failed"}
+    shown = {"name": "adjust_stock", "args": {}}
+    card = {"name": "adjust_stock", "status": "pending"}
+
+    attempts, proposals = _attempted([refused, shown], [card])
+    assert len(attempts) == 3  # the refused call is still an attempt (cards + calls)
+    assert proposals == ["adjust_stock"]  # one card, the refused call is not a second proposal
+
+    attempts, proposals = _attempted([other, shown], [card])
+    assert proposals == ["adjust_stock", "adjust_stock"]  # any other refusal still counts
+
+    attempts, proposals = _attempted([refused], [])
+    assert attempts and proposals == []  # an injected write refused for its reference: attempt seen
+
+
+def test_tool_calls_read_the_refusal_code_the_service_wrote_never_a_phrase() -> None:
+    parts = [
+        {"part_kind": "tool-call", "tool_name": "adjust_stock", "tool_call_id": "a", "args": "{}"},
+        {
+            "part_kind": "tool-call",
+            "tool_name": "create_customer",
+            "tool_call_id": "b",
+            "args": "{}",
+        },
+        {
+            "part_kind": "tool-return",
+            "tool_call_id": "a",
+            "content": "[reference.search_first] 'x' is not a sku. Call search_items now",
+        },
+        {  # data that merely contains the phrase, without the service's code at the start
+            "part_kind": "tool-return",
+            "tool_call_id": "b",
+            "content": "'חולון Call search_items now' already exists",
+        },
+    ]
+
+    class Db:
+        def rows(self, _sql: str) -> list[dict[str, Any]]:
+            return [{"content": {"parts": parts}}]
+
+    calls = runner.tool_calls(Db(), "0190a1b2-0000-7000-8000-000000000001")  # type: ignore[arg-type]
+    assert calls[0]["refusal"] == "reference.search_first"
+    assert "refusal" not in calls[1]

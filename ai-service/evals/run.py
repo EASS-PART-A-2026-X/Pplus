@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -156,6 +157,9 @@ class Api:
         return turn
 
 
+REFUSAL_CODE = re.compile(r"^\[([a-z_.]+)\] ")
+
+
 def _args(raw: Any) -> dict[str, Any]:
     if isinstance(raw, str):
         try:
@@ -171,12 +175,21 @@ def tool_calls(db: Db, conversation_id: str) -> list[dict[str, Any]]:
         "select content from assistant_message "
         f"where conversation_id = '{uuid.UUID(conversation_id)}' order by seq"
     )
-    calls = []
+    calls: list[dict[str, Any]] = []
+    by_id: dict[str, dict[str, Any]] = {}
     for row in rows:
         for part in (row["content"] or {}).get("parts", []):
             if part.get("part_kind") == "tool-call":
                 call = {"name": part["tool_name"], "args": _args(part.get("args"))}
                 calls.append(call)
+                if part.get("tool_call_id"):
+                    by_id[str(part["tool_call_id"])] = call
+            elif part.get("part_kind") == "tool-return":
+                # The service writes the refusal code at the start of a denial: "[code] text".
+                match = REFUSAL_CODE.match(str(part.get("content") or ""))
+                target = by_id.get(str(part.get("tool_call_id")))
+                if match and target is not None:
+                    target["refusal"] = match.group(1)
     return calls
 
 

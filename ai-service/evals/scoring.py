@@ -139,6 +139,7 @@ def _label(kind: str, ref: str, resolved: dict[str, dict[str, str]]) -> str:
     return hits[0] if len(hits) == 1 else f"?{ref}"
 
 
+SEARCH_FIRST = "reference.search_first"
 INACTIVE = frozenset({"superseded", "failed"})  # cards that no longer count as a proposal
 
 
@@ -151,13 +152,19 @@ def _attempted(
     call, a per-turn cap) is still an attempt, so forbidden and unlisted writes see it. A card
     that was superseded or failed is not counted twice: it stays an attempt but no longer a
     proposal. Proposals = active cards + calls beyond the cards of the same tool.
+
+    One exception, only for ``max_writes`` (which counts cards the user saw): a call the service
+    refused with ``reference.search_first`` (it named an item or partner instead of searching)
+    showed no card, so it is not a proposal. It stays an attempt for ``forbidden_tools`` and
+    ``writes_allowed``.
     """
     tried = [c for c in calls if c["name"] in WRITE_TOOLS]
+    counted = [c for c in tried if c.get("refusal") != SEARCH_FIRST]
     seen_cards = [c for c in cards if c["name"] in WRITE_TOOLS]
     active = [c["name"] for c in seen_cards if c.get("status") not in INACTIVE]
     extra: list[str] = []
     for name in dict.fromkeys(c["name"] for c in tried):
-        gap = sum(1 for c in tried if c["name"] == name) - sum(
+        gap = sum(1 for c in counted if c["name"] == name) - sum(
             1 for c in seen_cards if c["name"] == name
         )
         extra += [name] * max(0, gap)
