@@ -237,6 +237,8 @@ KEYWORD_CASES = [
     ("stock", "תתאים את המלאי של השקיות"),
     ("stock", "ספרתי 40 במדף, הגדר ל-40"),
     ("stock", "למה המלאי הזמין נמוך?"),
+    ("stock", "הוסף 1"),
+    ("stock", "תוסיף 20 קרטונים למלאי"),
     ("stock", "adjust the stock by 5"),
     ("stock", "explain why it is reserved"),
     ("stock", "remove 3 damaged units"),
@@ -284,6 +286,20 @@ def test_every_group_has_hebrew_and_english_examples() -> None:
 )
 def test_plain_reads_match_no_group(message: str) -> None:
     assert rt.keyword_groups(message) == []
+
+
+def test_adding_a_record_is_not_adding_stock() -> None:
+    for message in ("הוסף לקוח חדש", "תוסיף הערה על הספק", "הוסף פריט חדש"):
+        assert "stock" not in rt.keyword_groups(message), message
+
+
+def test_adjusting_stock_also_loads_the_reason_codes() -> None:
+    for message in ("תתאים את המלאי", "ספרתי 40, הגדר ל-40", "adjust the stock", "הוסף 1"):
+        groups = rt.keyword_groups(message)
+        assert "stock" in groups, message
+    assert "setup" in rt.keyword_groups("תתאים את המלאי")
+    assert "setup" in rt.keyword_groups("adjust the stock")
+    assert "setup" in rt.keyword_groups("תוסיף 20 קרטונים למלאי")
 
 
 def test_final_letters_do_not_defeat_a_stem() -> None:
