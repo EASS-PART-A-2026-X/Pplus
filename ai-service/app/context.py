@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from typing import Protocol
 from uuid import UUID
 
+from app.telemetry import TRACEPARENT_HEADER, get_traceparent
+
 
 class _HasHeaders(Protocol):
     @property
@@ -46,3 +48,6 @@ async def add_headers(request: _HasHeaders) -> None:
         request.headers["X-Assistant-Bound-Versions"] = json.dumps(
             ctx.bound_versions, separators=(",", ":"), sort_keys=True
         )
+    traceparent = get_traceparent()
+    if traceparent:
+        request.headers[TRACEPARENT_HEADER] = traceparent

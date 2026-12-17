@@ -27,6 +27,7 @@ from app.platform import metrics
 from app.platform.db import make_engine
 from app.platform.logging import configure_logging
 from app.platform.settings import Settings, get_settings
+from app.platform.telemetry import TRACEPARENT_HEADER, init_telemetry
 from app.platform.version import app_version
 
 
@@ -40,6 +41,7 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     configure_logging(settings)
+    init_telemetry(settings)
 
     app = FastAPI(
         title="Pplus EX1 API",
@@ -88,6 +90,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_headers=["*"],
         expose_headers=[
             REQUEST_ID_HEADER,
+            TRACEPARENT_HEADER,
             "Idempotency-Replayed",
             "X-Total-Count",
             "Location",

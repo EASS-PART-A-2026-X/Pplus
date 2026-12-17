@@ -299,7 +299,10 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `LOG_LEVEL` | `INFO` | Log verbosity. |
 | `LOG_FORMAT` | `console` | `console` or `json`. |
 | `WEB_CONCURRENCY` | (unset: 1 worker) | Read by uvicorn, not by the app: the number of worker processes. Each worker has its own DB pool, so keep workers × (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) below the database's `max_connections`. |
-| `GIT_SHA` | unset | Optional; reported by `/health` when set. |
+| `GIT_SHA` | unset | Optional; reported by `/health` and Sentry when set. |
+| `SENTRY_DSN` | unset | Opt-in Sentry DSN for error tracking across `api`, `ai-service` and `mcp-server`. Unset disables Sentry completely (zero network, zero background threads). |
+| `SENTRY_TRACES_SAMPLE_RATE` | `0` | Sentry performance trace sampling ratio in `[0, 1]` (`Decimal`). |
+| `OTEL_SERVICE_NAME` | unset | Optional service name tag attached to telemetry and tracing. |
 
 **Database**
 
@@ -376,6 +379,7 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `PW_CHANNEL` | `msedge` | Admin Playwright browser: `chrome`, or `none` for a Playwright-managed Chromium. |
 | `PW_PORT` | `4317` | Admin Playwright: the port of the Vite server it starts. |
 | `NEXT_PUBLIC_LEADS_URL` | unset | Landing page: where the quote form posts. Unset, the form opens WhatsApp or email. |
+| `VITE_SENTRY_DSN` | unset | Admin UI: opt-in Sentry DSN for frontend error reporting. Unset disables telemetry completely (zero network). |
 
 ## Project layout and conventions
 

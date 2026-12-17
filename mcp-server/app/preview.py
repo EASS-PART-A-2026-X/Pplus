@@ -27,6 +27,7 @@ from starlette.responses import JSONResponse
 from app.backend import BackendClient, BackendError, _shared_http
 from app.resolve import PlannedLine, Resolver
 from app.settings import get_settings
+from app.telemetry import TRACEPARENT_HEADER, get_traceparent, parse_traceparent
 from app.validation import (
     LineArg,
     dec_str,
@@ -570,9 +571,13 @@ def _backend_problem(exc: BackendError) -> JSONResponse:
 
 
 async def _respond(request: Request, token: str) -> JSONResponse:
+    parsed_tp = parse_traceparent(request.headers.get(TRACEPARENT_HEADER))
+    traceparent = parsed_tp.traceparent if parsed_tp is not None else get_traceparent()
     try:
         body = await _read_request(request)
-        result = await build_preview(body.tool, body.args, BackendClient(_http(), token, None))
+        result = await build_preview(
+            body.tool, body.args, BackendClient(_http(), token, None, traceparent=traceparent)
+        )
     except PreviewError as exc:
         return _problem(exc.status, exc.code, exc.message_he)
     except BackendError as exc:

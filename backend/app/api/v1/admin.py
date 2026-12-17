@@ -8,6 +8,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query, Response
 
 from app.api.deps import ActorDep, IdempotencyDep, UowDep, get_settings_dep, require_role
+from app.api.metrics import record_ledger_drift
 from app.api.v1.docs import KEYED, problems
 from app.modules.audit.schemas import AuditFilters, AuditOut
 from app.modules.audit.service import AuditService
@@ -37,6 +38,7 @@ audit_router = APIRouter(tags=["admin"])
 )
 async def rebuild_ledger(uow: UowDep, actor: ActorDep, idem: IdempotencyDep) -> Response:
     out = await LedgerService.rebuild(uow, actor)
+    record_ledger_drift(out.drift_count)
     return await idem.respond(uow, out, status_code=200)
 
 

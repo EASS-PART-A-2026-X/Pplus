@@ -79,6 +79,7 @@ from app.schemas import (
     ToolStart,
 )
 from app.settings import Settings
+from app.telemetry import TRACEPARENT_HEADER, get_traceparent
 from app.verify import objection
 
 LOG = logging.getLogger(__name__)
@@ -152,14 +153,18 @@ async def fetch_preview(
 ) -> Preview | PreviewFailure:
     """POST the deterministic preview for one write call. 422 is a failure the model explains."""
     s = services.settings
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "X-Preview-Secret": s.preview_secret.get_secret_value(),
+    }
+    traceparent = get_traceparent()
+    if traceparent:
+        headers[TRACEPARENT_HEADER] = traceparent
     try:
         resp = await services.preview_client.post(
             s.mcp_preview_url,
             json={"tool": call.tool_name, "args": call.args_as_dict()},
-            headers={
-                "Authorization": f"Bearer {token}",
-                "X-Preview-Secret": s.preview_secret.get_secret_value(),
-            },
+            headers=headers,
         )
     except httpx2.HTTPError as exc:
         raise PreviewUnavailableError(str(exc)) from exc
