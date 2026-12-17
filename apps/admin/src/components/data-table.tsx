@@ -315,6 +315,20 @@ const TYPING = 'input:not([type=checkbox]):not([type=radio]), textarea, select, 
  *   <DataTable label="קבלות" rows={view} columns={cols} rowKey={(d) => d.id} state={t}
  *     search={{ placeholder: 'מספר, ספק או תעודה' }} onRowClick={(d) => navigate(`/documents/${d.id}`)} />
  */
+/** Publishes the selection bar's height as --bulk-bar-h (the assistant's phone launcher stacks above it). */
+function trackBarHeight(el: HTMLElement | null) {
+  if (!el) return;
+  const root = document.documentElement;
+  const set = () => root.style.setProperty('--bulk-bar-h', `${el.offsetHeight}px`);
+  set();
+  const ro = new ResizeObserver(set);
+  ro.observe(el);
+  return () => {
+    ro.disconnect();
+    root.style.removeProperty('--bulk-bar-h');
+  };
+}
+
 export function DataTable<T>(props: DataTableProps<T>) {
   const {
     rows,
@@ -632,6 +646,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
       {bulkActions && someSelected && (
         <div
           role="toolbar"
+          data-bulk-bar
+          ref={trackBarHeight}
           aria-label="פעולות על הבחירה"
           className="no-print anim-pop fixed inset-x-0 bottom-[calc(68px+env(safe-area-inset-bottom)+12px)] z-40 mx-auto flex w-fit max-w-[calc(100vw-24px)] flex-wrap items-center gap-2 rounded-m border border-line bg-paper py-2 ps-4 pe-2 shadow-float md:bottom-6"
         >

@@ -1,0 +1,27 @@
+{
+  "arithmetic": [],
+  "available": "10000.000",
+  "available_display": "10",
+  "last_moves": [
+    {
+      "document_id": "018f0000-0000-7000-8000-003275716663",
+      "document_kind": "receipt",
+      "document_number": "RC-4",
+      "id": "018f0000-0000-7000-8000-000000000080",
+      "item_id": "018f0000-0000-7000-8000-000000000001",
+      "line_id": "018f0000-0000-7000-8000-001299936578",
+      "location_from_id": "018f0000-0000-7000-8000-002525743791",
+      "location_to_id": "018f0000-0000-7000-8000-001181290304",
+      "lot_id": "018f0000-0000-7000-8000-002831918583",
+      "occurred_at": "2026-12-10T08:30:00Z",
+      "qty_base": "5000.000",
+      "qty_display": "5",
+      "reason_code": null,
+      "reverses_move_id": "018f0000-0000-7000-8000-003914060792",
+      "uom_code": "carton",
+      "uom_factor_snapshot": "1000",
+      "user_id": "018f0000-0000-7000-8000-002809058197"
+    }
+  ],
+  "reservations": []
+}

@@ -9,7 +9,8 @@ calls in this module cover exactly the Appendix C (status, code) pairs.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import time
+from collections.abc import AsyncGenerator, Callable
 from typing import Any
 from uuid import UUID
 
@@ -17,8 +18,12 @@ import httpx
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from app.ai_client.schemas import AiEvent, ChatRequest, ErrorEvent, ToolStart
+from app.modules.assistant.token import DelegationClaims, mint_token
 from app.modules.catalog.schemas import ItemOut
 from app.modules.documents.schemas import DocumentOutT
+from app.modules.identity import totp
+from app.platform.clock import utcnow
 from app.platform.db import UnitOfWork
 from app.platform.ids import uuid7
 from tests.conftest import ClientFactory, key
@@ -38,7 +43,9 @@ from tests.factories import (
     post_doc,
     stock_in,
 )
-from tests.helpers import admin_id, assert_problem
+from tests.helpers import admin_id, assert_problem, assert_stream_error
+from tests.integration.assistant_support import install, new_conversation, send, sse
+from tests.integration.auth_support import LoggedIn, login_session, set_password, tenant_id_of
 
 UowFactory = Callable[[UUID | None], UnitOfWork]
 CAPS = "/api/v1/tenant/capabilities"
@@ -390,9 +397,249 @@ async def test_idempotency_required(client: httpx.AsyncClient) -> None:
         assert_problem(r, 428, "idempotency.required")
 
 
-async def test_auth_not_implemented(client_factory: ClientFactory) -> None:
+async def test_assistant_token_invalid(client: httpx.AsyncClient) -> None:
+    r = await client.get("/api/v1/me", headers={"Authorization": "Bearer pda1.bad.token"})
+    assert_problem(r, 401, "assistant.token_invalid")
+
+
+async def test_assistant_scope_denied(client: httpx.AsyncClient) -> None:
+    me = (await client.get("/api/v1/me")).json()
+    claims = DelegationClaims(
+        UUID(me["id"]), UUID(me["tenant"]["id"]), "owner", uuid7(), int(time.time()) + 60
+    )
+    token = mint_token(claims, b"test-assistant-secret-0123456789")
+    r = await client.get("/api/v1/audit", headers={"Authorization": f"Bearer {token}"})
+    assert_problem(r, 403, "assistant.scope_denied")
+
+
+async def test_assistant_unavailable(client_assistant_errors: httpx.AsyncClient) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/unavailable")
+    body = assert_problem(r, 503, "assistant.unavailable")
+    assert body["check"] == "ai-service"
+
+
+async def test_assistant_action_expired(client_assistant_errors: httpx.AsyncClient) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/action-expired")
+    assert_problem(r, 409, "assistant.action_expired")
+
+
+async def test_assistant_action_not_pending(client_assistant_errors: httpx.AsyncClient) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/action-not-pending")
+    assert_problem(r, 409, "assistant.action_not_pending")
+
+
+async def test_assistant_batch_incomplete(client_assistant_errors: httpx.AsyncClient) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/batch-incomplete")
+    assert_problem(r, 422, "assistant.batch_incomplete")
+
+
+async def test_assistant_turn_in_progress(client_assistant_errors: httpx.AsyncClient) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/turn-in-progress")
+    assert_problem(r, 409, "assistant.turn_in_progress")
+
+
+async def test_assistant_daily_limit(client_assistant_errors: httpx.AsyncClient) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/daily-limit")
+    assert_problem(r, 429, "assistant.daily_limit")
+
+
+async def test_rate_limit_exceeded(client_factory: ClientFactory) -> None:
+    c = client_factory(rate_limit_enabled=True, rate_limit_auth_per_minute=1)
+    body = {"email": "nobody@pplus.local", "password": "wrong password"}
+    await c.post("/api/v1/auth/login", json=body)
+    r = await c.post("/api/v1/auth/login", json=body)
+    assert_problem(r, 429, "rate_limit.exceeded")
+    assert int(r.headers["Retry-After"]) >= 1
+
+
+async def test_assistant_conversation_not_found(
+    client_assistant_errors: httpx.AsyncClient,
+) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/conversation-not-found")
+    assert_problem(r, 404, "assistant.conversation_not_found")
+
+
+async def test_assistant_message_not_found(client: httpx.AsyncClient) -> None:
+    cid = await new_conversation(client)
+    url = f"/api/v1/assistant/conversations/{cid}/messages/{uuid7()}/feedback"
+    r = await client.put(url, json={"rating": "up"}, headers=key())
+    assert_problem(r, 404, "assistant.message_not_found")
+
+
+async def test_assistant_cancel_not_allowed(client_assistant_errors: httpx.AsyncClient) -> None:
+    r = await client_assistant_errors.get("/api/v1/_test/assistant/cancel-not-allowed")
+    assert_problem(r, 409, "assistant.cancel_not_allowed")
+
+
+async def _stream_events(client: httpx.AsyncClient, code: str) -> list[dict[str, Any]]:
+    """A real turn through the router whose ai-service ends with the `error` event `code`."""
+
+    async def script(req: ChatRequest) -> AsyncGenerator[AiEvent]:
+        yield ToolStart(tool="search_items", label_he="מחפש")
+        yield ErrorEvent(code=code, meta=None)
+
+    install(client, script)
+    return sse(await send(client, await new_conversation(client)))
+
+
+async def test_assistant_turn_limit_stream_event(client: httpx.AsyncClient) -> None:
+    events = await _stream_events(client, "assistant.turn_limit")
+    assert_stream_error(events, "assistant.turn_limit")
+
+
+async def test_assistant_model_unavailable_stream_event(client: httpx.AsyncClient) -> None:
+    events = await _stream_events(client, "assistant.model_unavailable")
+    assert_stream_error(events, "assistant.model_unavailable")
+
+
+async def test_assistant_busy_stream_event(client: httpx.AsyncClient) -> None:
+    events = await _stream_events(client, "assistant.busy")
+    assert_stream_error(events, "assistant.busy")
+
+
+async def test_assistant_model_mismatch_stream_event(client: httpx.AsyncClient) -> None:
+    events = await _stream_events(client, "assistant.model_mismatch")
+    assert_stream_error(events, "assistant.model_mismatch")
+
+
+async def test_auth_unauthenticated(client_factory: ClientFactory) -> None:
     r = await client_factory(auth_mode="session").get("/api/v1/tenant/shape")
-    assert_problem(r, 501, "auth.not_implemented")
+    assert_problem(r, 401, "auth.unauthenticated")
+
+
+async def test_auth_invalid_credentials(client_factory: ClientFactory) -> None:
+    r = await client_factory(auth_mode="session").post(
+        "/api/v1/auth/login", json={"email": "admin@pplus.local", "password": "nope"}
+    )
+    assert_problem(r, 401, "auth.invalid_credentials")
+
+
+async def test_auth_csrf_invalid(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    await set_password(uow_factory, await tenant_id_of(app_engine))
+    client = client_factory(auth_mode="session")
+    session = await login_session(client)
+    r = await client.post("/api/v1/auth/logout", headers={"Cookie": session.cookie_header})
+    assert_problem(r, 403, "auth.csrf_invalid")
+
+
+async def _admin_session(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> tuple[httpx.AsyncClient, LoggedIn]:
+    await set_password(uow_factory, await tenant_id_of(app_engine))
+    client = client_factory(auth_mode="session")
+    return client, await login_session(client)
+
+
+def _keyed(session: LoggedIn) -> dict[str, str]:
+    return {**key(), **session.mutating_headers}
+
+
+async def test_auth_forbidden(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    tenant = await tenant_id_of(app_engine)
+    await set_password(uow_factory, tenant, "owner@pplus.local", "an owner password 123", "owner")
+    client = client_factory(auth_mode="session")
+    session = await login_session(
+        client, email="owner@pplus.local", password="an owner password 123"
+    )
+    r = await client.get("/api/v1/users", headers={"Cookie": session.cookie_header})
+    assert_problem(r, 403, "auth.forbidden")
+
+
+async def test_auth_last_admin(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    client, session = await _admin_session(client_factory, app_engine, uow_factory)
+    me = session.response.json()["user"]["id"]
+    r = await client.patch(
+        f"/api/v1/users/{me}", json={"is_active": False}, headers=_keyed(session)
+    )
+    assert_problem(r, 409, "auth.last_admin")
+
+
+async def test_user_email_taken(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    client, session = await _admin_session(client_factory, app_engine, uow_factory)
+    r = await client.post(
+        "/api/v1/invitations",
+        json={"email": "admin@pplus.local", "role": "owner"},
+        headers=_keyed(session),
+    )
+    assert_problem(r, 409, "user.email_taken")
+
+
+async def test_invitation_invalid(client_factory: ClientFactory) -> None:
+    r = await client_factory(auth_mode="session").post(
+        "/api/v1/invitations/nope/accept",
+        json={"full_name": "N N", "password": "a long enough password"},
+    )
+    assert_problem(r, 404, "invitation.invalid")
+
+
+async def test_auth_reset_invalid(client_factory: ClientFactory) -> None:
+    r = await client_factory(auth_mode="session").post(
+        "/api/v1/auth/reset-password",
+        json={"token": "nope", "password": "a long enough password"},
+    )
+    assert_problem(r, 404, "auth.reset_invalid")
+
+
+async def test_auth_totp_not_enrolled(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    client, session = await _admin_session(client_factory, app_engine, uow_factory)
+    r = await client.post(
+        "/api/v1/auth/totp/confirm", json={"code": "123456"}, headers=session.mutating_headers
+    )
+    assert_problem(r, 409, "auth.totp_not_enrolled")
+
+
+async def _totp_user(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> tuple[httpx.AsyncClient, LoggedIn, str]:
+    """A session-mode client and its (verified) session of a user whose TOTP is on."""
+    client, session = await _admin_session(client_factory, app_engine, uow_factory)
+    secret = (
+        await client.post("/api/v1/auth/totp/enroll", headers=session.mutating_headers)
+    ).json()["secret"]
+    code = totp.code_at(secret, totp.step_of(utcnow()))
+    r = await client.post(
+        "/api/v1/auth/totp/confirm", json={"code": code}, headers=session.mutating_headers
+    )
+    assert r.status_code == 200, r.text
+    return client, session, secret
+
+
+async def test_auth_totp_already_enabled(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    client, session, _ = await _totp_user(client_factory, app_engine, uow_factory)
+    r = await client.post("/api/v1/auth/totp/enroll", headers=session.mutating_headers)
+    assert_problem(r, 409, "auth.totp_already_enabled")
+
+
+async def test_auth_mfa_required(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    client, _, _ = await _totp_user(client_factory, app_engine, uow_factory)
+    pending = await login_session(client)
+    r = await client.get("/api/v1/tenant/shape", headers={"Cookie": pending.cookie_header})
+    assert_problem(r, 401, "auth.mfa_required")
+
+
+async def test_auth_mfa_invalid(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    client, _, _ = await _totp_user(client_factory, app_engine, uow_factory)
+    pending = await login_session(client)
+    r = await client.post(
+        "/api/v1/auth/recovery", json={"code": "ZZZZZ-ZZZZZ"}, headers=pending.mutating_headers
+    )
+    assert_problem(r, 422, "auth.mfa_invalid")
 
 
 async def test_not_ready(client_nodb: httpx.AsyncClient) -> None:

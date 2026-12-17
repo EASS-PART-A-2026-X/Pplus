@@ -44,7 +44,7 @@ make install        # uv sync
 cp .env.example .env
 ```
 
-`.env` is git-ignored. Targets that use compose first run `make env-check`, which fails with a clear message when `.env` is missing. Change before first use:
+`.env` is git-ignored. Targets that use compose first run `make env-check`, which fails with a clear message when `.env` is missing or when `ASSISTANT_TOKEN_SECRET`, `AI_SERVICE_SECRET` or `PREVIEW_SECRET` is missing or empty (this includes `make down` and `make logs`, so older `.env` files must add the three). Change before first use:
 
 - `POSTGRES_PASSWORD` and the password inside `MIGRATION_DATABASE_URL` (they must match).
 - The password inside `DATABASE_URL` (the `pplus_app` runtime role). Migration 0001 creates `pplus_app` with this password, so change it **only before the first `make up`**; afterwards the role already exists with the old one.
@@ -53,10 +53,10 @@ The defaults use host `db` (the compose service name). To run on the host instea
 
 ## Run locally or with Docker Compose
 
-Compose (db + api; migrations run on api start):
+Compose (db + api + ai-service + mcp-server; migrations run on api start; `AI_MODE=test` by default so no Ollama is needed):
 
 ```bash
-make up             # docker compose -f ../compose.yaml --env-file .env up -d --build --wait api
+make up             # docker compose -f ../compose.yaml --env-file .env up -d --build --wait api ai-service mcp-server
 make logs           # follow api logs
 make down           # stop containers; the pplus_pgdata volume survives
 ```
@@ -70,9 +70,9 @@ make dev            # uvicorn --reload on http://localhost:8005
 make db-down        # stop the db service
 ```
 
-Interactive docs: <http://localhost:8005/api/v1/docs>. Health: `/api/v1/health` (liveness), `/api/v1/readyz` (database and migrations ready).
+Interactive docs: <http://localhost:8005/api/v1/docs>. Health: `/api/v1/health` (liveness), `/api/v1/readyz` (database and migrations ready), `/api/v1/ready` (same, plus a per-check report).
 
-Without make: `uv run uvicorn app.main:app --reload --port 8005`, `docker compose -f ../compose.yaml --env-file .env up -d --build --wait api`.
+Without make: `uv run uvicorn app.main:app --reload --port 8005`, `docker compose -f ../compose.yaml --env-file .env up -d --build --wait api ai-service mcp-server`.
 
 ## Database roles and migrations
 
@@ -120,12 +120,24 @@ Where each truck of a shipment draft loads (backlog L1–L2; migration `0009`). 
 
 Posting, cancelling or deleting the shipment frees its docks.
 
+## Monitoring (optional)
+
+```bash
+make monitoring-up    # needs METRICS_TOKEN in .env; Prometheus :9090 + Grafana :3001 (loopback only)
+make monitoring-down  # stops them (the stack keeps running)
+```
+
+`GET /metrics` on `api` and `ai-service` answers 404 unless `METRICS_TOKEN` is set, then needs `Authorization: Bearer <token>`. Block `/metrics` at your reverse proxy too. Alerts: `ops/prometheus/alerts.yml`; dashboard: `ops/grafana/assistant-dashboard.json`; runbook: `docs/runbook-assistant.md`.
+
 ## Seed data
 
 ```bash
 make seed           # compose path: runs the seed one-shot service; needs `make up` first
 make seed-local     # uv run python -m app.seed; runs as DATABASE_URL (pplus_app) on the host
+make reseed         # EVAL ONLY: truncate every table and re-seed a private compose project
 ```
+
+`make reseed` exists for the assistant evaluation (`scripts/eval_stack.py`, `ai-service/evals`): it resets the database of the private `pplus-eval` compose project between cases. It refuses to run unless `COMPOSE_PROJECT_NAME`, `PGDATA_VOLUME` and `BACKEND_ENV_FILE` name a private project (the eval script exports them), and always refuses the `pplus` project and the `pplus_pgdata` volume, so your own database is never reset by it.
 
 Seeds the tenant, admin user, locations, units, sample items, customers and a supplier, then posts one opening-balance adjustment (`ADJ-000001`, reason `count_error`) so the item lists and availability show stock on first run; two items (`BAG-50x60-20-LD`, `TIE-300-BLK`) start below their reorder point. Re-running is safe. Existing tenant (by slug): its names, profile, capabilities, rules, business hours and terminology are overwritten with the seed file's values (the file is the source of truth), and the seed users' display name and role are updated; missing default locations and adjustment reasons are added, existing ones untouched. Units (by code), categories (by slug), items (by SKU) and customers and suppliers (by name) are created only when missing; existing ones are skipped and not updated. The opening adjustment is posted only when the tenant has no document with `source = "seed"`; once posted it is never changed (correct stock with a new adjustment). Three trucks come from `app/seed/data/fleet.yaml` (created by plate when missing); every seed item has a `pallet` unit and a net weight. `--only <section>` (repeatable; `tenant`, `uoms`, `categories`, `items`, `partners`, `fleet`, `opening`) seeds a subset.
 
@@ -203,6 +215,7 @@ Maintenance endpoints under `/api/v1/admin`. `POST /admin/ledger/rebuild` is key
 | `GET /api/v1/admin/ledger/checks` | List recorded balance checks (paginated) |
 | `POST /api/v1/admin/idempotency/purge` | Delete the tenant's idempotency keys older than `IDEMPOTENCY_TTL_HOURS` (`make purge`; honours `BASE_URL`, default `http://localhost:8005`) |
 
+
 ## Warehouse map endpoints
 
 Shared floor plans, rack slots as real locations, per-slot balances and transfers for the admin app's 3D map (backlog W1–W4, W7–W9; migration `0007`). All need the `locations` capability (`PATCH /api/v1/tenant/capabilities {"on":["locations"]}`); the full contract, field mapping from the UI `Layout` and error table are in [`docs/specs/warehouse-map-api.md`](../docs/specs/warehouse-map-api.md).
@@ -214,6 +227,21 @@ Shared floor plans, rack slots as real locations, per-slot balances and transfer
 | `GET` · `PUT /api/v1/warehouses/{location_id}/layout` | Floor plan with `version`; the PUT creates/retires the rack slots |
 | `GET /api/v1/stock/balances?location_id=` | On-hand per item × location under a warehouse/slot, one call |
 | `POST /api/v1/transfers` | Slot-to-slot move draft; post with `POST /api/v1/documents/{id}/post` |
+
+## Assistant endpoints
+
+The chat assistant (EX3). A user's conversations and message turns; a turn streams from the separate `ai-service`. A scoped delegation token cannot call these routes (`403 assistant.scope_denied`).
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /api/v1/assistant/conversations` | Start a conversation (`201`; needs `Idempotency-Key`) |
+| `GET /api/v1/assistant/conversations` | The caller's 20 most recently active conversations |
+| `GET /api/v1/assistant/conversations/{id}` | The conversation's message text and its pending approval cards (never raw tool payloads); another user's conversation is `404 assistant.conversation_not_found` |
+| `POST /api/v1/assistant/conversations/{id}/messages` | Body `{text (1..4000), page?}`; answers `text/event-stream` with `tool_start`, `tool_end`, then one of `done`, `approval_required` or `error` (`{code, message_he, message_en}`). Needs `Idempotency-Key` (`428` without): a repeat of a finished turn replays its last event, a running one is `409 assistant.turn_in_progress`, as is any second message while a turn runs. Send `Accept: text/event-stream` (the stream is then not gzipped). The turn keeps running and is stored if the client disconnects |
+| `POST /api/v1/assistant/conversations/{id}/actions` | Body `{turn, decisions: [{tool_call_id, approved}]}`: the approve/deny answers for **every** open card of one turn, applied as one batch (`422 assistant.batch_incomplete` otherwise; `409 assistant.action_expired` for a card older than 600 s; `409 assistant.action_not_pending` for one already decided or leased). The rows are leased for 100 s while the assistant resumes and executes the approved writes; answers `text/event-stream` like `/messages` (`done` carries `invalidates`). A failed resume leaves the rows leased (`executing`, shown with `decision` and `executing_until` in the conversation detail): retry the same decisions with a new `Idempotency-Key` once the lease lapses (100 s after a timeout; about 120 s, the stale-turn window, after a backend crash mid-resume). The same key replays the stored error; the same key with other decisions is `422 idempotency.mismatch`. A message or a batch during a live lease is `409 assistant.turn_in_progress`; batches never count toward the daily cap |
+| `POST /api/v1/assistant/conversations/{id}/cancel` | Stop the running message turn (`200 {status: cancelling\|idle}`; its stream ends with `cancelled`; a decision batch is `409 assistant.cancel_not_allowed`; needs `Idempotency-Key`) |
+| `PUT /api/v1/assistant/conversations/{id}/messages/{message_id}/feedback` | Body `{rating: up\|down, comment? (<=500)}`: rate an answer (needs `Idempotency-Key`); `DELETE` takes it back |
+| `DELETE /api/v1/assistant/conversations/{id}` | Hard-delete the caller's conversation with its messages, actions and feedback (audited; `409 assistant.turn_in_progress` while a turn or write runs; needs `Idempotency-Key`) |
 
 ## Profile, notes and the current user (phase B1)
 
@@ -255,6 +283,23 @@ Set in `backend/.env` (compose reads the same file). Process environment variabl
 | `SCAN_MODEL` | `qwen2.5vl:7b` | Vision model that reads the delivery note; pull it once with `ollama pull qwen2.5vl:7b` |
 | `SCAN_TIMEOUT_SECONDS` | `120` | How long a scan may take before it fails with 503 |
 | `SCAN_MAX_IMAGE_BYTES` | `8000000` | Largest accepted image; bigger bodies get 400 `request.malformed` |
+| `ASSISTANT_TOKEN_SECRET` | `change-me-assistant-token` | HMAC key for the assistant delegation token; `api` only (never passed to ai-service or mcp-server); `make env-check` fails if empty |
+| `ASSISTANT_TOKEN_TTL_SECONDS` | `180` | Lifetime of one delegation token |
+| `AI_SERVICE_URL` | `http://ai-service:8100` | Base URL of the ai-service the assistant streams turns from |
+| `AI_SERVICE_SECRET` | `change-me-ai-service` | Shared secret sent to ai-service; `api` reads it through `env_file`, ai-service gets it through compose interpolation; `make env-check` fails if empty |
+| `AI_SERVICE_TIMEOUT_SECONDS` | `90` | How long one assistant turn may run before it is abandoned |
+| `ASSISTANT_MAX_TURNS_PER_DAY` | `500` | Per-user daily cap on assistant messages (UTC day; decision batches do not count); beyond it 429 `assistant.daily_limit` |
+| `ASSISTANT_HISTORY_TURNS` | `12` | Most recent turns of a conversation sent to the model as history |
+| `PREVIEW_SECRET` | `change-me-preview` | Secret shared by ai-service and mcp-server (compose interpolation only); `make env-check` fails if empty |
+| `AI_MODE` | `test` | ai-service model: `test` (scripted model, no Ollama) or `real` (local Ollama). The api also reads it to report `mode` on `GET /assistant/conversations/{id}` (admin "test mode" badge) |
+| `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container |
+| `CHAT_MODEL` | `qwen3:14b` | Chat model ai-service asks Ollama for |
+| `CHAT_THINK` | `true` | Whether the model may emit reasoning tokens (slower) |
+| `ASSISTANT_ACTION_TTL_SECONDS` | `600` | How long a proposed action card can be approved before `assistant.action_expired` |
+| `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over. Must be greater than `AI_SERVICE_TIMEOUT_SECONDS` (startup refuses otherwise) |
+| `ASSISTANT_HEARTBEAT_SECONDS` | `3` | How often the producer of a running assistant turn proves it is alive. |
+| `ASSISTANT_HEARTBEAT_STALE_SECONDS` | `9` | A running turn silent this long is a crashed producer: the next message fails and seals it (at least twice the interval). |
+| `ASSISTANT_RETENTION_DAYS` | `90` | `make assistant-purge` hard-deletes assistant conversations idle longer than this, and the AI call log of that age. |
 | `GIT_SHA` | (empty) | Build revision reported by `/health`; leave unset to keep the image's build-time value |
 | `BASE_REGISTRY` | (empty) | Registry prefix for base images, must end with `/`; read by compose interpolation |
 | `TEST_DATABASE_URL` | (unset) | Opt-in external test database (migrator role); see [Tests](#tests) |
@@ -355,3 +400,7 @@ tests/               unit/ and integration/
 | `stock.busy` (409) on a posting | Another transaction holds the same stock row; retry the request once |
 | Integration tests skipped | Start Docker, or set `TEST_DATABASE_URL` |
 | Tests refuse to truncate | The external database name lacks `test`; use a dedicated test database or set `TEST_DATABASE_ALLOW_TRUNCATE=1` |
+
+### Assistant retention
+
+`make assistant-purge` (`TENANT=<slug>` to name a tenant; default `DEV_TENANT_SLUG`) runs `python -m app.modules.assistant.purge` as the runtime role: it hard-deletes conversations idle for `ASSISTANT_RETENTION_DAYS` with their messages, turns, actions and feedback, and the `ai_call` rows that old, and prints counts only. Schedule it daily; see `docs/runbook-assistant.md`.

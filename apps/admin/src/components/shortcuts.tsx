@@ -52,6 +52,7 @@ function sheet(enabled: (to: string) => boolean): { title: string; rows: Row[] }
       title: 'כללי',
       rows: [
         [[[mod, 'K']], 'חיפוש ופעולות'],
+        [[['Alt', 'J']], 'פתיחה וסגירה של העוזר'],
         [[['?']], 'דף הקיצורים הזה'],
         [[['/']], 'מעבר לשדה הסינון בעמוד'],
         [[['Esc']], 'סגירת חלון או תפריט'],
@@ -125,11 +126,20 @@ const TYPING = 'input,textarea,select,[contenteditable=true],[contenteditable=""
  * G/N sequences. A key that a screen already handled (`preventDefault`, e.g. the warehouse map's
  * own "?" sheet or its R-to-rotate) is left to that screen.
  */
-export function useGlobalShortcuts({ openPalette, openHelp }: { openPalette: () => void; openHelp: () => void }) {
+export function useGlobalShortcuts({
+  openPalette,
+  openHelp,
+  toggleAssistant,
+}: {
+  openPalette: () => void;
+  openHelp: () => void;
+  /** Alt+J, also while typing. (Ctrl+J is the browser's Downloads.) */
+  toggleAssistant?: () => void;
+}) {
   const navigate = useNavigate();
   const enabled = usePathEnabled();
-  const cbs = useRef({ openPalette, openHelp, navigate, enabled });
-  cbs.current = { openPalette, openHelp, navigate, enabled };
+  const cbs = useRef({ openPalette, openHelp, toggleAssistant, navigate, enabled });
+  cbs.current = { openPalette, openHelp, toggleAssistant, navigate, enabled };
   useEffect(() => {
     let pending: { prefix: 'g' | 'n'; at: number } | null = null;
     /** Run after every other listener of this event has had its turn. */
@@ -138,6 +148,11 @@ export function useGlobalShortcuts({ openPalette, openHelp }: { openPalette: () 
       if ((e.metaKey || e.ctrlKey) && !e.altKey && e.code === 'KeyK') {
         e.preventDefault();
         cbs.current.openPalette();
+        return;
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.code === 'KeyJ' && cbs.current.toggleAssistant) {
+        e.preventDefault();
+        if (!e.repeat) cbs.current.toggleAssistant();
         return;
       }
       const el = e.target as HTMLElement | null;

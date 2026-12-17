@@ -1,0 +1,85 @@
+# Alert rules of the EX3 assistant. Each alert's `runbook` annotation points at its entry in
+# docs/runbook-assistant.md; tests/test_ops_files.py (ai-service) keeps both in step with the
+# metric names the services expose. Thresholds are starting points: tune them with
+# docs/assistant-capacity.md once real-model numbers exist.
+groups:
+  - name: assistant
+    rules:
+      - alert: AssistantErrorRateHigh
+        expr: |
+          (
+            sum(rate(pplus_assistant_turns_total{outcome=~"assistant[.](model_unavailable|unavailable|turn_limit|model_mismatch)|interrupted_.*"}[10m]))
+            /
+            sum(rate(pplus_assistant_turns_total[10m]))
+          ) > 0.2
+          and sum(rate(pplus_assistant_turns_total[10m])) > 0.005
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "More than 20% of assistant turns fail"
+          runbook: "docs/runbook-assistant.md#alert-assistanterrorratehigh"
+
+      - alert: AssistantLatencyP95High
+        expr: |
+          histogram_quantile(0.95, sum by (le) (rate(pplus_assistant_turn_duration_seconds_bucket[10m]))) > 45
+        for: 10m
+        labels: {severity: warning}
+        annotations:
+          summary: "p95 assistant turn latency is above 45 s (budget 90 s)"
+          runbook: "docs/runbook-assistant.md#alert-assistantlatencyp95high"
+
+      - alert: AssistantBreakerOpen
+        expr: pplus_assistant_breaker_state == 2
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "The backend's circuit breaker to the ai-service is open"
+          runbook: "docs/runbook-assistant.md#alert-assistantbreakeropen"
+
+      - alert: AssistantQueueSaturated
+        expr: |
+          pplus_ai_queue_capacity > 0 and pplus_ai_queue_depth >= pplus_ai_queue_capacity
+          or sum(increase(pplus_ai_admission_rejections_total{reason=~"queue_full|wait_exceeded"}[10m])) > 0
+        for: 5m
+        labels: {severity: warning}
+        annotations:
+          summary: "The model wait queue is full or turns are being turned away (assistant.busy)"
+          runbook: "docs/runbook-assistant.md#alert-assistantqueuesaturated"
+
+      - alert: AssistantUnknownOutcomeActions
+        expr: increase(pplus_assistant_actions_total{status="unknown"}[1h]) > 0
+        labels: {severity: critical}
+        annotations:
+          summary: "An approved action has an unknown outcome (it may have been executed)"
+          runbook: "docs/runbook-assistant.md#alert-assistantunknownoutcomeactions"
+
+      - alert: AssistantModelDigestMismatch
+        expr: max(pplus_ai_model_digest_mismatch) == 1
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "A model server serves other weights than MODEL_DIGEST; chat is refused"
+          runbook: "docs/runbook-assistant.md#alert-assistantmodeldigestmismatch"
+
+      - alert: AssistantModelEndpointDown
+        expr: pplus_ai_model_endpoint_up == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "A model endpoint fails its health probe (unreachable or model not pulled)"
+          runbook: "docs/runbook-assistant.md#alert-assistantmodelendpointdown"
+
+      - alert: AssistantServiceDown
+        expr: up{job=~"api|ai-service"} == 0
+        for: 2m
+        labels: {severity: critical}
+        annotations:
+          summary: "Prometheus cannot scrape {{ $labels.job }}"
+          runbook: "docs/runbook-assistant.md#alert-assistantservicedown"
+
+      - alert: AssistantRemoteModelAllowed
+        expr: pplus_ai_remote_model_allowed == 1
+        labels: {severity: warning}
+        annotations:
+          summary: "ALLOW_REMOTE_MODEL is set: prompts with personal data may leave the private network"
+          runbook: "docs/runbook-assistant.md#alert-assistantremotemodelallowed"

@@ -525,7 +525,14 @@
           "cancel",
           "reverse",
           "capabilities",
-          "rules"
+          "rules",
+          "totp_enabled",
+          "totp_reset",
+          "recovery_used",
+          "invited",
+          "accepted",
+          "reset_link",
+          "password_reset"
         ],
         "title": "AuditAction",
         "type": "string"
@@ -538,7 +545,10 @@
           "customer",
           "supplier",
           "category",
-          "uom"
+          "uom",
+          "conversation",
+          "user",
+          "invitation"
         ],
         "title": "AuditEntity",
         "type": "string"
@@ -553,6 +563,18 @@
             "format": "date-time",
             "title": "At",
             "type": "string"
+          },
+          "conversation_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conversation Id"
           },
           "diff": {
             "additionalProperties": true,
@@ -594,6 +616,21 @@
               }
             ],
             "title": "User Id"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "enum": [
+                  "user",
+                  "assistant"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Via"
           }
         },
         "required": [
@@ -604,9 +641,104 @@
           "diff",
           "user_id",
           "request_id",
+          "via",
+          "conversation_id",
           "at"
         ],
         "title": "AuditOut",
+        "type": "object"
+      },
+      "AuthOut": {
+        "additionalProperties": false,
+        "description": "`POST /auth/login` and `GET /auth/me`: the user and the session's CSRF token.\n\n`csrf_token` goes into the `X-CSRF-Token` header of every mutating request made with the\nsession cookie. It is null with `AUTH_MODE=dev`, which has no session and no CSRF check.",
+        "examples": [
+          {
+            "csrf_token": "q3Zk0nXw1v8m2c1Jt9bYhQ5uY2m1wVd7sB4e6nH8aLk",
+            "user": {
+              "display_name": "Admin",
+              "email": "admin@pplus.local",
+              "id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+              "role": "owner",
+              "tenant": {
+                "id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c",
+                "name_he": "Pplus",
+                "slug": "pplus"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "csrf_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Csrf Token"
+          },
+          "mfa_required": {
+            "default": false,
+            "description": "True while the session still owes the second factor: only `POST /auth/totp`, `POST /auth/recovery`, `POST /auth/logout` and `GET /auth/me` accept it; every other route answers `401 auth.mfa_required`.",
+            "title": "Mfa Required",
+            "type": "boolean"
+          },
+          "user": {
+            "$ref": "#/components/schemas/AuthUser"
+          }
+        },
+        "required": [
+          "user",
+          "csrf_token"
+        ],
+        "title": "AuthOut",
+        "type": "object"
+      },
+      "AuthUser": {
+        "additionalProperties": false,
+        "description": "The user as `/auth/login` and `/auth/me` show them: `GET /me` plus the TOTP flag.",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "tenant": {
+            "$ref": "#/components/schemas/MeTenant"
+          },
+          "totp_enabled": {
+            "default": false,
+            "description": "Whether the user has two-step verification turned on.",
+            "title": "Totp Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "display_name",
+          "role",
+          "tenant"
+        ],
+        "title": "AuthUser",
         "type": "object"
       },
       "AvailabilityOut": {
@@ -720,6 +852,25 @@
           "triggered_by"
         ],
         "title": "BalanceCheckOut",
+        "type": "object"
+      },
+      "CancelOut": {
+        "additionalProperties": false,
+        "description": "`cancelling`: the running turn was told to stop; `idle`: nothing was running.",
+        "properties": {
+          "status": {
+            "enum": [
+              "cancelling",
+              "idle"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "title": "CancelOut",
         "type": "object"
       },
       "CapabilitiesOut": {
@@ -987,6 +1138,57 @@
         "title": "CategoryPatch",
         "type": "object"
       },
+      "ChatMessageOut": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedbackOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "role": {
+            "enum": [
+              "user",
+              "assistant"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "role",
+          "text",
+          "at"
+        ],
+        "title": "ChatMessageOut",
+        "type": "object"
+      },
       "Contact": {
         "additionalProperties": false,
         "properties": {
@@ -1040,6 +1242,91 @@
           "name"
         ],
         "title": "Contact",
+        "type": "object"
+      },
+      "ConversationDetailOut": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ChatMessageOut"
+            },
+            "title": "Messages",
+            "type": "array"
+          },
+          "mode": {
+            "default": "test",
+            "enum": [
+              "real",
+              "test"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "pending": {
+            "items": {
+              "$ref": "#/components/schemas/PendingActionOut"
+            },
+            "title": "Pending",
+            "type": "array"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "messages",
+          "pending"
+        ],
+        "title": "ConversationDetailOut",
+        "type": "object"
+      },
+      "ConversationOut": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "created_at"
+        ],
+        "title": "ConversationOut",
         "type": "object"
       },
       "CustomerIn": {
@@ -1357,6 +1644,67 @@
           }
         },
         "title": "CustomerPatch",
+        "type": "object"
+      },
+      "DecisionIn": {
+        "additionalProperties": false,
+        "properties": {
+          "approved": {
+            "title": "Approved",
+            "type": "boolean"
+          },
+          "tool_call_id": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Tool Call Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tool_call_id",
+          "approved"
+        ],
+        "title": "DecisionIn",
+        "type": "object"
+      },
+      "DecisionsIn": {
+        "additionalProperties": false,
+        "description": "The user's approve/deny answers for every open action card of one turn.",
+        "examples": [
+          {
+            "decisions": [
+              {
+                "approved": true,
+                "tool_call_id": "call_1"
+              },
+              {
+                "approved": false,
+                "tool_call_id": "call_2"
+              }
+            ],
+            "turn": 1
+          }
+        ],
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/DecisionIn"
+            },
+            "maxItems": 50,
+            "title": "Decisions",
+            "type": "array"
+          },
+          "turn": {
+            "minimum": 1.0,
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "decisions"
+        ],
+        "title": "DecisionsIn",
         "type": "object"
       },
       "Dock-Input": {
@@ -1897,6 +2245,72 @@
         "title": "ExplainRow",
         "type": "object"
       },
+      "FeedbackIn": {
+        "additionalProperties": false,
+        "description": "A thumbs up/down on one assistant answer, with an optional short comment.",
+        "examples": [
+          {
+            "comment": "המספר שגוי",
+            "rating": "down"
+          }
+        ],
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "rating": {
+            "enum": [
+              "up",
+              "down"
+            ],
+            "title": "Rating",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rating"
+        ],
+        "title": "FeedbackIn",
+        "type": "object"
+      },
+      "FeedbackOut": {
+        "additionalProperties": false,
+        "properties": {
+          "comment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comment"
+          },
+          "rating": {
+            "enum": [
+              "up",
+              "down"
+            ],
+            "title": "Rating",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rating"
+        ],
+        "title": "FeedbackOut",
+        "type": "object"
+      },
       "Fixture-Input": {
         "additionalProperties": false,
         "description": "Furniture or a landmark (W9). `kind` is an open set (`office`, `pillar`, `sign`, ...)\nso a new kind in the admin app needs no API change; `locked` guards structural ones.",
@@ -2066,6 +2480,124 @@
           "version"
         ],
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "InvitationAcceptIn": {
+        "additionalProperties": false,
+        "description": "`POST /invitations/{token}/accept`.",
+        "examples": [
+          {
+            "full_name": "Dana Levi",
+            "password": "correct horse battery staple"
+          }
+        ],
+        "properties": {
+          "full_name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Full Name",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 1024,
+            "minLength": 12,
+            "title": "Password",
+            "type": "string"
+          },
+          "tenant_slug": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for a token without the `<tenant id>.` prefix.",
+            "title": "Tenant Slug"
+          }
+        },
+        "required": [
+          "full_name",
+          "password"
+        ],
+        "title": "InvitationAcceptIn",
+        "type": "object"
+      },
+      "InvitationIn": {
+        "additionalProperties": false,
+        "description": "`POST /invitations`.",
+        "examples": [
+          {
+            "email": "dana@pplus.local",
+            "role": "owner"
+          }
+        ],
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "pattern": "^[^@\\s]+@[^@\\s]+$",
+            "title": "Email",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "role"
+        ],
+        "title": "InvitationIn",
+        "type": "object"
+      },
+      "InvitationOut": {
+        "additionalProperties": false,
+        "description": "A created invitation; `invite_token` is shown only here.",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invite_token": {
+            "description": "`<tenant id>.<secret>`: send it to the invitee, who gives it to `POST /invitations/{token}/accept`. Returned once.",
+            "title": "Invite Token",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "role",
+          "expires_at",
+          "invite_token"
+        ],
+        "title": "InvitationOut",
         "type": "object"
       },
       "ItemIn": {
@@ -3885,6 +4417,54 @@
         "title": "LocationQtyOut",
         "type": "object"
       },
+      "LoginIn": {
+        "additionalProperties": false,
+        "description": "`POST /auth/login` body (B2).",
+        "examples": [
+          {
+            "email": "admin@pplus.local",
+            "password": "correct horse battery staple"
+          },
+          {
+            "email": "admin@pplus.local",
+            "password": "correct horse battery staple",
+            "tenant_slug": "pplus"
+          }
+        ],
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          },
+          "tenant_slug": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The business to sign in to; omitted: the deployment's default tenant.",
+            "title": "Tenant Slug"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LoginIn",
+        "type": "object"
+      },
       "LotOut": {
         "additionalProperties": false,
         "properties": {
@@ -3963,6 +4543,40 @@
         "title": "MeTenant",
         "type": "object"
       },
+      "MessageIn": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "page": {
+              "route": "/items"
+            },
+            "text": "כמה שקיות אשפה יש במלאי?"
+          }
+        ],
+        "properties": {
+          "page": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PageContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "MessageIn",
+        "type": "object"
+      },
       "NoteIn": {
         "additionalProperties": false,
         "description": "A note on a customer or supplier (backlog D2).",
@@ -4027,6 +4641,50 @@
           "created_at"
         ],
         "title": "NoteOut",
+        "type": "object"
+      },
+      "PageContext": {
+        "additionalProperties": false,
+        "properties": {
+          "entity": {
+            "anyOf": [
+              {
+                "enum": [
+                  "item",
+                  "document",
+                  "customer",
+                  "supplier"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity"
+          },
+          "entity_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entity Id"
+          },
+          "route": {
+            "maxLength": 200,
+            "title": "Route",
+            "type": "string"
+          }
+        },
+        "required": [
+          "route"
+        ],
+        "title": "PageContext",
         "type": "object"
       },
       "Page_AdjustmentReasonOut_": {
@@ -4584,6 +5242,181 @@
         "title": "PaymentTerms",
         "type": "string"
       },
+      "PendingActionOut": {
+        "additionalProperties": false,
+        "properties": {
+          "decision": {
+            "anyOf": [
+              {
+                "enum": [
+                  "approve",
+                  "deny"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decision"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code"
+          },
+          "error_message_he": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Message He"
+          },
+          "executing_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Executing Until"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "invalidates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Invalidates",
+            "type": "array"
+          },
+          "preview": {
+            "$ref": "#/components/schemas/PreviewOut"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "tool_call_id": {
+            "title": "Tool Call Id",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          },
+          "unknown": {
+            "default": false,
+            "title": "Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "turn",
+          "tool_call_id",
+          "tool",
+          "preview",
+          "invalidates",
+          "status",
+          "expires_at"
+        ],
+        "title": "PendingActionOut",
+        "type": "object"
+      },
+      "PreviewLine": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Before"
+          },
+          "label_he": {
+            "title": "Label He",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label_he"
+        ],
+        "title": "PreviewLine",
+        "type": "object"
+      },
+      "PreviewOut": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm_label_he": {
+            "title": "Confirm Label He",
+            "type": "string"
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/PreviewLine"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "title_en": {
+            "title": "Title En",
+            "type": "string"
+          },
+          "title_he": {
+            "title": "Title He",
+            "type": "string"
+          }
+        },
+        "required": [
+          "title_he",
+          "title_en",
+          "lines",
+          "confirm_label_he"
+        ],
+        "title": "PreviewOut",
+        "type": "object"
+      },
       "PriceTier-Input": {
         "additionalProperties": false,
         "description": "One element of `item.price_tiers`: a price range from `min_qty` in `uom`.",
@@ -5008,8 +5841,48 @@
         "title": "Rack",
         "type": "object"
       },
+      "ReadyDetailResponse": {
+        "properties": {
+          "checks": {
+            "additionalProperties": {
+              "enum": [
+                "ok",
+                "degraded",
+                "disabled"
+              ],
+              "type": "string"
+            },
+            "description": "`database` is always `ok` on a 200. `ai_service` is `disabled` when no AI_SERVICE_SECRET is configured, `degraded` when GET /health does not answer within 1.5 s, otherwise `ok`; it never fails readiness.",
+            "title": "Checks",
+            "type": "object"
+          },
+          "status": {
+            "description": "Always 'ready' on a 200.",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "checks"
+        ],
+        "title": "ReadyDetailResponse",
+        "type": "object"
+      },
       "ReadyResponse": {
         "properties": {
+          "checks": {
+            "additionalProperties": {
+              "enum": [
+                "ok",
+                "down"
+              ],
+              "type": "string"
+            },
+            "description": "Informational checks that never fail readiness. `ai_service` is `down` when the assistant's ai-service does not answer GET /health within 1.5 s.",
+            "title": "Checks",
+            "type": "object"
+          },
           "status": {
             "description": "Always 'ready' on a 200.",
             "title": "Status",
@@ -5285,6 +6158,105 @@
           "supplier_id"
         ],
         "title": "ReceiptOut",
+        "type": "object"
+      },
+      "RecoveryCodeIn": {
+        "additionalProperties": false,
+        "description": "`POST /auth/recovery`: one of the 10 single-use recovery codes.",
+        "examples": [
+          {
+            "code": "ABCDE-FGH23"
+          }
+        ],
+        "properties": {
+          "code": {
+            "maxLength": 40,
+            "minLength": 6,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "RecoveryCodeIn",
+        "type": "object"
+      },
+      "ResetLinkIn": {
+        "additionalProperties": false,
+        "description": "`POST /users/{id}/reset-link`.",
+        "examples": [
+          {
+            "reset_totp": false
+          }
+        ],
+        "properties": {
+          "reset_totp": {
+            "default": false,
+            "description": "Also turn two-step verification off and drop its codes.",
+            "title": "Reset Totp",
+            "type": "boolean"
+          }
+        },
+        "title": "ResetLinkIn",
+        "type": "object"
+      },
+      "ResetLinkOut": {
+        "additionalProperties": false,
+        "description": "An issued reset link; `reset_token` is shown only here.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "reset_token": {
+            "description": "`<tenant id>.<secret>`, for `POST /auth/reset-password`. Returned once.",
+            "title": "Reset Token",
+            "type": "string"
+          },
+          "user_id": {
+            "format": "uuid",
+            "title": "User Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "user_id",
+          "expires_at",
+          "reset_token"
+        ],
+        "title": "ResetLinkOut",
+        "type": "object"
+      },
+      "ResetPasswordIn": {
+        "additionalProperties": false,
+        "description": "`POST /auth/reset-password`.",
+        "examples": [
+          {
+            "password": "xxxxxxxxxxxx",
+            "token": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c.q3Zk"
+          }
+        ],
+        "properties": {
+          "password": {
+            "maxLength": 1024,
+            "minLength": 12,
+            "title": "Password",
+            "type": "string"
+          },
+          "token": {
+            "maxLength": 200,
+            "minLength": 3,
+            "title": "Token",
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "password"
+        ],
+        "title": "ResetPasswordIn",
         "type": "object"
       },
       "Rounding": {
@@ -5616,6 +6588,70 @@
           }
         },
         "title": "ScannedReceipt",
+        "type": "object"
+      },
+      "SessionOut": {
+        "additionalProperties": false,
+        "description": "One active login session of the calling user.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current": {
+            "description": "True for the session making this request.",
+            "title": "Current",
+            "type": "boolean"
+          },
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "ip_address": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip Address"
+          },
+          "last_seen_at": {
+            "format": "date-time",
+            "title": "Last Seen At",
+            "type": "string"
+          },
+          "user_agent": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "User Agent"
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "last_seen_at",
+          "expires_at",
+          "ip_address",
+          "user_agent",
+          "current"
+        ],
+        "title": "SessionOut",
         "type": "object"
       },
       "ShipmentIn": {
@@ -6288,6 +7324,69 @@
         "title": "TenantShapeOut",
         "type": "object"
       },
+      "TotpCodeIn": {
+        "additionalProperties": false,
+        "description": "`POST /auth/totp` and `POST /auth/totp/confirm`: the 6-digit code of the app.",
+        "examples": [
+          {
+            "code": "123456"
+          }
+        ],
+        "properties": {
+          "code": {
+            "maxLength": 6,
+            "minLength": 6,
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "TotpCodeIn",
+        "type": "object"
+      },
+      "TotpConfirmOut": {
+        "additionalProperties": false,
+        "description": "`POST /auth/totp/confirm`: the recovery codes, shown this once.",
+        "properties": {
+          "recovery_codes": {
+            "description": "10 single-use codes; never shown again.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Recovery Codes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "recovery_codes"
+        ],
+        "title": "TotpConfirmOut",
+        "type": "object"
+      },
+      "TotpEnrollOut": {
+        "additionalProperties": false,
+        "description": "`POST /auth/totp/enroll`: the pending secret and the URI an authenticator app scans.",
+        "properties": {
+          "otpauth_uri": {
+            "description": "`otpauth://totp/...` provisioning URI (QR payload).",
+            "title": "Otpauth Uri",
+            "type": "string"
+          },
+          "secret": {
+            "description": "Base32 secret, for manual entry.",
+            "title": "Secret",
+            "type": "string"
+          }
+        },
+        "required": [
+          "secret",
+          "otpauth_uri"
+        ],
+        "title": "TotpEnrollOut",
+        "type": "object"
+      },
       "TransferIn": {
         "additionalProperties": false,
         "examples": [
@@ -6890,6 +7989,99 @@
           }
         },
         "title": "UomPatch",
+        "type": "object"
+      },
+      "UserOut": {
+        "additionalProperties": false,
+        "description": "A user of the tenant, as the Settings screen lists them.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "full_name": {
+            "title": "Full Name",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "is_active": {
+            "title": "Is Active",
+            "type": "boolean"
+          },
+          "role": {
+            "enum": [
+              "owner",
+              "admin"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "totp_enabled": {
+            "title": "Totp Enabled",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "full_name",
+          "role",
+          "is_active",
+          "totp_enabled",
+          "created_at"
+        ],
+        "title": "UserOut",
+        "type": "object"
+      },
+      "UserPatch": {
+        "additionalProperties": false,
+        "description": "`PATCH /users/{id}`: an omitted field is unchanged.",
+        "examples": [
+          {
+            "role": "admin"
+          },
+          {
+            "is_active": false
+          }
+        ],
+        "properties": {
+          "is_active": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Active"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "enum": [
+                  "owner",
+                  "admin"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          }
+        },
+        "title": "UserPatch",
         "type": "object"
       },
       "ValidationError": {
@@ -8397,6 +9589,781 @@
         ]
       }
     },
+    "/api/v1/assistant/conversations": {
+      "get": {
+        "description": "The calling user's 20 most recently active conversations, newest first.",
+        "operationId": "list_conversations_api_v1_assistant_conversations_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ConversationOut"
+                  },
+                  "title": "Response List Conversations Api V1 Assistant Conversations Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "List recent conversations",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "post": {
+        "description": "Creates an empty conversation of the calling user. Requires `Idempotency-Key`.",
+        "operationId": "create_conversation_api_v1_assistant_conversations_post",
+        "parameters": [
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Start a conversation",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/conversations/{conversation_id}": {
+      "delete": {
+        "description": "Permanently deletes the calling user's conversation with its messages, actions and feedback (an audit row records the deletion, without any text). 409 `assistant.turn_in_progress` while a turn streams or an approved action is executing. Requires `Idempotency-Key`.",
+        "operationId": "delete_conversation_api_v1_assistant_conversations__conversation_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Delete a conversation",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "get": {
+        "description": "The text of the conversation's messages (never raw tool payloads) and its approval cards that are still pending.",
+        "operationId": "get_conversation_api_v1_assistant_conversations__conversation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationDetailOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Get a conversation",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/conversations/{conversation_id}/actions": {
+      "post": {
+        "description": "Applies the user's approve/deny decisions for **every** open action of one turn as a single batch: the actions are leased for 100 s and the assistant resumes, executing the approved writes. A partial batch is 422 `assistant.batch_incomplete`; a card older than its TTL is 409 `assistant.action_expired`; an action that is already decided or leased is 409 `assistant.action_not_pending`; a running turn is 409 `assistant.turn_in_progress`. After a failed resume the actions stay leased: retry with the same decisions and a new `Idempotency-Key` once the lease has lapsed (100 s after a timeout, about 120 s after a backend crash mid-resume). The same key replays the stored error, and with other decisions is 422 `idempotency.mismatch`. Requires `Idempotency-Key`; a repeated key of a finished batch replays its last event. Decision batches never count toward the daily cap. Send `Accept: text/event-stream`.",
+        "operationId": "decide_actions_api_v1_assistant_conversations__conversation_id__actions_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable. Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable. Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DecisionsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, `text_delta {text}` (live answer text, not stored) and `queued {position}` (waiting for the model), then exactly one of `done {text, invalidates}`, `approval_required {actions}`, `cancelled {}` (the user stopped the turn) or `error {code, message_he, message_en}`. A repeated `Idempotency-Key` of a finished turn replays that last event alone."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Too many requests (`rate_limit.exceeded`); wait `Retry-After` seconds."
+          }
+        },
+        "summary": "Decide the approval cards of a paused turn and stream the result",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/conversations/{conversation_id}/cancel": {
+      "post": {
+        "description": "Stops the conversation's running message turn: its stream ends with a `cancelled` event and the turn is sealed, so the next message can be sent at once. Nothing is running: 200 `idle`. A decision batch (approved writes may be executing) is never stopped: 409 `assistant.cancel_not_allowed`. Requires `Idempotency-Key`.",
+        "operationId": "cancel_turn_api_v1_assistant_conversations__conversation_id__cancel_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Stop the running answer",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/conversations/{conversation_id}/messages": {
+      "post": {
+        "description": "Stores the message as a new turn and streams the assistant's progress and answer. The turn keeps running on the server if the client disconnects. Requires `Idempotency-Key`; one turn per conversation at a time (409 `assistant.turn_in_progress`); the daily message cap is 429 `assistant.daily_limit`. Send `Accept: text/event-stream`: the stream is then not gzip-compressed.",
+        "operationId": "send_message_api_v1_assistant_conversations__conversation_id__messages_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable. Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable. Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "A `text/event-stream`. Events: `tool_start {tool, label_he}`, `tool_end {tool, ok}`, `text_delta {text}` (live answer text, not stored) and `queued {position}` (waiting for the model), then exactly one of `done {text, invalidates}`, `approval_required {actions}`, `cancelled {}` (the user stopped the turn) or `error {code, message_he, message_en}`. A repeated `Idempotency-Key` of a finished turn replays that last event alone."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Too many requests (`rate_limit.exceeded`); wait `Retry-After` seconds."
+          }
+        },
+        "summary": "Send a message and stream the answer",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
+    "/api/v1/assistant/conversations/{conversation_id}/messages/{message_id}/feedback": {
+      "delete": {
+        "description": "Removes the calling user's rating of the answer (204 also when there was none).",
+        "operationId": "delete_feedback_api_v1_assistant_conversations__conversation_id__messages__message_id__feedback_delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Take back a rating",
+        "tags": [
+          "assistant"
+        ]
+      },
+      "put": {
+        "description": "Stores the calling user's thumbs up/down (and an optional comment of up to 500 characters) on one assistant answer, replacing an earlier rating of the same answer. The answer's `prompt_version` and `model` are stored with it when known. 404 `assistant.message_not_found` for anything that is not an answer of this conversation. Requires `Idempotency-Key`.",
+        "operationId": "put_feedback_api_v1_assistant_conversations__conversation_id__messages__message_id__feedback_put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "message_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Message Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FeedbackIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedbackOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Rate an assistant answer",
+        "tags": [
+          "assistant"
+        ]
+      }
+    },
     "/api/v1/audit": {
       "get": {
         "description": "Cursor-paginated audit rows of the entity named by the required `entity` and `entity_id` query parameters, newest first.",
@@ -8474,6 +10441,541 @@
         "summary": "Audit history of one entity",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "description": "Checks the email and password (Argon2id) and starts a session: sets the `HttpOnly` `pplus_session` cookie and the readable `pplus_csrf` cookie, and returns the user and the CSRF token to send as `X-CSRF-Token` on every later `POST`, `PUT`, `PATCH` and `DELETE`. An unknown email, a wrong password and a deactivated user all answer the same `401 auth.invalid_credentials`. A session ends after 12 hours without use or 30 days after login. For a user with two-step verification the session is created pending (`mfa_required: true`) and only `POST /auth/totp`, `POST /auth/recovery`, `POST /auth/logout` and `GET /auth/me` accept it. Rate-limited per client address (`429 rate_limit.exceeded` with `Retry-After`).",
+        "operationId": "login_api_v1_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "429": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Too many requests (`rate_limit.exceeded`); wait `Retry-After` seconds."
+          }
+        },
+        "summary": "Sign in",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "description": "Revokes the current session and clears both cookies. Needs the `X-CSRF-Token` header like any other mutating request; without a live session it is `401`.",
+        "operationId": "logout_api_v1_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong)."
+          }
+        },
+        "summary": "Sign out",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "description": "The calling user and the CSRF token of their session: the one call the admin makes on start. With `AUTH_MODE=dev` it succeeds as the seed user and `csrf_token` is null. `mfa_required: true` means the session still owes its second factor.",
+        "operationId": "auth_me_api_v1_auth_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          }
+        },
+        "summary": "Current session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/recovery": {
+      "post": {
+        "description": "Like `POST /auth/totp` but with one of the 10 single-use recovery codes; the code is spent. Counts toward the same five-miss limit.",
+        "operationId": "recovery_verify_api_v1_auth_recovery_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryCodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Answer the second factor with a recovery code",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/reset-password": {
+      "post": {
+        "description": "Unauthenticated. Consumes the single-use `<tenant id>.<secret>` token an admin issued with `POST /users/{id}/reset-link`, sets the new Argon2id password (12 characters or more) and revokes every session of the user. `404 auth.reset_invalid` for an unknown, used or expired token.",
+        "operationId": "reset_password_api_v1_auth_reset_password_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Set a new password with a reset link",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sessions": {
+      "get": {
+        "description": "The calling user's live sessions, newest first; `current` marks this one.",
+        "operationId": "list_sessions_api_v1_auth_sessions_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/SessionOut"
+                  },
+                  "title": "Response List Sessions Api V1 Auth Sessions Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          }
+        },
+        "summary": "My active sessions",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/sessions/{session_id}": {
+      "delete": {
+        "description": "Revokes a session of the calling user (404 for anyone else's). Safe to repeat, so it takes no `Idempotency-Key`.",
+        "operationId": "revoke_session_api_v1_auth_sessions__session_id__delete",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Session Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Sign one of my sessions out",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/totp": {
+      "post": {
+        "description": "For a session created pending by `POST /auth/login`: checks the 6-digit code, marks the session verified and returns the user. A code works once. `422 auth.mfa_invalid` for a wrong code; the fifth wrong code revokes the session.",
+        "operationId": "totp_verify_api_v1_auth_totp_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpCodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Answer the second factor with a TOTP code",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/totp/confirm": {
+      "post": {
+        "description": "Checks a 6-digit code against the pending secret, turns TOTP on and returns 10 single-use recovery codes, shown only this once. `422 auth.mfa_invalid` for a wrong code; `409 auth.totp_not_enrolled` without a pending secret.",
+        "operationId": "totp_confirm_api_v1_auth_totp_confirm_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TotpCodeIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpConfirmOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Confirm two-step enrolment",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/totp/enroll": {
+      "post": {
+        "description": "Makes a new base32 secret and the `otpauth://` URI for an authenticator app. The secret is pending until `POST /auth/totp/confirm`; calling this again replaces it. `409 auth.totp_already_enabled` when TOTP is already on.",
+        "operationId": "totp_enroll_api_v1_auth_totp_enroll_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TotpEnrollOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          }
+        },
+        "summary": "Start two-step enrolment",
+        "tags": [
+          "auth"
         ]
       }
     },
@@ -10698,6 +13200,184 @@
         ]
       }
     },
+    "/api/v1/invitations": {
+      "post": {
+        "description": "Admin only. Makes a single-use invitation valid for 24 hours and returns its `invite_token` once, for the admin to share. An earlier pending invitation for the same email is revoked. `409 user.email_taken` when the email already has a user. Requires `Idempotency-Key`.",
+        "operationId": "create_invitation_api_v1_invitations_post",
+        "parameters": [
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Invite a user",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/v1/invitations/{token}/accept": {
+      "post": {
+        "description": "Unauthenticated (no session, no CSRF). `token` is the `<tenant id>.<secret>` value from the invitation, or a bare secret together with `tenant_slug`. Creates the active user with the chosen Argon2id password (12 characters or more); the invitation can not be used again. `404 invitation.invalid` for an unknown, used, revoked or expired token; `409 user.email_taken` if the email got a user in the meantime.",
+        "operationId": "accept_invitation_api_v1_invitations__token__accept_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token",
+            "required": true,
+            "schema": {
+              "title": "Token",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvitationAcceptIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Accept an invitation",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
     "/api/v1/items": {
       "get": {
         "description": "Cursor-paginated items with stock figures. Filters: free text, barcode, category, active/published, below reorder point. The total match count is in the `X-Total-Count` header.",
@@ -12260,9 +14940,41 @@
         ]
       }
     },
+    "/api/v1/ready": {
+      "get": {
+        "description": "Like /readyz, but reports every check: 200 only when the database answers SELECT 1 and the schema is at the bundled migration head; otherwise 503 `not_ready` naming the failing check. A degraded or disabled ai-service still returns 200.",
+        "operationId": "ready_api_v1_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyDetailResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not ready (`not_ready`)."
+          }
+        },
+        "summary": "Readiness probe (detailed)",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
     "/api/v1/readyz": {
       "get": {
-        "description": "200 only when the database answers SELECT 1 and alembic_version equals the migration head bundled with this build; otherwise 503 `not_ready` naming the check.",
+        "description": "200 only when the database answers SELECT 1 and alembic_version equals the migration head bundled with this build; otherwise 503 `not_ready` naming the check. The ai-service is reported under `checks` and never fails readiness.",
         "operationId": "readyz_api_v1_readyz_get",
         "responses": {
           "200": {
@@ -13373,6 +16085,26 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong)."
+          },
           "409": {
             "content": {
               "application/problem+json": {
@@ -13488,6 +16220,26 @@
             },
             "description": "Successful Response"
           },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong)."
+          },
           "409": {
             "content": {
               "application/problem+json": {
@@ -13602,6 +16354,26 @@
               }
             },
             "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong)."
           },
           "409": {
             "content": {
@@ -14114,6 +16886,302 @@
         "summary": "Update a unit of measure",
         "tags": [
           "catalog"
+        ]
+      }
+    },
+    "/api/v1/users": {
+      "get": {
+        "description": "Every user of the business, oldest first. Admin only (`403 auth.forbidden`).",
+        "operationId": "list_users_api_v1_users_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/UserOut"
+                  },
+                  "title": "Response List Users Api V1 Users Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong)."
+          }
+        },
+        "summary": "List users",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/v1/users/{user_id}": {
+      "patch": {
+        "description": "Admin only. Demoting or deactivating the last active admin is `409 auth.last_admin`. Deactivating a user ends all their sessions. Audited. Requires `Idempotency-Key`.",
+        "operationId": "patch_user_api_v1_users__user_id__patch",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Change a user's role or active flag",
+        "tags": [
+          "identity"
+        ]
+      }
+    },
+    "/api/v1/users/{user_id}/reset-link": {
+      "post": {
+        "description": "Admin only. Makes a single-use 24-hour reset token for the user (returned once, for `POST /auth/reset-password`) and ends all the user's sessions now. With `reset_totp: true` it also turns the user's two-step verification off. Audited. Requires `Idempotency-Key`.",
+        "operationId": "create_reset_link_api_v1_users__user_id__reset_link_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`.",
+              "examples": [
+                "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b"
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetLinkIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetLinkOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Conflict (state, version or an in-flight `Idempotency-Key`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          },
+          "428": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "`Idempotency-Key` header missing or not a UUID (`idempotency.required`)."
+          }
+        },
+        "summary": "Issue a password-reset link",
+        "tags": [
+          "identity"
         ]
       }
     },
@@ -14704,6 +17772,10 @@
       "name": "identity"
     },
     {
+      "description": "Login, logout and the current session (`AUTH_MODE=session`).",
+      "name": "auth"
+    },
+    {
       "description": "Categories, units of measure and items.",
       "name": "catalog"
     },
@@ -14730,6 +17802,10 @@
     {
       "description": "Warehouse floor plans, rack slots and per-location stock (needs the `locations` capability).",
       "name": "warehouse"
+    },
+    {
+      "description": "The chat assistant: conversations and streamed answers.",
+      "name": "assistant"
     },
     {
       "description": "Ledger rebuild/compare and idempotency housekeeping.",

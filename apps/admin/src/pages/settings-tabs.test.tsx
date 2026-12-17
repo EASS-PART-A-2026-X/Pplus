@@ -164,9 +164,10 @@ describe('settings: ledger check and user guide', () => {
     expect(await screen.findByRole('dialog', { name: 'להתחיל את המדריך מחדש?' })).toBeInTheDocument();
   });
 
-  it('the users tab says the team screen is coming soon', async () => {
+  it('the users tab is the real screen, not a placeholder', async () => {
     mount('/settings/users');
     expect(await screen.findByRole('heading', { name: /משתמשים/ })).toBeInTheDocument();
-    expect(screen.getByText('בקרוב')).toBeInTheDocument();
+    expect(screen.queryByText('בקרוב')).toBeNull();
+    expect(await screen.findByRole('heading', { name: 'אימות דו-שלבי (TOTP)' })).toBeInTheDocument();
   });
 });

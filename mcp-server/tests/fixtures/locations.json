@@ -1,0 +1,19 @@
+{
+  "items": [
+    {
+      "bay": 1,
+      "code": "WH1",
+      "id": "018f0000-0000-7000-8000-000000000070",
+      "is_active": true,
+      "is_default": true,
+      "is_system": true,
+      "kind": "x",
+      "level": 1,
+      "name": "מחסן ראשי",
+      "parent_id": "018f0000-0000-7000-8000-001920649840",
+      "rack_id": "x",
+      "retired_at": "2026-12-10T08:30:00Z"
+    }
+  ],
+  "next_cursor": null
+}

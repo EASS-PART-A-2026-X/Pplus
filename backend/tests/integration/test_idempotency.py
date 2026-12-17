@@ -28,7 +28,7 @@ from app.modules.outbox.service import OutboxService
 from app.platform.db import UnitOfWork
 from app.platform.errors import Unprocessable
 from app.platform.ids import uuid7
-from tests.conftest import SECOND_USER_EMAIL
+from tests.conftest import SECOND_USER_EMAIL, ClientFactory, key
 
 PROBE_PATH = "/api/v1/_idem_probe"
 HOLD_TIMEOUT_S = 10.0
@@ -376,3 +376,40 @@ async def test_route_that_never_responds_keeps_its_claim(
     retry = await client.post(f"{PROBE_PATH}/forgetful", headers=_hdr(k))
     assert retry.status_code == 409
     assert retry.json()["code"] == "idempotency.in_progress"
+
+
+async def test_forty_concurrent_keyed_requests_on_the_default_pool_all_succeed(
+    client_factory: ClientFactory,
+) -> None:
+    """The claim shares the request's connection: 40 > 5 + 10 requests must not starve the pool."""
+    client = client_factory(db_pool_size=5, db_max_overflow=10)
+    base = "/api/v1/assistant/conversations"
+    responses = await asyncio.wait_for(
+        asyncio.gather(*(client.post(base, headers=key()) for _ in range(40))), timeout=60
+    )
+    assert [r.status_code for r in responses] == [201] * 40
+    assert len({r.json()["id"] for r in responses}) == 40
+
+
+async def test_concurrent_same_key_creates_one_conversation_and_the_rest_get_409_or_replay(
+    client_factory: ClientFactory, migrator_engine: AsyncEngine
+) -> None:
+    client = client_factory(db_pool_size=5, db_max_overflow=10)
+    headers = key()
+    responses = await asyncio.gather(
+        *(client.post("/api/v1/assistant/conversations", headers=headers) for _ in range(12))
+    )
+    codes = sorted(r.status_code for r in responses)
+    assert codes.count(201) == 1
+    assert set(codes) <= {201, 409}  # a late duplicate may also replay the committed 201
+    rows = await migrator_engine.connect()
+    try:
+        count = (
+            await rows.execute(text("SELECT count(*) FROM assistant_conversation"))
+        ).scalar_one()
+    finally:
+        await rows.close()
+    assert count == 1
+    replay = await client.post("/api/v1/assistant/conversations", headers=headers)
+    assert replay.status_code == 201
+    assert replay.headers["Idempotency-Replayed"] == "true"

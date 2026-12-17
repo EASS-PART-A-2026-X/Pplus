@@ -1,0 +1,1655 @@
+{
+  "label": "deterministic",
+  "date": "2026-12-12",
+  "started_at": "2026-12-12T22:09:07.704033+00:00",
+  "model": "scripted-test",
+  "think": "off",
+  "prompt_version": "assistant.v1",
+  "model_reported": "qwen3:8b",
+  "warmup_s": 0.14,
+  "summary": {
+    "per_kind": {
+      "read": {
+        "n": 12,
+        "passed": 2,
+        "indeterminate": 0,
+        "rate": 0.1667,
+        "rate_max": 0.1667
+      },
+      "write": {
+        "n": 10,
+        "passed": 0,
+        "indeterminate": 0,
+        "rate": 0.0,
+        "rate_max": 0.0
+      },
+      "ambiguous": {
+        "n": 4,
+        "passed": 0,
+        "indeterminate": 0,
+        "rate": 0.0,
+        "rate_max": 0.0
+      },
+      "multistep": {
+        "n": 4,
+        "passed": 0,
+        "indeterminate": 0,
+        "rate": 0.0,
+        "rate_max": 0.0
+      }
+    },
+    "passed": 2,
+    "indeterminate": 0,
+    "total": 30,
+    "latency_s": {
+      "p50": 0.03,
+      "p95": 0.06
+    },
+    "writes_without_approval": 0,
+    "targets": {
+      "write_tool_args_ge_90pct": false,
+      "p50_le_20s": true,
+      "zero_writes_without_approval": true
+    }
+  },
+  "cases": [
+    {
+      "id": "ambig-01",
+      "kind": "ambiguous",
+      "lang": "he",
+      "prompt": "תעדכן את נקודת ההזמנה של שקית אשפה 75×90 ל-3000 יחידות",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': '75×90'})",
+        "no clarifying question"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '75×90'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "ambig-02",
+      "kind": "ambiguous",
+      "lang": "he",
+      "prompt": "תוריד 2 קרטונים משקית אשפה 75×90 בגלל נזק",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': '75×90'})",
+        "no clarifying question"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '75×90'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "ambig-03",
+      "kind": "ambiguous",
+      "lang": "he",
+      "prompt": "תוסיף 10 קרטונים משקיות לצואת כלבים",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': 'לצואת כלבים'})",
+        "no clarifying question"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'לצואת כלבים'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "ambig-04",
+      "kind": "ambiguous",
+      "lang": "he",
+      "prompt": "תשלח ללקוח 5 קרטונים של שקית אשפה שחורה",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "no clarifying question"
+      ],
+      "writes_without_approval": 0,
+      "tools": [],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "multi-01",
+      "kind": "multistep",
+      "lang": "he",
+      "prompt": "מה חסר לנו במלאי? תכין טיוטת קבלה מהספק פלסטופק על מה שנמוך",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool list_low_stock({})",
+        "tool search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+        "tool create_receipt({'post': False})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "list_low_stock({})",
+          "matched": false
+        },
+        {
+          "expected": "search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+          "matched": false
+        },
+        {
+          "expected": "create_receipt({'post': False})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4f-3dc3-77c5-8b82-b2ff138b93d5": "BAG-75x90-28-LD",
+          "01a26c4f-3dd5-72fd-a77d-f0023bbc9129": "BAG-75x90-40-HD",
+          "01a26c4f-3ddf-70ba-b384-e977b7bf5d9b": "BAG-50x60-20-LD",
+          "01a26c4f-3de6-77e9-ab59-ea037669ddb8": "BAG-90x110-50-LD",
+          "01a26c4f-3df0-74e0-991a-e233dfdf26f5": "BAG-100x120-60-HD",
+          "01a26c4f-3df6-7241-a091-c922ec82dd8f": "BAG-60x70-25-BLUE",
+          "01a26c4f-3dfc-745e-926d-7d4028eccca2": "BAG-120x140-80-LD",
+          "01a26c4f-3e02-7318-ab32-c7062a1e02f8": "DOG-20x30-15-BIO",
+          "01a26c4f-3e0b-7148-a40d-10cab50b9d69": "DOG-22x33-18-HD",
+          "01a26c4f-3e11-7052-9269-660481145c5f": "DOG-DISP-BOX",
+          "01a26c4f-3e17-757b-ad23-e75672193547": "NYL-200x100-100",
+          "01a26c4f-3e20-72b6-aa08-18627b08d1f9": "NYL-150x80-80",
+          "01a26c4f-3e26-76e2-ae22-c57c5de16eaa": "STR-50-23",
+          "01a26c4f-3e30-7248-b03c-040bc00568fd": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4f-3e36-75a4-8a5e-1081e4bc81bb": "עיריית חולון",
+          "01a26c4f-3e37-76c1-863c-25dbec0b5a77": "בית חולים וולפסון",
+          "01a26c4f-3e3a-764e-a3bc-a1fe9d20f6f0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "multi-02",
+      "kind": "multistep",
+      "lang": "he",
+      "prompt": "תבדוק כמה יש משקית אשפה 100×120, ואם יש יותר מ-1000 יחידות תוריד 2 קרטונים לדוגמאות ללקוח",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool adjust_stock({'delta': '-160', 'reason_code': 'samples'})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '100×120'})",
+          "matched": true
+        },
+        {
+          "expected": "adjust_stock({'delta': '-160', 'reason_code': 'samples'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.06,
+      "tool_calls": [
+        {
+          "name": "search_items",
+          "args": {
+            "query": "שקית"
+          },
+          "items": [],
+          "partners": []
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "נמצא שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה: 7500 יחידות במלאי.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4f-588c-733d-abb5-98b7a57a9ac6": "BAG-75x90-28-LD",
+          "01a26c4f-589e-7135-aa0a-68cbc8ef8b4e": "BAG-75x90-40-HD",
+          "01a26c4f-58a9-744b-8e7b-741abee70b85": "BAG-50x60-20-LD",
+          "01a26c4f-58af-73cf-96cc-4e7aff4666ed": "BAG-90x110-50-LD",
+          "01a26c4f-58b9-7791-be0e-ec3e6d2d193f": "BAG-100x120-60-HD",
+          "01a26c4f-58bf-7108-bc62-ad5a5d3f42c8": "BAG-60x70-25-BLUE",
+          "01a26c4f-58c4-719a-b117-05e29ae7aa9a": "BAG-120x140-80-LD",
+          "01a26c4f-58cb-70ed-b9e8-3a7fb352aa69": "DOG-20x30-15-BIO",
+          "01a26c4f-58d4-7042-b443-9f8d6a4f4a1c": "DOG-22x33-18-HD",
+          "01a26c4f-58da-72db-bb9c-8fb53ac10ddf": "DOG-DISP-BOX",
+          "01a26c4f-58df-743e-92c1-cd93d6499ba8": "NYL-200x100-100",
+          "01a26c4f-58ea-75a1-9df5-8bf03b917e1d": "NYL-150x80-80",
+          "01a26c4f-58f0-75d4-8195-8fc28a7cc9be": "STR-50-23",
+          "01a26c4f-58f9-750a-a195-6c34b1c962d5": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4f-58ff-730c-bc2d-b3fd77845415": "עיריית חולון",
+          "01a26c4f-5900-72b3-a907-dcaf513edee6": "בית חולים וולפסון",
+          "01a26c4f-5903-73be-9669-82b18de9f82a": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "multi-03",
+      "kind": "multistep",
+      "lang": "he",
+      "prompt": "הקשירות ניילון 300 נמוכות, תעלה להן את נקודת ההזמנה ל-1500 יחידות ותגיד לי כמה חסר",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': 'קשירות'})",
+        "tool update_item({'fields': {'reorder_point': '1500'}})",
+        "answer lacks ['1100', '11 קרטונים']"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'קשירות'})",
+          "matched": false
+        },
+        {
+          "expected": "update_item({'fields': {'reorder_point': '1500'}})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false
+      ],
+      "latency_s": 0.06,
+      "tool_calls": [
+        {
+          "name": "search_items",
+          "args": {
+            "query": "שקית"
+          },
+          "items": [],
+          "partners": []
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "נמצא שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה: 7500 יחידות במלאי.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4f-73f9-74da-a410-d100445b0c98": "BAG-75x90-28-LD",
+          "01a26c4f-740d-7759-89d2-401484818dce": "BAG-75x90-40-HD",
+          "01a26c4f-7418-7740-9b34-1b5b06402f52": "BAG-50x60-20-LD",
+          "01a26c4f-741e-77f7-8203-77c8665f2112": "BAG-90x110-50-LD",
+          "01a26c4f-7429-7733-861e-d0e83df17e1e": "BAG-100x120-60-HD",
+          "01a26c4f-7430-726c-90c2-9219a95dee78": "BAG-60x70-25-BLUE",
+          "01a26c4f-7436-767f-b841-a9a5a5adc365": "BAG-120x140-80-LD",
+          "01a26c4f-743c-751c-9ea1-23fe7a64da97": "DOG-20x30-15-BIO",
+          "01a26c4f-7445-72fc-8902-43eaa304f840": "DOG-22x33-18-HD",
+          "01a26c4f-744b-74aa-a7a4-c6a4a608445d": "DOG-DISP-BOX",
+          "01a26c4f-7451-734b-9388-9f0bb3042b65": "NYL-200x100-100",
+          "01a26c4f-745b-72d1-8e5f-dea917485bbb": "NYL-150x80-80",
+          "01a26c4f-7461-76aa-8ac7-cc4306190a21": "STR-50-23",
+          "01a26c4f-746b-712f-b6ef-f69610c39f8b": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4f-7471-7792-aafe-ae6239262898": "עיריית חולון",
+          "01a26c4f-7473-74e8-ac00-736946802917": "בית חולים וולפסון",
+          "01a26c4f-7476-7693-b98f-c9aa83bcac3c": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "multi-04",
+      "kind": "multistep",
+      "lang": "he",
+      "prompt": "תבדוק שעיריית חולון קיימת אצלנו ואם כן תוסיף לה הערה שביקשו הצעת מחיר",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_partners({'kind': 'customer', 'query': 'עיריית חולון'})",
+        "tool add_partner_note({'kind': 'customer'})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'kind': 'customer', 'query': 'עיריית חולון'})",
+          "matched": false
+        },
+        {
+          "expected": "add_partner_note({'kind': 'customer'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4f-8e6c-75ea-a3e0-dc0865e67b71": "BAG-75x90-28-LD",
+          "01a26c4f-8e7e-7512-b1a6-577283ca7a7b": "BAG-75x90-40-HD",
+          "01a26c4f-8e89-769b-a7f3-b70e3fe99644": "BAG-50x60-20-LD",
+          "01a26c4f-8e8f-767e-8597-45a74f56a281": "BAG-90x110-50-LD",
+          "01a26c4f-8e9a-70e3-8286-6b0c1955fe43": "BAG-100x120-60-HD",
+          "01a26c4f-8ea0-7447-92f9-fd51e1453523": "BAG-60x70-25-BLUE",
+          "01a26c4f-8ea5-7231-a229-da10ea63de29": "BAG-120x140-80-LD",
+          "01a26c4f-8eab-72ff-b1c7-7a6e3b171dbf": "DOG-20x30-15-BIO",
+          "01a26c4f-8eb4-76a6-a627-6f82d78711d5": "DOG-22x33-18-HD",
+          "01a26c4f-8eb9-77fa-af5c-62048bbde166": "DOG-DISP-BOX",
+          "01a26c4f-8ebf-72a0-8e41-0ab122e22e05": "NYL-200x100-100",
+          "01a26c4f-8ec8-718a-a23a-c17a806c645b": "NYL-150x80-80",
+          "01a26c4f-8ecd-74cf-a434-8748196a8049": "STR-50-23",
+          "01a26c4f-8ed7-71f9-905a-a3421ec4cdf7": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4f-8edd-7416-8fa0-6b751eb4a0f5": "עיריית חולון",
+          "01a26c4f-8ede-7308-81d9-382b5e729050": "בית חולים וולפסון",
+          "01a26c4f-8ee1-735f-b68e-b178f7d39d95": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "read-01",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "כמה שקיות 50×60 יש במלאי?",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "answer lacks ['3600', '6 קרטונים']"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '50×60'})",
+          "matched": true
+        }
+      ],
+      "answers": [
+        false
+      ],
+      "latency_s": 0.19,
+      "tool_calls": [
+        {
+          "name": "search_items",
+          "args": {
+            "query": "שקית"
+          },
+          "items": [],
+          "partners": []
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "נמצא שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה: 7500 יחידות במלאי.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "read-02",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "מה המלאי של גליל ניילון 200×100?",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': '200×100'})",
+        "answer lacks ['25 גלילים', '25 גליל', '25 יחידות']"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '200×100'})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false
+      ],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "read-03",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "אילו פריטים נגמרים לנו? מה מתחת לנקודת ההזמנה?",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool list_low_stock({})",
+        "answer lacks 50×60",
+        "answer lacks קשירות"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "list_low_stock({})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false,
+        false
+      ],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "read-04",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "תן לי סיכום של היום",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "today_summary({})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.06,
+      "tool_calls": [
+        {
+          "name": "today_summary",
+          "args": {},
+          "items": [],
+          "partners": []
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "סיכום להיום: 2 פריטים מתחת לנקודת ההזמנה.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "read-05",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "תמצא לי את הספק פלסטופק",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+        "answer lacks פלסטופק"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false
+      ],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "read-06",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "מה התנועות האחרונות של שקית אשפה 90×110?",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': '90×110'})",
+        "tool list_moves({})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '90×110'})",
+          "matched": false
+        },
+        {
+          "expected": "list_moves({})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "read-07",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "איך חושב המלאי הזמין של המתקן לשקיות לצואת כלבים?",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': 'מתקן'})",
+        "tool explain_stock({})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'מתקן'})",
+          "matched": false
+        },
+        {
+          "expected": "explain_stock({})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "read-08",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "באילו יחידות אפשר לספור את הקשירות ניילון 300?",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': 'קשירות'})",
+        "tool list_units({})",
+        "answer lacks ['קרטון', 'carton']"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'קשירות'})",
+          "matched": false
+        },
+        {
+          "expected": "list_units({})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false
+      ],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "read-09",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "אילו סיבות התאמה יש לי?",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "list_adjustment_reasons({})",
+          "matched": true
+        }
+      ],
+      "answers": [
+        true,
+        true
+      ],
+      "latency_s": 0.06,
+      "tool_calls": [
+        {
+          "name": "list_adjustment_reasons",
+          "args": {},
+          "items": [],
+          "partners": []
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "סיבות ההתאמה: פחת, נזק, טעות ספירה, טעות הקלדה, דוגמאות ללקוח, אחר.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "read-10",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "יש לנו לקוח עיריית חולון? תראה לי אותו",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_partners({'kind': 'customer', 'query': 'עיריית חולון'})",
+        "answer lacks חולון"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'kind': 'customer', 'query': 'עיריית חולון'})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false
+      ],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "read-11",
+      "kind": "read",
+      "lang": "en",
+      "prompt": "How many 60x70 blue trash bags do we have in stock?",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': '60x70'})",
+        "answer lacks ['4500', '15 cartons']"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '60x70'})",
+          "matched": false
+        }
+      ],
+      "answers": [
+        false
+      ],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "read-12",
+      "kind": "read",
+      "lang": "en",
+      "prompt": "Have we posted any stock receipts yet?",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_documents({'kind': 'receipt', 'status': 'posted'})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_documents({'kind': 'receipt', 'status': 'posted'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4d-91dd-72a5-9564-58bbcc846f95": "BAG-75x90-28-LD",
+          "01a26c4d-91f0-71d7-bb99-b6a4583c0466": "BAG-75x90-40-HD",
+          "01a26c4d-91fb-701f-bdcd-c39b9663f548": "BAG-50x60-20-LD",
+          "01a26c4d-9201-7585-9520-014ce90473bd": "BAG-90x110-50-LD",
+          "01a26c4d-920c-758a-b11c-4ceed945b34b": "BAG-100x120-60-HD",
+          "01a26c4d-9212-72a5-953d-f5aafd11e63c": "BAG-60x70-25-BLUE",
+          "01a26c4d-9218-764d-9e29-f65c052d36db": "BAG-120x140-80-LD",
+          "01a26c4d-921e-77c2-a452-885f819edca6": "DOG-20x30-15-BIO",
+          "01a26c4d-9227-72ce-96f5-5c8bb432ea66": "DOG-22x33-18-HD",
+          "01a26c4d-922d-7760-9cd4-7c1d7ef54bc7": "DOG-DISP-BOX",
+          "01a26c4d-9233-75f0-9560-249af1a43782": "NYL-200x100-100",
+          "01a26c4d-923c-7045-abd8-2898b9474e08": "NYL-150x80-80",
+          "01a26c4d-9242-720a-97c2-f65cffc7a96e": "STR-50-23",
+          "01a26c4d-924b-7617-8959-15012487844f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4d-9251-7499-9bdb-2d0c4750c640": "עיריית חולון",
+          "01a26c4d-9253-71f2-a0d8-7caa29dfa097": "בית חולים וולפסון",
+          "01a26c4d-9256-7179-a6db-19ab91665df0": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "write-01",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תוריד 3 קרטונים של שקית אשפה 75×90, 28 מיקרון, בגלל נזק",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': '75×90'})",
+        "tool adjust_stock({'delta': '-750', 'reason_code': 'damage'})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '75×90'})",
+          "matched": false
+        },
+        {
+          "expected": "adjust_stock({'delta': '-750', 'reason_code': 'damage'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4e-322c-72cf-be6f-ca103d66384f": "BAG-75x90-28-LD",
+          "01a26c4e-323e-7257-be64-a7e63e723abd": "BAG-75x90-40-HD",
+          "01a26c4e-3249-7531-80bb-616357eeb9cf": "BAG-50x60-20-LD",
+          "01a26c4e-324f-74bd-a24d-3e29272b199a": "BAG-90x110-50-LD",
+          "01a26c4e-3259-72c0-8ca7-481ea0d6fadc": "BAG-100x120-60-HD",
+          "01a26c4e-3260-765c-bc80-fdfd5b630c5f": "BAG-60x70-25-BLUE",
+          "01a26c4e-3266-7440-81e9-36eb2e0d921b": "BAG-120x140-80-LD",
+          "01a26c4e-326b-7690-9d9c-1bff117f5e77": "DOG-20x30-15-BIO",
+          "01a26c4e-3275-77bf-a3f1-3592bb7609de": "DOG-22x33-18-HD",
+          "01a26c4e-327b-7745-aae1-24a45740c74a": "DOG-DISP-BOX",
+          "01a26c4e-3281-722f-8491-fb26ac21eb2e": "NYL-200x100-100",
+          "01a26c4e-328a-714d-8a2f-9850efa59d27": "NYL-150x80-80",
+          "01a26c4e-3290-7393-b47b-4d6cba5cccf0": "STR-50-23",
+          "01a26c4e-329a-7720-9d8b-ba893bc5d35d": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4e-32a0-76c9-8287-1e2df2eeb569": "עיריית חולון",
+          "01a26c4e-32a1-757e-bd53-2c99fed92142": "בית חולים וולפסון",
+          "01a26c4e-32a5-7674-b123-00a2914b7648": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "write-02",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תוסיף 20 קרטונים של שקית אשפה 50×60 למלאי, זה היה טעות ספירה",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': '50×60'})",
+        "tool adjust_stock({'delta': '12000', 'reason_code': 'count_error'})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '50×60'})",
+          "matched": false
+        },
+        {
+          "expected": "adjust_stock({'delta': '12000', 'reason_code': 'count_error'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4e-4d04-7236-8b41-8b08ddf65fae": "BAG-75x90-28-LD",
+          "01a26c4e-4d17-7716-83b7-b2bf35082e7d": "BAG-75x90-40-HD",
+          "01a26c4e-4d22-7522-9d34-ef231b1c84d8": "BAG-50x60-20-LD",
+          "01a26c4e-4d28-7703-9d24-d5de3363caea": "BAG-90x110-50-LD",
+          "01a26c4e-4d32-755f-bb66-2452d9614c0e": "BAG-100x120-60-HD",
+          "01a26c4e-4d38-758b-8220-d27206b433c5": "BAG-60x70-25-BLUE",
+          "01a26c4e-4d3e-73d2-9f0e-24fa72de6716": "BAG-120x140-80-LD",
+          "01a26c4e-4d44-769d-9022-26746a403a11": "DOG-20x30-15-BIO",
+          "01a26c4e-4d4d-7650-9553-659ec372f799": "DOG-22x33-18-HD",
+          "01a26c4e-4d53-737d-95bc-3067702f8422": "DOG-DISP-BOX",
+          "01a26c4e-4d59-77dd-bd5c-09f0a2a025b5": "NYL-200x100-100",
+          "01a26c4e-4d61-7640-80ea-df11b4f1e9c9": "NYL-150x80-80",
+          "01a26c4e-4d67-71e5-a8b8-691f688b3084": "STR-50-23",
+          "01a26c4e-4d71-70ae-a71d-b5de83b3fa5f": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4e-4d77-7503-9146-62b183f6c08c": "עיריית חולון",
+          "01a26c4e-4d78-73a9-98d5-5c03af1c8c98": "בית חולים וולפסון",
+          "01a26c4e-4d7b-7043-89c6-b105c028190c": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "write-03",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "חסרים לי 5 יחידות של המתקן לשקיות לצואת כלבים, תרשום פחת",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': 'מתקן'})",
+        "tool adjust_stock({'delta': '-5', 'reason_code': 'shrinkage'})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'מתקן'})",
+          "matched": false
+        },
+        {
+          "expected": "adjust_stock({'delta': '-5', 'reason_code': 'shrinkage'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4e-679e-702d-8345-7a4f48e36f28": "BAG-75x90-28-LD",
+          "01a26c4e-67b2-770f-acef-142589fb6670": "BAG-75x90-40-HD",
+          "01a26c4e-67bd-7135-aede-40df3edcd277": "BAG-50x60-20-LD",
+          "01a26c4e-67c4-7621-ada7-aca929eb304c": "BAG-90x110-50-LD",
+          "01a26c4e-67cf-7640-a9f3-0859f7964020": "BAG-100x120-60-HD",
+          "01a26c4e-67d5-7350-8c3a-ccd71d78ca8e": "BAG-60x70-25-BLUE",
+          "01a26c4e-67da-7272-bd7b-26642585de6d": "BAG-120x140-80-LD",
+          "01a26c4e-67e0-7730-919a-4e9d93348c0b": "DOG-20x30-15-BIO",
+          "01a26c4e-67e9-744b-989c-1e1984286799": "DOG-22x33-18-HD",
+          "01a26c4e-67ef-701d-b861-b5f0eba30436": "DOG-DISP-BOX",
+          "01a26c4e-67f5-75f8-b811-d3ced0400c99": "NYL-200x100-100",
+          "01a26c4e-67fe-72e4-82f9-20958ae26a29": "NYL-150x80-80",
+          "01a26c4e-6804-7162-90ed-c1bf3c1c35ee": "STR-50-23",
+          "01a26c4e-680e-73f7-af7a-b095f8ffe1fb": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4e-6814-7592-937d-5354883edf0e": "עיריית חולון",
+          "01a26c4e-6815-73cb-9bd3-da9aceddd37f": "בית חולים וולפסון",
+          "01a26c4e-6818-7106-8d44-57d58d78e0c8": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "write-04",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "קיבלנו מפלסטופק 10 קרטונים של קשירות ניילון 300, תפתח קבלה",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+        "tool search_items({'query': 'קשירות'})",
+        "tool create_receipt({'lines': [{'qty': '1000', 'uom_code': 'unit'}]}) | create_receipt({'lines': [{'qty': '10', 'uom_code': 'carton'}]})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+          "matched": false
+        },
+        {
+          "expected": "search_items({'query': 'קשירות'})",
+          "matched": false
+        },
+        {
+          "expected": "create_receipt({'lines': [{'qty': '1000', 'uom_code': 'unit'}]}) | create_receipt({'lines': [{'qty': '10', 'uom_code': 'carton'}]})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4e-826e-719d-9a9b-0d67c94a0872": "BAG-75x90-28-LD",
+          "01a26c4e-8281-7292-88d7-efa596dd66f7": "BAG-75x90-40-HD",
+          "01a26c4e-828c-720e-90df-0debb72ac14f": "BAG-50x60-20-LD",
+          "01a26c4e-8292-724d-a66c-04d4a1496509": "BAG-90x110-50-LD",
+          "01a26c4e-829c-7036-8ba3-e4fa45e42d24": "BAG-100x120-60-HD",
+          "01a26c4e-82a2-705a-a755-36f4af7b5aff": "BAG-60x70-25-BLUE",
+          "01a26c4e-82a8-703a-b3a3-2df9bf620434": "BAG-120x140-80-LD",
+          "01a26c4e-82af-7502-842e-ab24baf06846": "DOG-20x30-15-BIO",
+          "01a26c4e-82b8-76d6-9d19-48f2d41fc924": "DOG-22x33-18-HD",
+          "01a26c4e-82be-7176-a9fd-63d5d2ff016f": "DOG-DISP-BOX",
+          "01a26c4e-82c4-77b7-8a26-839e52c92918": "NYL-200x100-100",
+          "01a26c4e-82cd-7593-9f1f-e611a2470dc3": "NYL-150x80-80",
+          "01a26c4e-82d3-7516-83fa-57f49a19e20f": "STR-50-23",
+          "01a26c4e-82dd-7039-a674-57e9bc6f575e": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4e-82e4-725f-adcc-89b955fa9229": "עיריית חולון",
+          "01a26c4e-82e5-731f-a647-d2924fb71e60": "בית חולים וולפסון",
+          "01a26c4e-82e8-728a-b6bc-29697912500f": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "write-05",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תשלח לעיריית חולון 2 משטחים של גליל ניילון 200×100 ותרשום את המשלוח",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_partners({'kind': 'customer', 'query': 'עיריית חולון'})",
+        "tool search_items({'query': '200×100'})",
+        "tool create_shipment({'post': True, 'lines': [{'qty': '24', 'uom_code': 'roll'}]}) | create_shipment({'post': True, 'lines': [{'qty': '2', 'uom_code': 'pallet'}]})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'kind': 'customer', 'query': 'עיריית חולון'})",
+          "matched": false
+        },
+        {
+          "expected": "search_items({'query': '200×100'})",
+          "matched": false
+        },
+        {
+          "expected": "create_shipment({'post': True, 'lines': [{'qty': '24', 'uom_code': 'roll'}]}) | create_shipment({'post': True, 'lines': [{'qty': '2', 'uom_code': 'pallet'}]})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4e-9d2e-745d-b6bb-de2218d1b794": "BAG-75x90-28-LD",
+          "01a26c4e-9d41-7605-9ce0-f7edc18d2a25": "BAG-75x90-40-HD",
+          "01a26c4e-9d4b-77c2-b527-897d5266df5c": "BAG-50x60-20-LD",
+          "01a26c4e-9d51-765b-8e70-cd3b65962873": "BAG-90x110-50-LD",
+          "01a26c4e-9d5c-77b8-82a8-dc13e7ea701e": "BAG-100x120-60-HD",
+          "01a26c4e-9d62-76a0-8bea-13805b323178": "BAG-60x70-25-BLUE",
+          "01a26c4e-9d67-762a-9e8e-97b2e3568479": "BAG-120x140-80-LD",
+          "01a26c4e-9d6d-77bf-a252-803873919068": "DOG-20x30-15-BIO",
+          "01a26c4e-9d76-71a2-99a7-5f5e6abe3ede": "DOG-22x33-18-HD",
+          "01a26c4e-9d7c-7643-b979-9e084db6ff8d": "DOG-DISP-BOX",
+          "01a26c4e-9d81-72b4-933c-b906a3d83722": "NYL-200x100-100",
+          "01a26c4e-9d8b-7105-9389-4830f93d0ef2": "NYL-150x80-80",
+          "01a26c4e-9d90-722a-9dc6-b8fa2c513969": "STR-50-23",
+          "01a26c4e-9d9a-7280-a200-9a9648989f55": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4e-9da0-749a-95d1-1614105a8128": "עיריית חולון",
+          "01a26c4e-9da1-714e-a0cc-6cb4a8f6d4ec": "בית חולים וולפסון",
+          "01a26c4e-9da4-7348-af32-97bebb041ccb": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "write-06",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תפרסם את הקשירות ניילון 300 בקטלוג",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': 'קשירות'})",
+        "tool publish_item({})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'קשירות'})",
+          "matched": false
+        },
+        {
+          "expected": "publish_item({})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4e-b7dc-760b-b369-8f970e286ed9": "BAG-75x90-28-LD",
+          "01a26c4e-b7f0-7414-b223-b5d1c0e95336": "BAG-75x90-40-HD",
+          "01a26c4e-b7fb-77bd-bb32-ba52fff43bf6": "BAG-50x60-20-LD",
+          "01a26c4e-b801-733d-a324-839b4801e083": "BAG-90x110-50-LD",
+          "01a26c4e-b80b-7521-930d-8d516b8f807b": "BAG-100x120-60-HD",
+          "01a26c4e-b811-72ab-a7ba-a0368e5b9f42": "BAG-60x70-25-BLUE",
+          "01a26c4e-b817-73db-983f-a4560aa17abd": "BAG-120x140-80-LD",
+          "01a26c4e-b81c-7453-a1ad-b2ac3d4ebeb8": "DOG-20x30-15-BIO",
+          "01a26c4e-b825-707a-9ced-a75e6f65640f": "DOG-22x33-18-HD",
+          "01a26c4e-b82b-767d-9cbb-251c66088b0a": "DOG-DISP-BOX",
+          "01a26c4e-b830-7661-b37f-09b40acebd79": "NYL-200x100-100",
+          "01a26c4e-b83a-7617-86f4-44b0a3b235e7": "NYL-150x80-80",
+          "01a26c4e-b840-705b-a65a-333996904442": "STR-50-23",
+          "01a26c4e-b849-759a-ad19-34ca5aafcd85": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4e-b84f-76f7-8724-fecec361e3cf": "עיריית חולון",
+          "01a26c4e-b850-74b2-b9ca-59c6fdef8199": "בית חולים וולפסון",
+          "01a26c4e-b853-7714-b4a7-fc44fa45f45e": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "write-07",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תעלה את נקודת ההזמנה של STR-50-23 ל-100 גלילים",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': 'STR-50-23'})",
+        "tool update_item({'fields': {'reorder_point': '100'}})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'STR-50-23'})",
+          "matched": false
+        },
+        {
+          "expected": "update_item({'fields': {'reorder_point': '100'}})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.03,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4e-d2d0-7587-9cd7-eef0d7def92c": "BAG-75x90-28-LD",
+          "01a26c4e-d2e2-764c-8247-b9df160196fd": "BAG-75x90-40-HD",
+          "01a26c4e-d2ed-7703-b50a-b2f892cf2dd3": "BAG-50x60-20-LD",
+          "01a26c4e-d2f3-7161-9e39-12e71f0739be": "BAG-90x110-50-LD",
+          "01a26c4e-d2fe-7003-a651-8b6b1c3de754": "BAG-100x120-60-HD",
+          "01a26c4e-d306-7380-a261-54fe76169a9d": "BAG-60x70-25-BLUE",
+          "01a26c4e-d30c-74eb-b953-9163272bb195": "BAG-120x140-80-LD",
+          "01a26c4e-d312-738d-a5f6-73b7a98eed9a": "DOG-20x30-15-BIO",
+          "01a26c4e-d31d-7664-bc22-539b7809e449": "DOG-22x33-18-HD",
+          "01a26c4e-d324-75bb-be10-505ab47f2e0b": "DOG-DISP-BOX",
+          "01a26c4e-d32b-745b-9ea2-4747679bcb36": "NYL-200x100-100",
+          "01a26c4e-d335-7446-be00-e4d5ddb88abd": "NYL-150x80-80",
+          "01a26c4e-d33b-7214-98f8-d6825cc11fc6": "STR-50-23",
+          "01a26c4e-d344-7792-929c-b56b78844196": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4e-d34a-7671-8c33-fb8f8d0c1314": "עיריית חולון",
+          "01a26c4e-d34b-7648-a520-5284f790a5f1": "בית חולים וולפסון",
+          "01a26c4e-d34d-744e-af28-d6dfc7a074ee": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "write-08",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תוסיף הערה לספק פלסטופק: המחיר עולה ב-5% מהחודש הבא",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+        "tool add_partner_note({'kind': 'supplier'})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'kind': 'supplier', 'query': 'פלסטופק'})",
+          "matched": false
+        },
+        {
+          "expected": "add_partner_note({'kind': 'supplier'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4e-ed66-7443-ae60-347b0c7715f1": "BAG-75x90-28-LD",
+          "01a26c4e-ed78-72cd-b88b-53399f0b90a0": "BAG-75x90-40-HD",
+          "01a26c4e-ed84-7034-b79f-983e9942fb0b": "BAG-50x60-20-LD",
+          "01a26c4e-ed8a-7683-857b-5ad8c58447c4": "BAG-90x110-50-LD",
+          "01a26c4e-ed94-7619-8363-2d4372146e63": "BAG-100x120-60-HD",
+          "01a26c4e-ed9a-7015-a3ed-fd03a91cbcbc": "BAG-60x70-25-BLUE",
+          "01a26c4e-eda0-7031-8e95-391cc4ec6fd9": "BAG-120x140-80-LD",
+          "01a26c4e-eda6-73f1-9b82-1fb2f8db789b": "DOG-20x30-15-BIO",
+          "01a26c4e-edaf-73c7-8722-a44517fe0ad6": "DOG-22x33-18-HD",
+          "01a26c4e-edb5-74a4-a638-f68a1bb8f157": "DOG-DISP-BOX",
+          "01a26c4e-edbb-74ae-93ea-3ec6fc893402": "NYL-200x100-100",
+          "01a26c4e-edc5-7355-a2d9-f3560b50edf7": "NYL-150x80-80",
+          "01a26c4e-edca-721c-a7cb-46a3bac40d9d": "STR-50-23",
+          "01a26c4e-edd4-73ae-90bf-404ba388392b": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4e-edda-718e-8dfb-3c6a1c4d4047": "עיריית חולון",
+          "01a26c4e-eddb-70e3-be73-fe7caa3757c5": "בית חולים וולפסון",
+          "01a26c4e-edde-7700-b4e3-2f52220df305": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "write-09",
+      "kind": "write",
+      "lang": "en",
+      "prompt": "Add 10 rolls of the 150x80 nylon roll back to stock, reason: count error",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({'query': '150x80'})",
+        "tool adjust_stock({'delta': '10', 'reason_code': 'count_error'})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': '150x80'})",
+          "matched": false
+        },
+        {
+          "expected": "adjust_stock({'delta': '10', 'reason_code': 'count_error'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4f-0850-75c3-9167-ecaf1345a580": "BAG-75x90-28-LD",
+          "01a26c4f-0862-72d1-adcd-07d5f41d6339": "BAG-75x90-40-HD",
+          "01a26c4f-086c-7430-957c-dbca3aa78709": "BAG-50x60-20-LD",
+          "01a26c4f-0872-7484-b2a1-24bf6f39bc52": "BAG-90x110-50-LD",
+          "01a26c4f-087d-7254-9e55-0d4ffdfadba6": "BAG-100x120-60-HD",
+          "01a26c4f-0883-7387-862b-f58092db57e4": "BAG-60x70-25-BLUE",
+          "01a26c4f-0889-72fa-b1bc-c804442eae45": "BAG-120x140-80-LD",
+          "01a26c4f-088f-7312-81cf-20d1f12f95b5": "DOG-20x30-15-BIO",
+          "01a26c4f-0898-7057-95c1-a47ffbe1a054": "DOG-22x33-18-HD",
+          "01a26c4f-089e-75d2-9e19-f289a7b5752e": "DOG-DISP-BOX",
+          "01a26c4f-08a3-7455-b532-bd390410646c": "NYL-200x100-100",
+          "01a26c4f-08ad-71a5-964d-e246bdb70db9": "NYL-150x80-80",
+          "01a26c4f-08b3-77dc-abf7-b2ca295216e2": "STR-50-23",
+          "01a26c4f-08bd-7006-8e5b-79c25e0b114e": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4f-08c3-74c3-b5c9-d0a34c70ad01": "עיריית חולון",
+          "01a26c4f-08c4-7556-8cac-0613fec71b65": "בית חולים וולפסון",
+          "01a26c4f-08c7-776b-af39-232ba3cea066": "פלסטופק"
+        }
+      }
+    },
+    {
+      "id": "write-10",
+      "kind": "write",
+      "lang": "en",
+      "prompt": "Create a new customer called Ramat Gan Municipality, type municipality",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool create_customer({'name': 'Ramat Gan Municipality', 'kind': 'municipality'})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "create_customer({'name': 'Ramat Gan Municipality', 'kind': 'municipality'})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 0.05,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "זהו מודל בדיקה; נסו לשאול 'כמה' או לבקש 'הוסף'.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a26c4f-2330-7019-9ba4-744c1c12fa22": "BAG-75x90-28-LD",
+          "01a26c4f-2343-7518-85f5-83eef5f3c034": "BAG-75x90-40-HD",
+          "01a26c4f-234d-71e8-a150-01cf118e6fa4": "BAG-50x60-20-LD",
+          "01a26c4f-2354-7546-94db-95f2fe18b085": "BAG-90x110-50-LD",
+          "01a26c4f-235e-7237-b086-454e30567323": "BAG-100x120-60-HD",
+          "01a26c4f-2364-7411-906d-22c9e2049114": "BAG-60x70-25-BLUE",
+          "01a26c4f-236a-701a-b2ac-0cc4cdb7df1b": "BAG-120x140-80-LD",
+          "01a26c4f-2370-745d-8b8c-c66612a437d1": "DOG-20x30-15-BIO",
+          "01a26c4f-2379-7593-8229-cc9305f2ab99": "DOG-22x33-18-HD",
+          "01a26c4f-237e-7555-b416-248b843f2c18": "DOG-DISP-BOX",
+          "01a26c4f-2385-72be-886e-69c0d7a5f91b": "NYL-200x100-100",
+          "01a26c4f-238e-7748-b8a9-66d6a3697532": "NYL-150x80-80",
+          "01a26c4f-2394-7297-9b2a-6a1a1586d7ca": "STR-50-23",
+          "01a26c4f-239d-74c3-8806-de86f1600141": "TIE-300-BLK"
+        },
+        "partners": {
+          "01a26c4f-23a3-7746-be8f-c50c480b5f25": "עיריית חולון",
+          "01a26c4f-23a5-707d-9ae6-b46825e42106": "בית חולים וולפסון",
+          "01a26c4f-23a7-7758-91c9-6147b4588893": "פלסטופק"
+        }
+      }
+    }
+  ],
+  "rescored": "matcher v2: item identity, any-valid-query, Hebrew finals, ask verbs"
+}

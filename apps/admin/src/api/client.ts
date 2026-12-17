@@ -29,6 +29,9 @@ export type VehicleIn = Schemas['VehicleIn'];
 export type VehiclePatch = Schemas['VehiclePatch'];
 export type DockRow = Schemas['DockRow'];
 export type DockAssignment = Schemas['DockAssignmentOut'];
+export type AuthSession = Schemas['AuthOut'];
+export type UserRow = Schemas['UserOut'];
+export type UserRole = UserRow['role'];
 
 /** A document as the API returns it: receipt / shipment / adjustment share one anatomy. */
 export type Doc = {
@@ -76,7 +79,7 @@ export class ApiError extends Error {
 
 export const isNetworkError = (e: unknown) => e instanceof TypeError;
 
-const MUTATING = new Set(['POST', 'PATCH', 'PUT']);
+const MUTATING = new Set(['POST', 'PATCH', 'PUT', 'DELETE']);
 
 /** Every mutating request carries a fresh Idempotency-Key (CLAUDE.md non-negotiables). */
 const idempotency: Middleware = {
@@ -88,10 +91,51 @@ const idempotency: Middleware = {
   },
 };
 
+/** The session's CSRF token (from POST /auth/login or GET /auth/me); null in AUTH_MODE=dev, which has none. */
+let csrfToken: string | null = null;
+export const setCsrfToken = (token: string | null) => {
+  csrfToken = token;
+};
+
+/** The readable `pplus_csrf` cookie: after a reload the token is there before /auth/me answers. */
+function csrfFromCookie(): string | null {
+  if (typeof document === 'undefined') return null;
+  const hit = document.cookie.split('; ').find((c) => c.startsWith('pplus_csrf='));
+  return hit ? decodeURIComponent(hit.slice('pplus_csrf='.length)) : null;
+}
+
+/** Double-submit CSRF (design §9): every mutating request carries the session's token when there is one. */
+const csrf: Middleware = {
+  onRequest({ request }) {
+    if (MUTATING.has(request.method) && !request.headers.has('X-CSRF-Token')) {
+      const token = csrfToken ?? csrfFromCookie();
+      if (token) request.headers.set('X-CSRF-Token', token);
+    }
+    return request;
+  },
+};
+
+let onUnauthorized: (() => void) | null = null;
+/** Registers what happens when the session is gone (the app sends the person to /login). */
+export const setUnauthorizedHandler = (fn: (() => void) | null) => {
+  onUnauthorized = fn;
+};
+
+/** A 401 anywhere but the sign-in itself (wrong password) and the bootstrap check means the session ended. */
+const unauthorized: Middleware = {
+  onResponse({ request, response }) {
+    const path = new URL(request.url).pathname;
+    if (response.status === 401 && !path.endsWith('/auth/login') && !path.endsWith('/auth/me')) onUnauthorized?.();
+    return response;
+  },
+};
+
 export const api = createClient<paths>({
   baseUrl: import.meta.env.VITE_API_ORIGIN ?? '',
 });
 api.use(idempotency);
+api.use(csrf);
+api.use(unauthorized);
 
 /** Unwraps an openapi-fetch result: returns data, throws ApiError with the problem body. */
 export async function unwrap<T>(

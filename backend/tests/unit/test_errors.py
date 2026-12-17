@@ -18,6 +18,27 @@ from app.platform.messages import ERROR_ITEM_CODES, MESSAGES, message
 from tests.helpers import assert_problem
 
 APPENDIX_C_CODES = [
+    "auth.mfa_required",
+    "auth.mfa_invalid",
+    "auth.forbidden",
+    "auth.last_admin",
+    "auth.totp_already_enabled",
+    "auth.totp_not_enrolled",
+    "auth.reset_invalid",
+    "invitation.invalid",
+    "user.email_taken",
+    "rate_limit.exceeded",
+    "assistant.token_invalid",
+    "assistant.scope_denied",
+    "assistant.unavailable",
+    "assistant.action_expired",
+    "assistant.action_not_pending",
+    "assistant.batch_incomplete",
+    "assistant.turn_in_progress",
+    "assistant.daily_limit",
+    "assistant.conversation_not_found",
+    "assistant.cancel_not_allowed",
+    "assistant.message_not_found",
     "dock.taken",
     "dock.unknown",
     "document.kind_mismatch",
@@ -66,7 +87,9 @@ APPENDIX_C_CODES = [
     "capability.unknown",
     "idempotency.mismatch",
     "idempotency.required",
-    "auth.not_implemented",
+    "auth.invalid_credentials",
+    "auth.unauthenticated",
+    "auth.csrf_invalid",
     "not_ready",
     "internal",
 ]
@@ -96,7 +119,13 @@ def test_every_appendix_c_code_has_he_and_en_message() -> None:
 
 
 def test_messages_has_no_extra_codes() -> None:
-    assert set(MESSAGES) == set(APPENDIX_C_CODES) | ERROR_ITEM_CODES
+    stream = {
+        "assistant.turn_limit",
+        "assistant.model_unavailable",
+        "assistant.busy",
+        "assistant.model_mismatch",
+    }
+    assert set(MESSAGES) == set(APPENDIX_C_CODES) | ERROR_ITEM_CODES | stream
     assert not ERROR_ITEM_CODES & set(APPENDIX_C_CODES)
 
 
@@ -106,7 +135,7 @@ def test_app_error_subclasses() -> None:
     assert Conflict("stock.busy").status == 409
     assert Unprocessable("stock.negative").status == 422
     assert PreconditionRequired("idempotency.required").status == 428
-    assert NotImplementedYet("auth.not_implemented").status == 501
+    assert NotImplementedYet("something.later").status == 501
     unavailable = ServiceUnavailable("not_ready", "database")
     assert unavailable.status == 503
     assert unavailable.extra == {"check": "database"}

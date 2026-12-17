@@ -20,6 +20,8 @@ class AppError(Exception):
         detail: str | None = None,
         extra: dict[str, object] | None = None,
         errors: list[ErrorItem] | None = None,
+        *,
+        headers: dict[str, str] | None = None,
     ) -> None:
         super().__init__(code)
         self.code = code
@@ -27,6 +29,7 @@ class AppError(Exception):
         self.detail = detail
         self.extra: dict[str, object] = extra or {}
         self.errors: list[ErrorItem] = errors or []
+        self.headers: dict[str, str] = headers or {}
 
 
 class NotFound(AppError):  # noqa: N818
@@ -58,6 +61,21 @@ class Unprocessable(AppError):  # noqa: N818
 class PreconditionRequired(AppError):  # noqa: N818
     def __init__(self, code: str) -> None:
         super().__init__(code, 428)
+
+
+class Unauthorized(AppError):  # noqa: N818
+    def __init__(self, code: str) -> None:
+        super().__init__(code, 401)
+
+
+class Forbidden(AppError):  # noqa: N818
+    def __init__(self, code: str, detail: str | None = None) -> None:
+        super().__init__(code, 403, detail=detail)
+
+
+class TooManyRequests(AppError):  # noqa: N818
+    def __init__(self, code: str, detail: str | None = None) -> None:
+        super().__init__(code, 429, detail=detail)
 
 
 class NotImplementedYet(AppError):  # noqa: N818

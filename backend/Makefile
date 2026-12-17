@@ -2,11 +2,12 @@
 # Targets whose phase has not arrived exit 1 with a message.
 .DEFAULT_GOAL := help
 BASE_URL ?= http://localhost:8005
-.PHONY: help install lock dev env-check db-up db-down migrate migration seed seed-local lint type lint-imports coverage-gate test test-fast check	openapi-snapshot openapi-check build up down down-volumes logs restart-check purge
+.PHONY: help install lock dev env-check db-up db-down migrate migration seed seed-local reseed lint type lint-imports coverage-gate test test-fast check	openapi-snapshot openapi-check build up down down-volumes logs restart-check purge assistant-purge monitoring-up monitoring-down
 
 help:
-	@echo "Targets: install lock dev db-up db-down migrate migration seed seed-local lint type test test-fast check"
-	@echo "         openapi-snapshot openapi-check build up down down-volumes logs restart-check purge"
+	@echo "Targets: install lock dev db-up db-down migrate migration seed seed-local reseed lint type test test-fast check"
+	@echo "         openapi-snapshot openapi-check build up down down-volumes logs restart-check purge assistant-purge"
+	@echo "         monitoring-up monitoring-down"
 
 install:
 	uv sync --frozen
@@ -50,6 +51,9 @@ COMPOSE = docker compose -f ../compose.yaml --env-file .env
 
 env-check:
 	@test -f .env || { echo "backend/.env is missing: copy .env.example to .env first" >&2; exit 1; }
+	@for v in ASSISTANT_TOKEN_SECRET AI_SERVICE_SECRET PREVIEW_SECRET; do \
+		grep -Eq "^$$v=[^[:space:]#]" .env || { echo "backend/.env: $$v is missing or empty (see .env.example)" >&2; exit 1; }; \
+	done
 
 db-up: env-check
 	$(COMPOSE) up -d --wait db
@@ -70,6 +74,16 @@ migration:
 seed: env-check
 	$(COMPOSE) --profile tools run --rm seed
 
+# EVAL ONLY. Empties every table and re-runs the seed in a PRIVATE compose project (the one
+# `scripts/eval_stack.py` creates; it exports COMPOSE_PROJECT_NAME, BACKEND_ENV_FILE and
+# PGDATA_VOLUME). Refuses to run without them or against the developer's `pplus` project / volume.
+reseed:
+	@[ -n "$(COMPOSE_PROJECT_NAME)" ] && [ "$(COMPOSE_PROJECT_NAME)" != "pplus" ] || { echo "reseed: refused: set COMPOSE_PROJECT_NAME to a private project (not pplus); only the eval stack may be reseeded" >&2; exit 1; }
+	@[ -n "$(PGDATA_VOLUME)" ] && [ "$(PGDATA_VOLUME)" != "pplus_pgdata" ] || { echo "reseed: refused: PGDATA_VOLUME must be the private project's volume, never pplus_pgdata" >&2; exit 1; }
+	@[ -f "$(BACKEND_ENV_FILE)" ] || { echo "reseed: BACKEND_ENV_FILE must point to the private project's env file" >&2; exit 1; }
+	docker compose -p "$(COMPOSE_PROJECT_NAME)" -f ../compose.yaml --env-file "$(BACKEND_ENV_FILE)" exec -T db psql -q -v ON_ERROR_STOP=1 -U pplus_migrator -d pplus < scripts/reseed.sql
+	docker compose -p "$(COMPOSE_PROJECT_NAME)" -f ../compose.yaml --env-file "$(BACKEND_ENV_FILE)" --profile tools run --rm seed
+
 # Runs as DATABASE_URL (pplus_app), never as the migrator; idempotent by natural key.
 seed-local:
 	uv run python -m app.seed
@@ -82,7 +96,7 @@ openapi-check:
 	uv run python scripts/openapi_snapshot.py --check
 
 up: env-check
-	$(COMPOSE) up -d --build --wait api
+	$(COMPOSE) up -d --build --wait api ai-service mcp-server
 
 down: env-check
 	$(COMPOSE) down
@@ -95,6 +109,19 @@ down-volumes: env-check
 logs: env-check
 	$(COMPOSE) logs -f api
 
+# Optional monitoring (compose profile `monitoring`, loopback only): Prometheus :9090, Grafana :3001
+# (user admin, password GRAFANA_ADMIN_PASSWORD, required). Needs METRICS_TOKEN in .env; the token is written
+# to the git-ignored ../ops/prometheus/metrics_token for Prometheus, and api + ai-service are
+# recreated so they serve /metrics with it. See docs/runbook-assistant.md.
+monitoring-up: env-check
+	@grep -Eq "^METRICS_TOKEN=[^[:space:]#]" .env || { echo "backend/.env: set METRICS_TOKEN=<random> first (openssl rand -hex 32)" >&2; exit 1; }
+	@grep -Eq "^GRAFANA_ADMIN_PASSWORD=[^[:space:]#]" .env || [ -n "$$GRAFANA_ADMIN_PASSWORD" ] || { echo "backend/.env: set GRAFANA_ADMIN_PASSWORD=<password> first (no default)" >&2; exit 1; }
+	@grep -E "^METRICS_TOKEN=" .env | head -1 | cut -d= -f2- | sed 's/[[:space:]]*#.*$$//' | tr -d '\015\012' > ../ops/prometheus/metrics_token
+	$(COMPOSE) --profile monitoring up -d --build --wait api ai-service mcp-server prometheus grafana
+
+monitoring-down: env-check
+	$(COMPOSE) --profile monitoring stop prometheus grafana
+
 # Spec 9.4 as a script: needs `make up && make seed`. Creates an item, runs compose down/up
 # (the pplus_pgdata volume survives), reads the item back; exits 1 on any mismatch.
 restart-check: env-check
@@ -103,3 +130,9 @@ restart-check: env-check
 # Deletes idempotency keys older than IDEMPOTENCY_TTL_HOURS; needs the API running (override BASE_URL if needed).
 purge:
 	curl -fsS -X POST $(BASE_URL)/api/v1/admin/idempotency/purge
+
+# Retention: hard-deletes assistant conversations idle longer than ASSISTANT_RETENTION_DAYS (default 90)
+# and the AI call log of that age, for one tenant (`make assistant-purge TENANT=slug`; default
+# DEV_TENANT_SLUG). Runs as DATABASE_URL (pplus_app). Schedule it daily; see docs/runbook-assistant.md.
+assistant-purge:
+	uv run python -m app.modules.assistant.purge $(if $(TENANT),--tenant "$(TENANT)")

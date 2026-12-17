@@ -8,6 +8,7 @@ place allowed to import several modules' `models.py`; it is not itself a module.
 
 from __future__ import annotations
 
+import app.modules.assistant.models
 import app.modules.audit.models
 import app.modules.catalog.models
 import app.modules.documents.models

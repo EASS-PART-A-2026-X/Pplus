@@ -65,6 +65,13 @@ export const AUDIT_ACTION: Record<Schemas['AuditAction'], string> = {
   reverse: 'בוטל בתנועה הפוכה',
   capabilities: 'יכולות שונו',
   rules: 'כללים שונו',
+  totp_enabled: 'אימות דו-שלבי הופעל',
+  totp_reset: 'אימות דו-שלבי אופס',
+  recovery_used: 'נעשה שימוש בקוד שחזור',
+  invited: 'נשלחה הזמנה',
+  accepted: 'הזמנה התקבלה',
+  reset_link: 'נוצר קישור איפוס',
+  password_reset: 'הסיסמה אופסה',
 };
 
 export const FIELD_LABEL: Record<string, string> = {

@@ -17,6 +17,7 @@ TAGS_METADATA: Final[list[dict[str, str]]] = [
         "description": "Tenant shape, capabilities, business rules and business profile.",
     },
     {"name": "identity", "description": "The calling user and their business."},
+    {"name": "auth", "description": "Login, logout and the current session (`AUTH_MODE=session`)."},
     {"name": "catalog", "description": "Categories, units of measure and items."},
     {"name": "partners", "description": "Customers and suppliers, with their notes."},
     {
@@ -33,6 +34,10 @@ TAGS_METADATA: Final[list[dict[str, str]]] = [
         "name": "warehouse",
         "description": "Warehouse floor plans, rack slots and per-location stock "
         "(needs the `locations` capability).",
+    },
+    {
+        "name": "assistant",
+        "description": "The chat assistant: conversations and streamed answers.",
     },
     {"name": "admin", "description": "Ledger rebuild/compare and idempotency housekeeping."},
 ]
@@ -74,10 +79,13 @@ class ProblemOut(BaseModel):
 
 _DEFAULT_TEXT: Final = {
     400: "Malformed request (`request.malformed`).",
+    401: "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`).",
+    403: "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong).",
     404: "Not found (`*.not_found`, or `capability.off` when the capability is disabled).",
     409: "Conflict (state, version or an in-flight `Idempotency-Key`).",
     422: "Validation failed (`validation.failed` or a domain rule code).",
     428: "`Idempotency-Key` header missing or not a UUID (`idempotency.required`).",
+    429: "Too many requests (`rate_limit.exceeded`); wait `Retry-After` seconds.",
     503: "Not ready (`not_ready`).",
 }
 

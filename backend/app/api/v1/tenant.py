@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import Response
 
-from app.api.deps import ActorDep, IdempotencyDep, TenantCtxDep, UowDep
+from app.api.deps import ActorDep, IdempotencyDep, TenantCtxDep, UowDep, require_role
 from app.api.v1.docs import KEYED, problems
 from app.modules.tenant.rules import Rules, RulesPatch
 from app.modules.tenant.schemas import (
@@ -18,6 +18,7 @@ from app.modules.tenant.schemas import (
 from app.modules.tenant.service import TenantService
 
 router = APIRouter(prefix="/tenant", tags=["tenant"])
+admin_only = Depends(require_role("admin"))
 
 
 @router.get(
@@ -56,7 +57,8 @@ async def get_capabilities(uow: UowDep, ctx: TenantCtxDep) -> CapabilitiesOut:
         "Switches capabilities on or off. Unknown names are 422 `capability.unknown`."
         " Requires `Idempotency-Key`."
     ),
-    responses=problems(*KEYED),
+    dependencies=[admin_only],
+    responses=problems(401, 403, *KEYED),
 )
 async def patch_capabilities(
     body: CapabilitiesPatch, idem: IdempotencyDep, uow: UowDep, actor: ActorDep
@@ -86,7 +88,8 @@ async def get_rules(ctx: TenantCtxDep) -> Rules:
         "Partial update; an omitted field is unchanged and null is rejected. Requires"
         " `Idempotency-Key`."
     ),
-    responses=problems(*KEYED),
+    dependencies=[admin_only],
+    responses=problems(401, 403, *KEYED),
 )
 async def patch_rules(
     body: RulesPatch, idem: IdempotencyDep, uow: UowDep, actor: ActorDep
@@ -116,7 +119,8 @@ async def get_profile(uow: UowDep) -> TenantProfileOut:
         "Partial update; `tax_id` is checked with the Israeli check digit; null clears"
         " `name_en`, `tax_id` or `address` (not `name_he`). Requires `Idempotency-Key`."
     ),
-    responses=problems(*KEYED),
+    dependencies=[admin_only],
+    responses=problems(401, 403, *KEYED),
 )
 async def patch_profile(
     body: TenantProfilePatch, idem: IdempotencyDep, uow: UowDep, actor: ActorDep

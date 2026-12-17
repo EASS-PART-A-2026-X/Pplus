@@ -1,0 +1,16 @@
+{
+  "conversation_id": null,
+  "instructions": null,
+  "kind": "request",
+  "metadata": null,
+  "parts": [
+    {
+      "content": "שלום",
+      "part_kind": "user-prompt",
+      "timestamp": "2026-12-11T10:00:00Z"
+    }
+  ],
+  "run_id": null,
+  "state": "complete",
+  "timestamp": null
+}

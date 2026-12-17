@@ -1,0 +1,24 @@
+{
+  "conversation_id": null,
+  "instructions": null,
+  "kind": "request",
+  "metadata": null,
+  "parts": [
+    {
+      "answered_by": null,
+      "content": "{\"ok\":true,\"error_code\":null,\"document_number\":\"D-1\"}",
+      "metadata": null,
+      "outcome": "success",
+      "part_kind": "tool-return",
+      "retry": null,
+      "timestamp": "2026-12-11T10:00:00Z",
+      "tool_call_id": "call_1",
+      "tool_kind": null,
+      "tool_name": "adjust_stock",
+      "ui_visibility": null
+    }
+  ],
+  "run_id": null,
+  "state": "complete",
+  "timestamp": null
+}
