@@ -26,9 +26,11 @@ import { LoginPage } from '@/pages/login';
 import { AuthGate, useLogout } from './auth';
 
 const session = {
-  user: { id: 'u1', email: 'admin@pplus.local', display_name: 'Admin', role: 'owner', tenant: { id: 't1', slug: 'pplus', name_he: 'העסק' } },
+  user: { id: 'u1', email: 'admin@pplus.local', display_name: 'Admin', role: 'owner', tenant: { id: 't1', slug: 'pplus', name_he: 'העסק' }, totp_enabled: false },
   csrf_token: 'csrf-1',
+  mfa_required: false,
 };
+const pendingSession = { ...session, mfa_required: true, user: { ...session.user, totp_enabled: true } };
 const ok = (data: unknown) => ({ data, error: undefined, response: new Response(null, { status: 200 }) });
 const fail = (status: number, body: object) => ({ data: undefined, error: body, response: new Response(null, { status }) });
 const signedOut = () => fail(401, { code: 'auth.unauthenticated', message_he: 'יש להתחבר כדי להמשיך' });
@@ -73,6 +75,7 @@ function SignOut() {
 }
 
 beforeEach(() => {
+  mocks.post.mockReset();
   mocks.handler.current = null;
 });
 
@@ -177,6 +180,70 @@ describe('LoginPage', () => {
     await userEvent.type(screen.getByLabelText(/סיסמה/), 'x');
     await userEvent.click(screen.getByRole('button', { name: 'כניסה' }));
     await waitFor(() => expect(router.state.location.pathname).toBe('/'));
+  });
+});
+
+describe('two-step sign-in', () => {
+  async function loginToCodeStep() {
+    mocks.get.mockResolvedValue(signedOut());
+    const view = mount('/items?q=1');
+    await screen.findByRole('button', { name: 'כניסה' });
+    mocks.post.mockResolvedValueOnce(ok(pendingSession));
+    await userEvent.type(screen.getByLabelText(/אימייל/), 'admin@pplus.local');
+    await userEvent.type(screen.getByLabelText(/סיסמה/), 'secret pass');
+    await userEvent.click(screen.getByRole('button', { name: 'כניסה' }));
+    await screen.findByRole('heading', { name: 'אימות דו-שלבי' });
+    return view;
+  }
+
+  it('asks for the 6-digit code after the password, and stays on /login', async () => {
+    const { router } = await loginToCodeStep();
+    expect(router.state.location.pathname).toBe('/login');
+    expect(screen.getByLabelText(/קוד אימות/)).toHaveAttribute('autocomplete', 'one-time-code');
+    expect(screen.getByRole('button', { name: 'אימות' })).toBeDisabled();
+  });
+
+  it('a correct code completes the sign-in and returns to where the person was going', async () => {
+    const { router } = await loginToCodeStep();
+    mocks.post.mockResolvedValueOnce(ok(session));
+    await userEvent.type(screen.getByLabelText(/קוד אימות/), '123456');
+    await userEvent.click(screen.getByRole('button', { name: 'אימות' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/items'));
+    expect(mocks.post).toHaveBeenLastCalledWith('/api/v1/auth/totp', { body: { code: '123456' } });
+    expect(mocks.setCsrf).toHaveBeenLastCalledWith('csrf-1');
+  });
+
+  it('a wrong code is shown inline and nothing moves', async () => {
+    const { router } = await loginToCodeStep();
+    mocks.post.mockResolvedValueOnce(fail(422, { code: 'auth.mfa_invalid', message_he: 'קוד האימות שגוי', title: 'x' }));
+    await userEvent.type(screen.getByLabelText(/קוד אימות/), '000000');
+    await userEvent.click(screen.getByRole('button', { name: 'אימות' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('קוד האימות שגוי');
+    expect(router.state.location.pathname).toBe('/login');
+  });
+
+  it('a recovery code can be used instead', async () => {
+    const { router } = await loginToCodeStep();
+    await userEvent.click(screen.getByRole('button', { name: /יש לי קוד שחזור/ }));
+    mocks.post.mockResolvedValueOnce(ok(session));
+    await userEvent.type(screen.getByLabelText(/קוד שחזור/), 'ABCDE-FGH23');
+    await userEvent.click(screen.getByRole('button', { name: 'אימות' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/items'));
+    expect(mocks.post).toHaveBeenLastCalledWith('/api/v1/auth/recovery', { body: { code: 'ABCDE-FGH23' } });
+  });
+
+  it('can switch back from the recovery code to the app code', async () => {
+    await loginToCodeStep();
+    await userEvent.click(screen.getByRole('button', { name: /יש לי קוד שחזור/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'חזרה לקוד מהאפליקציה' }));
+    expect(screen.getByLabelText(/קוד אימות/)).toBeInTheDocument();
+  });
+
+  it('a reload mid-way (the session is pending) lands on the code step, not in the app', async () => {
+    mocks.get.mockResolvedValue(ok(pendingSession));
+    const { router } = mount('/items');
+    await screen.findByRole('heading', { name: 'אימות דו-שלבי' });
+    expect(router.state.location.pathname).toBe('/login');
   });
 });
 

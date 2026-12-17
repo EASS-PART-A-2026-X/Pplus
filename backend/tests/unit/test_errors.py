@@ -18,6 +18,15 @@ from app.platform.messages import ERROR_ITEM_CODES, MESSAGES, message
 from tests.helpers import assert_problem
 
 APPENDIX_C_CODES = [
+    "auth.mfa_required",
+    "auth.mfa_invalid",
+    "auth.forbidden",
+    "auth.last_admin",
+    "auth.totp_already_enabled",
+    "auth.totp_not_enrolled",
+    "auth.reset_invalid",
+    "invitation.invalid",
+    "user.email_taken",
     "assistant.token_invalid",
     "assistant.scope_denied",
     "assistant.unavailable",

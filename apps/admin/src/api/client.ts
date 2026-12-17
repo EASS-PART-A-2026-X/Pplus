@@ -30,6 +30,8 @@ export type VehiclePatch = Schemas['VehiclePatch'];
 export type DockRow = Schemas['DockRow'];
 export type DockAssignment = Schemas['DockAssignmentOut'];
 export type AuthSession = Schemas['AuthOut'];
+export type UserRow = Schemas['UserOut'];
+export type UserRole = UserRow['role'];
 
 /** A document as the API returns it: receipt / shipment / adjustment share one anatomy. */
 export type Doc = {

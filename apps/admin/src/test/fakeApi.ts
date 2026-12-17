@@ -192,6 +192,19 @@ const routes: Record<string, (o: { params?: { path?: Record<string, string>; que
   'DELETE /api/v1/customers/{customer_id}/notes/{note_id}': (o) => dropNote(`customer:${o.params?.path?.customer_id}`, o.params?.path?.note_id),
   'DELETE /api/v1/suppliers/{supplier_id}/notes/{note_id}': (o) => dropNote(`supplier:${o.params?.path?.supplier_id}`, o.params?.path?.note_id),
   'GET /api/v1/audit': () => page((f('audit') as unknown[]) ?? []),
+  // Users and sign-in (B3, B4): `fixtures.users` is the list, `fixtures.auth` the /auth/me answer.
+  'GET /api/v1/auth/me': () => ({ data: f('auth') ?? { user: { id: 'u-me', totp_enabled: false }, csrf_token: null, mfa_required: false } }),
+  'GET /api/v1/users': () => (f('usersForbidden') ? undefined : { data: f('users') ?? [] }),
+  'PATCH /api/v1/users/{user_id}': (o) => {
+    const row = ((f('users') as { id: string }[]) ?? []).find((u) => u.id === o.params?.path?.user_id);
+    return row ? { data: { ...row, ...(o.body as object) } } : undefined;
+  },
+  'POST /api/v1/invitations': (o) => ({ data: { id: 'inv-1', expires_at: '2026-12-02T08:00:00Z', ...(o.body as object), invite_token: 'tenant-1.invite-secret' }, status: 201 }),
+  'POST /api/v1/users/{user_id}/reset-link': (o) => ({ data: { user_id: o.params?.path?.user_id, expires_at: '2026-12-02T08:00:00Z', reset_token: 'tenant-1.reset-secret' }, status: 201 }),
+  'POST /api/v1/invitations/{token}/accept': () => ({ data: {}, status: 201 }),
+  'POST /api/v1/auth/reset-password': () => ({ data: undefined, status: 204 }),
+  'POST /api/v1/auth/totp/enroll': () => ({ data: { secret: 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP', otpauth_uri: 'otpauth://totp/Pplus:a%40b.co?secret=JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP&issuer=Pplus' } }),
+  'POST /api/v1/auth/totp/confirm': () => ({ data: { recovery_codes: Array.from({ length: 10 }, (_, i) => `ABCDE-FGH2${i}`) } }),
   'GET /api/v1/admin/ledger/checks': () => ({ data: { items: f('checks') ?? [] } }),
 };
 

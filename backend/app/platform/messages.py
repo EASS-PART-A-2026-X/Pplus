@@ -165,6 +165,42 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "אסימון האבטחה של הבקשה חסר או שגוי, רעננו את הדף ונסו שוב",
         "The CSRF token is missing or wrong; reload the page and try again.",
     ),
+    "auth.mfa_required": (
+        "יש להשלים אימות דו-שלבי כדי להמשיך",
+        "Two-step verification is required to continue.",
+    ),
+    "auth.mfa_invalid": (
+        "קוד האימות שגוי",
+        "The verification code is wrong.",
+    ),
+    "auth.forbidden": (
+        "אין לך הרשאה לבצע פעולה זו",
+        "You are not allowed to do this.",
+    ),
+    "auth.last_admin": (
+        "אי אפשר להסיר או להשבית את המנהל הפעיל האחרון",
+        "The last active admin cannot be demoted or deactivated.",
+    ),
+    "auth.totp_already_enabled": (
+        "אימות דו-שלבי כבר פעיל",
+        "Two-step verification is already on.",
+    ),
+    "auth.totp_not_enrolled": (
+        "יש להתחיל הרשמה לאימות דו-שלבי תחילה",
+        "Start two-step enrolment first.",
+    ),
+    "auth.reset_invalid": (
+        "קישור האיפוס אינו תקף או שפג תוקפו",
+        "The reset link is invalid, used or expired.",
+    ),
+    "invitation.invalid": (
+        "ההזמנה אינה תקפה, נוצלה או שפג תוקפה",
+        "The invitation is invalid, used or expired.",
+    ),
+    "user.email_taken": (
+        "כבר קיים משתמש עם כתובת האימייל הזו",
+        "A user with this email already exists.",
+    ),
     "assistant.token_invalid": (
         "אסימון העוזר אינו תקף או שפג תוקפו",
         "The assistant token is invalid or has expired.",

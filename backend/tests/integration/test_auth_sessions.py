@@ -76,7 +76,7 @@ async def test_login_returns_user_csrf_token_and_cookies(session_client: httpx.A
     s = await login_session(session_client)
     body = s.response.json()
     assert body["user"]["email"] == ADMIN
-    assert body["user"]["role"] == "owner"
+    assert body["user"]["role"] == "admin"
     assert body["user"]["tenant"]["slug"] == "pplus"
     assert body["csrf_token"] == s.csrf_cookie
     assert s.session_cookie.split(".", 1)[0] == body["user"]["tenant"]["id"]
@@ -97,7 +97,12 @@ async def test_cookies_are_secure_in_production(
     client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
 ) -> None:
     await set_password(uow_factory, await tenant_id_of(app_engine))
-    client = client_factory(auth_mode="session", app_env="production", ai_service_secret="x" * 32)
+    client = client_factory(
+        auth_mode="session",
+        app_env="production",
+        ai_service_secret="x" * 32,
+        cors_origins=["https://admin.pplus.example"],
+    )
     r = await client.post(LOGIN, json={"email": ADMIN, "password": PASSWORD})
     assert r.status_code == 200, r.text
     assert all("secure" in c.lower() for c in r.headers.get_list("set-cookie"))

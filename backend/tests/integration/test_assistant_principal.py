@@ -261,7 +261,7 @@ def test_allow_list_matches_real_routes() -> None:
 
 def test_every_readable_route_is_allowed_and_nothing_sensitive_is() -> None:
     real = _real_operations()
-    excluded = ("/admin/", "/assistant/", "/audit", "/auth/")
+    excluded = ("/admin/", "/assistant/", "/audit", "/auth/", "/users", "/invitations")
     gets = {(m, p) for m, p in real if m == "GET" and not p.startswith(excluded)}
     assert gets <= ASSISTANT_ALLOWED
     allowed_writes = {(m, p) for m, p in ASSISTANT_ALLOWED if m != "GET"}
