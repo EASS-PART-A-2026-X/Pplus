@@ -12,8 +12,9 @@ MAX_NOTE_LENGTH = 2000
 
 
 _LINE_ALIASES = {
-    "item_id": "item",
-    "sku": "item",
+    "item": "item_sku",
+    "item_id": "item_sku",
+    "sku": "item_sku",
     "qty": "quantity",
     "amount": "quantity",
     "uom_code": "unit",
@@ -26,7 +27,7 @@ class LineArg(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    item: Annotated[
+    item_sku: Annotated[
         str,
         Field(
             description=(

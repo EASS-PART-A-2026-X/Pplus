@@ -212,7 +212,7 @@ async def _create_item(a: Any, lookup: _Lookup) -> Preview:
 @_builder("update_item")
 async def _update_item(a: Any, lookup: _Lookup) -> Preview:
     r = Resolver(lookup.backend)
-    item = await r.item(a.item)
+    item = await r.item(a.item_sku)
     changes = await r.plan_item_changes(
         item,
         a.reorder_point,
@@ -253,7 +253,7 @@ async def _update_item(a: Any, lookup: _Lookup) -> Preview:
 
 
 async def _publication(a: Any, lookup: _Lookup, *, publish: bool) -> Preview:
-    item = await Resolver(lookup.backend).item(a.item)
+    item = await Resolver(lookup.backend).item(a.item_sku)
     name = _quote(str(item["name_he"]))
     now, then = ("בקטלוג", "לא בקטלוג")
     state_before, state_after = (then, now) if publish else (now, then)
@@ -279,7 +279,7 @@ async def _unpublish_item(a: Any, lookup: _Lookup) -> Preview:
 @_builder("adjust_stock")
 async def _adjust_stock(a: Any, lookup: _Lookup) -> Preview:
     plan = await Resolver(lookup.backend).plan_adjustment(
-        a.item, a.action, a.quantity, a.unit, a.reason_code, a.note
+        a.item_sku, a.action, a.quantity, a.unit, a.reason_code, a.note
     )
     name = _quote(str(plan.item["name_he"]))
     base = plan.base_unit
@@ -352,7 +352,7 @@ async def _stock_document(
 @_builder("create_receipt")
 async def _create_receipt(a: Any, lookup: _Lookup) -> Preview:
     validate_lines(a.lines)
-    supplier = await Resolver(lookup.backend).partner("supplier", a.supplier)
+    supplier = await Resolver(lookup.backend).partner("supplier", a.supplier_id)
     return await _stock_document(
         lookup,
         kind="receipt",
@@ -366,7 +366,7 @@ async def _create_receipt(a: Any, lookup: _Lookup) -> Preview:
 @_builder("create_shipment")
 async def _create_shipment(a: Any, lookup: _Lookup) -> Preview:
     validate_lines(a.lines)
-    customer = await Resolver(lookup.backend).partner("customer", a.customer)
+    customer = await Resolver(lookup.backend).partner("customer", a.customer_id)
     return await _stock_document(
         lookup,
         kind="shipment",
@@ -490,7 +490,7 @@ async def _create_supplier(a: Any, lookup: _Lookup) -> Preview:
 @_builder("add_partner_note")
 async def _add_partner_note(a: Any, lookup: _Lookup) -> Preview:
     validate_note_body(a.body)
-    partner = await Resolver(lookup.backend).partner(a.kind, a.partner)
+    partner = await Resolver(lookup.backend).partner(a.kind, a.partner_id)
     name = _quote(str(partner["name"]))
     kind_he = _PARTNER_HE[a.kind]
     return _preview(

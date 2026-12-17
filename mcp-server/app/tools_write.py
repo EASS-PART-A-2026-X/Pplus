@@ -49,7 +49,7 @@ Lines = Annotated[
     list[LineArg],
     Field(
         description=(
-            "Lines like [{item:'<sku from search_items>', quantity:3, unit:'carton'}]. "
+            "Lines like [{item_sku:'<sku from search_items>', quantity:3, unit:'carton'}]. "
             "quantity is in `unit`; the tool converts to base units."
         )
     ),
@@ -236,7 +236,7 @@ async def create_item(
 
 @mcp.tool(annotations=_WRITE, meta={"label_he": "עדכון פריט", "invalidates": ["items"]})
 async def update_item(
-    item: ItemRef,
+    item_sku: ItemRef,
     reorder_point: Annotated[
         Decimal | None, Field(description="New reorder point, in `unit`")
     ] = None,
@@ -257,7 +257,7 @@ async def update_item(
     client = client_from_request()
     try:
         r = _resolver(client)
-        found = await r.item(item)
+        found = await r.item(item_sku)
         body = await r.plan_item_changes(
             found,
             reorder_point,
@@ -281,15 +281,15 @@ async def update_item(
 
 
 @mcp.tool(annotations=_WRITE, meta={"label_he": "פרסום פריט", "invalidates": ["items"]})
-async def publish_item(item: ItemRef) -> dict[str, Any]:
+async def publish_item(item_sku: ItemRef) -> dict[str, Any]:
     """Publish an item in the catalog (פרסום פריט). Needs approval."""
-    return await _item_toggle(item, "publish")
+    return await _item_toggle(item_sku, "publish")
 
 
 @mcp.tool(annotations=_WRITE, meta={"label_he": "הסרת פרסום פריט", "invalidates": ["items"]})
-async def unpublish_item(item: ItemRef) -> dict[str, Any]:
+async def unpublish_item(item_sku: ItemRef) -> dict[str, Any]:
     """Remove an item from the catalog (הסרת פרסום). Needs approval."""
-    return await _item_toggle(item, "unpublish")
+    return await _item_toggle(item_sku, "unpublish")
 
 
 async def _item_toggle(ref: str, action: str) -> dict[str, Any]:
@@ -315,7 +315,7 @@ async def _item_toggle(ref: str, action: str) -> dict[str, Any]:
     meta={"label_he": "התאמת מלאי", "invalidates": ["stock", "documents", "items"]},
 )
 async def adjust_stock(
-    item: ItemRef,
+    item_sku: ItemRef,
     action: Annotated[
         Action,
         Field(
@@ -324,7 +324,13 @@ async def adjust_stock(
         ),
     ],
     quantity: Annotated[
-        Decimal, Field(description="Positive number in `unit`, e.g. 3 (for 'remove 3 cartons')")
+        Decimal,
+        Field(
+            description=(
+                "The number the user said, positive, in `unit`, never converted: "
+                "'one carton' is 1 even when a carton holds 60 units"
+            )
+        ),
     ],
     reason_code: Annotated[
         str,
@@ -341,7 +347,7 @@ async def adjust_stock(
     client = client_from_request()
     try:
         plan = await _resolver(client).plan_adjustment(
-            item, action, quantity, unit, reason_code, note
+            item_sku, action, quantity, unit, reason_code, note
         )
     except BackendError as exc:
         return _failed(exc)
@@ -382,7 +388,7 @@ def _adjust_summary(plan: AdjustPlan) -> str:
     meta={"label_he": "יצירת קבלה", "invalidates": ["stock", "documents"]},
 )
 async def create_receipt(
-    supplier: PartnerRef,
+    supplier_id: PartnerRef,
     lines: Lines,
     post: Annotated[bool, Field(description="true = also add to stock")] = False,
 ) -> dict[str, Any]:
@@ -390,7 +396,7 @@ async def create_receipt(
     client = client_from_request()
     try:
         r = _resolver(client)
-        partner = await r.partner("supplier", supplier)
+        partner = await r.partner("supplier", supplier_id)
         planned = await r.plan_lines(lines)
         body = {"supplier_id": str(partner["id"]), "lines": _doc_lines(planned)}
     except BackendError as exc:
@@ -412,7 +418,7 @@ async def create_receipt(
     meta={"label_he": "יצירת משלוח", "invalidates": ["stock", "documents"]},
 )
 async def create_shipment(
-    customer: PartnerRef,
+    customer_id: PartnerRef,
     lines: Lines,
     post: Annotated[bool, Field(description="true = also deduct from stock")] = False,
 ) -> dict[str, Any]:
@@ -420,7 +426,7 @@ async def create_shipment(
     client = client_from_request()
     try:
         r = _resolver(client)
-        partner = await r.partner("customer", customer)
+        partner = await r.partner("customer", customer_id)
         planned = await r.plan_lines(lines)
         body = {"customer_id": str(partner["id"]), "lines": _doc_lines(planned)}
     except BackendError as exc:
@@ -616,14 +622,14 @@ async def create_supplier(
 @mcp.tool(annotations=_WRITE, meta={"label_he": "הוספת הערה", "invalidates": ["partners"]})
 async def add_partner_note(
     kind: PartnerKind,
-    partner: PartnerRef,
+    partner_id: PartnerRef,
     body: Annotated[str, Field(description="Note text, up to 2000 chars")],
 ) -> dict[str, Any]:
     """Add a note to an existing customer or supplier (הוספת הערה). Needs approval."""
     validate_note_body(body)
     client = client_from_request()
     try:
-        found = await _resolver(client).partner(kind, partner)
+        found = await _resolver(client).partner(kind, partner_id)
         if changed := _plan_changed(
             client, fingerprint(tool="note", kind=kind, partner=str(found["id"]))
         ):

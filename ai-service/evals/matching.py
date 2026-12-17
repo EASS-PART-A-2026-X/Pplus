@@ -35,6 +35,7 @@ _ID_KEYS = {
     "customer_id": "partners",
     "partner_id": "partners",
     "item": "items",
+    "item_sku": "items",
     "supplier": "partners",
     "customer": "partners",
     "partner": "partners",

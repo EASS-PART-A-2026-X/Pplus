@@ -47,7 +47,7 @@ def post(make_http: Factory, monkeypatch: pytest.MonkeyPatch) -> Call:
     return run
 
 
-ADJUST = {"item": BAG28, "action": "remove", "quantity": "3", "reason_code": "damage"}
+ADJUST = {"item_sku": BAG28, "action": "remove", "quantity": "3", "reason_code": "damage"}
 
 
 # --- stock cards -------------------------------------------------------------------------
@@ -80,7 +80,7 @@ async def test_adjust_stock_set_to_shows_the_computed_difference(post: Call) -> 
     resp = await post(
         "adjust_stock",
         {
-            "item": BAG28,
+            "item_sku": BAG28,
             "action": "set_to",
             "quantity": "28",
             "unit": "carton",
@@ -95,8 +95,8 @@ async def test_adjust_stock_set_to_shows_the_computed_difference(post: Call) -> 
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        ({"item": "75×90"}, "is not a sku or an id"),
-        ({"item": "nothing here"}, "is not a sku or an id"),
+        ({"item_sku": "75×90"}, "is not a sku or an id"),
+        ({"item_sku": "nothing here"}, "is not a sku or an id"),
         ({"unit": "pallets of gold"}, "not defined for"),
         ({"reason_code": "weather"}, "unknown reason_code"),
         ({"quantity": "0"}, "greater than zero"),
@@ -113,7 +113,7 @@ async def test_unclear_adjustments_are_422_with_a_helpful_message(
 
 
 async def test_an_unknown_name_error_tells_the_model_to_search_first(post: Call) -> None:
-    text = (await post("adjust_stock", {**ADJUST, "item": "nothing here"})).json()["message_he"]
+    text = (await post("adjust_stock", {**ADJUST, "item_sku": "nothing here"})).json()["message_he"]
     assert "search_items" in text
 
 
@@ -122,8 +122,8 @@ async def test_shipment_post_confirm_label(post: Call, rule: bool, label: str) -
     resp = await post(
         "create_shipment",
         {
-            "customer": CUS,
-            "lines": [{"item": ROLL, "quantity": "2", "unit": "pallet"}],
+            "customer_id": CUS,
+            "lines": [{"item_sku": ROLL, "quantity": "2", "unit": "pallet"}],
             "post": True,
         },
         {("GET", "/api/v1/tenant/rules"): {"require_approval_before_post": rule}},
@@ -139,7 +139,7 @@ async def test_shipment_post_confirm_label(post: Call, rule: bool, label: str) -
 async def test_receipt_without_post_is_a_draft(post: Call) -> None:
     resp = await post(
         "create_receipt",
-        {"supplier": SUP, "lines": [{"item": BAG40, "quantity": "10", "unit": "קרטונים"}]},
+        {"supplier_id": SUP, "lines": [{"item_sku": BAG40, "quantity": "10", "unit": "קרטונים"}]},
     )
     out = resp.json()
     assert out["lines"][-1]["after"] == "יישמר כטיוטה"
@@ -150,7 +150,8 @@ async def test_receipt_without_post_is_a_draft(post: Call) -> None:
 
 async def test_unknown_supplier_is_422_and_says_not_to_create(post: Call) -> None:
     resp = await post(
-        "create_receipt", {"supplier": "ספק דמיוני", "lines": [{"item": BAG28, "quantity": "1"}]}
+        "create_receipt",
+        {"supplier_id": "ספק דמיוני", "lines": [{"item_sku": BAG28, "quantity": "1"}]},
     )
     assert resp.status_code == 422
     assert "Do not create a new one" in resp.json()["message_he"]
@@ -162,7 +163,7 @@ async def test_transfer_card_shows_both_locations(post: Call) -> None:
         {
             "from_location": "מחסן ראשי",
             "to_location": LOC_B,
-            "lines": [{"item": BAG28, "quantity": "1"}],
+            "lines": [{"item_sku": BAG28, "quantity": "1"}],
         },
     )
     out = resp.json()
@@ -177,7 +178,7 @@ async def test_transfer_card_shows_both_locations(post: Call) -> None:
 async def test_update_item_binds_the_version_and_shows_the_base_unit_quantity(post: Call) -> None:
     resp = await post(
         "update_item",
-        {"item": "BAG-75x90-28-LD", "reorder_point": "30", "unit": "carton", "name_en": "Bag"},
+        {"item_sku": "BAG-75x90-28-LD", "reorder_point": "30", "unit": "carton", "name_en": "Bag"},
     )
     out = resp.json()
     assert out["bound_versions"] == {BAG28: 3}
@@ -192,13 +193,13 @@ async def test_update_item_binds_the_version_and_shows_the_base_unit_quantity(po
 
 
 async def test_update_item_without_changes_is_422(post: Call) -> None:
-    resp = await post("update_item", {"item": BAG28})
+    resp = await post("update_item", {"item_sku": BAG28})
     assert resp.status_code == 422
 
 
 @pytest.mark.parametrize("tool", ["publish_item", "unpublish_item"])
 async def test_publication_cards(post: Call, tool: str) -> None:
-    resp = await post(tool, {"item": BAG28})
+    resp = await post(tool, {"item_sku": BAG28})
     assert resp.status_code == 200
     line = resp.json()["lines"][0]
     assert {line["before"], line["after"]} == {"בקטלוג", "לא בקטלוג"}
@@ -264,7 +265,7 @@ async def test_similar_partner_card_passes_once_confirmed(post: Call) -> None:
 
 async def test_add_partner_note_by_the_partner_id(post: Call) -> None:
     resp = await post(
-        "add_partner_note", {"kind": "supplier", "partner": SUP, "body": "המחיר עולה"}
+        "add_partner_note", {"kind": "supplier", "partner_id": SUP, "body": "המחיר עולה"}
     )
     out = resp.json()
     assert out["title_he"] == 'הוספת הערה לספק: "פלסטופק"'
@@ -310,7 +311,7 @@ async def test_unknown_tool_and_extra_or_missing_args(post: Call) -> None:
     for tool, args in (
         ("search_items", {"query": "x"}),
         ("nope", {}),
-        ("adjust_stock", {"item": BAG28, "action": "add"}),
+        ("adjust_stock", {"item_sku": BAG28, "action": "add"}),
         ("adjust_stock", {**ADJUST, "action": "multiply"}),
         ("adjust_stock", {**ADJUST, "bogus": 1}),
     ):
@@ -398,7 +399,7 @@ async def test_unknown_item_id_is_422(post: Call) -> None:
     missing = "018f0000-0000-7000-8000-0000000000ff"
     resp = await post(
         "adjust_stock",
-        {**ADJUST, "item": missing},
+        {**ADJUST, "item_sku": missing},
         {("GET", f"/api/v1/items/{missing}"): problem(404, "item.not_found")},
     )
     assert resp.status_code == 422
@@ -407,7 +408,11 @@ async def test_unknown_item_id_is_422(post: Call) -> None:
 
 async def test_previews_only_issue_gets(post: Call, recorded: list[httpx.Request]) -> None:
     await post("adjust_stock", ADJUST)
-    await post("create_receipt", {"supplier": SUP, "lines": [{"item": BAG28, "quantity": "1"}]})
-    await post("create_shipment", {"customer": CUS, "lines": [{"item": BAG28, "quantity": "1"}]})
+    await post(
+        "create_receipt", {"supplier_id": SUP, "lines": [{"item_sku": BAG28, "quantity": "1"}]}
+    )
+    await post(
+        "create_shipment", {"customer_id": CUS, "lines": [{"item_sku": BAG28, "quantity": "1"}]}
+    )
     assert recorded
     assert {r.method for r in recorded} == {"GET"}

@@ -511,7 +511,7 @@ class Resolver:
             raise fail("חובה לפחות שורה אחת", "at least one line is required")
         out = []
         for index, line in enumerate(lines, start=1):
-            item = await self.item(line.item)
+            item = await self.item(line.item_sku)
             unit = await self.unit(item, line.unit)
             if not line.quantity.is_finite() or line.quantity <= 0:
                 raise fail(
