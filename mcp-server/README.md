@@ -16,6 +16,7 @@ context in its headers, and the server calls the backend as that user.
 | `BACKEND_URL` | `http://api:8000` | Base URL of the backend API |
 | `PREVIEW_SECRET` | (required) | Secret shared with ai-service |
 | `PORT` | `8200` | Listen port |
+| `ADJUST_MULTI_MAX_LINES` | `20` | Most lines on one `adjust_stock_multi` approval card |
 
 ## Endpoints
 
@@ -25,10 +26,38 @@ context in its headers, and the server calls the backend as that user.
   `Authorization: Bearer <delegation token>` and `X-Preview-Secret` (must equal `PREVIEW_SECRET`;
   an empty configured secret rejects everything). Returns `200` with the deterministic
   `{title_he, title_en, lines: [{label_he, before, after}], bound_versions, invalidates,
-  confirm_label_he}` for the write tool, built from backend `GET` calls only. A bad secret is `403`;
+  confirm_label_he, danger}` for the write tool, built from backend `GET` calls only. A bad secret is `403`;
   invalid arguments or an id that does not resolve is `422 {code, message_he}` (`validation.failed`
   or `not_found`), so no approval card is offered. An unreachable backend is `503
   backend.unavailable`.
+
+## Tools (56)
+
+Every tool declares `meta.group` (`core`, `items`, `stock`, `documents`, `partners`, `setup`,
+`reports`); `core` is the seven reads that are always loaded. Irreversible document tools also carry
+`meta.irreversible`.
+
+- core: `search_items` (name, barcode, category, published, active), `get_item`, `get_stock`,
+  `search_partners`, `search_documents` (+ item, until), `get_document`, `today_summary`.
+- reads: `explain_stock`, `list_low_stock`, `list_moves` (+ document, kind, location, until),
+  `get_location_stock`, `list_lots`, `list_categories`, `list_locations`, `list_units`,
+  `list_adjustment_reasons`, `list_vehicles`, `list_docks`, `get_business_rules` (read only),
+  `get_partner`, `list_partner_notes`, `get_partner_summary`, `get_audit_history`,
+  `get_ledger_check`, `who_am_i`.
+- writes (always an approval card): `create_item`, `update_item`, `update_item_units`,
+  `publish_item`, `unpublish_item`, `adjust_stock`, `adjust_stock_multi`, `create_receipt`,
+  `create_shipment`, `create_transfer` (notes, delivery-note number, date), `update_draft_document`,
+  `approve_document`, `post_document`, `cancel_document`, `reverse_document`, `create_customer`,
+  `create_supplier`, `update_partner`, `add_partner_note`, `create_vehicle`, `update_vehicle`,
+  `set_truck_dock`, `clear_truck_dock`, `create_location`, `update_location`, `create_category`,
+  `update_category`, `create_uom`, `update_uom`, `create_adjustment_reason`,
+  `update_adjustment_reason`.
+
+Never exposed: deletes of any kind (deactivate instead), users, roles, permissions, tenant
+capabilities, business profile and rules writes, ledger rebuild, idempotency purge, layout save,
+delivery-note scan, secrets. `danger: true` cards (post, cancel, reverse, deactivate an item or a
+partner) carry a bilingual warning line and the confirm label "אישור פעולה בלתי הפיכה"; ai-service
+refuses to batch them with another write.
 
 ## Tool result codes
 
