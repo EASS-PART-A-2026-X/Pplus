@@ -38,6 +38,7 @@ _SPACES = re.compile(r"\s+")
 _X = re.compile(r"(?<=\d)\s*[x×*✕]\s*(?=\d)", re.IGNORECASE)
 _FINALS = str.maketrans("ךםןףץ", "כמנפצ")
 _PLURAL = re.compile(r"(ים|ות)$")
+_BARCODE = re.compile(r"[0-9]{8,14}")
 _PLURAL_NORM = re.compile(r"(ימ|ות)$")  # the same on text already folded by `norm`
 
 # Words people use for the standard units (the stored names are abbreviations such as "יח׳").
@@ -490,11 +491,12 @@ class Resolver:
             "Do not create a new one unless the user explicitly asked to add one.",
         )
 
-    async def location(self, ref: str) -> dict[str, Any]:
+    async def location(self, ref: str, *, include_retired: bool = False) -> dict[str, Any]:
         ref = ref.strip()
         if is_uuid(ref):
             return await self.backend.get(f"/api/v1/locations/{ref}")  # type: ignore[no-any-return]
-        rows = list((await self.backend.get("/api/v1/locations"))["items"])
+        params = {"include_retired": True} if include_retired else None
+        rows = list((await self.backend.get("/api/v1/locations", params))["items"])
         wanted = norm(ref)
         exact = [
             r for r in rows if wanted in {norm(str(r["name"])), norm(str(r.get("code") or ""))}
@@ -505,6 +507,21 @@ class Resolver:
         raise fail(
             f"המיקום {ref!r} לא נמצא או אינו חד-משמעי. המיקומים: {names}",
             f"location {ref!r} not found or ambiguous. Locations: {names}",
+        )
+
+    async def vehicle(self, ref: str) -> dict[str, Any]:
+        """One vehicle by the id list_vehicles returned (never by plate or name)."""
+        ref = ref.strip()
+        if is_uuid(ref):
+            try:
+                return await self.backend.get(f"/api/v1/vehicles/{ref}")  # type: ignore[no-any-return]
+            except BackendError as exc:
+                if exc.status != 404:  # noqa: PLR2004
+                    raise
+        raise search_first(
+            "הרכב מזוהה לפי ה-id מ-list_vehicles. קרא עכשיו ל-list_vehicles והשתמש ב-id שהוחזר.",
+            "a vehicle is identified by the `id` from list_vehicles. Call list_vehicles now and "
+            "pass the id it returns.",
         )
 
     # --- shared plans (tool and preview) -------------------------------------------------
@@ -564,6 +581,10 @@ class Resolver:
         barcode: str | None,
         lead_time_days: int | None,
         is_active: bool | None,
+        *,
+        category: str | None = None,
+        tracks_lots: bool | None = None,
+        sector_tags: list[str] | None = None,
     ) -> dict[str, Any]:
         """The PATCH body (without version) for the fields the model gave; shared with the preview."""
         body: dict[str, Any] = {}
@@ -574,8 +595,15 @@ class Resolver:
             "barcode": barcode,
             "lead_time_days": lead_time_days,
             "is_active": is_active,
+            "tracks_lots": tracks_lots,
         }
         body.update({k: v for k, v in given.items() if v is not None})
+        if category is not None:
+            body["category_id"] = str((await self.category(category))["id"])
+        if sector_tags is not None:
+            body["sector_tags"] = [t.strip() for t in sector_tags if t.strip()]
+        if barcode is not None and not _BARCODE.fullmatch(barcode):
+            raise fail("ברקוד חייב להיות 8 עד 14 ספרות", "barcode must be 8 to 14 digits")
         for name, qty in (("reorder_point", reorder_point), ("safety_stock", safety_stock)):
             if qty is not None:
                 validate_reorder_point(qty, name)

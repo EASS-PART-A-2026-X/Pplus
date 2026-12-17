@@ -386,9 +386,13 @@ async def get_partner(
 
 
 @mcp.tool(annotations=_READ_ONLY, meta={"group": "setup", "label_he": "רשימת מיקומים"})
-async def list_locations() -> dict[str, Any]:
+async def list_locations(
+    include_retired: Annotated[
+        bool, Field(description="true = also the retired locations")
+    ] = False,
+) -> dict[str, Any]:
     """Warehouse locations (מיקומים במחסן)."""
-    page = await _get("/api/v1/locations")
+    page = await _get("/api/v1/locations", {"include_retired": include_retired or None})
     return _data({"locations": [compact_location(loc) for loc in page["items"]]})
 
 

@@ -12,7 +12,7 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from app import tools_write, validation
+from app import tools_write, tools_write_more, validation
 from app.backend import BackendClient, ExecContext, idem_key
 from app.main import mcp
 from app.preview import build_preview
@@ -39,6 +39,21 @@ EXPECTED_TOOLS = {
     "create_customer",
     "create_supplier",
     "add_partner_note",
+}
+
+NEW_WRITE_TOOLS = {
+    "update_partner",
+    "update_draft_document",
+    "adjust_stock_multi",
+    "create_vehicle",
+    "update_vehicle",
+    "set_truck_dock",
+    "clear_truck_dock",
+    "update_item_units",
+    "create_location",
+    "update_location",
+    "create_category",
+    "update_category",
 }
 
 Factory = Callable[[Responses], httpx.AsyncClient]
@@ -70,11 +85,10 @@ def call(make_http: Factory, monkeypatch: pytest.MonkeyPatch) -> Callable[..., A
                 break
             else:
                 bound = {}
-        monkeypatch.setattr(
-            tools_write,
-            "client_from_request",
-            lambda: BackendClient(http, "t", ctx_of(bound)),
-        )
+        for module in (tools_write, tools_write_more):
+            monkeypatch.setattr(
+                module, "client_from_request", lambda: BackendClient(http, "t", ctx_of(bound))
+            )
         async with Client(mcp) as client:
             result = await client.call_tool(name, args)
         return result.structured_content
@@ -114,7 +128,7 @@ RULE_ON = {("GET", "/api/v1/tenant/rules"): {"require_approval_before_post": Tru
 async def test_exactly_fifteen_write_tools_not_read_only_with_invalidates() -> None:
     all_tools = await mcp.get_tools()
     tools = {n: t for n, t in all_tools.items() if n in EXPECTED_TOOLS}
-    assert set(tools) == EXPECTED_TOOLS
+    assert set(tools) == EXPECTED_TOOLS  # the original fifteen are all still there
     for tool in tools.values():
         assert tool.annotations is not None
         assert tool.annotations.readOnlyHint is False
@@ -123,7 +137,7 @@ async def test_exactly_fifteen_write_tools_not_read_only_with_invalidates() -> N
         assert tool.meta["invalidates"]
         assert tool.description
     writes = {n for n, t in all_tools.items() if t.annotations and not t.annotations.readOnlyHint}
-    assert writes == EXPECTED_TOOLS
+    assert writes == EXPECTED_TOOLS | NEW_WRITE_TOOLS
 
 
 async def test_tool_descriptions_do_not_leak_real_skus() -> None:

@@ -155,7 +155,9 @@ def compact_partner(raw: dict[str, Any], kind: str) -> dict[str, Any]:
 
 
 def compact_location(raw: dict[str, Any]) -> dict[str, Any]:
-    return _pick(raw, ("id", "name", "code", "kind", "parent_id", "is_default", "is_active"))
+    return _pick(
+        raw, ("id", "name", "code", "kind", "parent_id", "is_default", "is_active", "is_system")
+    )
 
 
 def compact_unit(raw: dict[str, Any]) -> dict[str, Any]:

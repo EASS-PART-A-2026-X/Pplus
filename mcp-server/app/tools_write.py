@@ -7,7 +7,6 @@ from ``ctx.bound_versions``, bound out of band by the preview, never from the mo
 
 from __future__ import annotations
 
-from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -15,6 +14,7 @@ from uuid import UUID
 import httpx
 from pydantic import Field
 
+from app.argtypes import ExternalRef, ItemRef, Notes, OccurredOn, PartnerRef
 from app.backend import BackendClient, BackendError, client_from_request
 from app.main import mcp
 from app.resolve import (
@@ -39,13 +39,6 @@ CustomerKind = Literal["municipality", "healthcare", "landscaping", "institution
 PartnerKind = Literal["customer", "supplier"]
 Action = Literal["add", "remove", "set_to"]
 
-ItemRef = Annotated[
-    str,
-    Field(
-        description="Item SKU exactly as returned by search_items in this conversation; never type one from memory (or its id)"
-    ),
-]
-PartnerRef = Annotated[str, Field(description="The `id` from search_partners (not the name)")]
 UnitRef = Annotated[
     str | None,
     Field(
@@ -138,16 +131,6 @@ def _plan_changed(client: BackendClient, fresh: int) -> dict[str, Any] | None:
 
 def _resolver(client: BackendClient) -> Resolver:
     return Resolver(client)
-
-
-Notes = Annotated[str | None, Field(description="Free text on the document, up to 2000 chars")]
-ExternalRef = Annotated[
-    str | None,
-    Field(description="The paper's own number, e.g. the supplier's delivery-note number"),
-]
-OccurredOn = Annotated[
-    date | None, Field(description="YYYY-MM-DD the goods moved, if not today (Israel time)")
-]
 
 
 def _doc_lines(
