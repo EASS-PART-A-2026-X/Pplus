@@ -14,7 +14,7 @@ import os
 import re
 import time
 from collections.abc import AsyncIterator, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from typing import Any, Final, Literal, cast
 
 import httpx2
@@ -138,38 +138,20 @@ class PreviewUnavailableError(Exception):
     """The preview endpoint could not be reached or answered unexpectedly."""
 
 
+REFUSAL_PREFIX: Final = re.compile(r"^\[([a-z_.:]+)\] ")
+SEARCH_FIRST_CODE: Final = "reference.search_first"
+
+
 @dataclass(frozen=True)
 class PreviewFailure:
+    """A write refused before any card. ``code`` is ours (a fixed word), never read from text."""
+
     message_he: str
+    code: str = "preview_failed"
 
-
-SEARCH_FIRST: Final = ("Call search_items now", "Call search_partners now")
-
-
-_REF_KEYS: Final = ("item_sku", "item", "supplier_id", "customer_id", "partner_id")
-
-
-def _only_refs_glitched(call: ToolCallPart, messages: list[ModelMessage]) -> bool:
-    """The stray-script characters are all in reference arguments (a name garbled into Hangul)."""
-    args = call.args_as_dict()
-    return not any(stray_chars(v, messages) for k, v in args.items() if k not in _REF_KEYS)
-
-
-def _without_calls(messages: list[ModelMessage], ids: set[str]) -> list[ModelMessage]:
-    """The messages minus the tool calls ``ids`` and their returns (a message left empty goes)."""
-    if not ids:
-        return messages
-    out: list[ModelMessage] = []
-    for message in messages:
-        parts = [
-            p
-            for p in message.parts
-            if getattr(p, "tool_call_id", None) not in ids
-            or p.part_kind not in ("tool-call", "tool-return", "retry-prompt")
-        ]
-        if parts:
-            out.append(replace(message, parts=parts))  # type: ignore[arg-type]
-    return out
+    def denial(self) -> str:
+        """What the model is told; the stored tool return starts with the code in brackets."""
+        return f"[{self.code}] {self.message_he}"
 
 
 def _dump(messages: list[ModelMessage]) -> list[dict[str, Any]]:
@@ -200,7 +182,13 @@ async def fetch_preview(
             message = str(resp.json().get("message_he") or PREVIEW_FAILED_TEXT)
         except ValueError:
             message = PREVIEW_FAILED_TEXT
-        return PreviewFailure(message)
+        try:
+            code = str(resp.json().get("code") or "")
+        except ValueError:
+            code = ""
+        return PreviewFailure(
+            message, SEARCH_FIRST_CODE if code == SEARCH_FIRST_CODE else "preview_failed"
+        )
     raise PreviewUnavailableError(f"preview endpoint answered {resp.status_code}")
 
 
@@ -294,12 +282,6 @@ class _Turn:
     invalidates: list[str] = field(default_factory=list)
     endpoint: ModelEndpoint | None = None  # the model server this turn was admitted to
     thinking_open: bool = False  # the immediate progress step is still showing
-    # Write calls refused only because they named an item or partner instead of searching: the
-    # model retries, the user never saw a card, so the stored turn leaves them out.
-    forgotten: set[str] = field(default_factory=set)
-
-    def stored(self, messages: list[ModelMessage]) -> list[dict[str, Any]]:
-        return _dump(_without_calls(messages, self.forgotten))
 
     def meta(self) -> CallMeta:
         s = self.services.settings
@@ -439,8 +421,8 @@ class _Turn:
 
     async def verify(
         self, messages: list[ModelMessage], calls: list[ToolCallPart], cards: list[str]
-    ) -> str | None:
-        """The verifier's question for the user, or None. Fails open: approval still follows."""
+    ) -> PreviewFailure | None:
+        """The verifier's objection (a fixed question), or None. Fails open: approval follows."""
         s = self.services.settings
         if not (s.verify_writes and s.ai_mode == "real"):
             return None
@@ -471,7 +453,9 @@ class _Turn:
         if question is None:
             return None
         he, en = QUESTIONS[question]
-        return VERIFY_DENIED_TEXT.format(question=f"{he} / {en}")
+        return PreviewFailure(
+            VERIFY_DENIED_TEXT.format(question=f"{he} / {en}"), f"verifier_{question.lower()}"
+        )
 
     async def previews(self, calls: list[ToolCallPart]) -> list[Preview | PreviewFailure]:
         return list(
@@ -512,7 +496,7 @@ class _Turn:
             if isinstance(output, str):
                 self.emit(
                     Done(
-                        new_messages=self.stored(messages[base:]),
+                        new_messages=_dump(messages[base:]),
                         text=output,
                         invalidates=self.invalidates,
                         results=self.results,
@@ -529,17 +513,12 @@ class _Turn:
                 if stray_chars(c.args_as_dict(), messages)
             }
             if len(calls) > limit:
-                previews = [PreviewFailure(TOO_MANY_WRITES_TEXT.format(limit=limit))] * len(calls)
-            elif glitched:
-                # A garbled reference is refused like an unknown one: the model retries, the
-                # user saw no card, so it leaves no trace in the stored turn.
-                self.forgotten |= {
-                    c.tool_call_id
-                    for c in calls
-                    if c.tool_call_id in glitched and _only_refs_glitched(c, messages)
-                }
                 previews = [
-                    PreviewFailure(retry_hint(glitched[c.tool_call_id], messages))
+                    PreviewFailure(TOO_MANY_WRITES_TEXT.format(limit=limit), "too_many_writes")
+                ] * len(calls)
+            elif glitched:
+                previews = [
+                    PreviewFailure(retry_hint(glitched[c.tool_call_id], messages), "stray_script")
                     if c.tool_call_id in glitched
                     else None
                     for c in calls
@@ -552,11 +531,11 @@ class _Turn:
                 if len(shown) == len(previews) and (
                     objected := await self.verify(messages, calls, [_card_text(p) for p in shown])
                 ):
-                    previews = [PreviewFailure(objected)] * len(calls)
+                    previews = [objected] * len(calls)
             if all(isinstance(p, Preview) for p in previews):
                 self.emit(
                     ApprovalRequired(
-                        new_messages=self.stored(messages[base:]),
+                        new_messages=_dump(messages[base:]),
                         actions=[
                             PendingOut(
                                 tool_call_id=c.tool_call_id,
@@ -573,14 +552,15 @@ class _Turn:
                     )
                 )
                 return
-            self.forgotten |= {
-                c.tool_call_id
-                for c, p in zip(calls, previews, strict=True)
-                if isinstance(p, PreviewFailure) and any(m in p.message_he for m in SEARCH_FIRST)
-            }
+            for p in previews:
+                metrics.REFUSED_PROPOSALS.labels(
+                    p.code if isinstance(p, PreviewFailure) else "batch_cancelled"
+                ).inc()
             denials = {
                 c.tool_call_id: (
-                    p.message_he if isinstance(p, PreviewFailure) else BATCH_CANCELLED_TEXT
+                    p.denial()
+                    if isinstance(p, PreviewFailure)
+                    else f"[batch_cancelled] {BATCH_CANCELLED_TEXT}"
                 )
                 for c, p in zip(calls, previews, strict=True)
             }
@@ -599,7 +579,7 @@ class _Turn:
                 closing = ModelResponse(parts=[TextPart(FIXED_FAILURE_TEXT)])
                 self.emit(
                     Done(
-                        new_messages=self.stored([*messages[base:], returns, closing]),
+                        new_messages=_dump([*messages[base:], returns, closing]),
                         text=FIXED_FAILURE_TEXT,
                         invalidates=self.invalidates,
                         results=self.results,

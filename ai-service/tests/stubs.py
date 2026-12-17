@@ -97,8 +97,8 @@ def preview_transport(seen: list[httpx2.Request] | None = None) -> httpx2.MockTr
             return httpx2.Response(
                 422,
                 json={
-                    "code": "validation.failed",
-                    "message_he": "'ghost' is not a sku or an id. Call search_items now",
+                    "code": "reference.search_first",
+                    "message_he": "'ghost' is not a sku or an id",
                 },
             )
         return httpx2.Response(200, json=PREVIEW_OK)

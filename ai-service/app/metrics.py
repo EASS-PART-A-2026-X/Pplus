@@ -38,6 +38,13 @@ VERIFY_FAILURES = Counter(
     ["reason"],
     registry=REGISTRY,
 )
+REFUSED_PROPOSALS = Counter(
+    "pplus_ai_refused_proposals_total",
+    "Write proposals refused before any card, by reason code (reference.search_first, "
+    "preview_failed, stray_script, too_many_writes, verifier_<code>, batch_cancelled).",
+    ["code"],
+    registry=REGISTRY,
+)
 TURNS = Counter(
     "pplus_ai_turns_total",
     "Turns finished by this service: done, approval_required or the error code sent.",

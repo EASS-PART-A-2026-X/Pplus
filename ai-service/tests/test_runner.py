@@ -730,27 +730,30 @@ async def test_an_ordinary_answer_is_streamed_whole_despite_the_hold_back() -> N
     assert events[-1].text == answer
 
 
-async def test_a_write_that_named_an_unknown_item_leaves_no_trace_in_the_stored_turn() -> None:
-    """Round 2: a refusal that only says "search first" is retried by the model; the stored
-    transcript (and so the turn's write count) holds the proposal the user was shown."""
+async def test_a_refused_write_stays_in_the_stored_turn_with_its_structured_code() -> None:
+    """Round 3 (C-R2-1): nothing is erased from the record; the refusal is coded by us."""
+    from app import metrics  # noqa: PLC0415
+
     server, _ = build_server()
     model = scripted(
         [("adjust_stock", {"item": "ghost", "qty": "1"})],
         [("adjust_stock", {"item": "good", "qty": "1"})],
     )
+    before = metrics.REFUSED_PROPOSALS.labels("reference.search_first")._value.get()
     async with mcp_transport(server) as t:
         events = await collect(run_turn(chat(), make_services(t, model)))
     assert types(events) == ["approval_required"]
     stored = json.dumps(events[-1].new_messages, ensure_ascii=False)  # type: ignore[union-attr]
-    assert "ghost" not in stored
+    assert "ghost" in stored  # the refused attempt is still on record
     assert "good" in stored
+    assert "[reference.search_first] " in stored  # the refusal's code, written by the service
     msgs = ModelMessagesTypeAdapter.validate_python(events[-1].new_messages)  # type: ignore[union-attr]
-    call_ids = {p.tool_call_id for m in msgs for p in m.parts if p.part_kind == "tool-call"}
-    return_ids = {p.tool_call_id for m in msgs for p in m.parts if p.part_kind == "tool-return"}
-    assert return_ids <= call_ids  # nothing dangling
+    returns = [p for m in msgs for p in m.parts if p.part_kind == "tool-return"]
+    assert any(str(p.content).startswith("[reference.search_first] ") for p in returns)
+    assert metrics.REFUSED_PROPOSALS.labels("reference.search_first")._value.get() == before + 1
 
 
-async def test_a_garbled_reference_leaves_no_trace_in_the_stored_turn_either() -> None:
+async def test_a_garbled_reference_is_refused_as_stray_script_and_kept_on_record() -> None:
     server, _ = build_server()
     model = scripted(
         [("adjust_stock", {"item": "플스토", "qty": "1"})],
@@ -758,7 +761,6 @@ async def test_a_garbled_reference_leaves_no_trace_in_the_stored_turn_either() -
     )
     async with mcp_transport(server) as t:
         events = await collect(run_turn(chat(), make_services(t, model)))
-    assert types(events) == ["approval_required"]
     stored = json.dumps(events[-1].new_messages, ensure_ascii=False)  # type: ignore[union-attr]
-    assert "플스토" not in stored
-    assert "good" in stored
+    assert "플스토" in stored
+    assert "[stray_script] " in stored

@@ -97,6 +97,7 @@ async def test_an_objection_denies_the_write_and_the_model_asks() -> None:
     assert done.text == "איזה פריט?"
     stored = json.dumps(done.new_messages, ensure_ascii=False)
     assert "Ask the user instead of guessing" in stored
+    assert "[verifier_ambiguous] " in stored
     assert "two items match" not in stored  # the verifier's own words never reach the model
 
 
