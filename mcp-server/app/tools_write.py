@@ -38,7 +38,7 @@ ItemRef = Annotated[
         description="Item SKU exactly as returned by search_items in this conversation; never type one from memory (or its id)"
     ),
 ]
-PartnerRef = Annotated[str, Field(description="Exact name from search_partners (or its id)")]
+PartnerRef = Annotated[str, Field(description="The `id` from search_partners (not the name)")]
 UnitRef = Annotated[
     str | None,
     Field(

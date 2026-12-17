@@ -214,7 +214,7 @@ async def list_moves(
 async def search_documents(
     kind: DocKind | None = None,
     status: DocStatus | None = None,
-    partner: Annotated[str | None, Field(description="Customer/supplier name or id")] = None,
+    partner: Annotated[str | None, Field(description="The `id` from search_partners")] = None,
     since: Annotated[date | None, Field(description="YYYY-MM-DD, Israel time")] = None,
     limit: Limit = 20,
 ) -> dict[str, Any]:
@@ -295,7 +295,7 @@ async def search_partners(
 
 @mcp.tool(annotations=_READ_ONLY, meta={"label_he": "פרטי לקוח או ספק"})
 async def get_partner(
-    kind: PartnerKind, partner: Annotated[str, Field(description="Exact name or id")]
+    kind: PartnerKind, partner: Annotated[str, Field(description="The `id` from search_partners")]
 ) -> dict[str, Any]:
     """One customer or supplier with contacts (פרטי לקוח/ספק)."""
     try:

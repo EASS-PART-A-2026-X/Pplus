@@ -215,8 +215,8 @@ async def test_adjust_stock_accepts_reason_by_hebrew_name(
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        ({"item": "BAG-75x90", "unit": "carton"}, "matches several items"),
-        ({"item": "NOPE-1"}, "matches no item"),
+        ({"item": "BAG-75x90", "unit": "carton"}, "is not a sku or an id"),
+        ({"item": "NOPE-1"}, "is not a sku or an id"),
         ({"item": BAG28, "unit": "container"}, "not defined for BAG-75x90-28-LD"),
         ({"item": BAG28, "reason_code": "weather"}, "unknown reason_code"),
         ({"item": BAG28, "reason_code": "other"}, "requires a note"),
@@ -239,18 +239,25 @@ async def test_adjust_stock_refuses_unclear_requests_without_writing(
     assert posts(recorded) == []
 
 
-async def test_words_that_single_out_one_item_resolve_it(
+async def test_words_are_not_accepted_in_place_of_a_sku(
     call: Any, recorded: list[httpx.Request]
 ) -> None:
-    await call(
-        "adjust_stock",
-        {"item": "28 מיקרון 75×90", "action": "add", "quantity": "1", "reason_code": "damage"},
-        {
-            ("POST", "/api/v1/adjustments"): doc_json(1),
-            ("POST", f"/api/v1/documents/{DOC}/post"): doc_json(2),
-        },
-    )
-    assert body(posts(recorded)[0])["lines"][0]["item_id"] == BAG28
+    with pytest.raises(ToolError, match="Call search_items now"):
+        await call(
+            "adjust_stock",
+            {"item": "28 מיקרון 75×90", "action": "add", "quantity": "1", "reason_code": "damage"},
+        )
+    assert posts(recorded) == []
+
+
+async def test_a_partner_name_is_refused_and_the_model_is_told_to_search(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    with pytest.raises(ToolError, match="Call search_partners now"):
+        await call(
+            "create_receipt", {"supplier": "פלסטופק", "lines": [{"item": BAG28, "quantity": "1"}]}
+        )
+    assert posts(recorded) == []
 
 
 async def test_partial_failure_keeps_draft_and_reports_error(
@@ -292,7 +299,7 @@ async def test_shipment_by_name_with_approval_rule_runs_create_approve_post(
     out = await call(
         "create_shipment",
         {
-            "customer": "עיריית חולון",
+            "customer": CUS,
             "lines": [{"item": "NYL-200x100-100", "quantity": "2", "unit": "משטחים"}],
             "post": True,
         },
@@ -322,7 +329,7 @@ async def test_receipt_without_post_only_creates_draft(
 ) -> None:
     out = await call(
         "create_receipt",
-        {"supplier": "פלסטופק", "lines": [{"item": BAG40, "quantity": "10", "unit": "carton"}]},
+        {"supplier": SUP, "lines": [{"item": BAG40, "quantity": "10", "unit": "carton"}]},
         {("POST", "/api/v1/receipts"): doc_json(1, "RCP-0001")},
     )
     assert [r.url.path for r in posts(recorded)] == ["/api/v1/receipts"]
@@ -631,8 +638,8 @@ async def test_similar_partner_can_be_created_once_confirmed(
 async def test_add_partner_note_by_name(
     kind: str, call: Any, recorded: list[httpx.Request]
 ) -> None:
-    name = "פלסטופק" if kind == "supplier" else "עיריית חולון"
     partner = SUP if kind == "supplier" else CUS
+    name = partner
     out = await call(
         "add_partner_note",
         {"kind": kind, "partner": name, "body": "מעדיפים ימי ראשון"},
@@ -737,7 +744,7 @@ STALE = {"plan": 1}
             },
             {},
         ),
-        ("add_partner_note", {"kind": "supplier", "partner": "פלסטופק", "body": "x"}, {}),
+        ("add_partner_note", {"kind": "supplier", "partner": SUP, "body": "x"}, {}),
         ("publish_item", {"item": BAG28}, {}),
         ("unpublish_item", {"item": BAG28}, {}),
     ],

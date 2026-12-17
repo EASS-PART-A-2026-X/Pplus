@@ -95,8 +95,8 @@ async def test_adjust_stock_set_to_shows_the_computed_difference(post: Call) -> 
 @pytest.mark.parametrize(
     ("args", "message"),
     [
-        ({"item": "75×90"}, "matches several items"),
-        ({"item": "nothing here"}, "matches no item"),
+        ({"item": "75×90"}, "is not a sku or an id"),
+        ({"item": "nothing here"}, "is not a sku or an id"),
         ({"unit": "pallets of gold"}, "not defined for"),
         ({"reason_code": "weather"}, "unknown reason_code"),
         ({"quantity": "0"}, "greater than zero"),
@@ -122,7 +122,7 @@ async def test_shipment_post_confirm_label(post: Call, rule: bool, label: str) -
     resp = await post(
         "create_shipment",
         {
-            "customer": "עיריית חולון",
+            "customer": CUS,
             "lines": [{"item": ROLL, "quantity": "2", "unit": "pallet"}],
             "post": True,
         },
@@ -139,7 +139,7 @@ async def test_shipment_post_confirm_label(post: Call, rule: bool, label: str) -
 async def test_receipt_without_post_is_a_draft(post: Call) -> None:
     resp = await post(
         "create_receipt",
-        {"supplier": "פלסטופק", "lines": [{"item": BAG40, "quantity": "10", "unit": "קרטונים"}]},
+        {"supplier": SUP, "lines": [{"item": BAG40, "quantity": "10", "unit": "קרטונים"}]},
     )
     out = resp.json()
     assert out["lines"][-1]["after"] == "יישמר כטיוטה"
@@ -262,9 +262,9 @@ async def test_similar_partner_card_passes_once_confirmed(post: Call) -> None:
     assert resp.status_code == 200
 
 
-async def test_add_partner_note_resolves_the_partner_by_name(post: Call) -> None:
+async def test_add_partner_note_by_the_partner_id(post: Call) -> None:
     resp = await post(
-        "add_partner_note", {"kind": "supplier", "partner": "פלסטופק", "body": "המחיר עולה"}
+        "add_partner_note", {"kind": "supplier", "partner": SUP, "body": "המחיר עולה"}
     )
     out = resp.json()
     assert out["title_he"] == 'הוספת הערה לספק: "פלסטופק"'
