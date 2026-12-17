@@ -342,9 +342,11 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container. |
 | `CHAT_MODEL` | `pplus-qwen3-14b` | Chat model the ai-service asks Ollama for: derived from `qwen3:14b` with an 8192-token context (`make -C ai-service ollama-model`). |
 | `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower; `false` really turns reasoning off). |
-| `CHAT_TEMPERATURE` / `CHAT_TOP_P` | `0.3` / `0.8` | Sampling of the chat model. |
+| `CHAT_TEMPERATURE` | `0.3` | Sampling temperature of the chat model. |
+| `CHAT_TOP_P` | `0.8` | Nucleus sampling (`top_p`) of the chat model. |
 | `MAX_OUTPUT_TOKENS` | `2048` | Cap of one model call. |
-| `MAX_TOOL_CALLS` / `MAX_WRITE_PROPOSALS` | `12` / `5` | Per-turn caps: tool calls, and write actions per approval batch. |
+| `MAX_TOOL_CALLS` | `12` | Per-turn cap on tool calls. |
+| `MAX_WRITE_PROPOSALS` | `5` | Per-turn cap on write actions per approval batch. |
 | `PROGRESS_EVENT` | `true` | The ai-service sends an immediate `thinking` progress step, so the first event of a turn never waits for the queue or the model. |
 | `VERIFY_WRITES` | `true` | A second reasoning call confirms every proposed write before its card is shown. |
 | `PROMPT_VERSION` | `assistant.v2` | Prompt file in `ai-service/app/prompts` (`assistant.v1` to roll back). |

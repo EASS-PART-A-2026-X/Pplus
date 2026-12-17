@@ -73,3 +73,12 @@ def test_caddy_streams_sse_and_sets_security_headers() -> None:
         assert header in text, header
     assert "{$ADMIN_DOMAIN}" in text
     assert "{$PUBLIC_DOMAIN}" in text
+
+
+def test_monitoring_and_backups_are_wired() -> None:
+    services = _services()
+    prom_vols = services["prometheus"]["volumes"]
+    assert "./ops/prometheus/prometheus.prod.yml:/etc/prometheus/prometheus.yml:ro" in prom_vols
+    assert "./ops/prometheus/alerts-prod.yml:/etc/prometheus/alerts-prod.yml:ro" in prom_vols
+    assert services["alertmanager"]["profiles"] == ["monitoring"]
+    assert services["backups"]["profiles"] == ["backups"]
