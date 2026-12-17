@@ -45,7 +45,7 @@ export function ActionCard({
       data-state={superseded ? 'superseded' : failed ? 'failed' : isUnknown ? 'unknown' : leased ? 'executing' : lapsed ? 'lapsed' : choice === undefined ? 'open' : choice ? 'approved' : 'cancelled'}
       className={cx(
         'rounded-m border bg-paper p-3.5',
-        superseded ? 'border-line opacity-70' : failed ? 'border-danger/40' : 'border-line-strong shadow-[0_1px_0_var(--color-line)]',
+        superseded ? 'border-line opacity-70' : failed || preview.danger ? 'border-danger/40' : 'border-line-strong shadow-[0_1px_0_var(--color-line)]',
       )}
     >
       <h3 className="text-[14.5px] font-semibold text-ink">
@@ -105,7 +105,7 @@ export function ActionCard({
           {lapsed && <p className="basis-full text-[13px] text-ink-2">{LAPSED}</p>}
           {(!lapsed || choice !== false) && (
           <Button
-            variant="primary"
+            variant={preview.danger ? 'danger' : 'primary'}
             size="s"
             disabled={disabled}
             aria-pressed={multi ? choice === true : undefined}

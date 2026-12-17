@@ -53,6 +53,7 @@ class PreviewOut(Out):
     title_en: str
     lines: list[PreviewLine]
     confirm_label_he: str
+    danger: bool = False
 
 
 class PendingActionOut(Out):
