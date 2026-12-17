@@ -11,6 +11,8 @@ from app.plans import (
     plan_clear_dock,
     plan_create_category,
     plan_create_location,
+    plan_create_reason,
+    plan_create_uom,
     plan_create_vehicle,
     plan_item_units,
     plan_set_dock,
@@ -18,6 +20,8 @@ from app.plans import (
     plan_update_draft,
     plan_update_location,
     plan_update_partner,
+    plan_update_reason,
+    plan_update_uom,
     plan_update_vehicle,
 )
 from app.preview import CONFIRM, CONFIRM_POST, Preview, PreviewLine, _builder, _Lookup, _preview
@@ -173,5 +177,43 @@ async def _update_category(a: Any, lookup: _Lookup) -> Preview:
         name_he=a.name_he,
         name_en=a.name_en,
         sort=a.sort,
+    )
+    return card(plan)
+
+
+@_builder("create_uom")
+async def _create_uom(a: Any, lookup: _Lookup) -> Preview:
+    plan = await plan_create_uom(
+        Resolver(lookup.backend), a.code, a.name_he, a.name_en, a.precision, is_weight=a.is_weight
+    )
+    return card(plan)
+
+
+@_builder("update_uom")
+async def _update_uom(a: Any, lookup: _Lookup) -> Preview:
+    return card(
+        await plan_update_uom(
+            Resolver(lookup.backend), a.unit, name_he=a.name_he, name_en=a.name_en
+        )
+    )
+
+
+@_builder("create_adjustment_reason")
+async def _create_adjustment_reason(a: Any, lookup: _Lookup) -> Preview:
+    plan = await plan_create_reason(
+        Resolver(lookup.backend), a.code, a.name_he, a.name_en, requires_note=a.requires_note
+    )
+    return card(plan)
+
+
+@_builder("update_adjustment_reason")
+async def _update_adjustment_reason(a: Any, lookup: _Lookup) -> Preview:
+    plan = await plan_update_reason(
+        Resolver(lookup.backend),
+        a.reason,
+        name_he=a.name_he,
+        name_en=a.name_en,
+        requires_note=a.requires_note,
+        is_active=a.is_active,
     )
     return card(plan)

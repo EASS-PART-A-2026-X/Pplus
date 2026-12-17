@@ -922,3 +922,169 @@ async def plan_update_category(
         ["items"],
         entity_id=str(cat["id"]),
     )
+
+
+# --- units of measure and adjustment reasons ------------------------------------------------
+
+CODE: Final = re.compile(r"[a-z][a-z0-9_]{0,15}")
+MAX_PRECISION: Final = 6
+
+
+async def plan_create_uom(
+    r: Resolver, code: str, name_he: str, name_en: str | None, precision: int, *, is_weight: bool
+) -> Plan:
+    if not CODE.fullmatch(code):
+        raise fail(
+            "הקוד באותיות לועזיות קטנות (עד 16)",
+            "the code is lowercase latin letters, digits, underscore (max 16)",
+        )
+    if not 0 <= precision <= MAX_PRECISION:
+        raise fail(f"דיוק בין 0 ל-{MAX_PRECISION}", f"precision must be 0-{MAX_PRECISION}")
+    name_he = _text("name_he", name_he, MAX_NAME, "השם")
+    rows = await r.uoms()
+    if any(str(u["code"]) == code or norm(str(u["name_he"])) == norm(name_he) for u in rows):
+        raise fail(
+            f"יחידה בקוד {code!r} או בשם {name_he!r} כבר קיימת",
+            f"a unit with code {code!r} or name {name_he!r} already exists",
+        )
+    body: dict[str, Any] = {
+        "code": code,
+        "name_he": name_he,
+        "precision": precision,
+        "is_weight": is_weight,
+    }
+    card = [
+        Line("קוד", after=_q(code)),
+        Line("שם", after=_q(name_he)),
+        Line("מספר ספרות אחרי הנקודה", after=str(precision)),
+        Line("יחידת משקל", after=YES_NO[is_weight]),
+    ]
+    if name_en is not None:
+        body["name_en"] = _text("name_en", name_en, MAX_NAME, "השם באנגלית")
+        card.append(Line("שם באנגלית", after=_q(body["name_en"])))
+    return Plan(
+        f"יצירת יחידת מידה: {_q(name_he)}",
+        f"Create unit of measure: {_q(name_he)}",
+        card,
+        body,
+        fingerprint(tool="create_uom", body=body),
+        ["items"],
+    )
+
+
+async def plan_update_uom(
+    r: Resolver, unit: str, *, name_he: str | None, name_en: str | None
+) -> Plan:
+    uom = await r.base_uom(unit)
+    body: dict[str, Any] = {}
+    card: list[Line] = []
+    if name_he is not None and name_he.strip() != uom["name_he"]:
+        body["name_he"] = _text("name_he", name_he, MAX_NAME, "השם")
+        card.append(Line("שם", _q(uom["name_he"]), _q(body["name_he"])))
+    if name_en is not None and name_en != uom.get("name_en"):
+        body["name_en"] = _text("name_en", name_en, MAX_NAME, "השם באנגלית")
+        card.append(
+            Line(
+                "שם באנגלית",
+                _q(uom["name_en"]) if uom.get("name_en") else None,
+                _q(body["name_en"]),
+            )
+        )
+    _need_changes(body)
+    return Plan(
+        f"שינוי שם יחידת מידה: {_q(uom['name_he'])}",
+        f"Rename unit of measure: {_q(uom['name_he'])}",
+        card,
+        body,
+        fingerprint(tool="update_uom", code=str(uom["code"]), body=body),
+        ["items"],
+        entity_id=str(uom["code"]),
+    )
+
+
+async def plan_create_reason(
+    r: Resolver, code: str, name_he: str, name_en: str | None, *, requires_note: bool
+) -> Plan:
+    if not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", code):
+        raise fail(
+            "הקוד באותיות לועזיות קטנות (עד 32)",
+            "the code is lowercase latin letters, digits, underscore (max 32)",
+        )
+    name_he = _text("name_he", name_he, MAX_NAME, "השם")
+    rows = list((await r.backend.get("/api/v1/adjustment-reasons"))["items"])
+    if any(str(x["code"]) == code or norm(str(x["name_he"])) == norm(name_he) for x in rows):
+        raise fail(
+            f"סיבה בקוד {code!r} או בשם {name_he!r} כבר קיימת",
+            f"a reason with code {code!r} or name {name_he!r} already exists",
+        )
+    body: dict[str, Any] = {"code": code, "name_he": name_he, "requires_note": requires_note}
+    card = [
+        Line("קוד", after=_q(code)),
+        Line("שם", after=_q(name_he)),
+        Line("דורשת הערה", after=YES_NO[requires_note]),
+    ]
+    if name_en is not None:
+        body["name_en"] = _text("name_en", name_en, MAX_NAME, "השם באנגלית")
+        card.append(Line("שם באנגלית", after=_q(body["name_en"])))
+    return Plan(
+        f"יצירת סיבת התאמה: {_q(name_he)}",
+        f"Create adjustment reason: {_q(name_he)}",
+        card,
+        body,
+        fingerprint(tool="create_adjustment_reason", body=body),
+        ["stock"],
+    )
+
+
+async def plan_update_reason(
+    r: Resolver,
+    reason: str,
+    *,
+    name_he: str | None,
+    name_en: str | None,
+    requires_note: bool | None,
+    is_active: bool | None,
+) -> Plan:
+    rows = list((await r.backend.get("/api/v1/adjustment-reasons"))["items"])
+    wanted = norm(reason)
+    found = next(
+        (x for x in rows if wanted in {norm(str(x["code"])), norm(str(x["name_he"]))}), None
+    )
+    if found is None:
+        valid = ", ".join(f"{x['code']} ({x['name_he']})" for x in rows)
+        raise fail(
+            f"סיבת ההתאמה {reason!r} אינה קיימת. הסיבות: {valid}",
+            f"unknown reason {reason!r}. Valid: {valid}",
+        )
+    body: dict[str, Any] = {}
+    card: list[Line] = []
+    if name_he is not None and name_he.strip() != found["name_he"]:
+        body["name_he"] = _text("name_he", name_he, MAX_NAME, "השם")
+        card.append(Line("שם", _q(found["name_he"]), _q(body["name_he"])))
+    if name_en is not None and name_en != found.get("name_en"):
+        body["name_en"] = _text("name_en", name_en, MAX_NAME, "השם באנגלית")
+        card.append(
+            Line(
+                "שם באנגלית",
+                _q(found["name_en"]) if found.get("name_en") else None,
+                _q(body["name_en"]),
+            )
+        )
+    if requires_note is not None and requires_note != found.get("requires_note"):
+        body["requires_note"] = requires_note
+        card.append(
+            Line("דורשת הערה", YES_NO[bool(found.get("requires_note"))], YES_NO[requires_note])
+        )
+    if is_active is not None and is_active != found.get("is_active", True):
+        body["is_active"] = is_active
+        card.append(Line("פעילה", YES_NO[bool(found.get("is_active", True))], YES_NO[is_active]))
+    _need_changes(body)
+    return Plan(
+        f"עדכון סיבת התאמה: {_q(found['name_he'])}",
+        f"Update adjustment reason: {_q(found['name_he'])}",
+        card,
+        body,
+        fingerprint(tool="update_adjustment_reason", code=str(found["code"]), body=body),
+        ["stock"],
+        entity_id=str(found["code"]),
+    )

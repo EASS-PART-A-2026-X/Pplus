@@ -37,3 +37,9 @@ async def test_core_tools_are_all_read_only() -> None:
         annotations = tools[name].annotations
         assert annotations is not None
         assert annotations.readOnlyHint is True, name
+
+
+async def test_irreversible_document_tools_are_flagged_for_the_runner() -> None:
+    tools = await mcp.get_tools()
+    flagged = {n for n, t in tools.items() if (t.meta or {}).get("irreversible")}
+    assert flagged == {"post_document", "cancel_document", "reverse_document"}

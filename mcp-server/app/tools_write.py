@@ -29,6 +29,8 @@ from app.validation import (
     LineArg,
     dec_str,
     doc_meta,
+    item_extras,
+    validate_barcode,
     validate_note_body,
     validate_reorder_point,
 )
@@ -209,9 +211,17 @@ async def create_item(
         0
     ),
     name_en: str | None = None,
+    barcode: Annotated[str | None, Field(description="8 to 14 digits")] = None,
+    safety_stock: Annotated[Decimal, Field(description="Safety stock in base units")] = Decimal(0),
+    tracks_lots: Annotated[
+        bool, Field(description="true = the item is tracked by lot number")
+    ] = False,
+    sector_tags: Annotated[list[str] | None, Field(description="Sector tags, free words")] = None,
 ) -> dict[str, Any]:
     """Create a NEW catalog item (יצירת פריט). Search first: never create an item that exists. Needs approval."""
     validate_reorder_point(reorder_point)
+    validate_reorder_point(safety_stock, "safety_stock")
+    validate_barcode(barcode)
     client = client_from_request()
     try:
         r = _resolver(client)
@@ -229,6 +239,9 @@ async def create_item(
     }
     if name_en is not None:
         body["name_en"] = name_en
+    body.update(
+        item_extras(barcode, safety_stock, tracks_lots=tracks_lots, sector_tags=sector_tags)
+    )
     try:
         item = await client.post("/api/v1/items", body, step=0)
     except BackendError as exc:
@@ -255,7 +268,14 @@ async def update_item(
     sku: Annotated[str | None, Field(description="NEW sku (renames the item)")] = None,
     barcode: str | None = None,
     lead_time_days: int | None = None,
-    is_active: bool | None = None,
+    is_active: Annotated[
+        bool | None, Field(description="false = deactivate (irreversible from chat)")
+    ] = None,
+    category: Annotated[
+        str | None, Field(description="New category slug or name from list_categories")
+    ] = None,
+    tracks_lots: bool | None = None,
+    sector_tags: Annotated[list[str] | None, Field(description="Replaces the sector tags")] = None,
 ) -> dict[str, Any]:
     """Change fields of an existing item (עדכון פריט, נקודת הזמנה). Only pass fields to change. Needs approval."""
     client = client_from_request()
@@ -273,6 +293,9 @@ async def update_item(
             barcode,
             lead_time_days,
             is_active,
+            category=category,
+            tracks_lots=tracks_lots,
+            sector_tags=sector_tags,
         )
     except BackendError as exc:
         return _failed(exc)
@@ -543,7 +566,12 @@ async def approve_document(document_id: UUID) -> dict[str, Any]:
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "documents", "label_he": "רישום מסמך", "invalidates": ["stock", "documents"]},
+    meta={
+        "group": "documents",
+        "label_he": "רישום מסמך",
+        "irreversible": True,
+        "invalidates": ["stock", "documents"],
+    },
 )
 async def post_document(document_id: UUID) -> dict[str, Any]:
     """Post a document and update stock (רישום מסמך). Needs approval."""
@@ -552,7 +580,12 @@ async def post_document(document_id: UUID) -> dict[str, Any]:
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "documents", "label_he": "ביטול מסמך", "invalidates": ["stock", "documents"]},
+    meta={
+        "group": "documents",
+        "label_he": "ביטול מסמך",
+        "irreversible": True,
+        "invalidates": ["stock", "documents"],
+    },
 )
 async def cancel_document(document_id: UUID) -> dict[str, Any]:
     """Cancel a document that is not posted yet (ביטול מסמך). Needs approval."""
@@ -561,7 +594,12 @@ async def cancel_document(document_id: UUID) -> dict[str, Any]:
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "documents", "label_he": "היפוך מסמך", "invalidates": ["stock", "documents"]},
+    meta={
+        "group": "documents",
+        "label_he": "היפוך מסמך",
+        "irreversible": True,
+        "invalidates": ["stock", "documents"],
+    },
 )
 async def reverse_document(document_id: UUID) -> dict[str, Any]:
     """Reverse a posted document with a correcting document (היפוך מסמך). Needs approval."""

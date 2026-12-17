@@ -173,3 +173,35 @@ class AdjustLineArg(BaseModel):
         if isinstance(data, dict):
             return {_LINE_ALIASES.get(k, k): v for k, v in data.items()}
         return data
+
+
+_BARCODE_DIGITS = 8, 14
+
+
+def validate_barcode(barcode: str | None) -> None:
+    if barcode is not None and not (
+        barcode.isascii()
+        and barcode.isdigit()
+        and _BARCODE_DIGITS[0] <= len(barcode) <= _BARCODE_DIGITS[1]
+    ):
+        raise fail("ברקוד חייב להיות 8 עד 14 ספרות", "barcode must be 8 to 14 digits")
+
+
+def item_extras(
+    barcode: str | None,
+    safety_stock: Decimal,
+    *,
+    tracks_lots: bool,
+    sector_tags: list[str] | None,
+) -> dict[str, Any]:
+    """The optional create-item fields as a request body fragment (only non-defaults)."""
+    out: dict[str, Any] = {}
+    if barcode is not None:
+        out["barcode"] = barcode
+    if safety_stock != 0:
+        out["safety_stock"] = dec_str(safety_stock)
+    if tracks_lots:
+        out["tracks_lots"] = True
+    if sector_tags is not None:
+        out["sector_tags"] = [t.strip() for t in sector_tags if t.strip()]
+    return out

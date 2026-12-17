@@ -21,7 +21,7 @@ from uuid import UUID
 from fastmcp.exceptions import ToolError
 
 from app.backend import BackendClient, BackendError
-from app.validation import dec_str, fail, search_first, validate_reorder_point
+from app.validation import dec_str, fail, search_first, validate_barcode, validate_reorder_point
 
 MAX_FETCH: Final = 200
 MAX_CANDIDATES: Final = 6
@@ -38,7 +38,6 @@ _SPACES = re.compile(r"\s+")
 _X = re.compile(r"(?<=\d)\s*[x×*✕]\s*(?=\d)", re.IGNORECASE)
 _FINALS = str.maketrans("ךםןףץ", "כמנפצ")
 _PLURAL = re.compile(r"(ים|ות)$")
-_BARCODE = re.compile(r"[0-9]{8,14}")
 _PLURAL_NORM = re.compile(r"(ימ|ות)$")  # the same on text already folded by `norm`
 
 # Words people use for the standard units (the stored names are abbreviations such as "יח׳").
@@ -602,8 +601,7 @@ class Resolver:
             body["category_id"] = str((await self.category(category))["id"])
         if sector_tags is not None:
             body["sector_tags"] = [t.strip() for t in sector_tags if t.strip()]
-        if barcode is not None and not _BARCODE.fullmatch(barcode):
-            raise fail("ברקוד חייב להיות 8 עד 14 ספרות", "barcode must be 8 to 14 digits")
+        validate_barcode(barcode)
         for name, qty in (("reorder_point", reorder_point), ("safety_stock", safety_stock)):
             if qty is not None:
                 validate_reorder_point(qty, name)

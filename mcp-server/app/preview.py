@@ -33,6 +33,8 @@ from app.validation import (
     SearchFirstError,
     dec_str,
     doc_meta,
+    item_extras,
+    validate_barcode,
     validate_lines,
     validate_note_body,
     validate_reorder_point,
@@ -63,6 +65,8 @@ _ITEM_FIELDS_HE = {
     "safety_stock": "מלאי ביטחון",
     "lead_time_days": "זמן אספקה (ימים)",
     "is_active": "פעיל",
+    "tracks_lots": "מעקב אצוות",
+    "sector_tags": "תגיות מגזר",
 }
 _YES_NO = {True: "כן", False: "לא"}
 _CUSTOMER_KIND_HE = {
@@ -202,6 +206,8 @@ def _preview(
 @_builder("create_item")
 async def _create_item(a: Any, lookup: _Lookup) -> Preview:
     validate_reorder_point(a.reorder_point)
+    validate_reorder_point(a.safety_stock, "safety_stock")
+    validate_barcode(a.barcode)
     r = Resolver(lookup.backend)
     category = await r.category(a.category)
     base_uom = str((await r.base_uom(a.base_unit))["name_he"])
@@ -215,6 +221,12 @@ async def _create_item(a: Any, lookup: _Lookup) -> Preview:
     ]
     if a.name_en is not None:
         lines.insert(1, PreviewLine(label_he="שם באנגלית", after=_quote(a.name_en)))
+    extras = item_extras(
+        a.barcode, a.safety_stock, tracks_lots=a.tracks_lots, sector_tags=a.sector_tags
+    )
+    for field, value in extras.items():
+        shown = _extra_item_value(field, value)
+        lines.append(PreviewLine(label_he=_ITEM_FIELDS_HE[field], after=shown))
     return _preview(
         f"יצירת פריט: {_quote(a.name_he)}",
         f"Create item: {_quote(a.name_he)}",
@@ -238,12 +250,25 @@ async def _update_item(a: Any, lookup: _Lookup) -> Preview:
         a.barcode,
         a.lead_time_days,
         a.is_active,
+        category=a.category,
+        tracks_lots=a.tracks_lots,
+        sector_tags=a.sector_tags,
     )
     base = str(item["base_uom_code"])
     lines = []
+    names = await _category_names(r) if "category_id" in changes else {}
     for field, new in changes.items():
         old = item.get(field)
-        if field == "is_active":
+        if field == "category_id":
+            before = names.get(str(old), str(old)) if old is not None else None
+            after = names.get(str(new), str(new))
+        elif field == "tracks_lots":
+            before = None if old is None else _YES_NO[bool(old)]
+            after = _YES_NO[bool(new)]
+        elif field == "sector_tags":
+            before = ", ".join(old) if old else None
+            after = ", ".join(new) or "-"
+        elif field == "is_active":
             before = None if old is None else _YES_NO[bool(old)]
             after = _YES_NO[bool(new)]
         elif field in _TEXT_FIELDS:
@@ -257,13 +282,35 @@ async def _update_item(a: Any, lookup: _Lookup) -> Preview:
             after = str(new)
         lines.append(PreviewLine(label_he=_ITEM_FIELDS_HE[field], before=before, after=after))
     name = _quote(str(item["name_he"]))
+    danger = None
+    if changes.get("is_active") is False and item.get("is_active") is not False:
+        danger = (
+            "הפריט יוסתר מבחירה במסמכים חדשים; בצ׳אט זו פעולה שלא מבטלים",
+            "The item will be hidden from new documents; treat this as irreversible from chat",
+        )
     return _preview(
         f"עדכון פריט: {name}",
         f"Update item: {name}",
         lines,
         invalidates=["items"],
         bound={str(item["id"]): _version(item)},
+        danger=danger,
     )
+
+
+def _extra_item_value(field: str, value: Any) -> str:
+    if field == "barcode":
+        return _quote(value)
+    if field == "tracks_lots":
+        return _YES_NO[bool(value)]
+    if field == "sector_tags":
+        return ", ".join(value) or "-"
+    return str(value)
+
+
+async def _category_names(r: Resolver) -> dict[str, str]:
+    rows = (await r.backend.get("/api/v1/categories"))["items"]
+    return {str(c["id"]): str(c["name_he"]) for c in rows}
 
 
 async def _publication(a: Any, lookup: _Lookup, *, publish: bool) -> Preview:

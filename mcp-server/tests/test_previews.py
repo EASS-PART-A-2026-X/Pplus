@@ -524,3 +524,55 @@ async def test_a_shipment_card_with_a_long_note_is_refused(post: Call) -> None:
         },
     )
     assert resp.status_code == 422
+
+
+async def test_update_item_card_shows_category_names_and_lots(post: Call) -> None:
+    cats = {
+        ("GET", "/api/v1/categories"): {
+            "items": [
+                {"id": CAT, "slug": "bags", "name_he": "שקיות", "name_en": "Bags"},
+                {"id": LOC_A, "slug": "rolls", "name_he": "גלילים", "name_en": "Rolls"},
+            ]
+        }
+    }
+    out = (
+        await post(
+            "update_item", {"item_sku": BAG28, "category": "rolls", "tracks_lots": True}, cats
+        )
+    ).json()
+    lines = {line["label_he"]: line for line in out["lines"]}
+    assert (lines["קטגוריה"]["before"], lines["קטגוריה"]["after"]) == ("שקיות", "גלילים")
+    assert lines["מעקב אצוות"]["after"] == "כן"
+    assert out["danger"] is False
+
+
+async def test_deactivating_an_item_is_a_danger_card_and_activating_is_not(post: Call) -> None:
+    off = (await post("update_item", {"item_sku": BAG28, "is_active": False})).json()
+    assert off["danger"] is True
+    assert off["lines"][-1]["label_he"] == "אזהרה"
+    assert off["confirm_label_he"] == "אישור פעולה בלתי הפיכה"
+    on = (await post("update_item", {"item_sku": BAG28, "is_active": True})).json()
+    assert on["danger"] is False
+
+
+async def test_create_item_card_lists_the_new_fields(post: Call) -> None:
+    out = (
+        await post(
+            "create_item",
+            {
+                "sku": "N-1",
+                "name_he": "חדש",
+                "category": "bags",
+                "base_unit": "unit",
+                "barcode": "7290001234567",
+                "safety_stock": "50",
+                "tracks_lots": True,
+                "sector_tags": ["a", "b"],
+            },
+        )
+    ).json()
+    lines = {line["label_he"]: line["after"] for line in out["lines"]}
+    assert lines["ברקוד"] == '"7290001234567"'
+    assert lines["מלאי ביטחון"] == "50"
+    assert lines["מעקב אצוות"] == "כן"
+    assert lines["תגיות מגזר"] == "a, b"

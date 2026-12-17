@@ -1059,9 +1059,142 @@ async def test_every_new_write_tool_has_a_card_builder_and_a_group() -> None:
         "update_location",
         "create_category",
         "update_category",
+        "create_uom",
+        "update_uom",
+        "create_adjustment_reason",
+        "update_adjustment_reason",
     ):
         assert name in preview.PREVIEW_BUILDERS
         meta = tools[name].meta or {}
         assert meta["group"] in {"items", "stock", "documents", "partners", "setup"}
         assert meta["invalidates"]
         assert (tools[name].description or "").endswith("Needs approval.")
+
+
+# --- units of measure and adjustment reasons ---------------------------------------------
+
+
+async def test_create_and_rename_a_unit(call: Any, recorded: list[httpx.Request]) -> None:
+    out = await call(
+        "create_uom",
+        {"code": "box", "name_he": "ארגז", "precision": 0},
+        {("POST", "/api/v1/uoms"): httpx.Response(201, json={"code": "box"})},
+    )
+    assert body(writes(recorded)[0]) == {
+        "code": "box",
+        "name_he": "ארגז",
+        "precision": 0,
+        "is_weight": False,
+    }
+    assert out["ok"] is True
+    await call(
+        "update_uom",
+        {"unit": "גליל", "name_en": "Reel"},
+        {("PATCH", "/api/v1/uoms/roll"): {"code": "roll"}},
+    )
+    assert body(writes(recorded)[-1]) == {"name_en": "Reel"}
+    assert writes(recorded)[-1].url.path == "/api/v1/uoms/roll"
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        ({"code": "roll", "name_he": "חדש"}, "already exists"),
+        ({"code": "new", "name_he": "גליל"}, "already exists"),
+        ({"code": "Bad Code", "name_he": "x"}, "lowercase latin"),
+        ({"code": "ok", "name_he": "x", "precision": 9}, "precision must be 0-6"),
+    ],
+)
+async def test_create_uom_refusals(
+    args: dict[str, Any], message: str, call: Any, recorded: list[httpx.Request]
+) -> None:
+    with pytest.raises(ToolError, match=message):
+        await call("create_uom", args)
+    assert writes(recorded) == []
+
+
+async def test_uom_tools_conflict_and_nothing_to_change(call: Any) -> None:
+    out = await call("update_uom", {"unit": "roll", "name_he": "גליל x"}, bound={PLAN_KEY: 1})
+    assert out["error"]["code"] == "version.conflict"
+    with pytest.raises(ToolError, match="no fields to change"):
+        await call("update_uom", {"unit": "roll", "name_he": "גליל"})
+
+
+async def test_reason_tools_create_retire_and_never_delete(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    await call(
+        "create_adjustment_reason",
+        {"code": "returns", "name_he": "החזרה", "requires_note": True},
+        {("POST", "/api/v1/adjustment-reasons"): httpx.Response(201, json={"code": "returns"})},
+    )
+    assert body(writes(recorded)[0]) == {
+        "code": "returns",
+        "name_he": "החזרה",
+        "requires_note": True,
+    }
+    await call(
+        "update_adjustment_reason",
+        {"reason": "damage", "is_active": False},
+        {("PATCH", "/api/v1/adjustment-reasons/damage"): {"code": "damage"}},
+    )
+    assert body(writes(recorded)[-1]) == {"is_active": False}
+    assert not [r for r in recorded if r.method == "DELETE"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "message"),
+    [
+        ("create_adjustment_reason", {"code": "damage", "name_he": "x"}, "already exists"),
+        ("create_adjustment_reason", {"code": "n", "name_he": "נזק"}, "already exists"),
+        ("create_adjustment_reason", {"code": "Bad", "name_he": "x"}, "lowercase latin"),
+        ("update_adjustment_reason", {"reason": "weather", "is_active": False}, "unknown reason"),
+        ("update_adjustment_reason", {"reason": "damage", "name_he": "נזק"}, "no fields to change"),
+    ],
+)
+async def test_reason_refusals(
+    tool: str, args: dict[str, Any], message: str, call: Any, recorded: list[httpx.Request]
+) -> None:
+    with pytest.raises(ToolError, match=message):
+        await call(tool, args)
+    assert writes(recorded) == []
+
+
+async def test_reason_and_uom_cards(card: Call, call: Any) -> None:
+    out = (
+        await card("update_adjustment_reason", {"reason": "other", "requires_note": False})
+    ).json()
+    assert out["lines"] == [{"label_he": "דורשת הערה", "before": "כן", "after": "לא"}]
+    out = (await card("create_uom", {"code": "box", "name_he": "ארגז"})).json()
+    assert {"label_he": "קוד", "before": None, "after": '"box"'} in out["lines"]
+    res = await call(
+        "create_adjustment_reason", {"code": "returns", "name_he": "החזרה"}, bound={PLAN_KEY: 1}
+    )
+    assert res["error"]["code"] == "version.conflict"
+
+
+async def test_the_new_cards_only_issue_gets(card: Call, recorded: list[httpx.Request]) -> None:
+    answers = {
+        DOC_URL: document("shipment"),
+        VEH_URL: vehicle(),
+        DOCKS: [],
+        VEH_LIST: page([vehicle()]),
+    }
+    for tool, args in (
+        ("update_partner", {"kind": "customer", "partner_id": CUS, "phone": "03-1234567"}),
+        ("update_draft_document", {"document_id": DOC, "notes": "x"}),
+        ("adjust_stock_multi", COUNT),
+        ("update_vehicle", {"vehicle_id": VEH, "kind": "heavy"}),
+        ("set_truck_dock", {"document_id": DOC, "vehicle_id": VEH, "location": "WH1"}),
+        ("clear_truck_dock", {"document_id": DOC, "vehicle_id": VEH}),
+        (
+            "update_item_units",
+            {"item_sku": BAG28, "units": [{"unit": "carton", "factor_to_base": "240"}]},
+        ),
+        ("update_location", {"location": LOC_B, "name": "צפון"}),
+        ("update_category", {"category": "bags", "sort": 3}),
+    ):
+        resp = await card(tool, args, answers)
+        assert resp.status_code == 200, (tool, resp.text)
+    assert recorded
+    assert {r.method for r in recorded} == {"GET"}

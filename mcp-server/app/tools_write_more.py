@@ -29,6 +29,8 @@ from app.plans import (
     plan_clear_dock,
     plan_create_category,
     plan_create_location,
+    plan_create_reason,
+    plan_create_uom,
     plan_create_vehicle,
     plan_item_units,
     plan_set_dock,
@@ -36,6 +38,8 @@ from app.plans import (
     plan_update_draft,
     plan_update_location,
     plan_update_partner,
+    plan_update_reason,
+    plan_update_uom,
     plan_update_vehicle,
 )
 from app.settings import get_settings
@@ -424,3 +428,85 @@ async def update_category(
         w._resolver(client), category, slug=slug, name_he=name_he, name_en=name_en, sort=sort
     )
     return await _apply(client, plan, "patch", f"/api/v1/categories/{plan.entity_id}")
+
+
+@mcp.tool(
+    annotations=_WRITE,
+    meta={"group": "setup", "label_he": "יצירת יחידת מידה", "invalidates": ["items"]},
+)
+async def create_uom(
+    code: Annotated[
+        str, Field(description="Short id: lowercase latin letters, digits, underscore")
+    ],
+    name_he: str,
+    name_en: str | None = None,
+    precision: Annotated[int, Field(description="Digits after the decimal point, 0-6")] = 0,
+    is_weight: bool = False,
+) -> dict[str, Any]:
+    """Create a NEW unit of measure (יצירת יחידת מידה). Check list_units first. Precision and weight cannot be edited later from chat. Needs approval."""
+    client = client_from_request()
+    plan = await plan_create_uom(
+        w._resolver(client), code, name_he, name_en, precision, is_weight=is_weight
+    )
+    return await _apply(client, plan, "post", "/api/v1/uoms")
+
+
+@mcp.tool(
+    annotations=_WRITE,
+    meta={"group": "setup", "label_he": "שינוי שם יחידת מידה", "invalidates": ["items"]},
+)
+async def update_uom(
+    unit: Annotated[str, Field(description="Unit code or name from list_units")],
+    name_he: str | None = None,
+    name_en: str | None = None,
+) -> dict[str, Any]:
+    """Rename a unit of measure (שינוי שם יחידה). Only the names; never precision or weight. Needs approval."""
+    client = client_from_request()
+    plan = await plan_update_uom(w._resolver(client), unit, name_he=name_he, name_en=name_en)
+    return await _apply(client, plan, "patch", f"/api/v1/uoms/{plan.entity_id}")
+
+
+@mcp.tool(
+    annotations=_WRITE,
+    meta={"group": "setup", "label_he": "יצירת סיבת התאמה", "invalidates": ["stock"]},
+)
+async def create_adjustment_reason(
+    code: Annotated[
+        str, Field(description="Short id: lowercase latin letters, digits, underscore")
+    ],
+    name_he: str,
+    name_en: str | None = None,
+    requires_note: bool = False,
+) -> dict[str, Any]:
+    """Create a NEW stock-adjustment reason (יצירת סיבת התאמה). Check list_adjustment_reasons first. Needs approval."""
+    client = client_from_request()
+    plan = await plan_create_reason(
+        w._resolver(client), code, name_he, name_en, requires_note=requires_note
+    )
+    return await _apply(client, plan, "post", "/api/v1/adjustment-reasons")
+
+
+@mcp.tool(
+    annotations=_WRITE,
+    meta={"group": "setup", "label_he": "עדכון סיבת התאמה", "invalidates": ["stock"]},
+)
+async def update_adjustment_reason(
+    reason: Annotated[str, Field(description="Reason code or name from list_adjustment_reasons")],
+    name_he: str | None = None,
+    name_en: str | None = None,
+    requires_note: bool | None = None,
+    is_active: Annotated[
+        bool | None, Field(description="false = retire the reason (never deleted)")
+    ] = None,
+) -> dict[str, Any]:
+    """Rename, retire or reactivate a stock-adjustment reason (עדכון סיבת התאמה). Reasons are never deleted. Needs approval."""
+    client = client_from_request()
+    plan = await plan_update_reason(
+        w._resolver(client),
+        reason,
+        name_he=name_he,
+        name_en=name_en,
+        requires_note=requires_note,
+        is_active=is_active,
+    )
+    return await _apply(client, plan, "patch", f"/api/v1/adjustment-reasons/{plan.entity_id}")
