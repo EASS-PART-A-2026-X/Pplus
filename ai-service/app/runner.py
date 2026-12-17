@@ -58,9 +58,9 @@ from app.admission import (
     ModelEndpoint,
     ModelMismatchError,
 )
-from app.agent import RunDeps, build_agent, build_mcp
+from app.agent import RunDeps, build_agent, build_mcp, load_prompt
 from app.context import TOKEN, ExecHeaders
-from app.guard import retry_hint, stray_chars
+from app.guard import LEAK_WORDS, leaks_instructions, retry_hint, stray_chars
 from app.schemas import (
     ApprovalRequired,
     CallMeta,
@@ -336,6 +336,7 @@ class _Turn:
         """Relay the answer text as it is generated; thinking and tool-call parts are not."""
         call_started = time.monotonic()
         endpoint = "ep0" if self.endpoint is None else self.endpoint.name
+        relay = _LeakFilter(load_prompt(self.services.settings.prompt_version))
         async with node.stream(run.ctx) as stream:
             async for ev in stream:
                 if isinstance(ev, PartStartEvent) and isinstance(ev.part, TextPart):
@@ -344,9 +345,12 @@ class _Turn:
                     text = ev.delta.content_delta
                 else:
                     continue
-                if text:
+                if text and (out := relay.push(text)):
                     self.open_text = True
-                    self.emit(TextDelta(text=text))
+                    self.emit(TextDelta(text=out))
+        if tail := relay.finish():
+            self.open_text = True
+            self.emit(TextDelta(text=tail))
         metrics.MODEL_CALL_SECONDS.labels(endpoint).observe(time.monotonic() - call_started)
 
     async def _stream_tools(
@@ -565,6 +569,46 @@ class _Turn:
             )
             # Resume so the model explains; later messages continue after `base`.
             history, prompt, exec_by_call = messages, None, {}
+
+
+class _LeakFilter:
+    """Relays streamed answer text, but never a run of the system prompt (review I1).
+
+    The last words are held back until more text arrives, so a leak is seen before its words
+    leave; once one is found nothing more of this text is relayed (``done.text`` carries the
+    refusal, and the client replaces the live text with it).
+    """
+
+    def __init__(self, instructions: str) -> None:
+        self._instructions = instructions
+        self._seen = ""  # everything received
+        self._sent = 0  # characters of ``_seen`` already relayed
+        self.tripped = False
+
+    def _safe_end(self) -> int:
+        """Where relaying may reach: all but the last LEAK_WORDS - 1 words."""
+        starts = [m.start() for m in re.finditer(r"\S+", self._seen)]
+        keep = LEAK_WORDS - 1
+        return starts[-keep] if len(starts) >= keep else 0
+
+    def push(self, text: str) -> str:
+        if self.tripped:
+            return ""
+        self._seen += text
+        if leaks_instructions(self._seen, self._instructions):
+            self.tripped = True
+            return ""
+        end = self._safe_end()
+        out = self._seen[self._sent : end]
+        self._sent = max(self._sent, end)
+        return out
+
+    def finish(self) -> str:
+        if self.tripped:
+            return ""
+        out = self._seen[self._sent :]
+        self._sent = len(self._seen)
+        return out
 
 
 def _card_text(preview: Preview) -> str:

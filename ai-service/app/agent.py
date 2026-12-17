@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,11 @@ from app.settings import Settings
 
 LOG = logging.getLogger(__name__)
 PROMPTS_DIR = Path(__file__).parent / "prompts"
+
+
+@cache
+def load_prompt(version: str) -> str:
+    return (PROMPTS_DIR / f"{version}.md").read_text(encoding="utf-8")
 
 
 @dataclass
@@ -152,7 +158,7 @@ def build_agent(
     settings: Settings, mcp: MCPToolset[RunDeps], model: Model
 ) -> Agent[RunDeps, str | DeferredToolRequests]:
     """Build the agent around a long-lived `model` (see `build_ollama_model`)."""
-    prompt = (PROMPTS_DIR / f"{settings.prompt_version}.md").read_text(encoding="utf-8")
+    prompt = load_prompt(settings.prompt_version)
     agent: Agent[RunDeps, str | DeferredToolRequests] = Agent(
         model,
         deps_type=RunDeps,
