@@ -764,3 +764,27 @@ async def test_a_garbled_reference_is_refused_as_stray_script_and_kept_on_record
     stored = json.dumps(events[-1].new_messages, ensure_ascii=False)  # type: ignore[union-attr]
     assert "플스토" in stored
     assert "[stray_script] " in stored
+
+
+async def test_an_irreversible_write_is_never_batched_with_another_write() -> None:
+    server, calls = build_server()
+    writes = [
+        ("post_document", {"document_id": "d1"}),
+        ("adjust_stock", {"item": "good", "qty": "1"}),
+    ]
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, scripted(writes, "אחד בכל פעם"))))
+    assert types(events) == ["done"]
+    done = events[0]
+    assert isinstance(done, Done)
+    assert "[irreversible_batched]" in json.dumps(done.new_messages, ensure_ascii=False)
+    assert calls == []  # nothing executed, no preview fetched
+
+
+async def test_an_irreversible_write_alone_is_offered_as_a_card() -> None:
+    server, _ = build_server()
+    async with mcp_transport(server) as t:
+        events = await collect(
+            run_turn(chat(), make_services(t, scripted([("post_document", {"document_id": "d1"})])))
+        )
+    assert types(events) == ["approval_required"]

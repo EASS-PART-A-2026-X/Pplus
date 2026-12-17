@@ -51,6 +51,12 @@ def build_server() -> tuple[FastMCP, list[dict[str, Any]]]:
         calls.append({"tool": "create_item", "name": name})
         return {"ok": True, "invalidates": ["items", "stock"]}
 
+    @server.tool(annotations={"readOnlyHint": False}, meta={"label_he": "רושם מסמך"})
+    async def post_document(document_id: str) -> dict[str, Any]:
+        """Post a document."""
+        calls.append({"tool": "post_document", "document_id": document_id})
+        return {"ok": True, "invalidates": ["stock", "documents"]}
+
     @server.tool(annotations={"readOnlyHint": False})
     async def failing_write(name: str) -> dict[str, Any]:
         """A write that reports a business failure."""

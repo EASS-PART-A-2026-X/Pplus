@@ -203,7 +203,7 @@ def test_search_queries_match_seed_names(cases: list[Case]) -> None:
 
 def test_tool_names_and_args_are_real(cases: list[Case]) -> None:
     tools = _mcp_tools()
-    assert len(tools) == 30
+    assert len(tools) == 56  # 25 read + 31 write (the original 30 plus WS5b)
     for case in cases:
         for tool in _flat(case):
             assert tool.name in tools, f"{case.id}: unknown tool {tool.name}"
@@ -240,10 +240,10 @@ def test_shape_rules(cases: list[Case]) -> None:
 
 
 def _reads() -> set[str]:
-    src = (MCP_APP / "tools_read.py").read_text(encoding="utf-8")
     return {
         n.name
-        for n in ast.walk(ast.parse(src))
+        for path in sorted(MCP_APP.glob("tools_read*.py"))
+        for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
         if isinstance(n, ast.AsyncFunctionDef | ast.FunctionDef)
         and any(_is_tool_decorator(d) for d in n.decorator_list)
     }

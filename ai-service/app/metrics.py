@@ -41,7 +41,8 @@ VERIFY_FAILURES = Counter(
 REFUSED_PROPOSALS = Counter(
     "pplus_ai_refused_proposals_total",
     "Write proposals refused before any card, by reason code (reference.search_first, "
-    "preview_failed, stray_script, too_many_writes, verifier_<code>, batch_cancelled).",
+    "preview_failed, stray_script, too_many_writes, irreversible_batched, verifier_<code>, "
+    "batch_cancelled).",
     ["code"],
     registry=REGISTRY,
 )
