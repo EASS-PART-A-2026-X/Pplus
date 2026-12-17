@@ -5573,6 +5573,34 @@
         "title": "Rack",
         "type": "object"
       },
+      "ReadyDetailResponse": {
+        "properties": {
+          "checks": {
+            "additionalProperties": {
+              "enum": [
+                "ok",
+                "degraded",
+                "disabled"
+              ],
+              "type": "string"
+            },
+            "description": "`database` is always `ok` on a 200. `ai_service` is `disabled` when no AI_SERVICE_SECRET is configured, `degraded` when GET /health does not answer within 1.5 s, otherwise `ok`; it never fails readiness.",
+            "title": "Checks",
+            "type": "object"
+          },
+          "status": {
+            "description": "Always 'ready' on a 200.",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "checks"
+        ],
+        "title": "ReadyDetailResponse",
+        "type": "object"
+      },
       "ReadyResponse": {
         "properties": {
           "checks": {
@@ -13589,6 +13617,38 @@
         "summary": "List stock moves",
         "tags": [
           "ledger"
+        ]
+      }
+    },
+    "/api/v1/ready": {
+      "get": {
+        "description": "Like /readyz, but reports every check: 200 only when the database answers SELECT 1 and the schema is at the bundled migration head; otherwise 503 `not_ready` naming the failing check. A degraded or disabled ai-service still returns 200.",
+        "operationId": "ready_api_v1_ready_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadyDetailResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not ready (`not_ready`)."
+          }
+        },
+        "summary": "Readiness probe (detailed)",
+        "tags": [
+          "platform"
         ]
       }
     },

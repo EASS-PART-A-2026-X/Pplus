@@ -100,3 +100,34 @@ async def test_readyz_ai_service_unreachable_is_down_not_unready(
         r = await c.get(URL)
     assert r.status_code == 200
     assert r.json()["checks"] == {"ai_service": "down"}
+
+
+async def test_ready_reports_database_and_disabled_ai(client: httpx.AsyncClient) -> None:
+    r = await client.get("/api/v1/ready")
+    assert r.status_code == 200
+    assert r.json() == {
+        "status": "ready",
+        "checks": {"database": "ok", "ai_service": "disabled"},
+    }
+
+
+async def test_ready_ai_ok(client_factory: ClientFactory) -> None:
+    async with (
+        _stub_ai_service(hang=False) as url,
+        client_factory(ai_service_url=url, ai_service_secret="s" * 32) as c,
+    ):
+        r = await c.get("/api/v1/ready")
+    assert r.status_code == 200
+    assert r.json()["checks"] == {"database": "ok", "ai_service": "ok"}
+
+
+async def test_ready_ai_degraded_is_still_200(client_factory: ClientFactory) -> None:
+    async with client_factory(ai_service_url="http://127.0.0.1:9", ai_service_secret="s" * 32) as c:
+        r = await c.get("/api/v1/ready")
+    assert r.status_code == 200
+    assert r.json()["checks"] == {"database": "ok", "ai_service": "degraded"}
+
+
+async def test_ready_503_when_db_unreachable(client_nodb: httpx.AsyncClient) -> None:
+    body = assert_problem(await client_nodb.get("/api/v1/ready"), 503, "not_ready")
+    assert "database" in body["detail"]

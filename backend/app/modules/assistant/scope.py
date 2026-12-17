@@ -43,6 +43,7 @@ ASSISTANT_ALLOWED: Final[frozenset[tuple[str, str]]] = frozenset(
                 "/lots",
                 "/me",
                 "/moves",
+                "/ready",
                 "/readyz",
                 "/stock/balances",
                 "/suppliers",

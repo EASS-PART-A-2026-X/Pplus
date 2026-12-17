@@ -9,6 +9,7 @@ during the (slow) model call.
 from __future__ import annotations
 
 import base64
+import io
 import json
 import re
 from datetime import date
@@ -17,15 +18,24 @@ from typing import Any, Final, Protocol
 
 import httpx
 import structlog
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from app.platform.errors import ServiceUnavailable, Unprocessable
+from app.platform.errors import BadRequest, ServiceUnavailable, Unprocessable
 
 log = structlog.get_logger()
 
 _MAX_LINES: Final = 200
 _ISO_DATE: Final = re.compile(r"(\d{4})-(\d{1,2})-(\d{1,2})")
 _DAY_FIRST: Final = re.compile(r"(\d{1,2})[./-](\d{1,2})[./-](\d{4}|\d{2})")
+
+MAX_IMAGE_PIXELS: Final = 25_000_000
+MAX_IMAGE_SIDE: Final = 2048
+_JPEG_QUALITY: Final = 92
+_FORMATS: Final = {"JPEG": b"\xff\xd8\xff", "PNG": b"\x89PNG\r\n\x1a\n"}
+
+# Pillow warns at this many pixels and raises at twice as many; we reject earlier, on the header.
+Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
 
 PROMPT: Final = (
     "You read a supplier delivery note (goods receipt) photographed or scanned in a warehouse. "
@@ -46,6 +56,45 @@ def _text(value: object) -> str | None:
         return None
     text = " ".join(str(value).split())
     return text or None
+
+
+def _sniff(data: bytes) -> str | None:
+    """The real format from the leading bytes (never from a header the client controls)."""
+    for name, magic in _FORMATS.items():
+        if data.startswith(magic):
+            return name
+    return "WEBP" if data[:4] == b"RIFF" and data[8:12] == b"WEBP" else None
+
+
+def sanitize_image(data: bytes) -> bytes:
+    """Validate an uploaded photo and return a clean re-encoded JPEG.
+
+    Rejects (400 `request.malformed`) anything whose magic bytes are not JPEG/PNG/WebP, that
+    Pillow cannot fully decode, or that exceeds MAX_IMAGE_PIXELS. The re-encode drops EXIF and
+    other metadata and any bytes after the image, applies the EXIF orientation, and scales
+    the longest side down to MAX_IMAGE_SIDE.
+    """
+    kind = _sniff(data)
+    if kind is None:
+        raise BadRequest(detail="The body is not a JPEG, PNG or WebP image.")
+    try:
+        with Image.open(io.BytesIO(data), formats=[kind]) as img:
+            if img.width * img.height > MAX_IMAGE_PIXELS:
+                raise BadRequest(detail="The image has too many pixels.")
+            img.load()
+            work: Image.Image = ImageOps.exif_transpose(img)
+            if work.mode in ("RGBA", "LA", "P"):
+                rgba = work.convert("RGBA")
+                work = Image.new("RGB", rgba.size, "white")
+                work.paste(rgba, mask=rgba.getchannel("A"))
+            else:
+                work = work.convert("RGB")
+            work.thumbnail((MAX_IMAGE_SIDE, MAX_IMAGE_SIDE), Image.Resampling.LANCZOS)
+            out = io.BytesIO()
+            work.save(out, format="JPEG", quality=_JPEG_QUALITY)
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        raise BadRequest(detail="The image is corrupt or unreadable.") from None
+    return out.getvalue()
 
 
 class ScannedLine(BaseModel):
