@@ -401,7 +401,9 @@ cases:
     refs: ["DOG-DISP-BOX"]
     expect:
       tools:
-        - {name: search_items, args_subset: {query: "מתקן"}}
+        - any_of:  # the user wrote a plural (final letters differ): "for the bags" names the item as well
+            - {name: search_items, args_subset: {query: "מתקן"}}
+            - {name: search_items, args_subset: {query: "לשקיות"}}
       answer_contains: ["40"]
   - id: read-23
     lang: he

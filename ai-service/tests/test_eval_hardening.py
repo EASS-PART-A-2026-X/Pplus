@@ -645,3 +645,15 @@ def test_eval_test_fails_on_each_harness_problem() -> None:
     broken = _scripted_run()
     broken["cases"][0]["passed"] = False
     assert any("read-04" in p for p in runner.harness_health(broken))
+
+
+def test_a_search_expectation_needs_a_real_search_call_and_the_whole_query() -> None:
+    """WS2 review I7: neither the no-search fallback nor a dropped last letter is accepted."""
+    ctx = Context(["TIE-300-BLK"], {}, optimistic=False)
+    rule = ExpectedTool(name="search_items", args_subset={"query": "קשירות"})
+    acted = {"name": "publish_item", "args": {"item": "TIE-300-BLK"}, "items": ["TIE-300-BLK"]}
+    assert not expectation_matches(rule, [acted], ctx)  # acted on the item, never searched
+    short = ExpectedTool(name="search_items", args_subset={"query": "60x70"})
+    assert not expectation_matches(
+        short, [{"name": "search_items", "args": {"query": "60x75"}}], ctx
+    )
