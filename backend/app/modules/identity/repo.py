@@ -6,7 +6,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.modules.identity.models import User
+from app.modules.identity.models import User, UserSession
 
 
 class UserRepo:
@@ -32,3 +32,16 @@ class UserRepo:
     async def add(session: AsyncSession, user: User) -> None:
         session.add(user)
         await session.flush()
+
+
+class SessionRepo:
+    """Data access for `session`; RLS limits every query to the bound tenant."""
+
+    @staticmethod
+    async def add(session: AsyncSession, row: UserSession) -> None:
+        session.add(row)
+        await session.flush()
+
+    @staticmethod
+    async def get_by_token_hash(session: AsyncSession, token_hash: str) -> UserSession | None:
+        return await session.scalar(select(UserSession).where(UserSession.token_hash == token_hash))

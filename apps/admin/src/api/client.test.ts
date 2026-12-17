@@ -143,3 +143,77 @@ describe('unwrap and unwrapWithTotal', () => {
     ).rejects.toBeInstanceOf(ApiError);
   });
 });
+
+describe('CSRF header', () => {
+  const ok = () => json({});
+
+  it('adds X-CSRF-Token to every mutating request once a token is known', async () => {
+    const { api, setCsrfToken, calls } = await loadClient(ok);
+    setCsrfToken('tok-123');
+    const call = api as unknown as Record<string, (path: string, init: object) => Promise<unknown>>;
+    for (const method of ['POST', 'PUT', 'PATCH', 'DELETE']) {
+      await call[method]!('/api/v1/vehicles', {});
+    }
+    expect(calls.map((c) => c.headers.get('X-CSRF-Token'))).toEqual(['tok-123', 'tok-123', 'tok-123', 'tok-123']);
+  });
+
+  it('leaves reads alone', async () => {
+    const { api, setCsrfToken, calls } = await loadClient(ok);
+    setCsrfToken('tok-123');
+    await api.GET('/api/v1/vehicles' as never, {} as never);
+    expect(calls[0]?.headers.has('X-CSRF-Token')).toBe(false);
+  });
+
+  it('sends none without a token (AUTH_MODE=dev)', async () => {
+    const { api, calls } = await loadClient(ok);
+    await api.POST('/api/v1/vehicles' as never, {} as never);
+    expect(calls[0]?.headers.has('X-CSRF-Token')).toBe(false);
+  });
+
+  it('falls back to the readable pplus_csrf cookie after a reload', async () => {
+    document.cookie = 'pplus_csrf=from-cookie';
+    try {
+      const { api, calls } = await loadClient(ok);
+      await api.POST('/api/v1/vehicles' as never, {} as never);
+      expect(calls[0]?.headers.get('X-CSRF-Token')).toBe('from-cookie');
+    } finally {
+      document.cookie = 'pplus_csrf=; max-age=0';
+    }
+  });
+
+  it('keeps the idempotency key next to it', async () => {
+    const { api, setCsrfToken, calls } = await loadClient(ok);
+    setCsrfToken('t');
+    await api.POST('/api/v1/vehicles' as never, {} as never);
+    expect(calls[0]?.headers.get('Idempotency-Key')).toBeTruthy();
+  });
+});
+
+describe('401 handling', () => {
+  const unauthorized = () => json({ code: 'auth.unauthenticated' }, { status: 401 });
+
+  it('calls the registered handler when a data request answers 401', async () => {
+    const { api, setUnauthorizedHandler } = await loadClient(unauthorized);
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    await api.GET('/api/v1/vehicles' as never, {} as never);
+    expect(handler).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not for a wrong password or the /auth/me bootstrap', async () => {
+    const { api, setUnauthorizedHandler } = await loadClient(unauthorized);
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    await api.POST('/api/v1/auth/login', { body: { email: 'a@b.c', password: 'x' } });
+    await api.GET('/api/v1/auth/me');
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('ignores other failures', async () => {
+    const { api, setUnauthorizedHandler } = await loadClient(() => json({}, { status: 500 }));
+    const handler = vi.fn();
+    setUnauthorizedHandler(handler);
+    await api.GET('/api/v1/vehicles' as never, {} as never);
+    expect(handler).not.toHaveBeenCalled();
+  });
+});

@@ -87,7 +87,7 @@ npm run dev              # http://localhost:3000 (/api is proxied to :8005)
 npm run demo             # optional, once after `make seed`: 60 days of receipts, shipments and adjustments
 ```
 
-There is no login screen yet: the backend runs with `AUTH_MODE=dev` and every request acts as the seeded admin. To use another backend: `PPLUS_API_ORIGIN=http://host:8005 npm run dev`.
+With the default `AUTH_MODE=dev` there is no login: every request acts as the seeded admin. With `AUTH_MODE=session` the admin shows a login screen; `make seed` gives the seeded `admin@pplus.local` the development password `pplus-dev-password` (never when `APP_ENV=production`, and never over a password that is already set). To use another backend: `PPLUS_API_ORIGIN=http://host:8005 npm run dev`.
 
 **3. Landing page** (optional; needs no backend):
 
@@ -290,7 +290,7 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `APP_ENV` | `development` | `development`, `test` or `production`. `AUTH_MODE=dev` is refused when `production`. |
-| `AUTH_MODE` | `dev` | `dev` resolves the seeded admin user. `session` is declared and returns `501 auth.not_implemented` until sessions are built (see [Roadmap and status](#roadmap-and-status)). |
+| `AUTH_MODE` | `dev` | `dev` resolves the seeded admin user. `session` signs users in with `POST /api/v1/auth/login` (Argon2id password, `HttpOnly` `pplus_session` cookie, `Secure` when `APP_ENV=production`, 12 h idle / 30 d absolute limits) and requires the `X-CSRF-Token` header on `POST`, `PUT`, `PATCH` and `DELETE`; without a session routes answer `401 auth.unauthenticated`. |
 | `DEV_USER_EMAIL` | `admin@pplus.local` | User resolved when `AUTH_MODE=dev`. |
 | `DEV_TENANT_SLUG` | `pplus` | Tenant resolved when `AUTH_MODE=dev`. |
 | `PRINCIPAL_CACHE_TTL_SECONDS` | `30` | `AUTH_MODE=dev`: how long the resolved dev principal is reused instead of two lookups per request (`0` turns it off). |
@@ -509,6 +509,6 @@ Limits:       jq is not installed on this machine, so check 1 sent the tour's re
 
 **Not built yet** (planned in [`docs/specs/backlog.md`](docs/specs/backlog.md), phases B2 to B4)
 
-- **Login and sessions.** The admin runs as the seeded admin through `AUTH_MODE=dev`, and `AUTH_MODE=session` still answers `501 auth.not_implemented`. Next come sessions with Argon2id and CSRF, then TOTP and recovery codes, then users, roles and invitations.
+- **Login and sessions (B2, done).** `AUTH_MODE=session` works end to end: Argon2id, cookie sessions, CSRF, the admin login screen and logout. `AUTH_MODE=dev` stays the default for local work. Next come TOTP and recovery codes, then users, roles and invitations.
 - **Public API for the landing page.** `POST /public/leads` does not exist; until it does, the quote form opens a pre-written WhatsApp message or email.
 - Sales orders, reservations, quotes and files from the R2 requirements ([`docs/specs/backend-requirements.md`](docs/specs/backend-requirements.md) §8).

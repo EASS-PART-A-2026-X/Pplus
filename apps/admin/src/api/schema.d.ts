@@ -284,6 +284,66 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in
+         * @description Checks the email and password (Argon2id) and starts a session: sets the `HttpOnly` `pplus_session` cookie and the readable `pplus_csrf` cookie, and returns the user and the CSRF token to send as `X-CSRF-Token` on every later `POST`, `PUT`, `PATCH` and `DELETE`. An unknown email, a wrong password and a deactivated user all answer the same `401 auth.invalid_credentials`. A session ends after 12 hours without use or 30 days after login.
+         */
+        post: operations["login_api_v1_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out
+         * @description Revokes the current session and clears both cookies. Needs the `X-CSRF-Token` header like any other mutating request; without a live session it is `401`.
+         */
+        post: operations["logout_api_v1_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Current session
+         * @description The calling user and the CSRF token of their session: the one call the admin makes on start. With `AUTH_MODE=dev` it succeeds as the seed user and `csrf_token` is null.
+         */
+        get: operations["auth_me_api_v1_auth_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/categories": {
         parameters: {
             query?: never;
@@ -1612,6 +1672,32 @@ export interface components {
             /** Via */
             via: ("user" | "assistant") | null;
         };
+        /**
+         * AuthOut
+         * @description `POST /auth/login` and `GET /auth/me`: the user and the session's CSRF token.
+         *
+         *     `csrf_token` goes into the `X-CSRF-Token` header of every mutating request made with the
+         *     session cookie. It is null with `AUTH_MODE=dev`, which has no session and no CSRF check.
+         * @example {
+         *       "csrf_token": "q3Zk0nXw1v8m2c1Jt9bYhQ5uY2m1wVd7sB4e6nH8aLk",
+         *       "user": {
+         *         "display_name": "Admin",
+         *         "email": "admin@pplus.local",
+         *         "id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+         *         "role": "owner",
+         *         "tenant": {
+         *           "id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c",
+         *           "name_he": "Pplus",
+         *           "slug": "pplus"
+         *         }
+         *       }
+         *     }
+         */
+        AuthOut: {
+            /** Csrf Token */
+            csrf_token: string | null;
+            user: components["schemas"]["MeOut"];
+        };
         /** AvailabilityOut */
         AvailabilityOut: {
             /** Available */
@@ -2915,6 +3001,30 @@ export interface components {
             on_hand: string;
             /** On Hand Display */
             on_hand_display: string;
+        };
+        /**
+         * LoginIn
+         * @description `POST /auth/login` body (B2).
+         * @example {
+         *       "email": "admin@pplus.local",
+         *       "password": "correct horse battery staple"
+         *     }
+         * @example {
+         *       "email": "admin@pplus.local",
+         *       "password": "correct horse battery staple",
+         *       "tenant_slug": "pplus"
+         *     }
+         */
+        LoginIn: {
+            /** Email */
+            email: string;
+            /** Password */
+            password: string;
+            /**
+             * Tenant Slug
+             * @description The business to sign in to; omitted: the deployment's default tenant.
+             */
+            tenant_slug?: string | null;
         };
         /** LotOut */
         LotOut: {
@@ -5369,6 +5479,122 @@ export interface operations {
             };
             /** @description Validation failed (`validation.failed` or a domain rule code). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    login_api_v1_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthOut"];
+                };
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    logout_api_v1_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    auth_me_api_v1_auth_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthOut"];
+                };
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

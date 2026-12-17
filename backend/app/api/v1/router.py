@@ -6,6 +6,7 @@ from app.api.deps import require_assistant_scope
 from app.api.v1 import (
     admin,
     assistant,
+    auth,
     catalog,
     docks,
     documents,
@@ -28,6 +29,7 @@ api_router.include_router(fleet.router)
 api_router.include_router(docks.router)
 api_router.include_router(tenant.router)
 api_router.include_router(me.router)
+api_router.include_router(auth.router)
 api_router.include_router(lots.router)
 api_router.include_router(ledger.router)
 api_router.include_router(warehouse.router)

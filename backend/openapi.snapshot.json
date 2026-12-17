@@ -639,6 +639,48 @@
         "title": "AuditOut",
         "type": "object"
       },
+      "AuthOut": {
+        "additionalProperties": false,
+        "description": "`POST /auth/login` and `GET /auth/me`: the user and the session's CSRF token.\n\n`csrf_token` goes into the `X-CSRF-Token` header of every mutating request made with the\nsession cookie. It is null with `AUTH_MODE=dev`, which has no session and no CSRF check.",
+        "examples": [
+          {
+            "csrf_token": "q3Zk0nXw1v8m2c1Jt9bYhQ5uY2m1wVd7sB4e6nH8aLk",
+            "user": {
+              "display_name": "Admin",
+              "email": "admin@pplus.local",
+              "id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+              "role": "owner",
+              "tenant": {
+                "id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c",
+                "name_he": "Pplus",
+                "slug": "pplus"
+              }
+            }
+          }
+        ],
+        "properties": {
+          "csrf_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Csrf Token"
+          },
+          "user": {
+            "$ref": "#/components/schemas/MeOut"
+          }
+        },
+        "required": [
+          "user",
+          "csrf_token"
+        ],
+        "title": "AuthOut",
+        "type": "object"
+      },
       "AvailabilityOut": {
         "additionalProperties": false,
         "properties": {
@@ -4195,6 +4237,54 @@
           "on_hand_display"
         ],
         "title": "LocationQtyOut",
+        "type": "object"
+      },
+      "LoginIn": {
+        "additionalProperties": false,
+        "description": "`POST /auth/login` body (B2).",
+        "examples": [
+          {
+            "email": "admin@pplus.local",
+            "password": "correct horse battery staple"
+          },
+          {
+            "email": "admin@pplus.local",
+            "password": "correct horse battery staple",
+            "tenant_slug": "pplus"
+          }
+        ],
+        "properties": {
+          "email": {
+            "maxLength": 254,
+            "minLength": 3,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          },
+          "tenant_slug": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The business to sign in to; omitted: the deployment's default tenant.",
+            "title": "Tenant Slug"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LoginIn",
         "type": "object"
       },
       "LotOut": {
@@ -9806,6 +9896,135 @@
         "summary": "Audit history of one entity",
         "tags": [
           "admin"
+        ]
+      }
+    },
+    "/api/v1/auth/login": {
+      "post": {
+        "description": "Checks the email and password (Argon2id) and starts a session: sets the `HttpOnly` `pplus_session` cookie and the readable `pplus_csrf` cookie, and returns the user and the CSRF token to send as `X-CSRF-Token` on every later `POST`, `PUT`, `PATCH` and `DELETE`. An unknown email, a wrong password and a deactivated user all answer the same `401 auth.invalid_credentials`. A session ends after 12 hours without use or 30 days after login.",
+        "operationId": "login_api_v1_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Validation failed (`validation.failed` or a domain rule code)."
+          }
+        },
+        "summary": "Sign in",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "description": "Revokes the current session and clears both cookies. Needs the `X-CSRF-Token` header like any other mutating request; without a live session it is `401`.",
+        "operationId": "logout_api_v1_auth_logout_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "403": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong)."
+          }
+        },
+        "summary": "Sign out",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/me": {
+      "get": {
+        "description": "The calling user and the CSRF token of their session: the one call the admin makes on start. With `AUTH_MODE=dev` it succeeds as the seed user and `csrf_token` is null.",
+        "operationId": "auth_me_api_v1_auth_me_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`)."
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemOut"
+                }
+              }
+            },
+            "description": "Not found (`*.not_found`, or `capability.off` when the capability is disabled)."
+          }
+        },
+        "summary": "Current session",
+        "tags": [
+          "auth"
         ]
       }
     },
@@ -16034,6 +16253,10 @@
     {
       "description": "The calling user and their business.",
       "name": "identity"
+    },
+    {
+      "description": "Login, logout and the current session (`AUTH_MODE=session`).",
+      "name": "auth"
     },
     {
       "description": "Categories, units of measure and items.",

@@ -77,7 +77,9 @@ APPENDIX_C_CODES = [
     "capability.unknown",
     "idempotency.mismatch",
     "idempotency.required",
-    "auth.not_implemented",
+    "auth.invalid_credentials",
+    "auth.unauthenticated",
+    "auth.csrf_invalid",
     "not_ready",
     "internal",
 ]
@@ -123,7 +125,7 @@ def test_app_error_subclasses() -> None:
     assert Conflict("stock.busy").status == 409
     assert Unprocessable("stock.negative").status == 422
     assert PreconditionRequired("idempotency.required").status == 428
-    assert NotImplementedYet("auth.not_implemented").status == 501
+    assert NotImplementedYet("something.later").status == 501
     unavailable = ServiceUnavailable("not_ready", "database")
     assert unavailable.status == 503
     assert unavailable.extra == {"check": "database"}

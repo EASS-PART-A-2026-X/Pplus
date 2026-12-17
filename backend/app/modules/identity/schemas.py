@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Role = Literal["owner", "admin"]
 
@@ -57,3 +57,63 @@ class MeOut(BaseModel):
     display_name: str
     role: Role
     tenant: MeTenant
+
+
+class LoginIn(BaseModel):
+    """`POST /auth/login` body (B2)."""
+
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "examples": [
+                {"email": "admin@pplus.local", "password": "correct horse battery staple"},
+                {
+                    "email": "admin@pplus.local",
+                    "password": "correct horse battery staple",
+                    "tenant_slug": "pplus",
+                },
+            ]
+        },
+    )
+
+    email: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=254)]
+    # Never stripped or trimmed: the password is exactly what was typed.
+    password: str = Field(min_length=1, max_length=1024)
+    tenant_slug: str | None = Field(
+        default=None,
+        max_length=100,
+        description="The business to sign in to; omitted: the deployment's default tenant.",
+    )
+
+
+class AuthOut(BaseModel):
+    """`POST /auth/login` and `GET /auth/me`: the user and the session's CSRF token.
+
+    `csrf_token` goes into the `X-CSRF-Token` header of every mutating request made with the
+    session cookie. It is null with `AUTH_MODE=dev`, which has no session and no CSRF check.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_extra={
+            "examples": [
+                {
+                    "user": {
+                        "id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+                        "email": "admin@pplus.local",
+                        "display_name": "Admin",
+                        "role": "owner",
+                        "tenant": {
+                            "id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c",
+                            "slug": "pplus",
+                            "name_he": "Pplus",
+                        },
+                    },
+                    "csrf_token": "q3Zk0nXw1v8m2c1Jt9bYhQ5uY2m1wVd7sB4e6nH8aLk",
+                }
+            ]
+        },
+    )
+
+    user: MeOut
+    csrf_token: str | None

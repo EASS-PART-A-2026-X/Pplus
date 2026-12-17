@@ -88,7 +88,9 @@ def test_seed_module_runs_as_a_script(
         def summary(self) -> str:
             return "seeded by script"
 
-    async def fake_load(_url: str, _data: Path, *, only: set[str] | None = None) -> _Report:
+    async def fake_load(
+        _url: str, _data: Path, *, only: set[str] | None = None, user_password: str | None = None
+    ) -> _Report:
         return _Report()
 
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://pplus_app:x@localhost:5432/pplus")

@@ -43,6 +43,7 @@ from tests.factories import (
 )
 from tests.helpers import admin_id, assert_problem, assert_stream_error
 from tests.integration.assistant_support import install, new_conversation, send, sse
+from tests.integration.auth_support import login_session, set_password, tenant_id_of
 
 UowFactory = Callable[[UUID | None], UnitOfWork]
 CAPS = "/api/v1/tenant/capabilities"
@@ -490,9 +491,26 @@ async def test_assistant_model_mismatch_stream_event(client: httpx.AsyncClient) 
     assert_stream_error(events, "assistant.model_mismatch")
 
 
-async def test_auth_not_implemented(client_factory: ClientFactory) -> None:
+async def test_auth_unauthenticated(client_factory: ClientFactory) -> None:
     r = await client_factory(auth_mode="session").get("/api/v1/tenant/shape")
-    assert_problem(r, 501, "auth.not_implemented")
+    assert_problem(r, 401, "auth.unauthenticated")
+
+
+async def test_auth_invalid_credentials(client_factory: ClientFactory) -> None:
+    r = await client_factory(auth_mode="session").post(
+        "/api/v1/auth/login", json={"email": "admin@pplus.local", "password": "nope"}
+    )
+    assert_problem(r, 401, "auth.invalid_credentials")
+
+
+async def test_auth_csrf_invalid(
+    client_factory: ClientFactory, app_engine: AsyncEngine, uow_factory: UowFactory
+) -> None:
+    await set_password(uow_factory, await tenant_id_of(app_engine))
+    client = client_factory(auth_mode="session")
+    session = await login_session(client)
+    r = await client.post("/api/v1/auth/logout", headers={"Cookie": session.cookie_header})
+    assert_problem(r, 403, "auth.csrf_invalid")
 
 
 async def test_not_ready(client_nodb: httpx.AsyncClient) -> None:

@@ -1,8 +1,9 @@
 import * as DM from '@radix-ui/react-dropdown-menu';
-import { Check, CircleHelp, Keyboard, Monitor, Moon, Settings, Sun } from 'lucide-react';
+import { Check, CircleHelp, Keyboard, LogOut, Monitor, Moon, Settings, Sun } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { useMe, useShape } from '@/api/hooks';
+import { useAuth, useLogout } from '@/lib/auth';
 import { PROFILE } from '@/lib/labels';
 import { useTheme, type ThemePref } from '@/lib/theme';
 import { Kbd } from './ui';
@@ -12,7 +13,7 @@ export const DEV_MODE = import.meta.env.DEV;
 
 const ROLE: Record<'owner' | 'admin', string> = { owner: 'בעלים', admin: 'מנהל מערכת' };
 
-const DEV_TITLE = 'AUTH_MODE=dev: כל הבקשות פועלות בשם משתמש ה-seed. כניסה עם סיסמה ו-2FA מגיעה עם מצב session.';
+const DEV_TITLE = 'AUTH_MODE=dev: כל הבקשות פועלות בשם משתמש ה-seed. במצב session יש כניסה עם סיסמה.';
 
 /** A thin coloured strip across the top of the window, only in development (G-5). */
 export function DevStrip() {
@@ -43,6 +44,9 @@ export function UserMenu({ onShortcuts }: { onShortcuts: () => void }) {
   const shape = useShape().data;
   const { pref, setPref } = useTheme();
   const me = useMe().data;
+  // Only a session has something to end: with AUTH_MODE=dev (csrf_token null) there is no sign-out.
+  const hasSession = !!useAuth().data?.csrf_token;
+  const logout = useLogout();
   const user = { name: me?.display_name ?? '…', role: me ? ROLE[me.role] : '' };
   const business = [me?.tenant.name_he, shape ? `חבילה ${PROFILE[shape.profile].name}` : ''].filter(Boolean).join(' · ');
 
@@ -113,6 +117,15 @@ export function UserMenu({ onShortcuts }: { onShortcuts: () => void }) {
               </DM.RadioItem>
             ))}
           </DM.RadioGroup>
+          {hasSession && (
+            <>
+              <DM.Separator className="my-1 h-px bg-line" />
+              <DM.Item className={item} disabled={logout.isPending} onSelect={() => logout.mutate()}>
+                <LogOut />
+                <span className="flex-1">התנתקות</span>
+              </DM.Item>
+            </>
+          )}
         </DM.Content>
       </DM.Portal>
     </DM.Root>
