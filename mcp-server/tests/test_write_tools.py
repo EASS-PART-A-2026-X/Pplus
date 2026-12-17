@@ -817,3 +817,100 @@ async def test_the_card_binds_the_same_digest_the_tool_checks(call: Any) -> None
         {("POST", f"/api/v1/items/{BAG28}/publish"): {"id": BAG28, "version": 3}},
     )
     assert out["ok"] is True  # the auto-bound card digest matches a fresh resolution
+
+
+# --- G6: notes, the paper's own number and the date on documents -------------------------
+
+
+async def test_receipt_carries_notes_external_ref_and_the_date(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    out = await call(
+        "create_receipt",
+        {
+            "supplier_id": SUP,
+            "lines": [{"item_sku": BAG40, "quantity": "1", "unit": "carton"}],
+            "notes": "נמסר בבוקר",
+            "external_ref": " 4471 ",
+            "occurred_on": "2026-12-15",
+        },
+        {("POST", "/api/v1/receipts"): doc_json(1, "RCP-0001")},
+    )
+    sent = body(posts(recorded)[0])
+    assert sent["notes"] == "נמסר בבוקר"
+    assert sent["external_ref"] == "4471"
+    assert sent["occurred_at"] == "2026-12-15T10:00:00Z"  # local noon, so the date cannot shift
+    assert out["ok"] is True
+
+
+async def test_shipment_and_transfer_take_notes_and_the_date(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    await call(
+        "create_shipment",
+        {
+            "customer_id": CUS,
+            "lines": [{"item_sku": ROLL, "quantity": "1"}],
+            "external_ref": "PO-9",
+        },
+        {("POST", "/api/v1/shipments"): doc_json(1, "SHP-0001")},
+    )
+    assert body(posts(recorded)[-1])["external_ref"] == "PO-9"
+    await call(
+        "create_transfer",
+        {
+            "from_location": "WH1",
+            "to_location": "WH2",
+            "lines": [{"item_sku": ROLL, "quantity": "1"}],
+            "notes": "דחוף",
+            "occurred_on": "2026-12-16",
+        },
+        {("POST", "/api/v1/transfers"): doc_json(1, "TRF-0001")},
+    )
+    sent = body(posts(recorded)[-1])
+    assert sent["notes"] == "דחוף"
+    assert sent["occurred_at"] == "2026-12-16T10:00:00Z"
+    assert "external_ref" not in sent  # a transfer has no external reference
+
+
+async def test_a_changed_note_after_approval_refuses_with_version_conflict(call: Any) -> None:
+    args = {
+        "supplier_id": SUP,
+        "lines": [{"item_sku": BAG40, "quantity": "1"}],
+        "external_ref": "1",
+    }
+    other = {**args, "external_ref": "2"}
+    card = await build_preview(
+        "create_receipt",
+        other,
+        BackendClient(
+            httpx.AsyncClient(transport=backend_mock(world()), base_url="http://api"), "t", None
+        ),
+    )
+    out = await call(
+        "create_receipt",
+        args,
+        {("POST", "/api/v1/receipts"): doc_json(1, "RCP-0001")},
+        bound=card.bound_versions,
+    )
+    assert out["ok"] is False
+    assert out["error"]["code"] == "version.conflict"
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ({"notes": ""}, "notes must be 1-2000"),
+        ({"notes": "x" * 2001}, "notes must be 1-2000"),
+        ({"external_ref": "y" * 65}, "external_ref must be 1-64"),
+    ],
+)
+async def test_document_meta_limits_are_refused_before_writing(
+    extra: dict[str, Any], message: str, call: Any, recorded: list[httpx.Request]
+) -> None:
+    with pytest.raises(ToolError, match=message):
+        await call(
+            "create_receipt",
+            {"supplier_id": SUP, "lines": [{"item_sku": BAG28, "quantity": "1"}], **extra},
+        )
+    assert posts(recorded) == []

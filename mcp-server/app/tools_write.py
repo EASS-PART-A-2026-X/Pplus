@@ -7,6 +7,7 @@ from ``ctx.bound_versions``, bound out of band by the preview, never from the mo
 
 from __future__ import annotations
 
+from datetime import date
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -24,7 +25,13 @@ from app.resolve import (
     fingerprint,
     lines_fingerprint,
 )
-from app.validation import LineArg, dec_str, validate_note_body, validate_reorder_point
+from app.validation import (
+    LineArg,
+    dec_str,
+    doc_meta,
+    validate_note_body,
+    validate_reorder_point,
+)
 
 _WRITE = {"readOnlyHint": False}
 
@@ -131,6 +138,16 @@ def _plan_changed(client: BackendClient, fresh: int) -> dict[str, Any] | None:
 
 def _resolver(client: BackendClient) -> Resolver:
     return Resolver(client)
+
+
+Notes = Annotated[str | None, Field(description="Free text on the document, up to 2000 chars")]
+ExternalRef = Annotated[
+    str | None,
+    Field(description="The paper's own number, e.g. the supplier's delivery-note number"),
+]
+OccurredOn = Annotated[
+    date | None, Field(description="YYYY-MM-DD the goods moved, if not today (Israel time)")
+]
 
 
 def _doc_lines(
@@ -404,6 +421,9 @@ async def create_receipt(
     supplier_id: PartnerRef,
     lines: Lines,
     post: Annotated[bool, Field(description="true = also add to stock")] = False,
+    notes: Notes = None,
+    external_ref: ExternalRef = None,
+    occurred_on: OccurredOn = None,
 ) -> dict[str, Any]:
     """Create a goods receipt from a supplier (קבלת סחורה). post=false saves a draft (user said open/prepare), post=true also adds to stock (user said record/register/תרשום). Needs approval."""
     client = client_from_request()
@@ -411,12 +431,15 @@ async def create_receipt(
         r = _resolver(client)
         partner = await r.partner("supplier", supplier_id)
         planned = await r.plan_lines(lines)
-        body = {"supplier_id": str(partner["id"]), "lines": _doc_lines(planned)}
+        meta = doc_meta(notes, external_ref, occurred_on)
+        body = {"supplier_id": str(partner["id"]), "lines": _doc_lines(planned), **meta}
     except BackendError as exc:
         return _failed(exc)
     if changed := _plan_changed(
         client,
-        fingerprint(tool="receipt", who=[str(partner["id"])], lines=lines_fingerprint(planned)),
+        fingerprint(
+            tool="receipt", who=[str(partner["id"])], lines=lines_fingerprint(planned), **meta
+        ),
     ):
         return changed
     out = await _create_and_maybe_post(
@@ -434,6 +457,9 @@ async def create_shipment(
     customer_id: PartnerRef,
     lines: Lines,
     post: Annotated[bool, Field(description="true = also deduct from stock")] = False,
+    notes: Notes = None,
+    external_ref: ExternalRef = None,
+    occurred_on: OccurredOn = None,
 ) -> dict[str, Any]:
     """Create a shipment to a customer (משלוח). post=false saves a draft (user said open/prepare), post=true also deducts from stock (user said record/register/תרשום). Needs approval."""
     client = client_from_request()
@@ -441,12 +467,15 @@ async def create_shipment(
         r = _resolver(client)
         partner = await r.partner("customer", customer_id)
         planned = await r.plan_lines(lines)
-        body = {"customer_id": str(partner["id"]), "lines": _doc_lines(planned)}
+        meta = doc_meta(notes, external_ref, occurred_on)
+        body = {"customer_id": str(partner["id"]), "lines": _doc_lines(planned), **meta}
     except BackendError as exc:
         return _failed(exc)
     if changed := _plan_changed(
         client,
-        fingerprint(tool="shipment", who=[str(partner["id"])], lines=lines_fingerprint(planned)),
+        fingerprint(
+            tool="shipment", who=[str(partner["id"])], lines=lines_fingerprint(planned), **meta
+        ),
     ):
         return changed
     out = await _create_and_maybe_post(
@@ -469,6 +498,8 @@ async def create_transfer(
     ],
     lines: Lines,
     post: bool = False,
+    notes: Notes = None,
+    occurred_on: OccurredOn = None,
 ) -> dict[str, Any]:
     """Move stock between two locations (העברה בין מיקומים), same locations for all lines. Needs approval."""
     client = client_from_request()
@@ -477,11 +508,13 @@ async def create_transfer(
         source = await r.location(from_location)
         target = await r.location(to_location)
         planned = await r.plan_lines(lines)
+        meta = doc_meta(notes, None, occurred_on)
         body = {
             "lines": _doc_lines(
                 planned,
                 {"location_from_id": str(source["id"]), "location_to_id": str(target["id"])},
-            )
+            ),
+            **meta,
         }
     except BackendError as exc:
         return _failed(exc)
@@ -491,6 +524,7 @@ async def create_transfer(
             tool="transfer",
             who=[str(source["id"]), str(target["id"])],
             lines=lines_fingerprint(planned),
+            **meta,
         ),
     ):
         return changed

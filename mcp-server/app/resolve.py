@@ -201,6 +201,7 @@ class Resolver:
         self._items: dict[str, dict[str, Any]] = {}
         self._units: dict[str, list[UnitInfo]] = {}
         self._uoms: list[dict[str, Any]] | None = None
+        self._reasons: list[dict[str, Any]] | None = None
         self.some_words_matched = False  # of the last find_items: partial, but on real words
 
     # --- items ---------------------------------------------------------------------------
@@ -383,8 +384,10 @@ class Resolver:
     # --- adjustment reasons --------------------------------------------------------------
 
     async def reason(self, ref: str) -> dict[str, Any]:
-        page = await self.backend.get("/api/v1/adjustment-reasons")
-        rows = [r for r in page["items"] if r.get("is_active", True)]
+        if self._reasons is None:
+            page = await self.backend.get("/api/v1/adjustment-reasons")
+            self._reasons = list(page["items"])
+        rows = [r for r in self._reasons if r.get("is_active", True)]
         wanted = norm(ref)
         for r in rows:
             words = {
@@ -394,7 +397,7 @@ class Resolver:
                 *(norm(w) for w in _REASON_WORDS.get(str(r["code"]), ())),
             }
             if wanted in words:
-                return r  # type: ignore[no-any-return]
+                return r
         valid = ", ".join(f"{r['code']} ({r['name_he']})" for r in rows)
         raise fail(
             f"סיבת ההתאמה {ref!r} אינה קיימת. הסיבות: {valid}",

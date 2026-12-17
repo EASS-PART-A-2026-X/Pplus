@@ -32,6 +32,7 @@ from app.validation import (
     LineArg,
     SearchFirstError,
     dec_str,
+    doc_meta,
     validate_lines,
     validate_note_body,
     validate_reorder_point,
@@ -330,6 +331,17 @@ async def _adjust_stock(a: Any, lookup: _Lookup) -> Preview:
     )
 
 
+def _meta_lines(meta: dict[str, Any]) -> list[PreviewLine]:
+    out = []
+    if "external_ref" in meta:
+        out.append(PreviewLine(label_he="מספר תעודה", after=_quote(str(meta["external_ref"]))))
+    if "occurred_at" in meta:
+        out.append(PreviewLine(label_he="תאריך", after=str(meta["occurred_at"])[:10]))
+    if "notes" in meta:
+        out.append(PreviewLine(label_he="הערות", after=_quote(str(meta["notes"]))))
+    return out
+
+
 async def _stock_document(
     lookup: _Lookup,
     *,
@@ -339,13 +351,16 @@ async def _stock_document(
     post: bool,
     identity: list[str],
     extra: list[PreviewLine] | None = None,
+    meta: dict[str, Any] | None = None,
 ) -> Preview:
     validate_lines(lines)
+    meta = meta or {}
     out: list[PreviewLine] = list(extra or [])
     if partner is not None:
         out.append(PreviewLine(label_he=_PARTNER_HE[partner[0]], after=partner[1]))
     planned = await Resolver(lookup.backend).plan_lines(lines)
     out.extend(_planned_preview(planned))
+    out.extend(_meta_lines(meta))
     out.append(
         PreviewLine(label_he="סטטוס", after="יירשם וישפיע על המלאי" if post else "יישמר כטיוטה")
     )
@@ -356,7 +371,9 @@ async def _stock_document(
         out,
         invalidates=["stock", "documents"] if post else ["documents"],
         bound={
-            PLAN_KEY: fingerprint(tool=kind, who=identity, lines=lines_fingerprint(planned)),
+            PLAN_KEY: fingerprint(
+                tool=kind, who=identity, lines=lines_fingerprint(planned), **meta
+            ),
         },
         confirm=confirm,
     )
@@ -373,6 +390,7 @@ async def _create_receipt(a: Any, lookup: _Lookup) -> Preview:
         lines=a.lines,
         post=a.post,
         identity=[str(supplier["id"])],
+        meta=doc_meta(a.notes, a.external_ref, a.occurred_on),
     )
 
 
@@ -387,6 +405,7 @@ async def _create_shipment(a: Any, lookup: _Lookup) -> Preview:
         lines=a.lines,
         post=a.post,
         identity=[str(customer["id"])],
+        meta=doc_meta(a.notes, a.external_ref, a.occurred_on),
     )
 
 
@@ -403,6 +422,7 @@ async def _create_transfer(a: Any, lookup: _Lookup) -> Preview:
         lines=a.lines,
         post=a.post,
         identity=[str(source["id"]), str(target["id"])],
+        meta=doc_meta(a.notes, None, a.occurred_on),
         extra=[
             PreviewLine(label_he="ממיקום", after=str(source["name"])),
             PreviewLine(label_he="למיקום", after=str(target["name"])),

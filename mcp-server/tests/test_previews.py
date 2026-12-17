@@ -490,3 +490,37 @@ async def test_the_scripted_models_write_passes_the_real_preview_argument_valida
     resp = await post(fx["tool"], fx["args"])
     assert resp.status_code == 200, resp.text  # not a validation refusal: a card
     assert resp.json()["lines"][0]["after"] == "7501 unit"
+
+
+async def test_document_card_shows_notes_the_paper_number_and_the_date(post: Call) -> None:
+    resp = await post(
+        "create_receipt",
+        {
+            "supplier_id": SUP,
+            "lines": [{"item_sku": BAG28, "quantity": "1"}],
+            "notes": "נמסר בבוקר",
+            "external_ref": "4471",
+            "occurred_on": "2026-12-15",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    lines = {line["label_he"]: line["after"] for line in resp.json()["lines"]}
+    assert lines["מספר תעודה"] == '"4471"'
+    assert lines["תאריך"] == "2026-12-15"
+    assert lines["הערות"] == '"נמסר בבוקר"'
+    plain = await post(
+        "create_receipt", {"supplier_id": SUP, "lines": [{"item_sku": BAG28, "quantity": "1"}]}
+    )
+    assert plain.json()["bound_versions"] != resp.json()["bound_versions"]
+
+
+async def test_a_shipment_card_with_a_long_note_is_refused(post: Call) -> None:
+    resp = await post(
+        "create_shipment",
+        {
+            "customer_id": CUS,
+            "lines": [{"item_sku": BAG28, "quantity": "1"}],
+            "notes": "x" * 2001,
+        },
+    )
+    assert resp.status_code == 422
