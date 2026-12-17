@@ -450,3 +450,24 @@ async def test_data_that_contains_the_refusal_phrase_is_not_a_search_first_refus
     assert resp.status_code == 422
     assert "Call search_partners now" in resp.json()["message_he"]  # the data is echoed ...
     assert resp.json()["code"] == "validation.failed"  # ... and does not change the code
+
+
+async def test_the_scripted_models_write_passes_the_real_preview_argument_validation(
+    post: Call,
+) -> None:
+    """Review I-R2-1: the AI_MODE=test model's call, from the fixture ai-service also checks."""
+    import asyncio  # noqa: PLC0415
+    import json  # noqa: PLC0415
+    from pathlib import Path  # noqa: PLC0415
+
+    fixture = (
+        Path(__file__).resolve().parents[2]
+        / "ai-service"
+        / "tests"
+        / "fixtures"
+        / "scripted_write_args.json"
+    )
+    fx = json.loads(await asyncio.to_thread(fixture.read_text, encoding="utf-8"))
+    resp = await post(fx["tool"], fx["args"])
+    assert resp.status_code == 200, resp.text  # not a validation refusal: a card
+    assert resp.json()["lines"][0]["after"] == "7501 unit"
