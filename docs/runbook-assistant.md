@@ -31,7 +31,7 @@ Only the local `ollama` provider is allowed; a remote provider needs personal-da
 
 ## Limits
 
-Turn timeout 80 s in the ai-service (90 s in the api); at most 8 tool calls per turn; pending actions expire after 600 s; the delegation token lives 180 s; execution lease 100 s; circuit breaker opens after 5 consecutive failures for 60 s; queue wait 30 s inside that budget (`QUEUE_MAX_WAIT_SECONDS`), 8 waiting turns (`QUEUE_MAX_LENGTH`); 500 turns per user per day (`ASSISTANT_MAX_TURNS_PER_DAY`); the last 12 turns are sent as history (`ASSISTANT_HISTORY_TURNS`).
+Turn timeout 80 s in the ai-service (90 s in the api); at most `MAX_TOOL_CALLS` (12) tool calls per model run (a turn that has a write denied runs the model a second time); pending actions expire after 600 s; the delegation token lives 180 s; execution lease 100 s; circuit breaker opens after 5 consecutive failures for 60 s; queue wait 30 s inside that budget (`QUEUE_MAX_WAIT_SECONDS`), 8 waiting turns (`QUEUE_MAX_LENGTH`); 500 turns per user per day (`ASSISTANT_MAX_TURNS_PER_DAY`); the last 12 turns are sent as history (`ASSISTANT_HISTORY_TURNS`).
 
 ## Symptoms and fixes
 

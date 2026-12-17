@@ -265,10 +265,10 @@ class Resolver:
         self.some_words_matched = False
         fuzzy: list[dict[str, Any]] = []
         for variant in x_variants(query):
-            rows, _more = await self._items_q(variant)
+            rows, more = await self._items_q(variant)
             strong = self._strong(rows, query)
             if strong:
-                return strong, False, False
+                return strong, more, False
             fuzzy = fuzzy or rows
         words = [w for w in x_variants(query)[0].split(" ") if len(w) >= MIN_WORD or w.isdigit()]
         if len(words) >= MIN_WORDS:
@@ -385,10 +385,12 @@ class Resolver:
         if ref is None or not ref.strip():
             return next(u for u in units if u.code == base)
         wanted = norm(ref)
-        stem = _PLURAL.sub("", wanted)
+        stem = _PLURAL_NORM.sub("", wanted)
         for u in units:
             words = {norm(u.code), norm(u.name_he), *(norm(w) for w in _UNIT_WORDS.get(u.code, ()))}
-            if wanted in words or (len(stem) >= 3 and stem in {_PLURAL.sub("", w) for w in words}):  # noqa: PLR2004
+            if wanted in words or (
+                len(stem) >= MIN_STEM and stem in {_PLURAL_NORM.sub("", w) for w in words}
+            ):
                 return u
         raise fail(
             f"היחידה {ref!r} אינה מוגדרת בפריט {item['sku']}. היחידות: "
@@ -440,7 +442,9 @@ class Resolver:
                 norm(str(u["name_he"])),
                 *(norm(w) for w in _UNIT_WORDS.get(code, ())),
             }
-            if wanted in words or _PLURAL.sub("", wanted) in {_PLURAL.sub("", w) for w in words}:
+            if wanted in words or _PLURAL_NORM.sub("", wanted) in {
+                _PLURAL_NORM.sub("", w) for w in words
+            }:
                 return u
         names = ", ".join(f"{u['code']} ({u['name_he']})" for u in await self.uoms())
         raise fail(

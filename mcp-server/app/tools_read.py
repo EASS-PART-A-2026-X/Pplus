@@ -205,7 +205,7 @@ async def list_moves(
         },
     )
     rows = page["items"]
-    out = _slice(rows, limit, more_exist=False)
+    out = _slice(rows[:limit], limit, more_exist=len(rows) > limit)
     out["moves"] = [compact_move(m) for m in rows[:limit]]
     return _data(out)
 
@@ -223,12 +223,18 @@ async def search_documents(
     if partner is not None:
         resolver = Resolver(client_from_request())
         found = None
+        ambiguous: ToolError | None = None
         for kind_name in ("supplier", "customer"):
             try:
                 found = await resolver.partner(kind_name, partner)
                 break
-            except (BackendError, ToolError):
+            except ToolError as exc:
+                if "matches several" in str(exc):
+                    ambiguous = ambiguous or exc  # several partners: say so, do not switch kind
+            except BackendError:
                 continue
+        if found is None and ambiguous is not None:
+            raise ambiguous
         if found is None:
             raise ToolError(f"no customer or supplier matches {partner!r}; use search_partners")
         partner_id = found["id"]
@@ -243,7 +249,7 @@ async def search_documents(
         },
     )
     rows = page["items"]
-    out = _slice(rows, limit, more_exist=False)
+    out = _slice(rows[:limit], limit, more_exist=len(rows) > limit)
     out["documents"] = [compact_document(d) for d in rows[:limit]]
     return _data(out)
 

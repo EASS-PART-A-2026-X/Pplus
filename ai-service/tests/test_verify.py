@@ -200,3 +200,14 @@ def test_data_in_the_transcript_is_fenced_and_json_encoded() -> None:
     assert next(line for line in text.splitlines() if line.startswith("RESOLVED")).endswith(
         "</data>"
     )
+
+
+async def test_an_unparsed_verifier_answer_is_treated_as_ok_and_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import metrics  # noqa: PLC0415
+
+    before = metrics.VERIFY_FAILURES.labels("unparsed")._value.get()
+    events, _ = await _run("The action is AMBIGUOUS in my opinion")
+    assert [e.type for e in events] == ["approval_required"]
+    assert metrics.VERIFY_FAILURES.labels("unparsed")._value.get() == before + 1

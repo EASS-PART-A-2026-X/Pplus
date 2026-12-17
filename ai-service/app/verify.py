@@ -27,6 +27,8 @@ from pydantic_ai.messages import (
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
 
+from app import metrics
+
 LOG = logging.getLogger(__name__)
 PROMPT: Final = """You check write actions proposed by an inventory assistant before the user sees
 them. You get the user's request, the data the assistant looked up, the PROPOSED actions and, as
@@ -149,13 +151,17 @@ QUESTIONS: Final[dict[str, tuple[str, str]]] = {
 }
 
 
+def _strip_think(answer: str) -> str:
+    return re.sub(r"<think>.*?</think>", "", answer, flags=re.DOTALL).strip()
+
+
 def parse(answer: str) -> str | None:
     """None when the proposal stands, else the code of the problem.
 
     Only the listed codes count, and only the code is kept: whatever else the verifier wrote
     (a free complaint, text echoed from data) never travels any further.
     """
-    text = re.sub(r"<think>.*?</think>", "", answer, flags=re.DOTALL).strip()
+    text = _strip_think(answer)
     match = re.match(rf"^\W*({'|'.join(CODES)})\b", text)
     return None if match is None else match.group(1)
 
@@ -185,5 +191,8 @@ async def objection(
     text = transcript(messages, proposed, cards)
     result = await agent.run(text)
     verdict = parse(result.output)
+    if verdict is None and not re.match(r"^\W*ok\b", _strip_think(result.output), re.IGNORECASE):
+        LOG.warning("write check: unparsed answer, treated as OK")
+        metrics.VERIFY_FAILURES.labels("unparsed").inc()
     LOG.warning("write check: %s", "ok" if verdict is None else verdict.split(":", 1)[0])
     return verdict

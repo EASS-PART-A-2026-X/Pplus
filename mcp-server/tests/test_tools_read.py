@@ -402,3 +402,22 @@ async def test_search_with_one_close_match_says_to_use_it_if_it_fits(call: Any) 
     out = await call("search_items", {"query": "nylon 200x100"})
     assert [i["sku"] for i in out["items"]] == ["NYL-200x100-100"]
     assert "one close match" in out["note"]
+
+
+async def test_search_documents_surfaces_an_ambiguous_partner_instead_of_switching_kind(
+    call: Any,
+) -> None:
+    with pytest.raises(ToolError, match="matches several customers"):
+        await call("search_documents", {"partner": "ית"}, {})
+
+
+async def test_moves_and_documents_say_when_more_exist_than_shown(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    rows = fx("moves")["items"] * 3  # 3 rows for a limit of 2: one more than shown was fetched
+    out = await call(
+        "list_moves", {"limit": 2}, {("GET", "/api/v1/moves"): {"items": rows, "next_cursor": None}}
+    )
+    assert out["shown"] == 2
+    assert out["total"] == "2+"
+    assert out["truncated"] == "showing 2 of 2+; more exist, narrow the query"

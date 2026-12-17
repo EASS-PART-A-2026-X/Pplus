@@ -176,3 +176,11 @@ def test_a_colour_the_item_lacks_is_a_distinguishing_miss() -> None:
     assert Resolver.distinguishing_misses(blue, "שקית 60×70 כחולה") == []
     assert Resolver.distinguishing_misses(blue, "שקית 60×70 25 מיקרון") == []
     assert Resolver.distinguishing_misses(blue, "שקית 60×70 40 מיקרון") == ["40"]
+
+
+async def test_a_unit_word_in_the_plural_resolves_after_the_text_is_folded(
+    resolver: Resolver,
+) -> None:
+    item = await resolver.item(BAG28)
+    assert (await resolver.unit(item, "קרטונים")).code == "carton"
+    assert (await resolver.unit(item, "משטחים")).code == "pallet"
