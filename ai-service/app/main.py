@@ -25,6 +25,7 @@ from app.runner import Event, Services, apply_runtime_env, resume_turn, run_turn
 from app.schemas import ChatRequest, ResumeRequest
 from app.scripted_model import build_scripted_model
 from app.settings import Settings
+from app.telemetry import TraceContextMiddleware, init_telemetry
 
 
 def _sse(events: AsyncIterator[Event]) -> EventSourceResponse:
@@ -82,6 +83,13 @@ def get_services(request: Request) -> Services:
     return services
 
 
+def _prepare_runtime(settings: Settings | None) -> Settings:
+    apply_runtime_env()
+    cfg = settings if settings is not None else Settings()
+    init_telemetry(cfg)
+    return cfg
+
+
 def create_app(
     settings: Settings | None = None,
     *,
@@ -91,8 +99,7 @@ def create_app(
     model: Model | None = None,
 ) -> FastAPI:
     """Build the app. The transports and `model` are test seams; production uses the defaults."""
-    apply_runtime_env()
-    cfg = settings if settings is not None else Settings()
+    cfg = _prepare_runtime(settings)
     # One long-lived transport (connection pool) shared by all MCP runs; closed at shutdown.
     own_transport = mcp_transport is None
     shared = mcp_transport if mcp_transport is not None else httpx2.AsyncHTTPTransport()
@@ -140,6 +147,7 @@ def create_app(
                 await shared.aclose()
 
     app = FastAPI(title="Pplus ai-service", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(TraceContextMiddleware)
     app.state.settings = cfg
     app.state.services = Services(
         settings=cfg,

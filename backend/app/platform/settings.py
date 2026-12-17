@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal, Self
 from urllib.parse import urlsplit
@@ -79,6 +80,21 @@ class Settings(BaseSettings):
     preview_secret: SecretStr = SecretStr("")
     # Bearer token for GET /metrics; empty disables the endpoint (404).
     metrics_token: SecretStr = SecretStr("")
+    # Optional release SHA reported to Sentry (falls back to package version when unset).
+    git_sha: str = ""
+    # Opt-in Sentry DSN; empty disables Sentry completely (zero network / background threads).
+    sentry_dsn: SecretStr = SecretStr("")
+    # Sentry performance trace sampling ratio in [0, 1] (Decimal to respect the no-float rule).
+    sentry_traces_sample_rate: Decimal = Decimal("0")
+    # Optional service name tag for telemetry / tracing.
+    otel_service_name: str = ""
+
+    @model_validator(mode="after")
+    def _valid_sentry_sample_rate(self) -> Self:
+        if not (Decimal("0") <= self.sentry_traces_sample_rate <= Decimal("1")):
+            msg = "SENTRY_TRACES_SAMPLE_RATE must be between 0 and 1"
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def _refuse_dev_auth_in_production(self) -> Self:
