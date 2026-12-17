@@ -72,7 +72,9 @@ async def test_adjust_stock_shows_both_units_before_and_after(post: Call) -> Non
         "bound_versions",
         "invalidates",
         "confirm_label_he",
+        "danger",
     }
+    assert out["danger"] is False
     assert f'"{BAG_NAME}"' in out["title_he"]
     stock, change, reason, note = out["lines"]
     assert stock["before"] == "7500 unit"
@@ -302,6 +304,12 @@ async def test_post_document_binds_document_version(post: Call) -> None:
     assert out["bound_versions"] == {DOC: 4}
     assert out["lines"][0]["before"] == "טיוטה"
     assert out["lines"][0]["after"] == "נרשם"
+    assert out["danger"] is True
+    assert out["confirm_label_he"] == "אישור פעולה בלתי הפיכה"
+    warning = out["lines"][-1]
+    assert warning["label_he"] == "אזהרה"
+    assert "אי אפשר לבטל" in warning["after"]  # Hebrew half
+    assert "cannot be undone" in warning["after"]  # English half
 
 
 async def test_reverse_document_binds_no_version(post: Call) -> None:
@@ -311,6 +319,17 @@ async def test_reverse_document_binds_no_version(post: Call) -> None:
         {("GET", f"/api/v1/documents/{DOC}"): doc_json(status="posted")},
     )
     assert resp.json()["bound_versions"] == {}
+    assert resp.json()["danger"] is True
+
+
+async def test_cancel_document_is_a_danger_card_and_approve_is_not(post: Call) -> None:
+    answers = {("GET", f"/api/v1/documents/{DOC}"): doc_json()}
+    cancel = (await post("cancel_document", {"document_id": DOC}, answers)).json()
+    assert cancel["danger"] is True
+    assert "Cancelling a document cannot be undone" in cancel["lines"][-1]["after"]
+    approve = (await post("approve_document", {"document_id": DOC}, answers)).json()
+    assert approve["danger"] is False
+    assert approve["confirm_label_he"] == "אשר"
 
 
 # --- registry, guard and failures --------------------------------------------------------

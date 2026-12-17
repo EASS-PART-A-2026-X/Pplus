@@ -39,6 +39,8 @@ from app.validation import (
 
 CONFIRM = "אשר"
 CONFIRM_POST = "אישור ורישום"
+CONFIRM_DANGER = "אישור פעולה בלתי הפיכה"
+DANGER_LABEL = "אזהרה"
 
 _KIND_HE = {
     "receipt": "קבלה",
@@ -85,6 +87,8 @@ class Preview(BaseModel):
     bound_versions: dict[str, int]
     invalidates: list[str]
     confirm_label_he: str
+    # An irreversible action: the card shows a bilingual warning line and a danger-styled confirm.
+    danger: bool = False
 
 
 class PreviewRequest(BaseModel):
@@ -176,14 +180,21 @@ def _preview(
     invalidates: list[str],
     bound: dict[str, int] | None = None,
     confirm: str = CONFIRM,
+    danger: tuple[str, str] | None = None,
 ) -> Preview:
+    """``danger`` = (Hebrew, English) sentence naming the irreversible effect (a danger card)."""
+    out = list(lines)
+    if danger is not None:
+        out.append(PreviewLine(label_he=DANGER_LABEL, after=f"{danger[0]} / {danger[1]}"))
+        confirm = CONFIRM_DANGER
     return Preview(
         title_he=title_he,
         title_en=title_en,
-        lines=lines,
+        lines=out,
         bound_versions=bound or {},
         invalidates=invalidates,
         confirm_label_he=confirm,
+        danger=danger is not None,
     )
 
 
@@ -400,7 +411,14 @@ async def _create_transfer(a: Any, lookup: _Lookup) -> Preview:
 
 
 async def _document_command(
-    a: Any, lookup: _Lookup, *, verb_he: str, verb_en: str, after: str, versioned: bool
+    a: Any,
+    lookup: _Lookup,
+    *,
+    verb_he: str,
+    verb_en: str,
+    after: str,
+    versioned: bool,
+    danger: tuple[str, str] | None = None,
 ) -> Preview:
     doc = await lookup.document(a.document_id)
     kind = str(doc["kind"])
@@ -412,6 +430,7 @@ async def _document_command(
         [PreviewLine(label_he=label, before=_STATUS_HE.get(status, status), after=after)],
         invalidates=["stock", "documents"],
         bound={str(a.document_id): _version(doc)} if versioned else None,
+        danger=danger,
     )
 
 
@@ -425,14 +444,32 @@ async def _approve_document(a: Any, lookup: _Lookup) -> Preview:
 @_builder("post_document")
 async def _post_document(a: Any, lookup: _Lookup) -> Preview:
     return await _document_command(
-        a, lookup, verb_he="רישום מסמך", verb_en="Post document", after="נרשם", versioned=True
+        a,
+        lookup,
+        verb_he="רישום מסמך",
+        verb_en="Post document",
+        after="נרשם",
+        versioned=True,
+        danger=(
+            "הרישום משנה את המלאי ואי אפשר לבטל אותו, רק להפוך אותו במסמך מתקן",
+            "Posting changes stock and cannot be undone, only reversed by a correcting document",
+        ),
     )
 
 
 @_builder("cancel_document")
 async def _cancel_document(a: Any, lookup: _Lookup) -> Preview:
     return await _document_command(
-        a, lookup, verb_he="ביטול מסמך", verb_en="Cancel document", after="בוטל", versioned=True
+        a,
+        lookup,
+        verb_he="ביטול מסמך",
+        verb_en="Cancel document",
+        after="בוטל",
+        versioned=True,
+        danger=(
+            "ביטול מסמך אינו ניתן לשחזור",
+            "Cancelling a document cannot be undone",
+        ),
     )
 
 
@@ -445,6 +482,10 @@ async def _reverse_document(a: Any, lookup: _Lookup) -> Preview:
         verb_en="Reverse document",
         after="יופק מסמך מתקן",
         versioned=False,
+        danger=(
+            "ההיפוך יוצר מסמך מתקן, משנה את המלאי ואינו ניתן לביטול",
+            "Reversing creates a correcting document, changes stock and cannot be undone",
+        ),
     )
 
 

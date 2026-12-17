@@ -195,7 +195,9 @@ async def _create_and_maybe_post(
 # --- items -------------------------------------------------------------------------------
 
 
-@mcp.tool(annotations=_WRITE, meta={"group": "items", "label_he": "יצירת פריט", "invalidates": ["items"]})
+@mcp.tool(
+    annotations=_WRITE, meta={"group": "items", "label_he": "יצירת פריט", "invalidates": ["items"]}
+)
 async def create_item(
     sku: str,
     name_he: str,
@@ -234,7 +236,9 @@ async def create_item(
     return _result(["items"], item)
 
 
-@mcp.tool(annotations=_WRITE, meta={"group": "items", "label_he": "עדכון פריט", "invalidates": ["items"]})
+@mcp.tool(
+    annotations=_WRITE, meta={"group": "items", "label_he": "עדכון פריט", "invalidates": ["items"]}
+)
 async def update_item(
     item_sku: ItemRef,
     reorder_point: Annotated[
@@ -280,13 +284,18 @@ async def update_item(
     return _result(["items"], updated, doc_id=str(found["id"]))
 
 
-@mcp.tool(annotations=_WRITE, meta={"group": "items", "label_he": "פרסום פריט", "invalidates": ["items"]})
+@mcp.tool(
+    annotations=_WRITE, meta={"group": "items", "label_he": "פרסום פריט", "invalidates": ["items"]}
+)
 async def publish_item(item_sku: ItemRef) -> dict[str, Any]:
     """Publish an item in the catalog (פרסום פריט). Needs approval."""
     return await _item_toggle(item_sku, "publish")
 
 
-@mcp.tool(annotations=_WRITE, meta={"group": "items", "label_he": "הסרת פרסום פריט", "invalidates": ["items"]})
+@mcp.tool(
+    annotations=_WRITE,
+    meta={"group": "items", "label_he": "הסרת פרסום פריט", "invalidates": ["items"]},
+)
 async def unpublish_item(item_sku: ItemRef) -> dict[str, Any]:
     """Remove an item from the catalog (הסרת פרסום). Needs approval."""
     return await _item_toggle(item_sku, "unpublish")
@@ -312,7 +321,11 @@ async def _item_toggle(ref: str, action: str) -> dict[str, Any]:
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "stock", "label_he": "התאמת מלאי", "invalidates": ["stock", "documents", "items"]},
+    meta={
+        "group": "stock",
+        "label_he": "התאמת מלאי",
+        "invalidates": ["stock", "documents", "items"],
+    },
 )
 async def adjust_stock(
     item_sku: ItemRef,
@@ -555,7 +568,10 @@ def _contacts(
     return [contact]
 
 
-@mcp.tool(annotations=_WRITE, meta={"group": "partners", "label_he": "יצירת לקוח", "invalidates": ["partners"]})
+@mcp.tool(
+    annotations=_WRITE,
+    meta={"group": "partners", "label_he": "יצירת לקוח", "invalidates": ["partners"]},
+)
 async def create_customer(
     name: str,
     kind: Annotated[CustomerKind, Field(description="Customer sector")],
@@ -589,7 +605,10 @@ async def create_customer(
     return _result(["partners"], customer)
 
 
-@mcp.tool(annotations=_WRITE, meta={"group": "partners", "label_he": "יצירת ספק", "invalidates": ["partners"]})
+@mcp.tool(
+    annotations=_WRITE,
+    meta={"group": "partners", "label_he": "יצירת ספק", "invalidates": ["partners"]},
+)
 async def create_supplier(
     name: str,
     contact_name: str | None = None,
@@ -619,7 +638,10 @@ async def create_supplier(
     return _result(["partners"], supplier)
 
 
-@mcp.tool(annotations=_WRITE, meta={"group": "partners", "label_he": "הוספת הערה", "invalidates": ["partners"]})
+@mcp.tool(
+    annotations=_WRITE,
+    meta={"group": "partners", "label_he": "הוספת הערה", "invalidates": ["partners"]},
+)
 async def add_partner_note(
     kind: PartnerKind,
     partner_id: PartnerRef,

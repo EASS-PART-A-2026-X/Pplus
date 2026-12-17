@@ -34,5 +34,6 @@ async def test_core_is_small_and_exact() -> None:
 async def test_core_tools_are_all_read_only() -> None:
     tools = await mcp.get_tools()
     for name in CORE:
-        assert tools[name].annotations is not None
-        assert tools[name].annotations.readOnlyHint is True, name
+        annotations = tools[name].annotations
+        assert annotations is not None
+        assert annotations.readOnlyHint is True, name
