@@ -15,8 +15,9 @@ from fastmcp.exceptions import ToolError
 from app import tools_write, validation
 from app.backend import BackendClient, ExecContext, idem_key
 from app.main import mcp
-from tests.conftest import Responses
-from tests.world import BAG28, BAG40, CAT, CUS, DOC, LOC_A, LOC_B, ROLL, SUP, world
+from app.preview import build_preview
+from tests.conftest import Responses, backend_mock
+from tests.world import BAG28, BAG40, CAT, CUS, DOC, ITEMS, LOC_A, LOC_B, ROLL, SUP, world
 
 CONV = UUID("018f0000-0000-7000-8000-0000000000c1")
 REVERSAL = "018f0000-0000-7000-8000-000000000051"
@@ -56,6 +57,19 @@ def call(make_http: Factory, monkeypatch: pytest.MonkeyPatch) -> Callable[..., A
         bound: dict[str, int] | None = None,
     ) -> Any:
         http = make_http(world(responses))
+        if bound is None:  # what the user approved: the card the preview built for these args
+            for answers in (responses, None):  # a failure injected for the tool is not the card's
+                quiet = httpx.AsyncClient(
+                    transport=backend_mock(world(answers)), base_url="http://api"
+                )
+                try:
+                    card = await build_preview(name, args, BackendClient(quiet, "t", None))
+                except Exception:
+                    continue
+                bound = card.bound_versions
+                break
+            else:
+                bound = {}
         monkeypatch.setattr(
             tools_write,
             "client_from_request",
@@ -473,6 +487,7 @@ async def test_update_item_without_bound_version_raises(call: Any) -> None:
             "update_item",
             {"item": BAG28, "name_en": "x"},
             {("PATCH", f"/api/v1/items/{BAG28}"): {"id": BAG28, "version": 2}},
+            bound={},
         )
 
 
@@ -695,3 +710,84 @@ async def test_write_tool_without_execution_context_makes_no_write(
                 {"sku": "A", "name_he": "א", "category": "שקיות", "base_unit": "unit"},
             )
     assert posts(recorded) == []
+
+
+# --- the approved card pins the effect (review I6) -----------------------------------------
+
+
+STALE = {"plan": 1}
+
+
+@pytest.mark.parametrize(
+    ("name", "args", "responses"),
+    [
+        (
+            "adjust_stock",
+            {"item": BAG28, "action": "remove", "quantity": "3", "reason_code": "damage"},
+            {},
+        ),
+        ("create_receipt", {"supplier": SUP, "lines": [{"item": BAG28, "quantity": "1"}]}, {}),
+        ("create_shipment", {"customer": CUS, "lines": [{"item": BAG28, "quantity": "1"}]}, {}),
+        (
+            "create_transfer",
+            {
+                "from_location": "WH1",
+                "to_location": "WH2",
+                "lines": [{"item": BAG28, "quantity": "1"}],
+            },
+            {},
+        ),
+        ("add_partner_note", {"kind": "supplier", "partner": "פלסטופק", "body": "x"}, {}),
+        ("publish_item", {"item": BAG28}, {}),
+        ("unpublish_item", {"item": BAG28}, {}),
+    ],
+)
+async def test_a_changed_plan_is_refused_with_a_clear_conflict_and_nothing_is_written(
+    name: str, args: dict[str, Any], responses: Responses, call: Any, recorded: list[httpx.Request]
+) -> None:
+    out = await call(name, args, responses, bound=STALE)
+    assert out["ok"] is False
+    assert out["error"]["code"] == "version.conflict"
+    assert out["invalidates"] == []
+    assert posts(recorded) == []
+
+
+async def test_a_set_to_whose_stock_moved_since_the_card_is_refused_not_recomputed(
+    make_http: Factory, monkeypatch: pytest.MonkeyPatch, recorded: list[httpx.Request]
+) -> None:
+    args = {
+        "item": BAG28,
+        "action": "set_to",
+        "quantity": "28",
+        "unit": "carton",
+        "reason_code": "count_error",
+    }
+    quiet = httpx.AsyncClient(transport=backend_mock(world()), base_url="http://api")
+    card = await build_preview("adjust_stock", args, BackendClient(quiet, "t", None))
+    # the stock moved after the card (7500 -> 7400): the same delta would land on another total
+    moved = dict(ITEMS_MOVED)
+    http = make_http(world({("GET", f"/api/v1/items/{BAG28}"): moved}))
+    monkeypatch.setattr(
+        tools_write,
+        "client_from_request",
+        lambda: BackendClient(http, "t", ctx_of(card.bound_versions)),
+    )
+    async with Client(mcp) as client:
+        out = (await client.call_tool("adjust_stock", args)).structured_content
+    assert out["error"]["code"] == "version.conflict"
+    assert posts(recorded) == []
+
+
+ITEMS_MOVED = {
+    **ITEMS[0],
+    "stat": {**ITEMS[0]["stat"], "on_hand": "7400", "on_hand_display": "29.6"},
+}
+
+
+async def test_the_card_binds_the_same_digest_the_tool_checks(call: Any) -> None:
+    out = await call(
+        "publish_item",
+        {"item": BAG28},
+        {("POST", f"/api/v1/items/{BAG28}/publish"): {"id": BAG28, "version": 3}},
+    )
+    assert out["ok"] is True  # the auto-bound card digest matches a fresh resolution

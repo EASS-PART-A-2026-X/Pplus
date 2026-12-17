@@ -25,7 +25,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from app.backend import BackendClient, BackendError, _shared_http
-from app.resolve import PlannedLine, Resolver
+from app.resolve import PLAN_KEY, PlannedLine, Resolver, fingerprint, lines_fingerprint
 from app.settings import get_settings
 from app.validation import (
     LineArg,
@@ -262,6 +262,7 @@ async def _publication(a: Any, lookup: _Lookup, *, publish: bool) -> Preview:
         f"{'Publish' if publish else 'Unpublish'} item: {name}",
         [PreviewLine(label_he=f"{name} - סטטוס פרסום", before=state_before, after=state_after)],
         invalidates=["items"],
+        bound={PLAN_KEY: fingerprint(tool="publication", item=str(item["id"]), publish=publish)},
     )
 
 
@@ -311,6 +312,7 @@ async def _adjust_stock(a: Any, lookup: _Lookup) -> Preview:
         f"Adjust stock: {name}",
         lines,
         invalidates=["stock", "documents", "items"],
+        bound={PLAN_KEY: plan.fingerprint()},
         confirm=CONFIRM_POST if approve else CONFIRM,
     )
 
@@ -322,13 +324,15 @@ async def _stock_document(
     partner: tuple[str, str] | None,
     lines: list[LineArg],
     post: bool,
+    identity: list[str],
     extra: list[PreviewLine] | None = None,
 ) -> Preview:
     validate_lines(lines)
     out: list[PreviewLine] = list(extra or [])
     if partner is not None:
         out.append(PreviewLine(label_he=_PARTNER_HE[partner[0]], after=partner[1]))
-    out.extend(_planned_preview(await Resolver(lookup.backend).plan_lines(lines)))
+    planned = await Resolver(lookup.backend).plan_lines(lines)
+    out.extend(_planned_preview(planned))
     out.append(
         PreviewLine(label_he="סטטוס", after="יירשם וישפיע על המלאי" if post else "יישמר כטיוטה")
     )
@@ -338,6 +342,9 @@ async def _stock_document(
         f"Create {_KIND_EN[kind]}",
         out,
         invalidates=["stock", "documents"] if post else ["documents"],
+        bound={
+            PLAN_KEY: fingerprint(tool=kind, who=identity, lines=lines_fingerprint(planned)),
+        },
         confirm=confirm,
     )
 
@@ -352,6 +359,7 @@ async def _create_receipt(a: Any, lookup: _Lookup) -> Preview:
         partner=("supplier", str(supplier["name"])),
         lines=a.lines,
         post=a.post,
+        identity=[str(supplier["id"])],
     )
 
 
@@ -365,6 +373,7 @@ async def _create_shipment(a: Any, lookup: _Lookup) -> Preview:
         partner=("customer", str(customer["name"])),
         lines=a.lines,
         post=a.post,
+        identity=[str(customer["id"])],
     )
 
 
@@ -380,6 +389,7 @@ async def _create_transfer(a: Any, lookup: _Lookup) -> Preview:
         partner=None,
         lines=a.lines,
         post=a.post,
+        identity=[str(source["id"]), str(target["id"])],
         extra=[
             PreviewLine(label_he="ממיקום", after=str(source["name"])),
             PreviewLine(label_he="למיקום", after=str(target["name"])),
@@ -488,6 +498,7 @@ async def _add_partner_note(a: Any, lookup: _Lookup) -> Preview:
         f"Add a note to {a.kind}: {name}",
         [PreviewLine(label_he=f"הערה ל{kind_he} {name}", after=_quote(a.body))],
         invalidates=["partners"],
+        bound={PLAN_KEY: fingerprint(tool="note", kind=a.kind, partner=str(partner["id"]))},
     )
 
 

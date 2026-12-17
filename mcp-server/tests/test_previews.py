@@ -72,7 +72,7 @@ async def test_adjust_stock_shows_both_units_before_and_after(post: Call) -> Non
     assert change == {"label_he": "שינוי", "before": None, "after": "-750 unit (3 קרטון)"}
     assert reason["after"] == "נזק"
     assert note["after"] == '"n"'
-    assert out["bound_versions"] == {}
+    assert list(out["bound_versions"]) == ["plan"]  # a digest of what the card resolved
     assert out["invalidates"] == ["stock", "documents", "items"]
 
 

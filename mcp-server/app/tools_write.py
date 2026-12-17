@@ -16,7 +16,14 @@ from pydantic import Field
 
 from app.backend import BackendClient, BackendError, client_from_request
 from app.main import mcp
-from app.resolve import AdjustPlan, PlannedLine, Resolver
+from app.resolve import (
+    PLAN_KEY,
+    AdjustPlan,
+    PlannedLine,
+    Resolver,
+    fingerprint,
+    lines_fingerprint,
+)
 from app.validation import LineArg, dec_str, validate_note_body, validate_reorder_point
 
 _WRITE = {"readOnlyHint": False}
@@ -99,6 +106,27 @@ def _bound_version(client: BackendClient, entity_id: UUID) -> int:
         msg = f"no bound version for {entity_id}: the preview must bind it"
         raise RuntimeError(msg)
     return ctx.bound_versions[str(entity_id)]
+
+
+_CHANGED = BackendError(
+    409,
+    "version.conflict",
+    "הנתונים השתנו מאז שהכרטיס הוצג; הציעו את הפעולה שוב",
+    "the data changed since the card was shown; propose the action again",
+)
+
+
+def _plan_changed(client: BackendClient, fresh: int) -> dict[str, Any] | None:
+    """A failure result when what this call would do differs from the approved card.
+
+    The preview bound a digest of the resolved ids, units, factors and base quantities (and, for
+    a ``set_to``, the stock it computed from); re-resolving now must give the same digest.
+    """
+    ctx = client.ctx
+    if ctx is None or PLAN_KEY not in ctx.bound_versions:
+        msg = "no bound plan: the preview must bind it"
+        raise RuntimeError(msg)
+    return None if ctx.bound_versions[PLAN_KEY] == fresh else _failed(_CHANGED)
 
 
 def _resolver(client: BackendClient) -> Resolver:
@@ -268,6 +296,11 @@ async def _item_toggle(ref: str, action: str) -> dict[str, Any]:
     client = client_from_request()
     try:
         found = await _resolver(client).item(ref)
+        if changed := _plan_changed(
+            client,
+            fingerprint(tool="publication", item=str(found["id"]), publish=action == "publish"),
+        ):
+            return changed
         item = await client.post(f"/api/v1/items/{found['id']}/{action}", None, step=0)
     except BackendError as exc:
         return _failed(exc)
@@ -312,6 +345,8 @@ async def adjust_stock(
         )
     except BackendError as exc:
         return _failed(exc)
+    if (changed := _plan_changed(client, plan.fingerprint())) is not None:
+        return changed
     body: dict[str, Any] = {
         "reason_code": plan.reason["code"],
         "lines": [
@@ -360,6 +395,11 @@ async def create_receipt(
         body = {"supplier_id": str(partner["id"]), "lines": _doc_lines(planned)}
     except BackendError as exc:
         return _failed(exc)
+    if changed := _plan_changed(
+        client,
+        fingerprint(tool="receipt", who=[str(partner["id"])], lines=lines_fingerprint(planned)),
+    ):
+        return changed
     out = await _create_and_maybe_post(
         client, "/api/v1/receipts", body, post=post, posted_invalidates=["stock", "documents"]
     )
@@ -385,6 +425,11 @@ async def create_shipment(
         body = {"customer_id": str(partner["id"]), "lines": _doc_lines(planned)}
     except BackendError as exc:
         return _failed(exc)
+    if changed := _plan_changed(
+        client,
+        fingerprint(tool="shipment", who=[str(partner["id"])], lines=lines_fingerprint(planned)),
+    ):
+        return changed
     out = await _create_and_maybe_post(
         client, "/api/v1/shipments", body, post=post, posted_invalidates=["stock", "documents"]
     )
@@ -421,6 +466,15 @@ async def create_transfer(
         }
     except BackendError as exc:
         return _failed(exc)
+    if changed := _plan_changed(
+        client,
+        fingerprint(
+            tool="transfer",
+            who=[str(source["id"]), str(target["id"])],
+            lines=lines_fingerprint(planned),
+        ),
+    ):
+        return changed
     out = await _create_and_maybe_post(
         client, "/api/v1/transfers", body, post=post, posted_invalidates=["stock", "documents"]
     )
@@ -570,6 +624,10 @@ async def add_partner_note(
     client = client_from_request()
     try:
         found = await _resolver(client).partner(kind, partner)
+        if changed := _plan_changed(
+            client, fingerprint(tool="note", kind=kind, partner=str(found["id"]))
+        ):
+            return changed
         note = await client.post(f"/api/v1/{kind}s/{found['id']}/notes", {"body": body}, step=0)
     except BackendError as exc:
         return _failed(exc)

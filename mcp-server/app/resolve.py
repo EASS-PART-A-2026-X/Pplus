@@ -9,6 +9,8 @@ tool will do.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import re
 import unicodedata
 from dataclasses import dataclass
@@ -85,6 +87,25 @@ _COLOURS: Final = [
 ]
 
 
+PLAN_KEY: Final = "plan"
+
+
+def fingerprint(**parts: Any) -> int:
+    """A 52-bit digest of what a card shows (resolved ids, units, factors, base quantities).
+
+    The preview binds it next to the entity versions; the tool recomputes it when the user has
+    approved and refuses to run if anything it would do differs from what the card said.
+    """
+    blob = json.dumps(parts, sort_keys=True, default=str, ensure_ascii=False)
+    return int(hashlib.sha256(blob.encode()).hexdigest()[:13], 16)
+
+
+def lines_fingerprint(planned: list[PlannedLine]) -> list[list[str]]:
+    return [
+        [str(p.item["id"]), p.unit.code, str(p.unit.factor_to_base), str(p.qty)] for p in planned
+    ]
+
+
 def norm(text: str) -> str:
     """Case-, bidi-, niqqud-, quote- and final-letter-insensitive form used for comparisons."""
     out = unicodedata.normalize("NFC", text)
@@ -158,6 +179,18 @@ class AdjustPlan:
     @property
     def after(self) -> Decimal:
         return self.on_hand + self.delta_base
+
+    def fingerprint(self) -> int:
+        """Everything the card shows; a ``set_to`` also pins the stock it was computed from."""
+        return fingerprint(
+            tool="adjust_stock",
+            item=str(self.item["id"]),
+            unit=self.unit.code,
+            factor=str(self.unit.factor_to_base),
+            delta=str(self.delta_base),
+            reason=str(self.reason["code"]),
+            on_hand=str(self.on_hand) if self.action == "set_to" else None,
+        )
 
 
 class Resolver:
