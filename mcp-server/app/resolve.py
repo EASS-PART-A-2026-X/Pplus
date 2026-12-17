@@ -21,7 +21,7 @@ from uuid import UUID
 from fastmcp.exceptions import ToolError
 
 from app.backend import BackendClient, BackendError
-from app.validation import dec_str, fail, validate_reorder_point
+from app.validation import dec_str, fail, search_first, validate_reorder_point
 
 MAX_FETCH: Final = 200
 MAX_CANDIDATES: Final = 6
@@ -304,7 +304,7 @@ class Resolver:
                     self._items[ref] = await self.backend.get(f"/api/v1/items/{ref}")
                 except BackendError as exc:
                     if exc.status == 404:  # noqa: PLR2004
-                        raise fail(
+                        raise search_first(
                             "מזהה הפריט לא קיים. חפש עם search_items והשתמש במק״ט.",
                             "unknown item id; use search_items and pass the sku",
                         ) from exc
@@ -317,11 +317,11 @@ class Resolver:
         # Only an id or an exact SKU is accepted. A name or a guess is not: it must be found with
         # search_items first, so the item is one the user was shown (review round 2: the model
         # skipped the search whenever a name was accepted).
-        raise fail(
+        raise search_first(
             f"{ref!r} אינו מק״ט או מזהה. קרא עכשיו ל-search_items עם המילים של המשתמש והשתמש "
-            "במק״ט שהוחזר; אל תשאל את המשתמש על כך.",
+            "במק״ט שהוחזר (אם כמה פריטים מתאימים, שאל את המשתמש איזה).",
             f"{ref!r} is not a sku or an id. Call search_items now with the user's words and pass "
-            "the sku it returns; do not ask the user for it.",
+            "the sku it returns (if several items match, ask the user which).",
         )
 
     # --- units ---------------------------------------------------------------------------
@@ -472,14 +472,14 @@ class Resolver:
                 return await self.backend.get(f"{base}/{ref.strip()}")  # type: ignore[no-any-return]
             except BackendError as exc:
                 if exc.status == 404:  # noqa: PLR2004
-                    raise fail(
+                    raise search_first(
                         f"מזהה ה{kind_he} לא קיים. חפש עם search_partners.",
                         f"unknown {kind_en} id; use search_partners",
                     ) from exc
                 raise
         # Only the id from search_partners: a name the user typed can be copied without a search
         # (and the model garbles Hebrew names it copies from memory).
-        raise fail(
+        raise search_first(
             f"{kind_he} מזוהה לפי ה-id מ-search_partners, לא לפי שם. קרא עכשיו ל-search_partners "
             "עם השם כפי שהמשתמש כתב והשתמש ב-id שהוחזר. אל תיצור חדש אלא אם המשתמש ביקש במפורש.",
             f"a {kind_en} is identified by the `id` from search_partners, not by name. Call "

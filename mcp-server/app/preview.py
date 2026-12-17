@@ -28,7 +28,9 @@ from app.backend import BackendClient, BackendError, _shared_http
 from app.resolve import PLAN_KEY, PlannedLine, Resolver, fingerprint, lines_fingerprint
 from app.settings import get_settings
 from app.validation import (
+    SEARCH_FIRST_CODE,
     LineArg,
+    SearchFirstError,
     dec_str,
     validate_lines,
     validate_note_body,
@@ -522,7 +524,7 @@ def _arg_model(name: str, fn: Callable[..., Any]) -> type[BaseModel]:
 
 
 def _message_from_tool_error(exc: ToolError) -> str:
-    return str(exc).removeprefix("validation.failed:").strip()
+    return str(exc).removeprefix("validation.failed:").removeprefix(SEARCH_FIRST_CODE + ":").strip()
 
 
 async def build_preview(tool: str, args: dict[str, Any], backend: BackendClient) -> Preview:
@@ -542,6 +544,8 @@ async def build_preview(tool: str, args: dict[str, Any], backend: BackendClient)
         raise _invalid(f"הארגומנטים אינם תקינים: {fields}") from exc
     try:
         return await builder(parsed, _Lookup(backend))
+    except SearchFirstError as exc:
+        raise PreviewError(422, SEARCH_FIRST_CODE, _message_from_tool_error(exc)) from exc
     except ToolError as exc:
         raise _invalid(_message_from_tool_error(exc)) from exc
 

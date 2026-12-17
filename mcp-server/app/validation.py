@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from fastmcp.exceptions import ToolError
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -52,6 +52,21 @@ class LineArg(BaseModel):
         if isinstance(data, dict):
             return {_LINE_ALIASES.get(k, k): v for k, v in data.items()}
         return data
+
+
+SEARCH_FIRST_CODE: Final = "reference.search_first"
+
+
+class SearchFirstError(ToolError):
+    """A reference (item, partner) that was named or guessed instead of found with a search.
+
+    Its own type, not a phrase in the text: callers decide on the type / the code, never on words
+    that may echo stored data.
+    """
+
+
+def search_first(message_he: str, message_en: str) -> SearchFirstError:
+    return SearchFirstError(f"{SEARCH_FIRST_CODE}: {message_he} / {message_en}")
 
 
 def fail(message_he: str, message_en: str) -> ToolError:
