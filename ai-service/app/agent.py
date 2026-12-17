@@ -17,7 +17,9 @@ from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.ollama import OllamaProvider
 from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
+from pydantic_ai.toolsets import AbstractToolset, PreparedToolset
 
+from app import metrics, router
 from app.context import EXEC_CTX, ExecHeaders, add_headers
 from app.guard import (
     REFUSAL,
@@ -44,6 +46,7 @@ def load_prompt(version: str) -> str:
 class RunDeps:
     exec_by_call: dict[str, ExecHeaders] = field(default_factory=dict)
     page: PageContext | None = None
+    route: router.RouterState = field(default_factory=router.RouterState)
 
 
 async def _set_exec_ctx(
@@ -154,21 +157,52 @@ def build_ollama_model(
     return model, client
 
 
+def _load_tools_visible(
+    ctx: RunContext[RunDeps], tool_def: ToolDefinition
+) -> ToolDefinition | None:
+    """Offered only while some group is not loaded (unknown before the first step: offered)."""
+    unloaded = ctx.deps.route.unloaded
+    return tool_def if unloaded is None or unloaded else None
+
+
+def _add_load_tools(agent: Agent[RunDeps, str | DeferredToolRequests]) -> None:
+    """The fallback for a tool that is not loaded: ask for its group for the rest of the turn."""
+    groups = "; ".join(f"{g}: {h}" for g, h in router.GROUP_HELP.items())
+
+    async def load_tools(ctx: RunContext[RunDeps], group: str) -> str:
+        """Load more tools. Call this only when the tool you need is not in your list."""
+        before = len(ctx.deps.route.loaded)
+        reply = router.load_tools_text(ctx.deps.route, group)
+        if len(ctx.deps.route.loaded) > before:
+            metrics.TOOL_GROUP_LOADS.labels(group, "fallback").inc()
+        return reply
+
+    load_tools.__doc__ = (
+        f"Load more tools when the one you need is not in your list. Groups: {groups}."
+    )
+    agent.tool(name=router.LOAD_TOOLS, prepare=_load_tools_visible)(load_tools)
+
+
 def build_agent(
     settings: Settings, mcp: MCPToolset[RunDeps], model: Model
 ) -> Agent[RunDeps, str | DeferredToolRequests]:
     """Build the agent around a long-lived `model` (see `build_ollama_model`)."""
     prompt = load_prompt(settings.prompt_version)
+    tools: AbstractToolset[RunDeps] = mcp.approval_required(_needs_approval)
+    if settings.tool_routing:
+        tools = PreparedToolset(tools, router.make_prepare(settings.tool_schema_max_tokens))
     agent: Agent[RunDeps, str | DeferredToolRequests] = Agent(
         model,
         deps_type=RunDeps,
         output_type=[str, DeferredToolRequests],
         instructions=prompt,
-        toolsets=[mcp.approval_required(_needs_approval)],
+        toolsets=[tools],
         retries=3,
         model_settings=_resample_after_glitch,
     )
     agent.instructions(_page_instruction)
+    if settings.tool_routing:
+        _add_load_tools(agent)
 
     @agent.output_validator
     def _no_stray_script(

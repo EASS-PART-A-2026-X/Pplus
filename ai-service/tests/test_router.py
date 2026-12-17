@@ -1,0 +1,458 @@
+"""Tool router: schema compaction, group selection, budget guard (pure functions)."""
+
+from __future__ import annotations
+
+import ast
+import json
+import os
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import pytest
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    ToolReturnPart,
+    UserPromptPart,
+)
+from pydantic_ai.tools import ToolDefinition
+
+from app import router as rt
+from app.schemas import PageContext
+from app.settings import Settings
+
+FIXTURES = Path(__file__).parent / "fixtures"
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def real_tools(*, declare_groups: bool = False) -> list[ToolDefinition]:
+    """The real mcp-server tool list (tests/fixtures/mcp_tools.json), as pydantic-ai sees it."""
+    raw = json.loads((FIXTURES / "mcp_tools.json").read_text(encoding="utf-8"))
+    out = []
+    for t in raw:
+        meta = dict(t["meta"])
+        if declare_groups:  # what the mcp-server will declare once it is grouped
+            meta["group"] = rt.FALLBACK_GROUPS[t["name"]]
+        out.append(
+            ToolDefinition(
+                name=t["name"],
+                description=t["description"],
+                parameters_json_schema=t["inputSchema"],
+                metadata={"meta": meta},
+            )
+        )
+    return out
+
+
+# --- compaction ------------------------------------------------------------------------------
+
+
+def _strip_prose(node: Any, in_properties: bool = False) -> Any:
+    """A schema without titles, descriptions and null-defaults, optional types folded."""
+    if isinstance(node, list):
+        return [_strip_prose(n) for n in node]
+    if not isinstance(node, dict):
+        return node
+    any_of = node.get("anyOf")
+    if isinstance(any_of, list) and len(any_of) == 2 and {"type": "null"} in any_of:
+        inner = next(s for s in any_of if s != {"type": "null"})
+        node = {**{k: v for k, v in node.items() if k != "anyOf"}, **inner}
+    out = {}
+    for k, v in node.items():
+        if in_properties:
+            out[k] = _strip_prose(v)
+        elif k in {"title", "description"} or (k == "default" and v is None):
+            continue
+        else:
+            out[k] = _strip_prose(v, in_properties=k == "properties")
+    return out
+
+
+def _descriptions(node: Any) -> list[str]:
+    found: list[str] = []
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "description" and isinstance(v, str):
+                found.append(v)
+            else:
+                found.extend(_descriptions(v))
+    elif isinstance(node, list):
+        for n in node:
+            found.extend(_descriptions(n))
+    return found
+
+
+def _titles(node: Any, in_properties: bool = False) -> int:
+    if isinstance(node, dict):
+        return sum(
+            _titles(v, in_properties=k == "properties")
+            + (1 if k == "title" and not in_properties else 0)
+            for k, v in node.items()
+        )
+    if isinstance(node, list):
+        return sum(_titles(n) for n in node)
+    return 0
+
+
+def test_compaction_keeps_names_types_enums_and_required() -> None:
+    for tool in real_tools():
+        compact = rt.compact_tool(tool)
+        assert compact.name == tool.name
+        assert compact.description == tool.description  # trigger words stay whole
+        assert compact.annotations == tool.annotations
+        assert compact.metadata == tool.metadata
+        assert _strip_prose(compact.parameters_json_schema) == _strip_prose(
+            tool.parameters_json_schema
+        ), tool.name
+        # The originals are not modified (validation uses them).
+        assert compact.parameters_json_schema is not tool.parameters_json_schema
+
+
+def test_compaction_drops_titles_and_shortens_descriptions() -> None:
+    for tool in real_tools():
+        schema = rt.compact_tool(tool).parameters_json_schema
+        assert _titles(schema) == 0, tool.name
+        assert all(len(d) <= rt.MAX_DESCRIPTION for d in _descriptions(schema)), tool.name
+
+
+def test_compaction_removes_a_title_but_keeps_an_argument_called_title() -> None:
+    tool = ToolDefinition(
+        name="t",
+        parameters_json_schema={
+            "type": "object",
+            "title": "TArgs",
+            "properties": {
+                "title": {"type": "string", "title": "Title", "description": "Doc title. More."}
+            },
+            "required": ["title"],
+        },
+    )
+    out = rt.compact_tool(tool).parameters_json_schema
+    assert out == {
+        "type": "object",
+        "properties": {"title": {"type": "string", "description": "Doc title"}},
+        "required": ["title"],
+    }
+
+
+def test_optional_null_is_shown_as_the_plain_type() -> None:
+    tool = ToolDefinition(
+        name="t",
+        parameters_json_schema={
+            "type": "object",
+            "properties": {
+                "unit": {
+                    "anyOf": [{"type": "string"}, {"type": "null"}],
+                    "default": None,
+                    "description": "Unit code",
+                },
+                "qty": {"anyOf": [{"type": "number"}, {"type": "string"}]},
+            },
+        },
+    )
+    props = rt.compact_tool(tool).parameters_json_schema["properties"]
+    assert props["unit"] == {"type": "string", "description": "Unit code"}
+    assert props["qty"] == {"anyOf": [{"type": "number"}, {"type": "string"}]}  # real union kept
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            "The `id` from search_partners (not the name)",
+            "The `id` from search_partners (not the name)",
+        ),
+        (
+            "Positive number, e.g. 3 (not text). Second sentence.",
+            "Positive number, e.g. 3 (not text)",
+        ),
+        ("Short.", "Short"),
+        ("", ""),
+        ("x" * 200, "x" * 80),
+        ("word " * 30, ("word " * 16).strip()),
+    ],
+)
+def test_first_sentence(text: str, expected: str) -> None:
+    assert rt.first_sentence(text) == expected
+
+
+def test_compacted_list_matches_the_golden_file() -> None:
+    golden = FIXTURES / "mcp_tools_compact.json"
+    actual = {t.name: rt.compact_tool(t).parameters_json_schema for t in real_tools()}
+    if os.environ.get("UPDATE_GOLDEN"):
+        golden.write_text(
+            json.dumps(actual, ensure_ascii=False, indent=1, sort_keys=True) + "\n", "utf-8"
+        )
+    assert actual == json.loads(golden.read_text(encoding="utf-8")), (
+        "regenerate with UPDATE_GOLDEN=1 if the change is intended"
+    )
+
+
+def test_compaction_measurably_shrinks_the_real_tool_list() -> None:
+    tools = real_tools()
+    before = rt.schema_chars(tools)
+    after = rt.schema_chars(rt.compact_tool(t) for t in tools)
+    assert after < before * 0.92
+    assert rt.estimate_tokens(rt.compact_tool(t) for t in tools) < rt.estimate_tokens(tools)
+
+
+def test_fixture_lists_the_servers_tools() -> None:
+    names = set()
+    for path in (ROOT / "mcp-server" / "app").glob("tools_*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.AsyncFunctionDef) and any(
+                isinstance(d, ast.Call) and "tool" in ast.dump(d.func) for d in node.decorator_list
+            ):
+                names.add(node.name)
+    assert {t.name for t in real_tools()} == names
+    assert set(rt.FALLBACK_GROUPS) == names
+
+
+# --- groups ----------------------------------------------------------------------------------
+
+
+def test_declared_group_wins_and_no_group_is_core() -> None:
+    declared = ToolDefinition(name="adjust_stock", metadata={"meta": {"group": "setup"}})
+    assert rt.group_of(declared) == "setup"
+    assert rt.group_of(ToolDefinition(name="adjust_stock")) == "stock"  # pre-grouping table
+    assert rt.group_of(ToolDefinition(name="brand_new_tool")) == rt.CORE
+
+
+def test_core_is_small() -> None:
+    core = [t for t in real_tools() if rt.group_of(t) == rt.CORE]
+    assert len(core) <= 7
+
+
+KEYWORD_CASES = [
+    ("items", "צור פריט חדש בשם צינור"),
+    ("items", "תעדכן את נקודת ההזמנה של הפריט"),
+    ("items", "תפרסם את הפריט בחנות"),
+    ("items", "Create a new item called Pipe"),
+    ("items", "update the reorder point"),
+    ("items", "unpublish this item"),
+    ("stock", "תתאים את המלאי של השקיות"),
+    ("stock", "ספרתי 40 במדף, הגדר ל-40"),
+    ("stock", "למה המלאי הזמין נמוך?"),
+    ("stock", "adjust the stock by 5"),
+    ("stock", "explain why it is reserved"),
+    ("stock", "remove 3 damaged units"),
+    ("documents", "פתח קבלה מהספק"),
+    ("documents", "אשר את המשלוח ורשום אותו"),
+    ("documents", "בטל את המסמך"),
+    ("documents", "קלטתי סחורה חדשה"),
+    ("documents", "create a receipt for the supplier delivery"),
+    ("documents", "approve and post the draft"),
+    ("documents", "cancel or reverse that shipment"),
+    ("partners", "הוסף לקוח חדש"),
+    ("partners", "תוסיף הערה על הספק"),
+    ("partners", "מה הטלפון של הלקוח"),
+    ("partners", "add a note to the customer"),
+    ("partners", "supplier contact email"),
+    ("setup", "אילו מיקומים יש במחסן?"),
+    ("setup", "מה סיבות ההתאמה"),
+    ("setup", "אילו יחידות מידה קיימות"),
+    ("setup", 'כמה מע"מ מוגדר'),
+    ("setup", "list the warehouse locations"),
+    ("setup", "which units of measure exist"),
+    ("setup", "which vehicle is free"),
+    ("reports", "תן לי סיכום של היום"),
+    ("reports", "מה נגמר במלאי"),
+    ("reports", "הצג תנועות אחרונות"),
+    ("reports", "what is running out"),
+    ("reports", "show the stock moves history"),
+    ("reports", "give me a report"),
+]
+
+
+@pytest.mark.parametrize(("group", "message"), KEYWORD_CASES)
+def test_keywords_select_the_group(group: str, message: str) -> None:
+    assert group in rt.keyword_groups(message)
+
+
+def test_every_group_has_hebrew_and_english_examples() -> None:
+    for group in rt.GROUP_HELP:
+        assert sum(1 for g, m in KEYWORD_CASES if g == group and m.isascii()) >= 1, group
+        assert sum(1 for g, m in KEYWORD_CASES if g == group and not m.isascii()) >= 1, group
+
+
+@pytest.mark.parametrize(
+    "message", ["שלום", "hello", "כמה שקיות 50x60 יש?", "how many bags are there"]
+)
+def test_plain_reads_match_no_group(message: str) -> None:
+    assert rt.keyword_groups(message) == []
+
+
+def test_final_letters_do_not_defeat_a_stem() -> None:
+    assert "setup" in rt.keyword_groups("איפה המחסן")  # stem written with a non-final letter
+    assert "documents" in rt.keyword_groups("אשר משלוח")
+    assert "stock" in rt.keyword_groups("התאם")  # ends in a final letter, stem ends in a medial one
+
+
+@pytest.mark.parametrize(
+    ("route", "entity", "expected"),
+    [
+        ("/items", None, ["items", "stock"]),
+        ("/items/abc", "item", ["items", "stock"]),
+        ("/receipts/new", None, ["documents"]),
+        ("/transfers", None, ["documents", "setup"]),
+        ("/adjustments/new", None, ["stock", "setup"]),
+        ("/documents/abc", "document", ["documents"]),
+        ("/customers/abc", "customer", ["partners", "documents"]),
+        ("/suppliers", None, ["partners", "documents"]),
+        ("/warehouse", None, ["setup", "stock"]),
+        ("/moves", None, ["reports", "stock"]),
+        ("/settings/rules", None, ["setup"]),
+        ("/today", None, ["reports", "documents"]),
+        ("/", None, []),
+        ("/itemsfoo", None, []),
+    ],
+)
+def test_page_context_selects_groups(route: str, entity: str | None, expected: list[str]) -> None:
+    page = PageContext(route=route, entity=entity, entity_id=uuid4() if entity else None)
+    assert rt.page_groups(page) == expected
+    assert rt.page_groups(None) == []
+
+
+# --- sticky and pending ----------------------------------------------------------------------
+
+
+def call(tool: str, **args: Any) -> ModelResponse:
+    return ModelResponse(parts=[ToolCallPart(tool, args, tool_call_id=f"id-{tool}")])
+
+
+def history() -> list[ModelMessage]:
+    return [
+        ModelRequest(parts=[UserPromptPart("first")]),
+        call("create_item", name="x"),
+        ModelRequest(parts=[ToolReturnPart("create_item", "ok", tool_call_id="id-create_item")]),
+        call("search_items", query="q"),
+        call("load_tools", group="setup"),
+        ModelResponse(parts=[TextPart("done")]),
+        ModelRequest(parts=[UserPromptPart("second message")]),
+    ]
+
+
+def test_sticky_groups_come_from_earlier_calls_and_load_tools() -> None:
+    by_tool = {t.name: rt.group_of(t) for t in real_tools()}
+    assert rt.sticky_groups(history(), by_tool) == ["items", "setup"]  # core is never sticky
+    assert rt.sticky_groups([], by_tool) == []
+
+
+def test_last_user_text_is_the_latest_prompt() -> None:
+    assert rt.last_user_text(history()) == "second message"
+    assert rt.last_user_text([]) == ""
+
+
+def test_pending_tools_are_those_of_the_last_response() -> None:
+    msgs = [*history()[:-1], call("adjust_stock", item_sku="s")]
+    assert rt.pending_tools(msgs) == {"adjust_stock"}
+    assert rt.pending_tools([]) == set()
+
+
+# --- selection and budget --------------------------------------------------------------------
+
+
+def pick(message: str = "", **kw: Any) -> tuple[list[str], rt.Selection]:
+    kw.setdefault("page", None)
+    kw.setdefault("sticky", [])
+    kw.setdefault("loaded", [])
+    kw.setdefault("protected", set())
+    kw.setdefault("max_tokens", 100_000)
+    tools, sel = rt.select(real_tools(), message=message, **kw)
+    return [t.name for t in tools], sel
+
+
+def test_nothing_matched_loads_core_and_the_two_default_groups() -> None:
+    names, sel = pick("שלום")
+    assert sel.groups == ["stock", "documents"]
+    assert set(sel.reasons.values()) == {rt.DEFAULT}
+    assert {"search_items", "adjust_stock", "create_receipt"} <= set(names)
+    assert "create_customer" not in names
+    assert "create_item" not in names
+
+
+def test_keywords_page_and_sticky_are_unioned_with_ranks() -> None:
+    page = PageContext(route="/customers")
+    _names, sel = pick("תפרסם את הפריט", page=page, sticky=["setup"])
+    assert sel.reasons == {
+        "setup": rt.STICKY,
+        "items": rt.KEYWORD,
+        "partners": rt.PAGE,
+        "documents": rt.PAGE,
+    }
+
+
+def test_a_match_replaces_the_default_groups() -> None:
+    names, sel = pick("הוסף לקוח חדש")
+    assert "partners" in sel.groups
+    assert "documents" not in sel.groups or sel.reasons["documents"] != rt.DEFAULT
+    assert "create_customer" in names
+
+
+def test_tools_keep_the_servers_order_and_are_compacted() -> None:
+    original = [t.name for t in real_tools()]
+    names, _ = pick("תפרסם את הפריט")
+    assert names == [n for n in original if n in names]
+
+
+def test_a_group_nobody_serves_is_ignored() -> None:
+    tools = [t for t in real_tools() if rt.group_of(t) in {rt.CORE, "items"}]
+    chosen, sel = rt.select(
+        tools,
+        message="קבלה ולקוח",
+        page=None,
+        sticky=["documents"],
+        loaded=[],
+        protected=set(),
+        max_tokens=100_000,
+    )
+    assert sel.groups == [] or set(sel.groups) <= {"items"}
+    assert all(rt.group_of(t) in {rt.CORE, "items"} for t in chosen)
+
+
+def test_budget_drops_the_least_certain_groups_first() -> None:
+    page = PageContext(route="/customers")  # partners + documents, rank PAGE
+    _, full = pick("תפרסם", page=page, sticky=["setup"])
+    assert full.dropped == []
+    assert set(full.groups) == {"setup", "items", "partners", "documents"}
+    names, sel = pick("תפרסם", page=page, sticky=["setup"], max_tokens=full.tokens - 1)
+    assert sel.dropped[0] in {"documents", "partners"}  # a page group goes first
+    assert {"setup", "items"} <= set(sel.groups)
+    assert sel.tokens <= full.tokens - 1
+    assert ("create_customer" in names) == ("partners" in sel.groups)
+
+
+def test_budget_never_drops_a_protected_group() -> None:
+    page = PageContext(route="/moves")  # reports + stock
+    names, sel = pick("שלום", sticky=["items"], page=page, protected={"items"}, max_tokens=1)
+    assert sel.groups == ["items"]
+    assert "update_item" in names
+    assert set(sel.dropped) == {"reports", "stock"}
+
+
+def test_budget_drops_sticky_groups_that_are_not_protected_last() -> None:
+    _, sel = pick("תפרסם", sticky=["setup"], max_tokens=1)
+    assert sel.groups == []
+    assert sel.dropped == ["items", "setup"]  # keyword (rank 1) goes before sticky (rank 0)
+
+
+def test_default_budget_fits_the_default_selection_of_the_real_tools() -> None:
+    cap = Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens
+    _, sel = pick("שלום", max_tokens=cap)
+    assert sel.dropped == [] and sel.tokens <= cap
+
+
+def test_selection_reports_before_and_after_sizes() -> None:
+    _, sel = pick("שלום")
+    assert 0 < sel.tokens < sel.tokens_uncompacted
+    assert 0 < sel.chars < sel.chars_uncompacted
+
+
+def test_estimate_weighs_hebrew_heavier_than_latin() -> None:
+    latin = ToolDefinition(name="t", description="a" * 100)
+    hebrew = ToolDefinition(name="t", description="א" * 100)
+    assert rt.estimate_tokens([hebrew]) > rt.estimate_tokens([latin])

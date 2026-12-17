@@ -104,5 +104,25 @@ REMOTE_MODEL_ALLOWED = Gauge(
 )
 
 
+TOOL_SCHEMA_TOKENS = Histogram(
+    "pplus_ai_tool_schema_tokens",
+    "Estimated tokens of the tool schemas sent to the model per turn (routed, compacted).",
+    buckets=(250, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000),
+    registry=REGISTRY,
+)
+TOOL_GROUP_LOADS = Counter(
+    "pplus_ai_tool_group_loads_total",
+    "Tool groups sent to the model, by group and why (sticky, keyword, page, default, fallback).",
+    ["group", "source"],
+    registry=REGISTRY,
+)
+TOOL_GROUPS_DROPPED = Counter(
+    "pplus_ai_tool_groups_dropped_total",
+    "Tool groups left out because the tool schemas would exceed TOOL_SCHEMA_MAX_TOKENS.",
+    ["group"],
+    registry=REGISTRY,
+)
+
+
 def render() -> bytes:
     return generate_latest(REGISTRY)

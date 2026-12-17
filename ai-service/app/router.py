@@ -1,0 +1,674 @@
+"""Tool router: which MCP tools the model sees this turn, and how small their schemas are.
+
+The model's window is small, so every turn sends `core` plus only the tool groups the request
+needs. The group of a tool comes from its MCP `meta.group` (the mcp-server declares it); a tool
+without one is `core`, except the pre-grouping tools in `FALLBACK_GROUPS`, so a server that does
+not declare groups yet keeps working. Selection per turn is the union of
+
+* keywords in the user's message (Hebrew and English),
+* the admin page the user is looking at,
+* the groups of every tool already used in this conversation (sticky; this is what lets a turn
+  resumed after an approval see the tool that was proposed), and
+* groups loaded on demand with the `load_tools` meta-tool,
+
+and, when nothing at all matched, the two most common groups. A hard cap on the estimated schema
+tokens drops the least certain groups first. Nothing here changes a tool's name or arguments.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass, field, replace
+from typing import Any, Final
+
+from pydantic_ai import RunContext
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    ToolCallPart,
+    UserPromptPart,
+)
+from pydantic_ai.tools import ToolDefinition
+
+from app import metrics
+from app.schemas import PageContext
+
+LOG = logging.getLogger(__name__)
+
+CORE: Final = "core"
+LOAD_TOOLS: Final = "load_tools"
+
+# One line per group: what `load_tools` tells the model.
+GROUP_HELP: Final[dict[str, str]] = {
+    "items": "create, edit, publish or unpublish items",
+    "stock": "adjust stock, explain availability",
+    "documents": "receipts, shipments, transfers; approve, post, cancel, reverse",
+    "partners": "customer and supplier details, create, notes",
+    "setup": "locations, units, categories, vehicles, adjustment reasons, business rules",
+    "reports": "low stock, stock moves, summaries",
+}
+
+# Used only when a tool declares no `meta.group` (the server wins when it does).
+FALLBACK_GROUPS: Final[dict[str, str]] = {
+    "search_items": CORE,
+    "get_item": CORE,
+    "get_stock": CORE,
+    "search_partners": CORE,
+    "search_documents": CORE,
+    "get_document": CORE,
+    "today_summary": CORE,
+    "create_item": "items",
+    "update_item": "items",
+    "publish_item": "items",
+    "unpublish_item": "items",
+    "adjust_stock": "stock",
+    "explain_stock": "stock",
+    "create_receipt": "documents",
+    "create_shipment": "documents",
+    "create_transfer": "documents",
+    "approve_document": "documents",
+    "post_document": "documents",
+    "cancel_document": "documents",
+    "reverse_document": "documents",
+    "get_partner": "partners",
+    "create_customer": "partners",
+    "create_supplier": "partners",
+    "add_partner_note": "partners",
+    "list_locations": "setup",
+    "list_units": "setup",
+    "list_categories": "setup",
+    "list_adjustment_reasons": "setup",
+    "list_low_stock": "reports",
+    "list_moves": "reports",
+}
+
+# Nothing matched at all: the two groups most requests need.
+DEFAULT_GROUPS: Final = ("stock", "documents")
+
+# Rank = how certain the reason for loading a group is; the budget guard drops the highest first.
+STICKY, KEYWORD, PAGE, DEFAULT = 0, 1, 2, 3
+SOURCE_NAMES: Final = {STICKY: "sticky", KEYWORD: "keyword", PAGE: "page", DEFAULT: "default"}
+
+
+_FINAL_LETTERS = str.maketrans("םןךףץ", "מנכפצ")
+
+
+def _he(stem: str) -> str:
+    """A Hebrew stem with the usual one-letter prefixes (vav, he, bet, ...) and any ending."""
+    return rf"(?<![א-ת])[והבלמשכתי]{{0,2}}{stem}"
+
+
+def _en(stem: str) -> str:
+    return rf"\b{stem}"
+
+
+def _any(*alts: str) -> re.Pattern[str]:
+    return re.compile("|".join(alts).translate(_FINAL_LETTERS), re.IGNORECASE)
+
+
+_CREATE = r"(?:צור|תצור|יצור|תיצור|יצירת|הוסף|תוסיף|להוסיף|הוספת|פתח|תפתח)"
+
+# Each entry maps a pattern to the groups it selects.
+KEYWORDS: Final[list[tuple[re.Pattern[str], tuple[str, ...]]]] = [
+    (
+        _any(
+            rf"(?<![א-ת]){_CREATE}\s+(?:\S+\s+)?(?:פריט|מוצר|מק)",
+            _he("פריט\\S* חדש"),
+            _he("עדכ"),
+            _he("תעדכ"),
+            _he("שנה"),
+            _he("פרסם"),
+            _he("פרסו"),
+            _he("הסר פרסום"),
+            _he("בטל פרסום"),
+            _he("נקודת הזמנה"),
+            _he("מלאי ביטחון"),
+            _he("ברקוד"),
+            _he("מקט"),
+            _en(r"(?:create|add|new)\s+(?:an?\s+)?(?:item|product)"),
+            _en("update"),
+            _en("edit"),
+            _en("rename"),
+            _en("publish"),
+            _en("unpublish"),
+            _en("reorder point"),
+            _en("safety stock"),
+            _en("barcode"),
+            _en("change"),
+        ),
+        ("items",),
+    ),
+    (
+        _any(
+            _he("התאמ"),
+            _he("תאים"),
+            _he("ספירה"),
+            _he("ספרתי"),
+            _he("ספור"),
+            _he("הוסף"),
+            _he("תוסיף"),
+            _he("הורד"),
+            _he("הפחת"),
+            _he("תפחית"),
+            _he("הגדר"),
+            _he("תקן"),
+            _he("פחת"),
+            _he("שבור"),
+            _he("אבד"),
+            _he("נזק"),
+            _he("הסבר"),
+            _he("למה"),
+            _he("זמין"),
+            _he("שמור"),
+            _en("adjust"),
+            _en("count"),
+            _en("stocktak"),
+            _en("write.?off"),
+            _en("damag"),
+            _en("remove"),
+            _en("explain"),
+            _en("why"),
+            _en("available"),
+            _en("reserved"),
+            _en("set to"),
+            _en("add \\d"),
+        ),
+        ("stock",),
+    ),
+    (
+        _any(
+            _he("התאמ"),
+            _he("ספירה"),
+            _he("סיבו"),
+            _he("העבר"),
+            _he("העברה"),
+            _he("מיקום"),
+            _he("מיקומ"),
+            _he("מחסן"),
+            _he("מדף"),
+            _he("יחידות מידה"),
+            _he("יחידת מידה"),
+            _he("קטגוריה"),
+            _he("קטגוריות"),
+            _he("רכב"),
+            _he("משאית"),
+            _he("חוקים"),
+            _he("כללים"),
+            _he("הגדרות"),
+            _he('מע"?מ'),
+            _en("adjust"),
+            _en("count"),
+            _en("reason"),
+            _en("transfer"),
+            _en("location"),
+            _en("warehouse"),
+            _en("rack"),
+            _en("shelf"),
+            _en("units? of measure"),
+            _en("uom"),
+            _en("categor"),
+            _en("vehicle"),
+            _en("truck"),
+            _en("rules?"),
+            _en("vat"),
+            _en("settings"),
+        ),
+        ("setup",),
+    ),
+    (
+        _any(
+            _he("קבל"),
+            _he("משלוח"),
+            _he("העבר"),
+            _he("העברה"),
+            _he("אשר"),
+            _he("אישור"),
+            _he("רשו"),
+            _he("רישום"),
+            _he("ביטול"),
+            _he("בטל"),
+            _he("הפוך"),
+            _he("היפוך"),
+            _he("טיוטה"),
+            _he("קליטה"),
+            _he("קלוט"),
+            _he("סחורה"),
+            _he("הזמנה"),
+            _en("receipt"),
+            _en("receiv"),
+            _en("shipment"),
+            _en("ship\\b"),
+            _en("deliver"),
+            _en("transfer"),
+            _en("approv"),
+            _en("post\\b"),
+            _en("cancel"),
+            _en("revers"),
+            _en("void"),
+            _en("draft"),
+        ),
+        ("documents",),
+    ),
+    (
+        _any(
+            _he("לקוח"),
+            _he("ספק"),
+            _he("הערה"),
+            _he("הערת"),
+            _he("איש קשר"),
+            _he("טלפון"),
+            _he("אימייל"),
+            _he("מייל"),
+            _he("תנאי תשלום"),
+            _en("customer"),
+            _en("supplier"),
+            _en("vendor"),
+            _en("note"),
+            _en("contact"),
+            _en("phone"),
+            _en("email"),
+        ),
+        ("partners",),
+    ),
+    (
+        _any(
+            _he("סיכום"),
+            _he("דוח"),
+            _he('דו"ח'),
+            _he("נגמר"),
+            _he("נגמל"),
+            _he("חסר"),
+            _he("מתחת"),
+            _he("תנועות"),
+            _he("תנועה"),
+            _he("היסטוריה"),
+            _he("מגמה"),
+            _he("היום"),
+            _en("report"),
+            _en("summar"),
+            _en("low stock"),
+            _en("running out"),
+            _en("reorder"),
+            _en("moves?\\b"),
+            _en("movement"),
+            _en("history"),
+            _en("ledger"),
+            _en("trend"),
+            _en("today"),
+        ),
+        ("reports",),
+    ),
+]
+# A transfer or a stock count needs the locations and reason codes of `setup`; both patterns
+# above already select it, so the pairing is explicit in the table rather than a special case.
+
+# Admin routes (first match wins): the groups of what the user is looking at.
+ROUTES: Final[list[tuple[str, tuple[str, ...]]]] = [
+    ("/items", ("items", "stock")),
+    ("/adjustments", ("stock", "setup")),
+    ("/transfers", ("documents", "setup")),
+    ("/receipts", ("documents",)),
+    ("/shipments", ("documents", "setup")),
+    ("/documents", ("documents",)),
+    ("/customers", ("partners", "documents")),
+    ("/suppliers", ("partners", "documents")),
+    ("/warehouse", ("setup", "stock")),
+    ("/moves", ("reports", "stock")),
+    ("/settings", ("setup",)),
+    ("/today", ("reports", "documents")),
+]
+ENTITY_GROUPS: Final[dict[str, tuple[str, ...]]] = {
+    "item": ("items", "stock"),
+    "document": ("documents",),
+    "customer": ("partners", "documents"),
+    "supplier": ("partners", "documents"),
+}
+
+
+def group_of(tool: ToolDefinition) -> str:
+    """The tool's group: its MCP `meta.group`, else the pre-grouping table, else `core`."""
+    meta = (tool.metadata or {}).get("meta")
+    if isinstance(meta, Mapping):
+        declared = meta.get("group")
+        if isinstance(declared, str) and declared:
+            return declared
+    return FALLBACK_GROUPS.get(tool.name, CORE)
+
+
+# --- compact schemas ------------------------------------------------------------------------
+
+MAX_DESCRIPTION: Final = 80
+_ABBREVIATIONS: Final = ("e.g.", "i.e.", "etc.", "vs.")
+_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
+
+
+def first_sentence(text: str, limit: int = MAX_DESCRIPTION) -> str:
+    """The first sentence of `text`, at most `limit` characters (cut at a word, never mid-word)."""
+    flat = " ".join(text.split())
+    protected = flat
+    for abbr in _ABBREVIATIONS:
+        protected = protected.replace(abbr, abbr.replace(".", "\u0000"))
+    sentence = _SENTENCE_END.split(protected, maxsplit=1)[0].replace("\u0000", ".")
+    sentence = (
+        sentence.rstrip(".")
+        if sentence.endswith(".") and not sentence.endswith(_ABBREVIATIONS)
+        else sentence
+    )
+    if len(sentence) <= limit:
+        return sentence
+    cut = sentence[:limit]
+    head, space, _tail = cut.rpartition(" ")
+    return (head if space and len(head) >= limit // 2 else cut).rstrip(" ,;:(")
+
+
+def _is_null(schema: Any) -> bool:
+    return isinstance(schema, dict) and schema == {"type": "null"}
+
+
+def _compact(node: Any, *, in_properties: bool = False) -> Any:
+    """What the model is shown of a schema.
+
+    Drops JSON-schema `title`s and `default: null`, shortens `description`s to a sentence, and
+    shows an optional `X | null` as plain `X` (the argument is optional anyway: it is not in
+    `required`). Names, types, enums, required and every other keyword are untouched, and the
+    arguments are still validated against the server's own full schema.
+    """
+    if isinstance(node, list):
+        return [_compact(n) for n in node]
+    if not isinstance(node, dict):
+        return node
+    any_of = node.get("anyOf")
+    if isinstance(any_of, list) and len(any_of) == 2 and sum(map(_is_null, any_of)) == 1:  # noqa: PLR2004
+        inner = next(s for s in any_of if not _is_null(s))
+        if isinstance(inner, dict):
+            node = {**{k: v for k, v in node.items() if k != "anyOf"}, **inner}
+    out: dict[str, Any] = {}
+    for key, value in node.items():
+        if in_properties:  # keys are argument names and values are sub-schemas
+            out[key] = _compact(value)
+        elif (key == "title" and isinstance(value, str)) or (key == "default" and value is None):
+            continue
+        elif key == "description" and isinstance(value, str):
+            out[key] = first_sentence(value)
+        else:
+            out[key] = _compact(value, in_properties=key == "properties")
+    return out
+
+
+def compact_tool(tool: ToolDefinition) -> ToolDefinition:
+    """The tool as the model sees it: same name, arguments and validation, fewer characters.
+
+    The tool's own description is kept whole (its Hebrew trigger words drive tool choice); only
+    the schema is slimmed.
+    """
+    return replace(tool, parameters_json_schema=_compact(tool.parameters_json_schema))
+
+
+def schema_chars(tools: Iterable[ToolDefinition]) -> int:
+    """Characters of the tool list as the model receives it (name, description, schema)."""
+    return sum(
+        len(
+            json.dumps(
+                {
+                    "name": t.name,
+                    "description": t.description or "",
+                    "parameters": t.parameters_json_schema,
+                },
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+        )
+        for t in tools
+    )
+
+
+_LATIN_CHARS_PER_TOKEN = 3.4
+_OTHER_CHARS_PER_TOKEN = 1.6
+
+
+def estimate_tokens(tools: Iterable[ToolDefinition]) -> int:
+    """A cheap token estimate: Latin/JSON text about 3.4 chars per token, Hebrew about 1.6."""
+    text = "".join(
+        json.dumps(
+            {
+                "name": t.name,
+                "description": t.description or "",
+                "parameters": t.parameters_json_schema,
+            },
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+        for t in tools
+    )
+    other = sum(1 for c in text if ord(c) > 0x7F)  # noqa: PLR2004
+    return round((len(text) - other) / _LATIN_CHARS_PER_TOKEN + other / _OTHER_CHARS_PER_TOKEN)
+
+
+# --- selection -------------------------------------------------------------------------------
+
+
+def keyword_groups(message: str) -> list[str]:
+    """Groups the user's words point at, in table order (final letters folded)."""
+    message = message.translate(_FINAL_LETTERS)
+    found: list[str] = []
+    for pattern, groups in KEYWORDS:
+        if pattern.search(message):
+            found.extend(g for g in groups if g not in found)
+    return found
+
+
+def page_groups(page: PageContext | None) -> list[str]:
+    if page is None:
+        return []
+    found: list[str] = []
+    if page.entity is not None:
+        found.extend(ENTITY_GROUPS[page.entity])
+    for prefix, groups in ROUTES:
+        if (
+            page.route == prefix
+            or page.route.startswith(prefix + "/")
+            or page.route.startswith(prefix + "?")
+        ):
+            found.extend(g for g in groups if g not in found)
+            break
+    return list(dict.fromkeys(found))
+
+
+def last_user_text(messages: Iterable[ModelMessage]) -> str:
+    text = ""
+    for message in messages:
+        if isinstance(message, ModelRequest):
+            for part in message.parts:
+                if isinstance(part, UserPromptPart) and isinstance(part.content, str):
+                    text = part.content
+    return text
+
+
+def sticky_groups(messages: Iterable[ModelMessage], group_by_tool: Mapping[str, str]) -> list[str]:
+    """Groups of every tool called earlier in the conversation (and of any `load_tools` call)."""
+    found: list[str] = []
+    for message in messages:
+        if not isinstance(message, ModelResponse):
+            continue
+        for part in message.parts:
+            if not isinstance(part, ToolCallPart):
+                continue
+            if part.tool_name == LOAD_TOOLS:
+                group = part.args_as_dict().get("group")
+                name = group if isinstance(group, str) else None
+            else:
+                name = group_by_tool.get(part.tool_name)
+            if name and name != CORE and name not in found:
+                found.append(name)
+    return found
+
+
+def pending_tools(messages: Iterable[ModelMessage]) -> set[str]:
+    """Tool names called in the last response (an approval turn resumes exactly these)."""
+    last: ModelResponse | None = None
+    for message in messages:
+        if isinstance(message, ModelResponse):
+            last = message
+    if last is None:
+        return set()
+    return {p.tool_name for p in last.parts if isinstance(p, ToolCallPart)}
+
+
+@dataclass
+class RouterState:
+    """Per-run routing state kept on the agent deps."""
+
+    loaded: list[str] = field(default_factory=list)  # `load_tools` this run
+    catalog: dict[str, list[str]] = field(default_factory=dict)  # group -> tool names
+    unloaded: set[str] | None = None  # groups not sent now (None before the first step)
+    reported: bool = False  # metrics and log written for this run
+
+
+@dataclass(frozen=True)
+class Selection:
+    groups: list[str]  # kept, in priority order
+    reasons: dict[str, int]  # group -> rank it was selected with
+    dropped: list[str]  # groups removed by the budget guard
+    tokens: int
+    tokens_uncompacted: int
+    chars: int
+    chars_uncompacted: int
+
+
+def choose_groups(
+    *,
+    message: str,
+    page: PageContext | None,
+    sticky: list[str],
+    loaded: list[str],
+    available: Iterable[str],
+) -> dict[str, int]:
+    """Every group to load with its rank (lowest rank wins when several reasons apply)."""
+    known = set(available) - {CORE}
+    ranks: dict[str, int] = {}
+    for rank, groups in (
+        (STICKY, [*sticky, *loaded]),
+        (KEYWORD, keyword_groups(message)),
+        (PAGE, page_groups(page)),
+    ):
+        for g in groups:
+            if g in known:
+                ranks.setdefault(g, rank)
+    if not ranks:
+        for g in DEFAULT_GROUPS:
+            if g in known:
+                ranks[g] = DEFAULT
+    return ranks
+
+
+def select(
+    tools: list[ToolDefinition],
+    *,
+    message: str,
+    page: PageContext | None,
+    sticky: list[str],
+    loaded: list[str],
+    protected: set[str],
+    max_tokens: int,
+) -> tuple[list[ToolDefinition], Selection]:
+    """The tools to send (compacted) and how the choice was made.
+
+    `protected` groups (those of a tool a paused turn is resuming) are never dropped by the budget.
+    """
+    by_group: dict[str, list[ToolDefinition]] = {}
+    for t in tools:
+        by_group.setdefault(group_of(t), []).append(t)
+    ranks = choose_groups(
+        message=message, page=page, sticky=sticky, loaded=loaded, available=by_group.keys()
+    )
+    ordered = sorted(ranks, key=lambda g: ranks[g])  # stable: ties keep their table order
+    core = by_group.get(CORE, [])
+    kept = list(ordered)
+    dropped: list[str] = []
+    while True:
+        wanted = {id(t) for t in core} | {id(t) for g in kept for t in by_group[g]}
+        raw = [t for t in tools if id(t) in wanted]  # the server's own order
+        tokens = estimate_tokens(compact_tool(t) for t in raw)
+        if tokens <= max_tokens:
+            break
+        victims = [g for g in reversed(kept) if g not in protected]
+        if not victims:
+            LOG.warning(
+                "tool schemas exceed the budget (%d > %d) with only protected groups",
+                tokens,
+                max_tokens,
+            )
+            break
+        kept.remove(victims[0])
+        dropped.append(victims[0])
+    chosen = [compact_tool(t) for t in raw]
+    return chosen, Selection(
+        groups=kept,
+        reasons={g: ranks[g] for g in kept},
+        dropped=dropped,
+        tokens=tokens,
+        tokens_uncompacted=estimate_tokens(raw),
+        chars=schema_chars(chosen),
+        chars_uncompacted=schema_chars(raw),
+    )
+
+
+def make_prepare(max_tokens: int) -> Any:
+    """The `prepare` function for the MCP toolset: routing, compaction, budget, metrics."""
+
+    def prepare(ctx: RunContext[Any], tools: list[ToolDefinition]) -> list[ToolDefinition]:
+        state: RouterState = ctx.deps.route
+        group_by_tool = {t.name: group_of(t) for t in tools}
+        state.catalog = {}
+        for name, group in group_by_tool.items():
+            state.catalog.setdefault(group, []).append(name)
+        sticky = sticky_groups(ctx.messages, group_by_tool)
+        pending = {group_by_tool[n] for n in pending_tools(ctx.messages) if n in group_by_tool}
+        chosen, selection = select(
+            tools,
+            message=last_user_text(ctx.messages),
+            page=ctx.deps.page,
+            sticky=sticky,
+            loaded=state.loaded,
+            protected=pending - {CORE},
+            max_tokens=max_tokens,
+        )
+        state.unloaded = set(state.catalog) - {CORE} - set(selection.groups)
+        if not state.reported:
+            state.reported = True
+            _report(selection)
+        return chosen
+
+    return prepare
+
+
+def _report(selection: Selection) -> None:
+    metrics.TOOL_SCHEMA_TOKENS.observe(selection.tokens)
+    for group in selection.groups:
+        metrics.TOOL_GROUP_LOADS.labels(group, SOURCE_NAMES[selection.reasons[group]]).inc()
+    for group in selection.dropped:
+        metrics.TOOL_GROUPS_DROPPED.labels(group).inc()
+    LOG.info(
+        "tool schemas: %d tokens (%d uncompacted), %d chars (%d), groups=%s dropped=%s",
+        selection.tokens,
+        selection.tokens_uncompacted,
+        selection.chars,
+        selection.chars_uncompacted,
+        ",".join(selection.groups) or "-",
+        ",".join(selection.dropped) or "-",
+    )
+
+
+def load_tools_text(state: RouterState, group: str) -> str:
+    """What the `load_tools` meta-tool answers, and (if valid) loads the group for this run."""
+    if group == CORE or group in state.loaded:
+        return f"Group {group!r} is already loaded."
+    if group not in state.catalog:
+        known = ", ".join(sorted(g for g in state.catalog if g != CORE)) or "none"
+        return f"Unknown group {group!r}. Available groups: {known}."
+    state.loaded.append(group)
+    return f"Loaded {group}: {', '.join(sorted(state.catalog[group]))}. Call them now."

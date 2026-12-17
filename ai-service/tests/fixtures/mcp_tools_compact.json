@@ -1,0 +1,672 @@
+{
+ "add_partner_note": {
+  "properties": {
+   "body": {
+    "description": "Note text, up to 2000 chars",
+    "type": "string"
+   },
+   "kind": {
+    "enum": [
+     "customer",
+     "supplier"
+    ],
+    "type": "string"
+   },
+   "partner_id": {
+    "description": "The `id` from search_partners (not the name)",
+    "type": "string"
+   }
+  },
+  "required": [
+   "kind",
+   "partner_id",
+   "body"
+  ],
+  "type": "object"
+ },
+ "adjust_stock": {
+  "properties": {
+   "action": {
+    "description": "add = increase stock, remove = decrease stock, set_to = ONLY when the user",
+    "enum": [
+     "add",
+     "remove",
+     "set_to"
+    ],
+    "type": "string"
+   },
+   "item_sku": {
+    "description": "Item SKU exactly as returned by search_items in this conversation; never type",
+    "type": "string"
+   },
+   "note": {
+    "type": "string"
+   },
+   "quantity": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "string"
+     }
+    ],
+    "description": "The number the user said, positive, in `unit`, never converted: 'one carton' is"
+   },
+   "reason_code": {
+    "description": "shrinkage (פחת), damage (נזק), count_error (טעות ספירה), typing_error (טעות",
+    "type": "string"
+   },
+   "unit": {
+    "description": "Unit code or name: unit, roll, carton, pallet, kg, קרטון, גליל",
+    "type": "string"
+   }
+  },
+  "required": [
+   "item_sku",
+   "action",
+   "quantity",
+   "reason_code"
+  ],
+  "type": "object"
+ },
+ "approve_document": {
+  "properties": {
+   "document_id": {
+    "format": "uuid",
+    "type": "string"
+   }
+  },
+  "required": [
+   "document_id"
+  ],
+  "type": "object"
+ },
+ "cancel_document": {
+  "properties": {
+   "document_id": {
+    "format": "uuid",
+    "type": "string"
+   }
+  },
+  "required": [
+   "document_id"
+  ],
+  "type": "object"
+ },
+ "create_customer": {
+  "properties": {
+   "allow_similar": {
+    "default": false,
+    "description": "true only after the user confirmed a new customer despite a similar one",
+    "type": "boolean"
+   },
+   "contact_name": {
+    "type": "string"
+   },
+   "email": {
+    "type": "string"
+   },
+   "kind": {
+    "description": "Customer sector",
+    "enum": [
+     "municipality",
+     "healthcare",
+     "landscaping",
+     "institution",
+     "other"
+    ],
+    "type": "string"
+   },
+   "name": {
+    "type": "string"
+   },
+   "phone": {
+    "type": "string"
+   },
+   "tax_id": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "name",
+   "kind"
+  ],
+  "type": "object"
+ },
+ "create_item": {
+  "properties": {
+   "base_unit": {
+    "description": "Base unit code or name from list_units, e.g. unit",
+    "type": "string"
+   },
+   "category": {
+    "description": "Category slug or name from list_categories",
+    "type": "string"
+   },
+   "name_en": {
+    "type": "string"
+   },
+   "name_he": {
+    "type": "string"
+   },
+   "reorder_point": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "string"
+     }
+    ],
+    "default": "0",
+    "description": "Reorder point in base units"
+   },
+   "sku": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "sku",
+   "name_he",
+   "category",
+   "base_unit"
+  ],
+  "type": "object"
+ },
+ "create_receipt": {
+  "properties": {
+   "lines": {
+    "description": "Lines like [{item_sku:'<sku from search_items>', quantity:3, unit:'carton'}]",
+    "items": {
+     "description": "One document line; ``unit`` defaults to the item's base unit and is converted",
+     "properties": {
+      "item_sku": {
+       "description": "Item SKU as returned by search_items in this conversation; never type one from",
+       "type": "string"
+      },
+      "quantity": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "string"
+        }
+       ],
+       "description": "Positive number in `unit`, e.g. 3 (not text, no commas)"
+      },
+      "unit": {
+       "description": "Unit code or name: unit, roll, carton, pallet, קרטון",
+       "type": "string"
+      }
+     },
+     "required": [
+      "item_sku",
+      "quantity"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "post": {
+    "default": false,
+    "description": "true = also add to stock",
+    "type": "boolean"
+   },
+   "supplier_id": {
+    "description": "The `id` from search_partners (not the name)",
+    "type": "string"
+   }
+  },
+  "required": [
+   "supplier_id",
+   "lines"
+  ],
+  "type": "object"
+ },
+ "create_shipment": {
+  "properties": {
+   "customer_id": {
+    "description": "The `id` from search_partners (not the name)",
+    "type": "string"
+   },
+   "lines": {
+    "description": "Lines like [{item_sku:'<sku from search_items>', quantity:3, unit:'carton'}]",
+    "items": {
+     "description": "One document line; ``unit`` defaults to the item's base unit and is converted",
+     "properties": {
+      "item_sku": {
+       "description": "Item SKU as returned by search_items in this conversation; never type one from",
+       "type": "string"
+      },
+      "quantity": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "string"
+        }
+       ],
+       "description": "Positive number in `unit`, e.g. 3 (not text, no commas)"
+      },
+      "unit": {
+       "description": "Unit code or name: unit, roll, carton, pallet, קרטון",
+       "type": "string"
+      }
+     },
+     "required": [
+      "item_sku",
+      "quantity"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "post": {
+    "default": false,
+    "description": "true = also deduct from stock",
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "customer_id",
+   "lines"
+  ],
+  "type": "object"
+ },
+ "create_supplier": {
+  "properties": {
+   "allow_similar": {
+    "default": false,
+    "description": "true only after the user confirmed a new supplier despite a similar one",
+    "type": "boolean"
+   },
+   "contact_name": {
+    "type": "string"
+   },
+   "email": {
+    "type": "string"
+   },
+   "name": {
+    "type": "string"
+   },
+   "phone": {
+    "type": "string"
+   }
+  },
+  "required": [
+   "name"
+  ],
+  "type": "object"
+ },
+ "create_transfer": {
+  "properties": {
+   "from_location": {
+    "description": "Source location name or code from list_locations",
+    "type": "string"
+   },
+   "lines": {
+    "description": "Lines like [{item_sku:'<sku from search_items>', quantity:3, unit:'carton'}]",
+    "items": {
+     "description": "One document line; ``unit`` defaults to the item's base unit and is converted",
+     "properties": {
+      "item_sku": {
+       "description": "Item SKU as returned by search_items in this conversation; never type one from",
+       "type": "string"
+      },
+      "quantity": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "string"
+        }
+       ],
+       "description": "Positive number in `unit`, e.g. 3 (not text, no commas)"
+      },
+      "unit": {
+       "description": "Unit code or name: unit, roll, carton, pallet, קרטון",
+       "type": "string"
+      }
+     },
+     "required": [
+      "item_sku",
+      "quantity"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "post": {
+    "default": false,
+    "type": "boolean"
+   },
+   "to_location": {
+    "description": "Target location name or code from list_locations",
+    "type": "string"
+   }
+  },
+  "required": [
+   "from_location",
+   "to_location",
+   "lines"
+  ],
+  "type": "object"
+ },
+ "explain_stock": {
+  "properties": {
+   "item": {
+    "description": "SKU or id",
+    "type": "string"
+   }
+  },
+  "required": [
+   "item"
+  ],
+  "type": "object"
+ },
+ "get_document": {
+  "properties": {
+   "document_id": {
+    "format": "uuid",
+    "type": "string"
+   }
+  },
+  "required": [
+   "document_id"
+  ],
+  "type": "object"
+ },
+ "get_item": {
+  "properties": {
+   "item": {
+    "description": "SKU or id",
+    "type": "string"
+   }
+  },
+  "required": [
+   "item"
+  ],
+  "type": "object"
+ },
+ "get_partner": {
+  "properties": {
+   "kind": {
+    "enum": [
+     "customer",
+     "supplier"
+    ],
+    "type": "string"
+   },
+   "partner": {
+    "description": "The `id` from search_partners",
+    "type": "string"
+   }
+  },
+  "required": [
+   "kind",
+   "partner"
+  ],
+  "type": "object"
+ },
+ "get_stock": {
+  "properties": {
+   "item": {
+    "description": "SKU or id",
+    "type": "string"
+   }
+  },
+  "required": [
+   "item"
+  ],
+  "type": "object"
+ },
+ "list_adjustment_reasons": {
+  "properties": {},
+  "type": "object"
+ },
+ "list_categories": {
+  "properties": {},
+  "type": "object"
+ },
+ "list_locations": {
+  "properties": {},
+  "type": "object"
+ },
+ "list_low_stock": {
+  "properties": {},
+  "type": "object"
+ },
+ "list_moves": {
+  "properties": {
+   "item": {
+    "description": "SKU or id; omit for all items",
+    "type": "string"
+   },
+   "limit": {
+    "default": 20,
+    "maximum": 200,
+    "minimum": 1,
+    "type": "integer"
+   },
+   "since": {
+    "description": "YYYY-MM-DD, Israel time",
+    "format": "date",
+    "type": "string"
+   }
+  },
+  "type": "object"
+ },
+ "list_units": {
+  "properties": {
+   "item": {
+    "description": "SKU or id; omit for all units",
+    "type": "string"
+   }
+  },
+  "type": "object"
+ },
+ "post_document": {
+  "properties": {
+   "document_id": {
+    "format": "uuid",
+    "type": "string"
+   }
+  },
+  "required": [
+   "document_id"
+  ],
+  "type": "object"
+ },
+ "publish_item": {
+  "properties": {
+   "item_sku": {
+    "description": "Item SKU exactly as returned by search_items in this conversation; never type",
+    "type": "string"
+   }
+  },
+  "required": [
+   "item_sku"
+  ],
+  "type": "object"
+ },
+ "reverse_document": {
+  "properties": {
+   "document_id": {
+    "format": "uuid",
+    "type": "string"
+   }
+  },
+  "required": [
+   "document_id"
+  ],
+  "type": "object"
+ },
+ "search_documents": {
+  "properties": {
+   "kind": {
+    "enum": [
+     "receipt",
+     "shipment",
+     "adjustment",
+     "transfer"
+    ],
+    "type": "string"
+   },
+   "limit": {
+    "default": 20,
+    "maximum": 200,
+    "minimum": 1,
+    "type": "integer"
+   },
+   "partner": {
+    "description": "The `id` from search_partners",
+    "type": "string"
+   },
+   "since": {
+    "description": "YYYY-MM-DD, Israel time",
+    "format": "date",
+    "type": "string"
+   },
+   "status": {
+    "enum": [
+     "draft",
+     "approved",
+     "posted",
+     "cancelled"
+    ],
+    "type": "string"
+   }
+  },
+  "type": "object"
+ },
+ "search_items": {
+  "properties": {
+   "limit": {
+    "default": 10,
+    "maximum": 200,
+    "minimum": 1,
+    "type": "integer"
+   },
+   "query": {
+    "description": "Words from the item name, size or SKU, e.g. 75×90 or קשירות",
+    "type": "string"
+   }
+  },
+  "required": [
+   "query"
+  ],
+  "type": "object"
+ },
+ "search_partners": {
+  "properties": {
+   "kind": {
+    "anyOf": [
+     {
+      "enum": [
+       "customer",
+       "supplier"
+      ],
+      "type": "string"
+     },
+     {
+      "const": "any",
+      "type": "string"
+     }
+    ],
+    "default": "any",
+    "description": "customer, supplier, or any (both)"
+   },
+   "query": {
+    "description": "Part of the name, e.g. חולון, פלסטופק",
+    "type": "string"
+   }
+  },
+  "required": [
+   "query"
+  ],
+  "type": "object"
+ },
+ "today_summary": {
+  "properties": {},
+  "type": "object"
+ },
+ "unpublish_item": {
+  "properties": {
+   "item_sku": {
+    "description": "Item SKU exactly as returned by search_items in this conversation; never type",
+    "type": "string"
+   }
+  },
+  "required": [
+   "item_sku"
+  ],
+  "type": "object"
+ },
+ "update_item": {
+  "properties": {
+   "barcode": {
+    "type": "string"
+   },
+   "is_active": {
+    "type": "boolean"
+   },
+   "item_sku": {
+    "description": "Item SKU exactly as returned by search_items in this conversation; never type",
+    "type": "string"
+   },
+   "lead_time_days": {
+    "type": "integer"
+   },
+   "name_en": {
+    "type": "string"
+   },
+   "name_he": {
+    "type": "string"
+   },
+   "reorder_point": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "New reorder point, in `unit`"
+   },
+   "safety_stock": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "New safety stock, in `unit`"
+   },
+   "sku": {
+    "description": "NEW sku (renames the item)",
+    "type": "string"
+   },
+   "unit": {
+    "description": "Unit of reorder_point/safety_stock",
+    "type": "string"
+   }
+  },
+  "required": [
+   "item_sku"
+  ],
+  "type": "object"
+ }
+}

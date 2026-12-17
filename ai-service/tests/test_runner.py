@@ -379,7 +379,7 @@ async def test_resume_invalidates_is_union_across_writes() -> None:
     )
     async with mcp_transport(server) as t:
         services = make_services(t, model)
-        paused = (await collect(run_turn(chat(), services)))[0]
+        paused = (await collect(run_turn(chat("התאם מלאי וצור פריט חדש"), services)))[0]
         assert isinstance(paused, ApprovalRequired)
         decisions = [decision(a.tool_call_id) for a in paused.actions]
         events = await collect(resume_turn(resume_req(paused.new_messages, decisions), services))
@@ -502,7 +502,7 @@ async def test_resume_that_proposes_more_writes_reports_the_executed_results() -
     )
     async with mcp_transport(server) as t:
         services = make_services(t, model)
-        paused = (await collect(run_turn(chat(), services)))[0]
+        paused = (await collect(run_turn(chat("התאם מלאי וצור פריט חדש"), services)))[0]
         assert isinstance(paused, ApprovalRequired)
         assert paused.results == []
         cid = paused.actions[0].tool_call_id
