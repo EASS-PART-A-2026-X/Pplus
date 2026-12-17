@@ -14,7 +14,7 @@ import os
 import re
 import time
 from collections.abc import AsyncIterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, cast
 
 import httpx2
@@ -143,6 +143,26 @@ class PreviewFailure:
     message_he: str
 
 
+SEARCH_FIRST: Final = ("Call search_items now", "Call search_partners now")
+
+
+def _without_calls(messages: list[ModelMessage], ids: set[str]) -> list[ModelMessage]:
+    """The messages minus the tool calls ``ids`` and their returns (a message left empty goes)."""
+    if not ids:
+        return messages
+    out: list[ModelMessage] = []
+    for message in messages:
+        parts = [
+            p
+            for p in message.parts
+            if getattr(p, "tool_call_id", None) not in ids
+            or p.part_kind not in ("tool-call", "tool-return", "retry-prompt")
+        ]
+        if parts:
+            out.append(replace(message, parts=parts))  # type: ignore[arg-type]
+    return out
+
+
 def _dump(messages: list[ModelMessage]) -> list[dict[str, Any]]:
     dumped: list[dict[str, Any]] = ModelMessagesTypeAdapter.dump_python(messages, mode="json")
     return dumped
@@ -265,6 +285,12 @@ class _Turn:
     invalidates: list[str] = field(default_factory=list)
     endpoint: ModelEndpoint | None = None  # the model server this turn was admitted to
     thinking_open: bool = False  # the immediate progress step is still showing
+    # Write calls refused only because they named an item or partner instead of searching: the
+    # model retries, the user never saw a card, so the stored turn leaves them out.
+    forgotten: set[str] = field(default_factory=set)
+
+    def stored(self, messages: list[ModelMessage]) -> list[dict[str, Any]]:
+        return _dump(_without_calls(messages, self.forgotten))
 
     def meta(self) -> CallMeta:
         s = self.services.settings
@@ -477,7 +503,7 @@ class _Turn:
             if isinstance(output, str):
                 self.emit(
                     Done(
-                        new_messages=_dump(messages[base:]),
+                        new_messages=self.stored(messages[base:]),
                         text=output,
                         invalidates=self.invalidates,
                         results=self.results,
@@ -514,7 +540,7 @@ class _Turn:
             if all(isinstance(p, Preview) for p in previews):
                 self.emit(
                     ApprovalRequired(
-                        new_messages=_dump(messages[base:]),
+                        new_messages=self.stored(messages[base:]),
                         actions=[
                             PendingOut(
                                 tool_call_id=c.tool_call_id,
@@ -531,6 +557,11 @@ class _Turn:
                     )
                 )
                 return
+            self.forgotten |= {
+                c.tool_call_id
+                for c, p in zip(calls, previews, strict=True)
+                if isinstance(p, PreviewFailure) and any(m in p.message_he for m in SEARCH_FIRST)
+            }
             denials = {
                 c.tool_call_id: (
                     p.message_he if isinstance(p, PreviewFailure) else BATCH_CANCELLED_TEXT
@@ -552,7 +583,7 @@ class _Turn:
                 closing = ModelResponse(parts=[TextPart(FIXED_FAILURE_TEXT)])
                 self.emit(
                     Done(
-                        new_messages=_dump([*messages[base:], returns, closing]),
+                        new_messages=self.stored([*messages[base:], returns, closing]),
                         text=FIXED_FAILURE_TEXT,
                         invalidates=self.invalidates,
                         results=self.results,

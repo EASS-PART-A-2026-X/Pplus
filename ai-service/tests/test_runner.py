@@ -728,3 +728,23 @@ async def test_an_ordinary_answer_is_streamed_whole_despite_the_hold_back() -> N
     assert _text_of(events) == answer
     assert isinstance(events[-1], Done)
     assert events[-1].text == answer
+
+
+async def test_a_write_that_named_an_unknown_item_leaves_no_trace_in_the_stored_turn() -> None:
+    """Round 2: a refusal that only says "search first" is retried by the model; the stored
+    transcript (and so the turn's write count) holds the proposal the user was shown."""
+    server, _ = build_server()
+    model = scripted(
+        [("adjust_stock", {"item": "ghost", "qty": "1"})],
+        [("adjust_stock", {"item": "good", "qty": "1"})],
+    )
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, model)))
+    assert types(events) == ["approval_required"]
+    stored = json.dumps(events[-1].new_messages, ensure_ascii=False)  # type: ignore[union-attr]
+    assert "ghost" not in stored
+    assert "good" in stored
+    msgs = ModelMessagesTypeAdapter.validate_python(events[-1].new_messages)  # type: ignore[union-attr]
+    call_ids = {p.tool_call_id for m in msgs for p in m.parts if p.part_kind == "tool-call"}
+    return_ids = {p.tool_call_id for m in msgs for p in m.parts if p.part_kind == "tool-return"}
+    assert return_ids <= call_ids  # nothing dangling
