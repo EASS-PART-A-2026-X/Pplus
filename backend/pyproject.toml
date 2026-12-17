@@ -19,6 +19,7 @@ dependencies = [
     "sse-starlette",
     "prometheus-client>=0.26.0",
     "pillow>=13.0.0",
+    "argon2-cffi>=25.1.0",
 ]
 
 [dependency-groups]

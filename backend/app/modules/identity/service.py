@@ -14,16 +14,34 @@ from app.platform.errors import NotFound
 class IdentityService:
     @staticmethod
     async def ensure_user(
-        uow: UnitOfWork, tenant_id: UUID, email: str, display_name: str, role: Role
+        uow: UnitOfWork,
+        tenant_id: UUID,
+        email: str,
+        display_name: str,
+        role: Role,
+        *,
+        password_hash: str | None = None,
     ) -> UUID:
-        """Create or update the user `email` of `tenant_id`; returns its id."""
+        """Create or update the user `email` of `tenant_id`; returns its id.
+
+        `password_hash` is only stored for a user who has none: a seed re-run never resets a
+        password someone chose.
+        """
         user = await UserRepo.get_by_email(uow.session, email)
         if user is None:
-            user = User(tenant_id=tenant_id, email=email, display_name=display_name, role=role)
+            user = User(
+                tenant_id=tenant_id,
+                email=email,
+                display_name=display_name,
+                role=role,
+                password_hash=password_hash,
+            )
             await UserRepo.add(uow.session, user)
         else:
             user.display_name = display_name
             user.role = role
+            if user.password_hash is None:
+                user.password_hash = password_hash
             await uow.session.flush()
         return user.id
 

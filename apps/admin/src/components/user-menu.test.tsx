@@ -3,10 +3,19 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 
-const mocks = vi.hoisted(() => ({ shape: { data: undefined as unknown } }));
+const mocks = vi.hoisted(() => ({
+  shape: { data: undefined as unknown },
+  auth: { data: { csrf_token: null } as { csrf_token: string | null } | undefined },
+  logout: vi.fn(),
+}));
 // Who is signed in comes from GET /me since phase B1.
 const me = { display_name: 'Admin', role: 'admin', tenant: { name_he: 'העסק' } };
 vi.mock('@/api/hooks', () => ({ useShape: () => mocks.shape, useMe: () => ({ data: me }) }));
+// Signing out only exists with a session; AUTH_MODE=dev answers /auth/me with csrf_token null.
+vi.mock('@/lib/auth', () => ({
+  useAuth: () => mocks.auth,
+  useLogout: () => ({ mutate: mocks.logout, isPending: false }),
+}));
 
 import { DevStrip, DEV_MODE, UserMenu } from './user-menu';
 
@@ -29,6 +38,7 @@ function renderMenu(onShortcuts = vi.fn()) {
 
 beforeEach(() => {
   mocks.shape.data = undefined;
+  mocks.auth.data = { csrf_token: null };
   localStorage.clear();
   document.documentElement.removeAttribute('data-theme');
 });
@@ -101,11 +111,19 @@ describe('UserMenu', () => {
     expect(localStorage.getItem('pplus.theme.v1')).toBeNull();
   });
 
-  it('has no sign-out item until password sign-in exists', async () => {
+  it('has no sign-out item without a session (AUTH_MODE=dev)', async () => {
     renderMenu();
     await userEvent.click(screen.getByRole('button', { name: /תפריט משתמש/ }));
     await screen.findByRole('menuitem', { name: /קיצורי מקלדת/ });
     expect(screen.queryByRole('menuitem', { name: /התנתקות/ })).toBeNull();
+  });
+
+  it('signs out from the menu when there is a session', async () => {
+    mocks.auth.data = { csrf_token: 'tok' };
+    renderMenu();
+    await userEvent.click(screen.getByRole('button', { name: /תפריט משתמש/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'התנתקות' }));
+    expect(mocks.logout).toHaveBeenCalledTimes(1);
   });
 
   it('shows the development note in the menu', async () => {

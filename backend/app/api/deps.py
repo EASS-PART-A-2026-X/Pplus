@@ -23,6 +23,12 @@ from app.modules.assistant.token import TOKEN_PREFIX, verify_token
 from app.modules.idempotency.service import IdempotencyService, request_hash
 from app.modules.identity.schemas import Actor, Principal
 from app.modules.identity.service import IdentityService
+from app.modules.identity.sessions import (
+    SessionService,
+    csrf_matches,
+    parse_cookie_value,
+    requires_csrf,
+)
 from app.modules.tenant.capabilities import Capability
 from app.modules.tenant.context import TenantContext
 from app.modules.tenant.service import TenantService
@@ -31,7 +37,6 @@ from app.platform.db import UnitOfWork
 from app.platform.errors import (
     AppError,
     Forbidden,
-    NotImplementedYet,
     PreconditionRequired,
     ServiceUnavailable,
     Unauthorized,
@@ -42,6 +47,9 @@ log = structlog.get_logger()
 
 IDEMPOTENCY_KEY_HEADER: Final = "Idempotency-Key"
 IDEMPOTENCY_REPLAYED_HEADER: Final = "Idempotency-Replayed"
+SESSION_COOKIE: Final = "pplus_session"
+CSRF_COOKIE: Final = "pplus_csrf"
+CSRF_HEADER: Final = "X-CSRF-Token"
 
 
 def get_settings_dep(request: Request) -> Settings:
@@ -89,11 +97,34 @@ async def _token_principal(request: Request, settings: Settings, token: str) -> 
     )
 
 
+async def _session_principal(request: Request) -> Principal:
+    """AUTH_MODE=session: the principal of the live session cookie (B2).
+
+    Slides the session's idle limit, remembers its CSRF token on `request.state` and, for a
+    mutating method, requires the `X-CSRF-Token` header to match it (double submit).
+    """
+    parsed = parse_cookie_value(request.cookies.get(SESSION_COOKIE))
+    if parsed is None:
+        raise Unauthorized("auth.unauthenticated")
+    tenant_id, token = parsed
+    async with UnitOfWork(_sessions(request), tenant_id) as uow:
+        resolved = await SessionService.resolve(uow, token, utcnow())
+    if resolved is None:
+        raise Unauthorized("auth.unauthenticated")
+    if requires_csrf(request.method) and not csrf_matches(
+        resolved.csrf_token, request.headers.get(CSRF_HEADER)
+    ):
+        raise Forbidden("auth.csrf_invalid")
+    request.state.csrf_token = resolved.csrf_token
+    request.state.session_token = token
+    return resolved.principal
+
+
 async def get_principal(
     request: Request, settings: Annotated[Settings, Depends(get_settings_dep)]
 ) -> Principal:
-    """A delegation token (any auth mode), else AUTH_MODE=dev: the configured user of the
-    configured tenant; session: 501 (EX2)."""
+    """A delegation token (any auth mode, no CSRF: it is not a cookie), else AUTH_MODE=session:
+    the session cookie; AUTH_MODE=dev: the configured user of the configured tenant."""
     cached: Principal | None = getattr(request.state, "principal", None)
     if cached is not None:
         return cached
@@ -103,7 +134,9 @@ async def get_principal(
         request.state.principal = delegated
         return delegated
     if settings.auth_mode == "session":
-        raise NotImplementedYet("auth.not_implemented")
+        from_session = await _session_principal(request)
+        request.state.principal = from_session
+        return from_session
     ttl = settings.principal_cache_ttl_seconds
     memo: tuple[int, Principal] | None = getattr(request.app.state, "principal_memo", None)
     if memo is not None and ttl > 0 and time.monotonic_ns() - memo[0] < ttl * 1_000_000_000:

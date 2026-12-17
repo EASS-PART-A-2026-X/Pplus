@@ -153,9 +153,17 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "אין במשאית מקום לכל המשטחים",
         "The vehicle has no room for all the pallets.",
     ),
-    "auth.not_implemented": (
-        "מצב האימות המבוקש עדיין אינו נתמך",
-        "The requested authentication mode is not implemented yet.",
+    "auth.invalid_credentials": (
+        "האימייל או הסיסמה שגויים",
+        "The email or password is wrong.",
+    ),
+    "auth.unauthenticated": (
+        "יש להתחבר כדי להמשיך",
+        "Sign in to continue.",
+    ),
+    "auth.csrf_invalid": (
+        "אסימון האבטחה של הבקשה חסר או שגוי, רעננו את הדף ונסו שוב",
+        "The CSRF token is missing or wrong; reload the page and try again.",
     ),
     "assistant.token_invalid": (
         "אסימון העוזר אינו תקף או שפג תוקפו",

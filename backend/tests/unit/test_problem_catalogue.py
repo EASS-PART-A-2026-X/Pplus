@@ -77,7 +77,9 @@ APPENDIX_C: list[tuple[int, str]] = [
     (404, "assistant.message_not_found"),
     (409, "assistant.cancel_not_allowed"),
     (428, "idempotency.required"),
-    (501, "auth.not_implemented"),
+    (401, "auth.invalid_credentials"),
+    (401, "auth.unauthenticated"),
+    (403, "auth.csrf_invalid"),
     (503, "not_ready"),
     (500, "internal"),
 ]
@@ -140,7 +142,7 @@ def asserted_problem_codes(path: Path) -> set[tuple[int, str]]:
 
 
 def test_appendix_c_matches_spec() -> None:
-    assert len(APPENDIX_C) == len(set(APPENDIX_C)) == 62
+    assert len(APPENDIX_C) == len(set(APPENDIX_C)) == 64
     assert spec_appendix_c() == set(APPENDIX_C)
 
 

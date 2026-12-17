@@ -7,7 +7,7 @@ import asyncio
 import sys
 
 from app.platform.settings import Settings
-from app.seed.loader import DATA_DIR, SECTIONS, load
+from app.seed.loader import DATA_DIR, DEV_SEED_PASSWORD, SECTIONS, load
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -21,7 +21,11 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     settings = Settings()  # fresh read: DATABASE_URL is the runtime role, never the migrator
     only = set(args.only) if args.only else None
-    report = asyncio.run(load(settings.database_url.get_secret_value(), DATA_DIR, only=only))
+    # A known password for the seeded users, never in production.
+    password = None if settings.app_env == "production" else DEV_SEED_PASSWORD
+    report = asyncio.run(
+        load(settings.database_url.get_secret_value(), DATA_DIR, only=only, user_password=password)
+    )
     sys.stdout.write(report.summary() + "\n")
     return 0
 

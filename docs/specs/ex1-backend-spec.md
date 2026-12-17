@@ -57,7 +57,7 @@ Counts, purchase orders, sales orders, quotes, reservations/scheduled demand, cu
 
 | Design | EX1 | Why |
 | --- | --- | --- |
-| Auth: Argon2id + TOTP + sessions | `AUTH_MODE=dev` resolves the seeded admin; `AUTH_MODE=session` is declared and raises `501 auth.not_implemented` | EX1 is graded by cloning and exercising the API; auth lands with the frontend in EX2. The `Principal` seam is in place so no route changes later. |
+| Auth: Argon2id + TOTP + sessions | `AUTH_MODE=dev` resolves the seeded admin; `AUTH_MODE=session` was declared and raised `501` in EX1; phase B2 replaced that with cookie sessions, Argon2id and CSRF (TOTP is B3) | EX1 is graded by cloning and exercising the API; auth lands with the frontend in EX2. The `Principal` seam is in place so no route changes later. |
 | Public API (`/public/*`) | Not shipped | Belongs to the landing page (EX2). |
 | Worker process | Not shipped; outbox rows are written and tested | Keeps the transactional guarantee honest now; the relay is a separate process in EX3. |
 | Object store | Not shipped | No file flows in EX1. |
@@ -332,7 +332,7 @@ All paths below are under `/api/v1`. `🔑` = `Idempotency-Key` required. `v` = 
 
 ### 6.7 Principal & tenant resolution
 
-- `get_principal()` → `Principal {user_id, tenant_id, role}`. `AUTH_MODE=dev`: resolves `settings.dev_user_email` within `settings.dev_tenant_slug` (both default to the seed values) — **refused at startup if `APP_ENV=production`**. `AUTH_MODE=session`: every protected route returns `501 auth.not_implemented` (EX2 replaces this).
+- `get_principal()` → `Principal {user_id, tenant_id, role}`. `AUTH_MODE=dev`: resolves `settings.dev_user_email` within `settings.dev_tenant_slug` (both default to the seed values) — **refused at startup if `APP_ENV=production`**. `AUTH_MODE=session` (B2): the principal comes from the `pplus_session` cookie (`<tenant id>.<token>`; only the token's SHA-256 is stored in `session`); no or a dead session is `401 auth.unauthenticated`; mutating requests need a matching `X-CSRF-Token` (`403 auth.csrf_invalid`).
 - `get_tenant_ctx()` → `TenantContext {tenant_id, capabilities: frozenset[Capability], rules: Rules, terminology}` loaded once per request (cached per request, not globally).
 - `get_uow()` yields a `UnitOfWork` bound to the principal's tenant; the transaction is opened lazily on first use and committed on handler success, rolled back on any exception.
 
@@ -687,6 +687,9 @@ import-linter contracts: `layers` (`app.api` → `app.modules` → `app.platform
 | 422 | `document.no_lines` · `document.item_inactive` · `document.partner_mismatch` · `adjustment.reason_note_required` · `adjustment.reason_unknown` · `document.approval_required` | posting guards |
 | 422 | `capability.dependency_missing` · `capability.unknown` | tenant capabilities |
 | 422 | `idempotency.mismatch` | same key, different body |
+| 401 | `auth.invalid_credentials` | `POST /auth/login` with an unknown tenant or email, a wrong password or a deactivated user (one uniform answer) |
+| 401 | `auth.unauthenticated` | `AUTH_MODE=session`: no session cookie, or the session is unknown, revoked, idle for 12 h or older than 30 days |
+| 403 | `auth.csrf_invalid` | `AUTH_MODE=session`: a `POST`/`PUT`/`PATCH`/`DELETE` made with the session cookie whose `X-CSRF-Token` header is missing or differs from the session's token (delegation-token requests and `POST /auth/login` are exempt) |
 | 401 | `assistant.token_invalid` | a `Bearer pda1.…` delegation token that is malformed, badly signed, expired, or names no active user of its tenant |
 | 403 | `assistant.scope_denied` | a delegation token used on a route outside the assistant allow-list (admin, tenant settings, deletes, `/assistant/*`) |
 | 404 | `assistant.conversation_not_found` | the conversation does not exist, or belongs to another user |
@@ -697,7 +700,6 @@ import-linter contracts: `layers` (`app.api` → `app.modules` → `app.platform
 | 429 | `assistant.daily_limit` | `ASSISTANT_MAX_TURNS_PER_DAY` reached for the calling user |
 | 503 | `assistant.unavailable` | `ASSISTANT_TOKEN_SECRET` is not configured, so no turn can start. When the ai-service is down or its circuit breaker is open the response is already a 200 stream and the code arrives as a stream `error` event |
 | 428 | `idempotency.required` | missing/invalid `Idempotency-Key` |
-| 501 | `auth.not_implemented` | `AUTH_MODE=session` in EX1 |
 | 503 | `not_ready` | `/readyz` failure, with the failing check named |
 | 500 | `internal` | unexpected; `detail` is the request id only, never the exception |
 

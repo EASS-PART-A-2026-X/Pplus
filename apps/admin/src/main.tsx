@@ -5,6 +5,7 @@ import { createBrowserRouter, Navigate, Outlet, RouterProvider } from 'react-rou
 import { Toaster } from 'sonner';
 import { ApiError } from './api/client';
 import { Shell } from './components/shell';
+import { AuthGate } from './lib/auth';
 import { ExplainProvider } from './features/explain';
 import { GuideProvider } from './features/guide/guide';
 import './index.css';
@@ -14,6 +15,7 @@ import { NotFound } from './pages/not-found';
 import { RouteError } from './pages/route-error';
 // Every screen is its own chunk, so the shell paints before a screen's code (and, for the map,
 // three.js) arrives; the main chunk stays in budget (00 §9).
+const LoginPage = lazy(() => import('./pages/login').then((m) => ({ default: m.LoginPage })));
 const WarehousePage = lazy(() => import('./pages/warehouse').then((m) => ({ default: m.WarehousePage })));
 const TodayPage = lazy(() => import('./pages/today').then((m) => ({ default: m.TodayPage })));
 const ItemsPage = lazy(() => import('./pages/items').then((m) => ({ default: m.ItemsPage })));
@@ -47,12 +49,24 @@ const queryClient = new QueryClient({
 
 const router = createBrowserRouter([
   {
+    // Outside the shell and the auth gate: this is where a signed-out visitor lands.
+    path: '/login',
+    errorElement: <RouteError />,
     element: (
-      <ExplainProvider>
-        <GuideProvider>
-          <Shell />
-        </GuideProvider>
-      </ExplainProvider>
+      <Suspense fallback={null}>
+        <LoginPage />
+      </Suspense>
+    ),
+  },
+  {
+    element: (
+      <AuthGate>
+        <ExplainProvider>
+          <GuideProvider>
+            <Shell />
+          </GuideProvider>
+        </ExplainProvider>
+      </AuthGate>
     ),
     // A crash in the shell itself still gets a readable page, not the framework's default one.
     errorElement: <RouteError />,
