@@ -345,6 +345,7 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `CHAT_TEMPERATURE` / `CHAT_TOP_P` | `0.3` / `0.8` | Sampling of the chat model. |
 | `MAX_OUTPUT_TOKENS` | `2048` | Cap of one model call. |
 | `MAX_TOOL_CALLS` / `MAX_WRITE_PROPOSALS` | `12` / `5` | Per-turn caps: tool calls, and write actions per approval batch. |
+| `VERIFY_TIMEOUT_SECONDS` / `VERIFY_MAX_TOKENS` | `20` / `1024` | Own deadline and reasoning budget of the write check; past the deadline (or on an error) the card is shown unchecked, since the approval still gates the write. |
 | `PROGRESS_EVENT` | `true` | The ai-service sends an immediate `thinking` progress step, so the first event of a turn never waits for the queue or the model. |
 | `VERIFY_WRITES` | `true` | A second reasoning call confirms every proposed write before its card is shown. |
 | `PROMPT_VERSION` | `assistant.v2` | Prompt file in `ai-service/app/prompts` (`assistant.v1` to roll back). |

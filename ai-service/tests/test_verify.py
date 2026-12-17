@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
+import pytest
 from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo
 
@@ -108,3 +109,61 @@ def test_transcript_shows_what_the_cards_resolved_to() -> None:
         [], [ToolCallPart("publish_item", {"item": "x"}, tool_call_id="a")], ["Publish item | x"]
     )
     assert text.splitlines()[-1] == "RESOLVED: Publish item | x"
+
+
+async def test_a_hanging_verifier_times_out_and_the_card_is_shown_anyway(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review I3: the verifier has its own deadline; the turn must not die with turn_limit."""
+    import asyncio  # noqa: PLC0415
+
+    from app import metrics, runner  # noqa: PLC0415
+
+    async def hang(*_a: Any, **_k: Any) -> str | None:
+        await asyncio.sleep(60)
+        return None
+
+    monkeypatch.setattr(runner, "objection", hang)
+    server, _ = build_server()
+    settings = make_settings(
+        ai_mode="real",
+        verify_timeout_seconds=0.2,
+        turn_timeout_seconds=60,
+        queue_max_wait_seconds=5,
+    )
+    before = metrics.VERIFY_FAILURES.labels("timeout")._value.get()
+    async with mcp_transport(server) as t:
+        events = [
+            e
+            async for e in run_turn(
+                ChatRequest(history=[], message="תוריד", token="tok"),
+                make_services(t, _model("OK", []), settings=settings),
+            )
+            if e.type != "text_delta"
+        ]
+    assert [e.type for e in events] == ["approval_required"]
+    assert metrics.VERIFY_FAILURES.labels("timeout")._value.get() == before + 1
+
+
+async def test_a_failing_verifier_fails_open_and_is_counted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import metrics, runner  # noqa: PLC0415
+
+    async def boom(*_a: Any, **_k: Any) -> str | None:
+        raise RuntimeError("model gone")
+
+    monkeypatch.setattr(runner, "objection", boom)
+    server, _ = build_server()
+    before = metrics.VERIFY_FAILURES.labels("error")._value.get()
+    async with mcp_transport(server) as t:
+        events = [
+            e
+            async for e in run_turn(
+                ChatRequest(history=[], message="תוריד", token="tok"),
+                make_services(t, _model("OK", []), settings=make_settings(ai_mode="real")),
+            )
+            if e.type != "text_delta"
+        ]
+    assert [e.type for e in events] == ["approval_required"]
+    assert metrics.VERIFY_FAILURES.labels("error")._value.get() == before + 1

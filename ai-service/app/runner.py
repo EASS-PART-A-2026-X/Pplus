@@ -85,6 +85,7 @@ LOG = logging.getLogger(__name__)
 
 Event = ToolStart | ToolEnd | TextDelta | Queued | ApprovalRequired | Done | ErrorEvent
 
+VERIFY_RESERVE_SECONDS: Final = 5.0  # kept for the preview and the card after a slow check
 THINKING_TOOL: Final = "thinking"
 THINKING_LABEL: Final = "חושב"
 NO_ANSWER_TEXT: Final = (
@@ -404,18 +405,29 @@ class _Turn:
         s = self.services.settings
         if not (s.verify_writes and s.ai_mode == "real"):
             return None
+        # Never longer than its own limit, and always inside what the turn has left, so the turn's
+        # deadline (which would end it as `turn_limit`) cannot be the one that stops the check.
+        left = s.turn_timeout_seconds - (time.monotonic() - self.started) - VERIFY_RESERVE_SECONDS
+        limit = min(s.verify_timeout_seconds, left)
+        if limit <= 0:
+            metrics.VERIFY_FAILURES.labels("no_time").inc()
+            return None
         try:
-            question = await objection(
-                self.endpoint.model if self.endpoint is not None else self.services.model,
-                messages,
-                calls,
-                max_tokens=s.verify_max_tokens,
-                cards=cards,
-            )
+            async with asyncio.timeout(limit):
+                question = await objection(
+                    self.endpoint.model if self.endpoint is not None else self.services.model,
+                    messages,
+                    calls,
+                    max_tokens=s.verify_max_tokens,
+                    cards=cards,
+                )
+        except TimeoutError:
+            LOG.warning("write check timed out after %.0f s, continuing", limit)
+            metrics.VERIFY_FAILURES.labels("timeout").inc()
+            return None
         except Exception as exc:
-            LOG.warning(
-                "write check failed, continuing: %s", type(exc).__name__
-            )  # never blocks the user
+            LOG.warning("write check failed, continuing: %s", type(exc).__name__)
+            metrics.VERIFY_FAILURES.labels("error").inc()
             return None
         return None if question is None else VERIFY_DENIED_TEXT.format(question=question)
 

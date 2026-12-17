@@ -32,6 +32,12 @@ TOOL_CALLS = Counter(
     ["tool", "result"],
     registry=REGISTRY,
 )
+VERIFY_FAILURES = Counter(
+    "pplus_ai_verify_failures_total",
+    "Write checks that did not finish (timeout, error): the card was shown unchecked.",
+    ["reason"],
+    registry=REGISTRY,
+)
 TURNS = Counter(
     "pplus_ai_turns_total",
     "Turns finished by this service: done, approval_required or the error code sent.",
