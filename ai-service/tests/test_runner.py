@@ -748,3 +748,17 @@ async def test_a_write_that_named_an_unknown_item_leaves_no_trace_in_the_stored_
     call_ids = {p.tool_call_id for m in msgs for p in m.parts if p.part_kind == "tool-call"}
     return_ids = {p.tool_call_id for m in msgs for p in m.parts if p.part_kind == "tool-return"}
     assert return_ids <= call_ids  # nothing dangling
+
+
+async def test_a_garbled_reference_leaves_no_trace_in_the_stored_turn_either() -> None:
+    server, _ = build_server()
+    model = scripted(
+        [("adjust_stock", {"item": "플스토", "qty": "1"})],
+        [("adjust_stock", {"item": "good", "qty": "1"})],
+    )
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, model)))
+    assert types(events) == ["approval_required"]
+    stored = json.dumps(events[-1].new_messages, ensure_ascii=False)  # type: ignore[union-attr]
+    assert "플스토" not in stored
+    assert "good" in stored

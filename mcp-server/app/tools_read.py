@@ -164,7 +164,7 @@ async def get_stock(item: Annotated[str, Field(description="SKU or id")]) -> dic
 
 @mcp.tool(annotations=_READ_ONLY, meta={"label_he": "הסבר חישוב מלאי"})
 async def explain_stock(item: Annotated[str, Field(description="SKU or id")]) -> dict[str, Any]:
-    """Explain how an item's available quantity was computed (הסבר חישוב מלאי): arithmetic, reservations, last moves."""
+    """Explain HOW one item's available stock was computed (איך חושב / איך מחושב המלאי הזמין, למה הכמות כזו): arithmetic, reservations, last moves. Use after search_items for any "how is the stock computed" question."""
     resolver = Resolver(client_from_request())
     try:
         raw = await resolver.item(item)
@@ -175,7 +175,7 @@ async def explain_stock(item: Annotated[str, Field(description="SKU or id")]) ->
 
 @mcp.tool(annotations=_READ_ONLY, meta={"label_he": "פריטים מתחת לנקודת הזמנה"})
 async def list_low_stock() -> dict[str, Any]:
-    """Items below their reorder point (מתחת לנקודת הזמנה, נגמר, חסר), with the shortfall."""
+    """ALL items below their reorder point (מה נגמר, מה חסר, מתחת לנקודת הזמנה), with the shortfall. Not for a question about one named item."""
     page = await _get("/api/v1/items", {"below_reorder_point": "true", "limit": MAX_FETCH})
     rows = page["items"]
     out = _slice(rows, MAX_FETCH, page.get("next_cursor") is not None)

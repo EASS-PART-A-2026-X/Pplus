@@ -146,6 +146,15 @@ class PreviewFailure:
 SEARCH_FIRST: Final = ("Call search_items now", "Call search_partners now")
 
 
+_REF_KEYS: Final = ("item_sku", "item", "supplier_id", "customer_id", "partner_id")
+
+
+def _only_refs_glitched(call: ToolCallPart, messages: list[ModelMessage]) -> bool:
+    """The stray-script characters are all in reference arguments (a name garbled into Hangul)."""
+    args = call.args_as_dict()
+    return not any(stray_chars(v, messages) for k, v in args.items() if k not in _REF_KEYS)
+
+
 def _without_calls(messages: list[ModelMessage], ids: set[str]) -> list[ModelMessage]:
     """The messages minus the tool calls ``ids`` and their returns (a message left empty goes)."""
     if not ids:
@@ -522,6 +531,13 @@ class _Turn:
             if len(calls) > limit:
                 previews = [PreviewFailure(TOO_MANY_WRITES_TEXT.format(limit=limit))] * len(calls)
             elif glitched:
+                # A garbled reference is refused like an unknown one: the model retries, the
+                # user saw no card, so it leaves no trace in the stored turn.
+                self.forgotten |= {
+                    c.tool_call_id
+                    for c in calls
+                    if c.tool_call_id in glitched and _only_refs_glitched(c, messages)
+                }
                 previews = [
                     PreviewFailure(retry_hint(glitched[c.tool_call_id], messages))
                     if c.tool_call_id in glitched
