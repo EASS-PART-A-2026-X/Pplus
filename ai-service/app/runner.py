@@ -79,7 +79,7 @@ from app.schemas import (
     ToolStart,
 )
 from app.settings import Settings
-from app.verify import objection
+from app.verify import QUESTIONS, objection
 
 LOG = logging.getLogger(__name__)
 
@@ -429,7 +429,10 @@ class _Turn:
             LOG.warning("write check failed, continuing: %s", type(exc).__name__)
             metrics.VERIFY_FAILURES.labels("error").inc()
             return None
-        return None if question is None else VERIFY_DENIED_TEXT.format(question=question)
+        if question is None:
+            return None
+        he, en = QUESTIONS[question]
+        return VERIFY_DENIED_TEXT.format(question=f"{he} / {en}")
 
     async def previews(self, calls: list[ToolCallPart]) -> list[Preview | PreviewFailure]:
         return list(
@@ -569,7 +572,7 @@ def _card_text(preview: Preview) -> str:
     must not reach the verifier as one (the card itself is checked by the user)."""
 
     def clip(text: str | None, limit: int = 60) -> str:
-        return re.split(r"[\[({<]", text or "")[0][:limit].strip()
+        return re.split(r"[\[{<]", text or "")[0][:limit].strip()
 
     parts = []
     for line in preview.lines:
