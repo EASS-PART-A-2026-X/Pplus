@@ -104,3 +104,47 @@ def test_eval_test_job_runs_the_scripted_eval_from_ai_service() -> None:
     job = _load()["jobs"]["eval-test"]
     assert job["defaults"]["run"]["working-directory"] == "ai-service"
     assert any(s.get("run") == "make eval-test" for s in job["steps"])
+
+
+def test_migrations_job_round_trips_the_latest_migration() -> None:
+    steps = _load()["jobs"]["migrations"]["steps"]
+    runs = [s.get("run", "") for s in steps]
+    assert any(
+        "alembic upgrade head" in r
+        and "alembic downgrade -1" in r
+        and r.rstrip().endswith("upgrade head")
+        for r in runs
+    )
+
+
+def test_security_workflow_audits_dependencies_and_scans_configs() -> None:
+    path = WORKFLOWS / "security.yml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    triggers = data[True] if True in data else data["on"]
+    assert {"pull_request", "schedule"} <= set(triggers)
+    assert data["permissions"] == {"contents": "read"}
+    text = path.read_text(encoding="utf-8")
+    assert "pip-audit" in text
+    assert "npm audit --omit=dev --audit-level=high" in text
+    assert "aquasecurity/trivy-action" in text
+    matrix = data["jobs"]["pip-audit"]["strategy"]["matrix"]["project"]
+    assert set(matrix) == {"backend", "ai-service", "mcp-server"}
+
+
+def test_dependabot_covers_every_ecosystem() -> None:
+    path = WORKFLOWS.parent / "dependabot.yml"
+    data = yaml.safe_load(path.read_text(encoding="utf-8"))
+    seen = {
+        (u["package-ecosystem"], d)
+        for u in data["updates"]
+        for d in u.get("directories", [u.get("directory")])
+    }
+    for want in [
+        ("uv", "/backend"),
+        ("uv", "/ai-service"),
+        ("uv", "/mcp-server"),
+        ("npm", "/apps/admin"),
+        ("npm", "/apps/web"),
+        ("github-actions", "/"),
+    ]:
+        assert want in seen

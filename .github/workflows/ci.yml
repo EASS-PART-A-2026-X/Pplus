@@ -133,6 +133,9 @@ jobs:
           python-version: "3.12"
       - run: uv sync --frozen
       - run: uv run alembic upgrade head && uv run alembic downgrade base && uv run alembic upgrade head
+      # Latest migration round trip: its downgrade must undo exactly its upgrade.
+      - name: Round-trip the latest migration
+        run: uv run alembic upgrade head && uv run alembic downgrade -1 && uv run alembic upgrade head
 
   docker:
     needs: lock-check
