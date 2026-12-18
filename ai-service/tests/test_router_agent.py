@@ -11,7 +11,14 @@ import pytest
 from fastmcp import FastMCP
 from pydantic_ai import DeferredToolRequests, DeferredToolResults
 from pydantic_ai.exceptions import UsageLimitExceeded
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from app import metrics
@@ -60,7 +67,14 @@ class Recorder:
     def model(self) -> FunctionModel:
         def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
             self.offered.append(sorted(t.name for t in info.function_tools))
-            n = sum(1 for m in messages if isinstance(m, ModelResponse))
+            n = 0  # responses since the latest user prompt
+            for m in messages:
+                if isinstance(m, ModelRequest) and any(
+                    isinstance(p, UserPromptPart) for p in m.parts
+                ):
+                    n = 0
+                elif isinstance(m, ModelResponse):
+                    n += 1
             if n < len(self.steps):
                 return ModelResponse(
                     parts=[
@@ -92,7 +106,8 @@ async def offered_for(prompt: str, page: PageContext | None = None, **settings: 
 
 async def test_only_core_and_the_matching_group_are_offered() -> None:
     names = await offered_for("צור פריט חדש")
-    assert set(names) == CORE | {"create_item", "load_tools"}
+    assert CORE | {"create_item"} <= set(names)
+    assert not {"create_customer", "list_locations", "list_moves"} & set(names)
 
 
 async def test_no_match_offers_core_and_the_default_groups() -> None:
@@ -103,7 +118,7 @@ async def test_no_match_offers_core_and_the_default_groups() -> None:
 async def test_page_context_adds_its_groups() -> None:
     names = await offered_for("שלום", page=PageContext(route="/customers"))
     assert {"create_customer", "create_receipt"} <= set(names)
-    assert "adjust_stock" not in names
+    assert "create_item" not in names
 
 
 async def test_routing_off_offers_everything_and_no_load_tools() -> None:
@@ -258,3 +273,42 @@ async def test_schema_size_metric_and_group_counters_are_recorded() -> None:
     text = metrics.render().decode()
     assert 'pplus_ai_tool_group_loads_total{group="items",source="keyword"}' in text
     assert "pplus_ai_tool_schema_tokens_bucket" in text
+
+
+async def test_load_tools_refuses_honestly_when_the_group_cannot_fit() -> None:
+    # Long docs: core alone is about 2 x 120 tokens; the cap leaves no room for `setup`.
+    rec = Recorder([("load_tools", {"group": "setup"})], [("list_locations", {})])
+    async with stub_http(grouped_server()) as http:
+        res = await run(
+            http,
+            rec.model(),
+            "tok",
+            deps(),
+            prompt="שלום",
+            settings=make_settings(tool_schema_max_tokens=500),
+        )
+    text = " ".join(str(p) for m in res.all_messages() for p in getattr(m, "parts", []))
+    assert "Cannot load" in text
+    assert "Loaded setup" not in text
+    assert "list_locations" not in rec.offered[1]
+
+
+async def test_a_loaded_group_survives_a_full_sticky_history_under_the_cap() -> None:
+    history_run = Recorder([("explain_stock", {}), ("list_moves", {})])
+    async with stub_http(grouped_server()) as http:
+        first = await run(
+            http, history_run.model(), "tok", deps(), prompt="למה המלאי נמוך? והצג תנועות"
+        )
+        rec = Recorder([("load_tools", {"group": "setup"})], [("list_locations", {})])
+        # The cap fits core + about three groups of the stub (each tool is ~120 tokens).
+        await run(
+            http,
+            rec.model(),
+            "tok",
+            deps(),
+            prompt="תודה",
+            message_history=first.all_messages(),
+            settings=make_settings(tool_schema_max_tokens=700),
+        )
+    assert "list_locations" not in rec.offered[0]
+    assert "list_locations" in rec.offered[1]  # loaded, and kept while others were dropped

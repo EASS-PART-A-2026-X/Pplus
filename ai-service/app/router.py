@@ -90,8 +90,17 @@ FALLBACK_GROUPS: Final[dict[str, str]] = {
 DEFAULT_GROUPS: Final = ("stock", "documents")
 
 # Rank = how certain the reason for loading a group is; the budget guard drops the highest first.
-STICKY, KEYWORD, PAGE, DEFAULT = 0, 1, 2, 3
-SOURCE_NAMES: Final = {STICKY: "sticky", KEYWORD: "keyword", PAGE: "page", DEFAULT: "default"}
+# Order of certainty (the budget guard drops from the bottom): core, groups loaded by `load_tools`
+# this turn (never dropped), the current message's keywords, the admin page, groups used earlier in
+# the conversation, then the default pair.
+LOADED, KEYWORD, PAGE, STICKY, DEFAULT = 0, 1, 2, 3, 4
+SOURCE_NAMES: Final = {
+    LOADED: "fallback",
+    KEYWORD: "keyword",
+    PAGE: "page",
+    STICKY: "sticky",
+    DEFAULT: "default",
+}
 
 
 _FINAL_LETTERS = str.maketrans("םןךףץ", "מנכפצ")
@@ -459,12 +468,13 @@ def last_user_text(messages: Iterable[ModelMessage]) -> str:
 
 
 def sticky_groups(messages: Iterable[ModelMessage], group_by_tool: Mapping[str, str]) -> list[str]:
-    """Groups of every tool called earlier in the conversation (and of any `load_tools` call)."""
-    found: list[str] = []
-    for message in messages:
+    """Groups of every tool called earlier in the conversation (and of any `load_tools` call),
+    most recent first."""
+    found: list[str] = []  # newest first: the most recent conversation topic outranks older ones
+    for message in reversed(list(messages)):
         if not isinstance(message, ModelResponse):
             continue
-        for part in message.parts:
+        for part in reversed(message.parts):
             if not isinstance(part, ToolCallPart):
                 continue
             if part.tool_name == LOAD_TOOLS:
@@ -496,6 +506,9 @@ class RouterState:
     catalog: dict[str, list[str]] = field(default_factory=dict)  # group -> tool names
     unloaded: set[str] | None = None  # groups not sent now (None before the first step)
     reported: bool = False  # metrics and log written for this run
+    group_tokens: dict[str, int] = field(default_factory=dict)  # compacted size of each group
+    fixed_tokens: int = 0  # core plus groups that can never be dropped (loaded, awaiting approval)
+    max_tokens: int = 0
 
 
 @dataclass(frozen=True)
@@ -515,23 +528,22 @@ def choose_groups(
     page: PageContext | None,
     sticky: list[str],
     loaded: list[str],
+    protected: Iterable[str] = (),
     available: Iterable[str],
 ) -> dict[str, int]:
-    """Every group to load with its rank (lowest rank wins when several reasons apply)."""
+    """Every group to load with its rank, most certain first (lowest rank wins on a tie)."""
     known = set(available) - {CORE}
     ranks: dict[str, int] = {}
     for rank, groups in (
-        (STICKY, [*sticky, *loaded]),
+        (LOADED, loaded),
         (KEYWORD, keyword_groups(message)),
         (PAGE, page_groups(page)),
+        (STICKY, [*protected, *sticky]),
+        (DEFAULT, DEFAULT_GROUPS),
     ):
         for g in groups:
             if g in known:
                 ranks.setdefault(g, rank)
-    if not ranks:
-        for g in DEFAULT_GROUPS:
-            if g in known:
-                ranks[g] = DEFAULT
     return ranks
 
 
@@ -547,15 +559,21 @@ def select(
 ) -> tuple[list[ToolDefinition], Selection]:
     """The tools to send (compacted) and how the choice was made.
 
-    `protected` groups (those of a tool a paused turn is resuming) are never dropped by the budget.
+    Never dropped by the budget: core, `loaded` groups (the model just asked for them) and
+    `protected` groups (the tools of a paused turn that is resuming).
     """
     by_group: dict[str, list[ToolDefinition]] = {}
     for t in tools:
         by_group.setdefault(group_of(t), []).append(t)
     ranks = choose_groups(
-        message=message, page=page, sticky=sticky, loaded=loaded, available=by_group.keys()
+        message=message,
+        page=page,
+        sticky=sticky,
+        loaded=loaded,
+        protected=sorted(protected),
+        available=by_group.keys(),
     )
-    ordered = sorted(ranks, key=lambda g: ranks[g])  # stable: ties keep their table order
+    ordered = sorted(ranks, key=lambda g: ranks[g])  # stable: ties keep their order
     core = by_group.get(CORE, [])
     kept = list(ordered)
     dropped: list[str] = []
@@ -565,7 +583,7 @@ def select(
         tokens = estimate_tokens(compact_tool(t) for t in raw)
         if tokens <= max_tokens:
             break
-        victims = [g for g in reversed(kept) if g not in protected]
+        victims = [g for g in reversed(kept) if g not in protected and g not in loaded]
         if not victims:
             LOG.warning(
                 "tool schemas exceed the budget (%d > %d) with only protected groups",
@@ -607,6 +625,13 @@ def make_prepare(max_tokens: int) -> Any:
             protected=pending - {CORE},
             max_tokens=max_tokens,
         )
+        state.max_tokens = max_tokens
+        by_group: dict[str, list[ToolDefinition]] = {}
+        for t in tools:
+            by_group.setdefault(group_of(t), []).append(compact_tool(t))
+        state.group_tokens = {g: estimate_tokens(ts) for g, ts in by_group.items()}
+        never = {CORE, *state.loaded, *(pending - {CORE})}
+        state.fixed_tokens = sum(state.group_tokens.get(g, 0) for g in never)
         state.unloaded = set(state.catalog) - {CORE} - set(selection.groups)
         if not state.reported:
             state.reported = True
@@ -619,6 +644,8 @@ def make_prepare(max_tokens: int) -> Any:
 def _report(selection: Selection) -> None:
     metrics.TOOL_SCHEMA_TOKENS.observe(selection.tokens)
     for group in selection.groups:
+        if selection.reasons[group] == LOADED:
+            continue  # counted when `load_tools` ran
         metrics.TOOL_GROUP_LOADS.labels(group, SOURCE_NAMES[selection.reasons[group]]).inc()
     for group in selection.dropped:
         metrics.TOOL_GROUPS_DROPPED.labels(group).inc()
@@ -640,5 +667,12 @@ def load_tools_text(state: RouterState, group: str) -> str:
     if group not in state.catalog:
         known = ", ".join(sorted(g for g in state.catalog if g != CORE)) or "none"
         return f"Unknown group {group!r}. Available groups: {known}."
+    needed = state.fixed_tokens + state.group_tokens.get(group, 0)
+    if state.max_tokens and needed > state.max_tokens:
+        return (
+            f"Cannot load {group!r}: there is no room for its tools in this turn "
+            f"(tool budget {state.max_tokens} tokens). Tell the user you cannot do that "
+            "in this request and suggest a separate, shorter request."
+        )
     state.loaded.append(group)
     return f"Loaded {group}: {', '.join(sorted(state.catalog[group]))}. Call them now."

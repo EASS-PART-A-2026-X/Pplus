@@ -52,8 +52,7 @@ The model window is small, so a turn does not send every tool. `app/router.py` p
   declares them, `FALLBACK_GROUPS` in the router maps today's tools; a declared group always wins).
 - **Selection per turn** = union of (a) keywords in the user's message (Hebrew with the usual
   one-letter prefixes, and English stems), (b) the admin page context, (c) the groups of every tool
-  already used in the conversation (sticky; a call to `load_tools` counts too). If nothing matched,
-  `stock` and `documents` are loaded. A turn resumed after an approval re-reads the stored history,
+  already used in the conversation (sticky; a call to `load_tools` counts too). The default pair (`stock`, `documents`) is always added at the lowest rank. A turn resumed after an approval re-reads the stored history,
   so it sees the same tools as the turn that proposed the write.
 - **Page context.** `POST /v1/chat` takes the optional `page` field (`{route, entity?, entity_id?}`;
   the admin panel sends it, the backend relays it unchanged; it is in the OpenAPI snapshot). The
@@ -67,7 +66,9 @@ The model window is small, so a turn does not send every tool. `app/router.py` p
   server's full schema. Tool descriptions are kept whole too.
 - **Budget.** The estimated tokens of the chosen schemas are logged each turn and observed in
   `pplus_ai_tool_schema_tokens`; above `TOOL_SCHEMA_MAX_TOKENS` groups are dropped from the least
-  certain (default groups, then page, then keywords, then sticky) and counted in
+  certain: the default pair, then groups used earlier in the conversation, then page groups, then
+  keyword groups of the current message; core and groups loaded by `load_tools` this turn are never
+  dropped (`load_tools` says so honestly when a group cannot fit) and counted in
   `pplus_ai_tool_groups_dropped_total`. `pplus_ai_tool_group_loads_total{group,source}` shows why
   groups were loaded.
 

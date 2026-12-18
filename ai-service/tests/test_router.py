@@ -344,7 +344,7 @@ def history() -> list[ModelMessage]:
 
 def test_sticky_groups_come_from_earlier_calls_and_load_tools() -> None:
     by_tool = {t.name: rt.group_of(t) for t in real_tools()}
-    assert rt.sticky_groups(history(), by_tool) == ["items", "setup"]  # core is never sticky
+    assert rt.sticky_groups(history(), by_tool) == ["setup", "items"]  # newest first; no core
     assert rt.sticky_groups([], by_tool) == []
 
 
@@ -381,22 +381,25 @@ def test_nothing_matched_loads_core_and_the_two_default_groups() -> None:
     assert "create_item" not in names
 
 
-def test_keywords_page_and_sticky_are_unioned_with_ranks() -> None:
-    page = PageContext(route="/customers")
-    _names, sel = pick("תפרסם את הפריט", page=page, sticky=["setup"])
+def test_ranks_order_loaded_keyword_page_sticky_default() -> None:
+    page = PageContext(route="/moves")  # reports + stock
+    _names, sel = pick("תפרסם את הפריט", page=page, sticky=["partners"], loaded=["setup"])
     assert sel.reasons == {
-        "setup": rt.STICKY,
+        "setup": rt.LOADED,
         "items": rt.KEYWORD,
-        "partners": rt.PAGE,
-        "documents": rt.PAGE,
+        "reports": rt.PAGE,
+        "stock": rt.PAGE,
+        "partners": rt.STICKY,
+        "documents": rt.DEFAULT,
     }
+    assert sel.groups == ["setup", "items", "reports", "stock", "partners", "documents"]
 
 
-def test_a_match_replaces_the_default_groups() -> None:
+def test_the_default_pair_is_always_offered_at_the_lowest_rank() -> None:
     names, sel = pick("הוסף לקוח חדש")
-    assert "partners" in sel.groups
-    assert "documents" not in sel.groups or sel.reasons["documents"] != rt.DEFAULT
-    assert "create_customer" in names
+    assert sel.reasons["partners"] == rt.KEYWORD
+    assert sel.reasons["documents"] == rt.DEFAULT
+    assert {"create_customer", "create_receipt"} <= set(names)
 
 
 def test_tools_keep_the_servers_order_and_are_compacted() -> None:
@@ -420,15 +423,17 @@ def test_a_group_nobody_serves_is_ignored() -> None:
     assert all(rt.group_of(t) in {rt.CORE, "items"} for t in chosen)
 
 
-def test_budget_drops_the_least_certain_groups_first() -> None:
+def test_budget_drops_from_the_bottom_of_the_ranking() -> None:
     page = PageContext(route="/customers")  # partners + documents, rank PAGE
     _, full = pick("תפרסם", page=page, sticky=["setup"])
     assert full.dropped == []
-    assert set(full.groups) == {"setup", "items", "partners", "documents"}
+    assert set(full.groups) == {"setup", "items", "partners", "documents", "stock"}
+    assert full.reasons["stock"] == rt.DEFAULT
     names, sel = pick("תפרסם", page=page, sticky=["setup"], max_tokens=full.tokens - 1)
-    assert sel.dropped[0] in {"documents", "partners"}  # a page group goes first
-    assert {"setup", "items"} <= set(sel.groups)
-    assert sel.tokens <= full.tokens - 1
+    assert sel.dropped == ["stock"]  # the default pair goes first
+    _, tighter = pick("תפרסם", page=page, sticky=["setup"], max_tokens=full.tokens - 700)
+    assert tighter.dropped[:2] == ["stock", "setup"]  # then sticky, before the page groups
+    assert {"items", "partners"} <= set(tighter.groups)
     assert ("create_customer" in names) == ("partners" in sel.groups)
 
 
@@ -437,13 +442,24 @@ def test_budget_never_drops_a_protected_group() -> None:
     names, sel = pick("שלום", sticky=["items"], page=page, protected={"items"}, max_tokens=1)
     assert sel.groups == ["items"]
     assert "update_item" in names
-    assert set(sel.dropped) == {"reports", "stock"}
+    assert set(sel.dropped) == {"reports", "stock", "documents"}
 
 
-def test_budget_drops_sticky_groups_that_are_not_protected_last() -> None:
-    _, sel = pick("תפרסם", sticky=["setup"], max_tokens=1)
-    assert sel.groups == []
-    assert sel.dropped == ["items", "setup"]  # keyword (rank 1) goes before sticky (rank 0)
+def test_budget_never_drops_a_loaded_group() -> None:
+    _, sel = pick("תפרסם", loaded=["setup"], max_tokens=1)
+    assert sel.groups == ["setup"]
+    assert sel.dropped == ["documents", "stock", "items"]
+
+
+def test_a_current_request_group_beats_a_full_sticky_history() -> None:
+    """Review I1: three sticky groups must not push out the group the message asks for."""
+    cap = Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens
+    _, sel = pick(
+        "תתאים את המלאי של השקיות", sticky=["documents", "partners", "items"], max_tokens=cap
+    )
+    assert {"stock", "setup"} <= set(sel.groups)
+    assert sel.tokens <= cap
+    assert "documents" in sel.dropped or "partners" in sel.dropped  # the old topics went
 
 
 def test_default_budget_fits_the_default_selection_of_the_real_tools() -> None:
