@@ -49,7 +49,7 @@ async def _item_names() -> dict[str, dict[str, Any]]:
     return {str(i["id"]): i for i in page["items"]}
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"group": "stock", "label_he": "מלאי לפי מיקום"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "reports", "label_he": "מלאי לפי מיקום"})
 async def get_location_stock(
     location: Annotated[str, Field(description="Location name or code from list_locations")],
     item_sku: Annotated[
@@ -80,7 +80,7 @@ async def get_location_stock(
     return _data(out)
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"group": "setup", "label_he": "רשימת רכבים"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "fleet", "label_he": "רשימת רכבים"})
 async def list_vehicles(
     is_active: Annotated[bool | None, Field(description="true = only active vehicles")] = None,
     limit: Limit = 50,
@@ -121,7 +121,7 @@ async def list_partner_notes(
     return _data(out)
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"group": "setup", "label_he": "חוקי עסק"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "catalog", "label_he": "חוקי עסק"})
 async def get_business_rules() -> dict[str, Any]:
     """The business rules (חוקי עסק, הגדרות): approval before posting, negative stock, VAT, picking and reorder policy. Explains why an approval is asked. Read only."""
     rules = await _get("/api/v1/tenant/rules")
@@ -134,7 +134,7 @@ async def get_business_rules() -> dict[str, Any]:
     )
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"group": "documents", "label_he": "מזח טעינה"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "fleet", "label_he": "מזח טעינה"})
 async def list_docks(
     location: Annotated[
         str, Field(description="Warehouse location name or code from list_locations")
@@ -259,7 +259,7 @@ async def get_ledger_check() -> dict[str, Any]:
     )
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"group": "stock", "label_he": "אצוות"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "reports", "label_he": "אצוות"})
 async def list_lots() -> dict[str, Any]:
     """Lot / batch numbers (אצוות, מספרי אצווה), for items that track lots."""
     page = await _get("/api/v1/lots", {})

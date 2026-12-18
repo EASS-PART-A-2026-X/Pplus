@@ -50,9 +50,11 @@ def grouped_server() -> FastMCP:
     add("adjust_stock", "stock", WRITE)
     add("explain_stock", "stock", READ)
     add("create_item", "items", WRITE)
-    add("create_receipt", "documents", WRITE)
+    add("create_receipt", "receipts", WRITE)
+    add("post_document", "doc_admin", WRITE)
+    add("create_shipment", "shipments", WRITE)
     add("create_customer", "partners", WRITE)
-    add("list_locations", "setup", READ)
+    add("list_locations", "locations", READ)
     add("list_moves", "reports", READ)
     add(
         "brand_new_report", "reports", READ
@@ -115,25 +117,29 @@ async def test_only_core_and_the_matching_group_are_offered() -> None:
 
 async def test_no_match_offers_core_and_the_default_groups() -> None:
     names = await offered_for("שלום")
-    assert set(names) == CORE | {"adjust_stock", "explain_stock", "create_receipt", "load_tools"}
+    assert set(names) == CORE | {"adjust_stock", "explain_stock", "post_document", "load_tools"}
 
 
 async def test_page_context_adds_its_groups() -> None:
     names = await offered_for("שלום", page=PageContext(route="/customers"))
-    assert {"create_customer", "create_receipt"} <= set(names)
+    assert {"create_customer", "create_shipment"} <= set(names)
     assert "create_item" not in names
 
 
-async def test_routing_off_offers_everything_and_no_load_tools() -> None:
+async def test_routing_off_is_keyword_only_never_everything() -> None:
+    """TOOL_ROUTING=false: core + the groups the message names; no page, carry-over or default."""
     names = await offered_for("שלום", tool_routing=False)
-    assert "load_tools" not in names
-    assert {"create_item", "create_customer", "list_moves", "list_locations"} <= set(names)
+    assert set(names) == CORE | {"load_tools"}
+    names = await offered_for(
+        "צור פריט חדש", tool_routing=False, page=PageContext(route="/customers")
+    )
+    assert set(names) == CORE | {"create_item", "load_tools"}
 
 
 async def test_budget_cap_applies_to_what_is_sent() -> None:
     names = await offered_for("שלום", tool_schema_max_tokens=500)
     assert set(names) >= CORE
-    assert not {"adjust_stock", "explain_stock", "create_receipt"} <= set(names)  # some dropped
+    assert not {"adjust_stock", "explain_stock", "post_document"} <= set(names)  # some dropped
 
 
 async def test_group_used_earlier_in_the_conversation_is_offered_again() -> None:
@@ -217,7 +223,7 @@ async def test_a_budget_that_drops_groups_never_removes_the_tool_awaiting_approv
 
 async def test_load_tools_fallback_adds_the_group_for_the_rest_of_the_turn() -> None:
     rec = Recorder(
-        [("load_tools", {"group": "setup"})],
+        [("load_tools", {"group": "locations"})],
         [("list_locations", {})],
     )
     async with stub_http(grouped_server()) as http:
@@ -235,7 +241,7 @@ async def test_load_tools_fallback_adds_the_group_for_the_rest_of_the_turn() -> 
 
 
 async def test_load_tools_counts_against_the_tool_call_cap() -> None:
-    rec = Recorder(*([[("load_tools", {"group": "setup"})]] * 4))
+    rec = Recorder(*([[("load_tools", {"group": "locations"})]] * 4))
     async with stub_http(grouped_server()) as http:
         with pytest.raises(UsageLimitExceeded):
             await run(
@@ -254,13 +260,13 @@ async def test_load_tools_unknown_group_is_answered_not_raised() -> None:
         res = await run(http, rec.model(), "tok", deps(), prompt="שלום")
     text = json.dumps([str(p) for m in res.all_messages() for p in getattr(m, "parts", [])])
     assert "Unknown group" in text
-    assert "setup" in text
+    assert "locations" in text
 
 
 async def test_load_tools_is_hidden_once_every_group_is_loaded() -> None:
     rec = Recorder([("search_items", {})], [("search_items", {})])
     # Every group is loaded by the page + keywords: nothing is left to load on the second step.
-    message = "צור פריט חדש התאמה קבלה לקוח מיקום דוח"
+    message = "צור פריט חדש התאמה קבלה אשר משלוח לקוח מיקום דוח"
     async with stub_http(grouped_server()) as http:
         await run(http, rec.model(), "tok", deps(), prompt=message)
     assert "load_tools" in rec.offered[0]  # unknown before the first listing
@@ -280,7 +286,7 @@ async def test_schema_size_metric_and_group_counters_are_recorded() -> None:
 
 async def test_load_tools_refuses_honestly_when_the_group_cannot_fit() -> None:
     # Long docs: core alone is about 2 x 120 tokens; the cap leaves no room for `setup`.
-    rec = Recorder([("load_tools", {"group": "setup"})], [("list_locations", {})])
+    rec = Recorder([("load_tools", {"group": "locations"})], [("list_locations", {})])
     async with stub_http(grouped_server()) as http:
         res = await run(
             http,
@@ -302,7 +308,7 @@ async def test_a_loaded_group_survives_a_full_sticky_history_under_the_cap() -> 
         first = await run(
             http, history_run.model(), "tok", deps(), prompt="למה המלאי נמוך? והצג תנועות"
         )
-        rec = Recorder([("load_tools", {"group": "setup"})], [("list_locations", {})])
+        rec = Recorder([("load_tools", {"group": "locations"})], [("list_locations", {})])
         # The cap fits core + about three groups of the stub (each tool is ~120 tokens).
         await run(
             http,

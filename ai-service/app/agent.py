@@ -189,8 +189,12 @@ def build_agent(
     """Build the agent around a long-lived `model` (see `build_ollama_model`)."""
     prompt = load_prompt(settings.prompt_version)
     tools: AbstractToolset[RunDeps] = mcp.approval_required(_needs_approval)
-    if settings.tool_routing:
-        tools = PreparedToolset(tools, router.make_prepare(settings.tool_schema_max_tokens))
+    tools = PreparedToolset(
+        tools,
+        router.make_prepare(
+            settings.tool_schema_max_tokens, keyword_only=not settings.tool_routing
+        ),
+    )
     agent: Agent[RunDeps, str | DeferredToolRequests] = Agent(
         model,
         deps_type=RunDeps,
@@ -201,8 +205,7 @@ def build_agent(
         model_settings=_resample_after_glitch,
     )
     agent.instructions(_page_instruction)
-    if settings.tool_routing:
-        _add_load_tools(agent)
+    _add_load_tools(agent)
 
     @agent.output_validator
     def _no_stray_script(

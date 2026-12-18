@@ -13,13 +13,13 @@ from tests.test_runner import chat, collect, decision, resume_req
 async def test_a_default_routed_proposal_is_still_offered_create_receipt_after_resume() -> None:
     """Review I2: nothing matched the message ("שלום"), so `documents` came from the default pair;
     the resume has no message keywords and no page, yet must see the same tools."""
-    rec = Recorder([("adjust_stock", {"q": "x"})], [("create_receipt", {"q": "y"})])
+    rec = Recorder([("adjust_stock", {"q": "x"})], [("post_document", {"q": "y"})])
     async with mcp_transport(grouped_server()) as t:
         services = make_services(t, rec.model())
         paused = (await collect(run_turn(chat("שלום"), services)))[0]
         assert isinstance(paused, ApprovalRequired)
         proposing = rec.offered[0]
-        assert "create_receipt" in proposing
+        assert "post_document" in proposing
         cid = paused.actions[0].tool_call_id
         events = await collect(
             resume_turn(resume_req(paused.new_messages, [decision(cid)]), services)

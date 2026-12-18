@@ -136,7 +136,7 @@ async def update_partner(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "documents", "label_he": "עריכת טיוטה", "invalidates": ["documents"]},
+    meta={"group": "doc_admin", "label_he": "עריכת טיוטה", "invalidates": ["documents"]},
 )
 async def update_draft_document(
     document_id: UUID,
@@ -226,7 +226,7 @@ async def adjust_stock_multi(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "setup", "label_he": "הוספת רכב", "invalidates": ["documents"]},
+    meta={"group": "fleet", "label_he": "הוספת רכב", "invalidates": ["documents"]},
 )
 async def create_vehicle(
     name: str,
@@ -256,7 +256,7 @@ async def create_vehicle(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "setup", "label_he": "עדכון רכב", "invalidates": ["documents"]},
+    meta={"group": "fleet", "label_he": "עדכון רכב", "invalidates": ["documents"]},
 )
 async def update_vehicle(
     vehicle_id: VehicleRef,
@@ -294,7 +294,7 @@ async def update_vehicle(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "documents", "label_he": "הצבת משאית במזח", "invalidates": ["documents"]},
+    meta={"group": "fleet", "label_he": "הצבת משאית במזח", "invalidates": ["documents"]},
 )
 async def set_truck_dock(
     document_id: Annotated[
@@ -315,7 +315,7 @@ async def set_truck_dock(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "documents", "label_he": "הסרת משאית מהמזח", "invalidates": ["documents"]},
+    meta={"group": "fleet", "label_he": "הסרת משאית מהמזח", "invalidates": ["documents"]},
 )
 async def clear_truck_dock(
     document_id: Annotated[
@@ -356,7 +356,8 @@ async def update_item_units(
 
 
 @mcp.tool(
-    annotations=_WRITE, meta={"group": "setup", "label_he": "יצירת מיקום", "invalidates": ["stock"]}
+    annotations=_WRITE,
+    meta={"group": "locations", "label_he": "יצירת מיקום", "invalidates": ["stock"]},
 )
 async def create_location(
     name: str,
@@ -372,7 +373,8 @@ async def create_location(
 
 
 @mcp.tool(
-    annotations=_WRITE, meta={"group": "setup", "label_he": "עדכון מיקום", "invalidates": ["stock"]}
+    annotations=_WRITE,
+    meta={"group": "locations", "label_he": "עדכון מיקום", "invalidates": ["stock"]},
 )
 async def update_location(
     location: Annotated[
@@ -397,7 +399,7 @@ async def update_location(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "setup", "label_he": "יצירת קטגוריה", "invalidates": ["items"]},
+    meta={"group": "catalog", "label_he": "יצירת קטגוריה", "invalidates": ["items"]},
 )
 async def create_category(
     slug: Annotated[str, Field(description="Short id: lowercase latin letters, digits, dashes")],
@@ -413,7 +415,7 @@ async def create_category(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "setup", "label_he": "עדכון קטגוריה", "invalidates": ["items"]},
+    meta={"group": "catalog", "label_he": "עדכון קטגוריה", "invalidates": ["items"]},
 )
 async def update_category(
     category: Annotated[str, Field(description="Category slug or name from list_categories")],
@@ -432,7 +434,7 @@ async def update_category(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "setup", "label_he": "יצירת יחידת מידה", "invalidates": ["items"]},
+    meta={"group": "catalog", "label_he": "יצירת יחידת מידה", "invalidates": ["items"]},
 )
 async def create_uom(
     code: Annotated[
@@ -453,7 +455,7 @@ async def create_uom(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "setup", "label_he": "שינוי שם יחידת מידה", "invalidates": ["items"]},
+    meta={"group": "catalog", "label_he": "שינוי שם יחידת מידה", "invalidates": ["items"]},
 )
 async def update_uom(
     unit: Annotated[str, Field(description="Unit code or name from list_units")],
@@ -468,7 +470,7 @@ async def update_uom(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "setup", "label_he": "יצירת סיבת התאמה", "invalidates": ["stock"]},
+    meta={"group": "reasons", "label_he": "יצירת סיבת התאמה", "invalidates": ["stock"]},
 )
 async def create_adjustment_reason(
     code: Annotated[
@@ -488,7 +490,7 @@ async def create_adjustment_reason(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "setup", "label_he": "עדכון סיבת התאמה", "invalidates": ["stock"]},
+    meta={"group": "reasons", "label_he": "עדכון סיבת התאמה", "invalidates": ["stock"]},
 )
 async def update_adjustment_reason(
     reason: Annotated[str, Field(description="Reason code or name from list_adjustment_reasons")],

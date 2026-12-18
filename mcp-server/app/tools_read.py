@@ -100,7 +100,7 @@ async def _unit_factors(resolver: Resolver, raw: dict[str, Any]) -> list[str]:
     ]
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"group": "setup", "label_he": "רשימת קטגוריות"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "catalog", "label_he": "רשימת קטגוריות"})
 async def list_categories() -> dict[str, Any]:
     """List item categories (קטגוריות): id, slug, name."""
     page = await _get("/api/v1/categories")
@@ -233,7 +233,7 @@ async def list_low_stock() -> dict[str, Any]:
     return _data(out)
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"group": "stock", "label_he": "תנועות מלאי"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "reports", "label_he": "תנועות מלאי"})
 async def list_moves(
     item: Annotated[str | None, Field(description="SKU or id; omit for all items")] = None,
     since: Annotated[date | None, Field(description="YYYY-MM-DD, Israel time")] = None,
@@ -385,7 +385,7 @@ async def get_partner(
     return _data(compact_partner(raw, kind))
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"group": "setup", "label_he": "רשימת מיקומים"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "locations", "label_he": "רשימת מיקומים"})
 async def list_locations(
     include_retired: Annotated[
         bool, Field(description="true = also the retired locations")
@@ -396,7 +396,7 @@ async def list_locations(
     return _data({"locations": [compact_location(loc) for loc in page["items"]]})
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"group": "setup", "label_he": "יחידות מידה"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "catalog", "label_he": "יחידות מידה"})
 async def list_units(
     item: Annotated[str | None, Field(description="SKU or id; omit for all units")] = None,
 ) -> dict[str, Any]:
@@ -420,7 +420,7 @@ async def list_units(
     )
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"group": "setup", "label_he": "סיבות התאמה"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "reasons", "label_he": "סיבות התאמה"})
 async def list_adjustment_reasons() -> dict[str, Any]:
     """Reasons for stock adjustments (סיבות התאמה): code and Hebrew name."""
     page = await _get("/api/v1/adjustment-reasons")

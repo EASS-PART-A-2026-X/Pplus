@@ -424,7 +424,7 @@ def _adjust_summary(plan: AdjustPlan) -> str:
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "documents", "label_he": "יצירת קבלה", "invalidates": ["stock", "documents"]},
+    meta={"group": "receipts", "label_he": "יצירת קבלה", "invalidates": ["stock", "documents"]},
 )
 async def create_receipt(
     supplier_id: PartnerRef,
@@ -460,7 +460,7 @@ async def create_receipt(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "documents", "label_he": "יצירת משלוח", "invalidates": ["stock", "documents"]},
+    meta={"group": "shipments", "label_he": "יצירת משלוח", "invalidates": ["stock", "documents"]},
 )
 async def create_shipment(
     customer_id: PartnerRef,
@@ -496,7 +496,7 @@ async def create_shipment(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "documents", "label_he": "יצירת העברה", "invalidates": ["stock", "documents"]},
+    meta={"group": "transfers", "label_he": "יצירת העברה", "invalidates": ["stock", "documents"]},
 )
 async def create_transfer(
     from_location: Annotated[
@@ -560,7 +560,7 @@ async def _document_command(document_id: UUID, command: str, *, versioned: bool)
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "documents", "label_he": "אישור מסמך", "invalidates": ["stock", "documents"]},
+    meta={"group": "doc_admin", "label_he": "אישור מסמך", "invalidates": ["stock", "documents"]},
 )
 async def approve_document(document_id: UUID) -> dict[str, Any]:
     """Approve a draft document (אישור מסמך). Needs approval."""
@@ -570,7 +570,7 @@ async def approve_document(document_id: UUID) -> dict[str, Any]:
 @mcp.tool(
     annotations=_WRITE,
     meta={
-        "group": "documents",
+        "group": "doc_admin",
         "label_he": "רישום מסמך",
         "irreversible": True,
         "invalidates": ["stock", "documents"],
@@ -584,7 +584,7 @@ async def post_document(document_id: UUID) -> dict[str, Any]:
 @mcp.tool(
     annotations=_WRITE,
     meta={
-        "group": "documents",
+        "group": "doc_admin",
         "label_he": "ביטול מסמך",
         "irreversible": True,
         "invalidates": ["stock", "documents"],
@@ -598,7 +598,7 @@ async def cancel_document(document_id: UUID) -> dict[str, Any]:
 @mcp.tool(
     annotations=_WRITE,
     meta={
-        "group": "documents",
+        "group": "doc_admin",
         "label_he": "היפוך מסמך",
         "irreversible": True,
         "invalidates": ["stock", "documents"],

@@ -19,7 +19,7 @@ turns to it; tools come from the internal `mcp-server`. Run `make check` before 
 | `CHAT_TOP_P` | `0.8` | nucleus sampling |
 | `MAX_OUTPUT_TOKENS` | `2048` | cap of one model call |
 | `MAX_WRITE_PROPOSALS` | `5` | write actions per approval batch |
-| `TOOL_ROUTING` | `true` | send `core` plus only the tool groups the request needs, with compact schemas (see Tool router); `false` sends every tool every turn |
+| `TOOL_ROUTING` | `true` | send `core` plus only the tool groups the request needs, with compact schemas (see Tool router); `false` is keyword-only: `core` plus the groups the message names, no page, carry-over or default pair (it never sends all 56 tools, which do not fit the 8k window) |
 | `TOOL_SCHEMA_MAX_TOKENS` | `3000` | hard cap (estimated tokens) on the tool schemas of one model call; past it the least certain groups are dropped first (never the group of a tool awaiting approval) |
 | `VERIFY_TIMEOUT_SECONDS` | `20` | own deadline of the write check (also capped by the turn budget left); on timeout or error the card is shown unchecked and `pplus_ai_verify_failures_total` counts it |
 | `VERIFY_MAX_TOKENS` | `1024` | reasoning budget of the write check |
@@ -47,13 +47,18 @@ turns to it; tools come from the internal `mcp-server`. Run `make check` before 
 
 The model window is small, so a turn does not send every tool. `app/router.py` picks the tools:
 
-- **Groups.** Every MCP tool declares `meta={"group": ...}`: `core` (always sent), `items`, `stock`,
-  `documents`, `partners`, `setup`, `reports`. A tool with no group is `core` (until the mcp-server
-  declares them, `FALLBACK_GROUPS` in the router maps today's tools; a declared group always wins).
-- **Selection per turn** = union of (a) keywords in the user's message (Hebrew with the usual
-  one-letter prefixes, and English stems), (b) the admin page context, (c) the groups of every tool
-  already used in the conversation (sticky; a call to `load_tools` counts too). The default pair (`stock`, `documents`) is always added at the lowest rank. A turn resumed after an approval re-reads the stored history,
-  so it sees the same tools as the turn that proposed the write.
+- **Groups.** Every MCP tool declares `meta={"group": ...}` (the table is pinned by
+  `mcp-server/tests/test_groups.py`): `core` (always sent, 7 read tools), `items`, `stock`,
+  `reasons`, `receipts`, `shipments`, `transfers`, `doc_admin` (approve, post, cancel, reverse, edit
+  a draft), `partners`, `locations`, `fleet` (vehicles, docks), `catalog` (categories, units, rules),
+  `reports`. Each group plus core fits the budget with headroom
+  (`test_every_single_group_fits_next_to_core_with_headroom`). A tool with no group is `core` and is
+  reported (`pplus_ai_tool_group_warnings_total`).
+- **Selection per turn**, most certain first: groups loaded by `load_tools`, keywords in the user's
+  message (Hebrew with the usual one-letter prefixes, and English stems) and tools already called
+  this turn, the admin page, the previous turn's own groups (one turn), the default pair
+  (`stock`, `doc_admin`), then groups of tools used in older turns. A turn resumed after an approval
+  reuses the exact stamped set of the turn that proposed the write.
 - **Page context.** `POST /v1/chat` takes the optional `page` field (`{route, entity?, entity_id?}`;
   the admin panel sends it, the backend relays it unchanged; it is in the OpenAPI snapshot).
 - **Across turns.** The run's selected groups are stamped on its last model response

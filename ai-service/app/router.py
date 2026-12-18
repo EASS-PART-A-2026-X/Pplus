@@ -1,18 +1,13 @@
 """Tool router: which MCP tools the model sees this turn, and how small their schemas are.
 
 The model's window is small, so every turn sends `core` plus only the tool groups the request
-needs. The group of a tool comes from its MCP `meta.group` (the mcp-server declares it); a tool
-without one is `core`, except the pre-grouping tools in `FALLBACK_GROUPS`, so a server that does
-not declare groups yet keeps working. Selection per turn is the union of
-
-* keywords in the user's message (Hebrew and English),
-* the admin page the user is looking at,
-* the groups of every tool already used in this conversation (sticky; this is what lets a turn
-  resumed after an approval see the tool that was proposed), and
-* groups loaded on demand with the `load_tools` meta-tool,
-
-and, when nothing at all matched, the two most common groups. A hard cap on the estimated schema
-tokens drops the least certain groups first. Nothing here changes a tool's name or arguments.
+needs. The group of a tool is its MCP `meta.group` (the mcp-server declares it; a tool without one
+is `core` and is reported). Selection per turn, most certain first: groups loaded on demand with the
+`load_tools` meta-tool, keywords in the user's message (Hebrew and English) and tools already called
+this turn, the admin page, the groups the previous turn picked for itself, the default pair, and
+last the groups of tools used in older turns. A resumed approval reuses the exact stamped set. A
+hard cap on the estimated schema tokens drops the least certain groups first. Nothing here changes a
+tool's name or arguments.
 """
 
 from __future__ import annotations
@@ -44,50 +39,22 @@ LOAD_TOOLS: Final = "load_tools"
 
 # One line per group: what `load_tools` tells the model.
 GROUP_HELP: Final[dict[str, str]] = {
-    "items": "create, edit, publish or unpublish items",
-    "stock": "adjust stock, explain availability",
-    "documents": "receipts, shipments, transfers; approve, post, cancel, reverse",
-    "partners": "customer and supplier details, create, notes",
-    "setup": "locations, units, categories, vehicles, adjustment reasons, business rules",
-    "reports": "low stock, stock moves, summaries",
-}
-
-# Used only when a tool declares no `meta.group` (the server wins when it does).
-FALLBACK_GROUPS: Final[dict[str, str]] = {
-    "search_items": CORE,
-    "get_item": CORE,
-    "get_stock": CORE,
-    "search_partners": CORE,
-    "search_documents": CORE,
-    "get_document": CORE,
-    "today_summary": CORE,
-    "create_item": "items",
-    "update_item": "items",
-    "publish_item": "items",
-    "unpublish_item": "items",
-    "adjust_stock": "stock",
-    "explain_stock": "stock",
-    "create_receipt": "documents",
-    "create_shipment": "documents",
-    "create_transfer": "documents",
-    "approve_document": "documents",
-    "post_document": "documents",
-    "cancel_document": "documents",
-    "reverse_document": "documents",
-    "get_partner": "partners",
-    "create_customer": "partners",
-    "create_supplier": "partners",
-    "add_partner_note": "partners",
-    "list_locations": "setup",
-    "list_units": "setup",
-    "list_categories": "setup",
-    "list_adjustment_reasons": "setup",
-    "list_low_stock": "reports",
-    "list_moves": "reports",
+    "items": "create, edit, publish, unpublish items; unit factors",
+    "stock": "adjust stock (one item or a count), explain availability",
+    "receipts": "create a goods receipt from a supplier",
+    "shipments": "create a shipment to a customer",
+    "transfers": "create a transfer between locations",
+    "doc_admin": "approve, post, cancel, reverse a document; edit a draft",
+    "partners": "customer and supplier details, create, update, notes",
+    "locations": "list, create, rename or retire locations",
+    "fleet": "vehicles and docks: list, create, update, truck at a dock",
+    "reasons": "adjustment reasons: list, create, update",
+    "catalog": "categories and units of measure; business rules",
+    "reports": "low stock, stock moves, lots, stock by location, audit, ledger check",
 }
 
 # Nothing matched at all: the two groups most requests need.
-DEFAULT_GROUPS: Final = ("stock", "documents")
+DEFAULT_GROUPS: Final = ("stock", "doc_admin")
 
 # Order of certainty (the budget guard drops from the bottom): core, groups loaded by `load_tools`
 # this turn (never dropped), the current message's keywords (and the groups of tools already called
@@ -126,34 +93,43 @@ _CREATE = r"(?:צור|תצור|יצור|תיצור|יצירת|הוסף|תוסי�
 
 # Each entry maps a pattern to the groups it selects.
 KEYWORDS: Final[list[tuple[re.Pattern[str], tuple[str, ...]]]] = [
+    # --- items
     (
         _any(
             rf"(?<![א-ת]){_CREATE}\s+(?:\S+\s+)?(?:פריט|מוצר|מק)",
             _he("פריט\\S* חדש"),
-            _he("עדכ"),
-            _he("תעדכ"),
-            _he("שנה"),
+            r"(?<![א-ת])[והבלמשכתי]{0,2}(?:עדכ|שנ|שיני|ערוך|עריכ|תקן|תעל|העל|הורד|תוריד|תגדיר|הגדר)\S*\s+(?:\S+\s+){0,3}(?:פריט|מוצר|שם|ברקוד|מקט|מק.ט|נקודת|מלאי ביטחון|זמן אספקה)",  # noqa: E501, RUF001
             _he("פרסם"),
             _he("פרסו"),
-            _he("הסר פרסום"),
-            _he("בטל פרסום"),
-            _he("נקודת הזמנה"),
+            _he("קטלוג"),
+            _he("תסיר"),
+            _he("הסר"),
+            _en("catalog"),
             _he("מלאי ביטחון"),
             _he("ברקוד"),
             _he("מקט"),
+            _he("פקטור"),
+            _he("מכיל"),
+            r"עביר\S*\s+(?:\S+\s+){0,5}\S{0,2}קטגורי",
+            r"\b(?:holds?|contains?)\s+\d+\s+units?",
+            r"\b(?:move|put|assign)\s+(?:\S+\s+){0,5}(?:to|into)\s+(?:the\s+)?categor",
+            _he("העבר? .{0,25}קטגוריית"),
+            _he("כמה .{0,12}בקרטון"),
+            r"(?<![א-ת])[והבלמשכתי]{0,2}(?:השבת|הפעל|תשבית|ארכב)\S*\s+(?:\S+\s+){0,2}ה?(?:פריט|מוצר)",
             _en(r"(?:create|add|new)\s+(?:an?\s+)?(?:item|product)"),
-            _en("update"),
-            _en("edit"),
-            _en("rename"),
+            r"\b(?:update|edit|rename|change|set)\s+(?:\S+\s+){0,3}(?:item|product|sku|barcode|name of the item|reorder|safety)",  # noqa: E501
             _en("publish"),
             _en("unpublish"),
             _en("reorder point"),
             _en("safety stock"),
             _en("barcode"),
-            _en("change"),
+            _en("units? factor"),
+            _en("pack size"),
+            r"\b(?:deactivat|activat|disabl|archiv)\w*\s+(?:\S+\s+){0,2}(?:item|product)",
         ),
         ("items",),
     ),
+    # --- stock: adjust, count, explain (reason codes live in `catalog`)
     (
         _any(
             _he("התאמ"),
@@ -161,22 +137,30 @@ KEYWORDS: Final[list[tuple[re.Pattern[str], tuple[str, ...]]]] = [
             _he("ספירה"),
             _he("ספרתי"),
             _he("ספור"),
+            _he("סיפר"),
             _he(r"(?:הוסף|תוסיף|להוסיף)\s+(?:\S+\s+)?(?:\d|יחיד|קרטון|גליל|משטח|אחד|אחת)"),
             _he("ורי?ד"),
             _he("גרע"),
-            r"\d\S*\s+(?:\S+\s+){0,3}(?:מ|ל|ב)?ה?מלאי",
             _he("הפחת"),
             _he("תפחית"),
             _he("הגדר"),
             _he("תקן"),
             _he("פחת"),
             _he("שבור"),
+            _he("נשבר"),
+            _he("רשום דוגמ"),
+            _he("נפגמ"),
             _he("אבד"),
             _he("נזק"),
             _he("הסבר"),
             _he("למה"),
-            _he("זמין"),
+            _he("זמין(?![א-ת])"),
+            _he("דוגמאות"),
+            _en("samples?"),
             _he("שמור"),
+            r"\d\S*\s+(?:\S+\s+){0,3}(?:מ|ל|ב)?ה?מלאי",
+            r"(?:עדכ|שנ|שיני|קבע|הגדר|תקן|תקנ)\S*\s+(?:\S+\s+){0,2}מלאי",
+            r"מלאי\S*\s+(?:\S+\s+){0,3}(?:ל-?\d|עדכ|שנ)",
             _en("adjust"),
             _en("count"),
             _en("stocktak"),
@@ -189,85 +173,84 @@ KEYWORDS: Final[list[tuple[re.Pattern[str], tuple[str, ...]]]] = [
             _en("reserved"),
             _en("set to"),
             _en("add \\d"),
+            _en("broke"),
+            _en("lost"),
+            r"\b(?:update|set|change|correct|fix)\s+(?:\S+\s+){0,3}stock",
+            r"\bstock\s+(?:\S+\s+){0,3}(?:to|=)\s*\d",
         ),
-        ("stock",),
+        ("stock", "reasons"),
     ),
-    (
-        _any(
-            _he("התאמ"),
-            _he(r"(?:הוסף|תוסיף|להוסיף)\s+(?:\S+\s+)?(?:\d|יחיד|קרטון|גליל|משטח|אחד|אחת)"),
-            _he("תאים"),
-            _he("ספירה"),
-            _he("סיבו"),
-            _he("העבר"),
-            _he("העברה"),
-            _he("מיקום"),
-            _he("מיקומ"),
-            _he("מחסן"),
-            _he("מדף"),
-            _he("יחידות מידה"),
-            _he("יחידת מידה"),
-            _he("קטגוריה"),
-            _he("קטגוריות"),
-            _he("רכב"),
-            _he("משאית"),
-            _he("חוקים"),
-            _he("כללים"),
-            _he("הגדרות"),
-            _he('מע"?מ'),
-            _en("adjust"),
-            _en("count"),
-            _en("reason"),
-            _en("transfer"),
-            _en("location"),
-            _en("warehouse"),
-            _en("rack"),
-            _en("shelf"),
-            _en("units? of measure"),
-            _en("uom"),
-            _en("categor"),
-            _en("vehicle"),
-            _en("truck"),
-            _en("rules?"),
-            _en("vat"),
-            _en("settings"),
-        ),
-        ("setup",),
-    ),
+    # --- documents
     (
         _any(
             _he("קבל"),
+            _he("קיבל"),
+            _he("קליטה"),
+            _he("קלוט"),
+            _he("סחורה"),
+            _he("הגיע"),
+            _he("הגעה"),
+            _en("receipt"),
+            _en("receiv"),
+            _en(r"got\b"),
+            _en("arriv"),
+        ),
+        ("receipts",),
+    ),
+    (
+        _any(
             _he("משלוח"),
+            _he("שלח"),
+            _he("שלחנ"),
+            _he("מכר"),
+            _he("מכיר"),
+            _en("shipment"),
+            _en("ship"),
+            _en("send"),
+            _en("sent"),
+            _en("sell"),
+            _en("sold"),
+            _en("deliver"),
+            _en("order"),
+        ),
+        ("shipments",),
+    ),
+    (
+        _any(
             _he("העבר"),
             _he("העברה"),
+            _he("העברת"),
+            _en("transfer"),
+            _en(r"move\b"),
+            _en("moved"),
+        ),
+        ("transfers", "locations"),
+    ),
+    (
+        _any(
             _he("אשר"),
             _he("אישור"),
+            _he("אישר"),
             _he("רשו"),
             _he("רישום"),
             _he("ביטול"),
             _he("בטל"),
+            _he("ביטל"),
             _he("הפוך"),
+            _he("הפכ"),
             _he("היפוך"),
             _he("טיוטה"),
-            _he("קליטה"),
-            _he("קלוט"),
-            _he("סחורה"),
-            _he("הזמנה"),
-            _en("receipt"),
-            _en("receiv"),
-            _en("shipment"),
-            _en("ship\\b"),
-            _en("deliver"),
-            _en("transfer"),
+            _he("טיוטות"),
             _en("approv"),
-            _en("post\\b"),
+            _en(r"post\b"),
             _en("cancel"),
             _en("revers"),
             _en("void"),
             _en("draft"),
         ),
-        ("documents",),
+        ("doc_admin",),
     ),
+    # --- partners
     (
         _any(
             _he("לקוח"),
@@ -278,7 +261,10 @@ KEYWORDS: Final[list[tuple[re.Pattern[str], tuple[str, ...]]]] = [
             _he("טלפון"),
             _he("אימייל"),
             _he("מייל"),
-            _he("תנאי תשלום"),
+            _he("תנאי ה?תשלום"),
+            _he("זמן ה?אספקה"),
+            _he("תשבית"),
+            _he("תשנה"),
             _en("customer"),
             _en("supplier"),
             _en("vendor"),
@@ -289,118 +275,163 @@ KEYWORDS: Final[list[tuple[re.Pattern[str], tuple[str, ...]]]] = [
         ),
         ("partners",),
     ),
+    # --- setup, split by what it is about
+    (
+        _any(
+            _he("מיקום"),
+            _he("מיקומ"),
+            _he("מחסן"),
+            _he("מדף"),
+            _he("אזור"),
+            _en("location"),
+            _en("warehouse"),
+            _en("rack"),
+            _en("shelf"),
+            _en("zone"),
+            _he("מה יש ב"),
+            _en("what is in"),
+        ),
+        ("locations",),
+    ),
+    (
+        _any(
+            _he("רכב"),
+            _he("משאי"),
+            _he("נהג"),
+            _he("רציף"),
+            _he("מזח"),
+            _he("לוחית"),
+            _he("טנדר"),
+            _en("vehicle"),
+            _en("truck"),
+            _en("dock"),
+            _en("truck"),
+            _en("plate"),
+            _en("driver"),
+            _en("fleet"),
+        ),
+        ("fleet",),
+    ),
+    (
+        _any(
+            _he("סיבו"),
+            _he("סיבת"),
+            _he("התאמ"),
+            _he("תאים"),
+            _he("ספירה"),
+            _he(r"(?:הוסף|תוסיף|להוסיף)\s+(?:\S+\s+)?(?:\d|יחיד|קרטון|גליל|משטח|אחד|אחת)"),
+            _en("reason"),
+            _en("adjust"),
+            _en("count"),
+        ),
+        ("reasons",),
+    ),
+    (
+        _any(
+            _he("יחידות מידה"),
+            _he("יחידת מידה"),
+            _he("קטגוריה"),
+            _he("קטגוריות"),
+            _he("חוק"),
+            _he("כללים"),
+            _he("יחידת המידה"),
+            _he("קטגורי"),
+            _he("אחר"),
+            _en("rename the (?:unit|category)"),
+            _en("categor"),
+            _en("units?\b"),
+            _he("הגדרות"),
+            _he('מע"?מ'),
+            _en("units? of measure"),
+            _en("uom"),
+            _en("categor"),
+            _en("rules?"),
+            _en("vat"),
+            _en("settings"),
+        ),
+        ("catalog",),
+    ),
+    # --- reports and reads
     (
         _any(
             _he("סיכום"),
-            _he("דוח"),
             _he('דו"ח'),
+            _he("דוח"),
             _he("נגמר"),
             _he("נגמל"),
             _he("חסר"),
             _he("מתחת"),
+            _he("נמוכ"),
+            _he("מעט"),
             _he("תנועות"),
             _he("תנועה"),
-            _he("היסטוריה"),
+            _he("היסטורי"),
+            _he("שינויים"),
+            _he("ספר המלאי"),
+            _he("אי-?התאמות"),
+            _he("תקינות"),
+            _he("סיכום"),
+            r"כמה\s+(?:\S+\s+){0,6}(?:במחסן|במיקום|במדף)",
+            _en("below"),
+            _en("integrity"),
+            _en("drift"),
+            _en("how many .{0,40} in the (?:main )?warehouse"),
             _he("מגמה"),
             _he("היום"),
+            _he("אצווה"),
+            _he("אצוות"),
+            _he("ביקורת"),
+            _he("מי שינה"),
+            _he("יומן"),
+            _he("ספר ראשי"),
+            _he("מי אני"),
+            _he("ההרשאות"),
             _en("report"),
             _en("summar"),
             _en("low stock"),
+            _en(r"low\b"),
+            _en("shortage"),
+            _en("out of stock"),
             _en("running out"),
             _en("reorder"),
-            _en("moves?\\b"),
+            _en(r"moves?\b"),
             _en("movement"),
             _en("history"),
             _en("ledger"),
+            _en("audit"),
+            _en("who changed"),
+            _en("who am i"),
+            _en(r"lots?\b"),
             _en("trend"),
             _en("today"),
+            _he("מה יש ב"),
+            _en("what is in"),
         ),
         ("reports",),
-    ),
-    # Everyday phrasing: send / sell / receive / move (documents), with the plene spellings.
-    (
-        _any(
-            _he("שלח"),
-            _he("שלחנ"),
-            _he("מכר"),
-            _he("מכיר"),
-            _he("קיבל"),
-            _he("הגיע"),
-            _he("הגעה"),
-            _he("העברת"),
-            _he("ביטל"),
-            _he("אישר"),
-            _he("הפכ"),
-            _en("send"),
-            _en("sent"),
-            _en("sell"),
-            _en("sold"),
-            _en(r"got\b"),
-            _en("arriv"),
-            _en(r"move\b"),
-            _en("moved"),
-            _en("ship"),
-            _en("order"),
-        ),
-        ("documents",),
-    ),
-    # Updating the stock itself (not an item's record): update / set / change near "stock".
-    (
-        _any(
-            r"(?:עדכ|שנ|שיני|קבע|הגדר|תקן|תקנ)\S*\s+(?:\S+\s+){0,2}מלאי",
-            r"מלאי\S*\s+(?:\S+\s+){0,3}(?:ל-?\d|עדכ|שנ)",
-            r"\b(?:update|set|change|correct|fix)\s+(?:\S+\s+){0,3}stock",
-            r"\bstock\s+(?:\S+\s+){0,3}(?:to|=)\s*\d",
-            _he("סיפר"),
-            _he("נשבר"),
-            _he("נפגמ"),
-            _en("broke"),
-            _en("lost"),
-        ),
-        ("stock", "setup"),
-    ),
-    # Low stock.
-    (
-        _any(_he("נמוכ"), _he("מעט"), _en(r"low\b"), _en("shortage"), _en("out of stock")),
-        ("reports",),
-    ),
-    # Switching an item on or off.
-    (
-        _any(
-            _he("השבת"),
-            _he("הפעל"),
-            _he("תשבית"),
-            _en("deactivat"),
-            _en("activat"),
-            _en("disabl"),
-            _en("archiv"),
-        ),
-        ("items",),
     ),
 ]
-# A transfer or a stock count needs the locations and reason codes of `setup`; both patterns
-# above already select it, so the pairing is explicit in the table rather than a special case.
 
 # Admin routes (first match wins): the groups of what the user is looking at.
 ROUTES: Final[list[tuple[str, tuple[str, ...]]]] = [
     ("/items", ("items", "stock")),
-    ("/adjustments", ("stock", "setup")),
-    ("/transfers", ("documents", "setup")),
-    ("/receipts", ("documents",)),
-    ("/shipments", ("documents", "setup")),
-    ("/documents", ("documents",)),
-    ("/customers", ("partners", "documents")),
-    ("/suppliers", ("partners", "documents")),
-    ("/warehouse", ("setup", "stock")),
+    ("/adjustments", ("stock", "reasons")),
+    ("/transfers", ("transfers", "doc_admin", "locations")),
+    ("/receipts", ("receipts", "doc_admin")),
+    ("/shipments", ("shipments", "doc_admin", "fleet")),
+    ("/documents", ("doc_admin",)),
+    ("/customers", ("partners", "shipments")),
+    ("/suppliers", ("partners", "receipts")),
+    ("/warehouse", ("locations", "reports")),
     ("/moves", ("reports", "stock")),
-    ("/settings", ("setup",)),
-    ("/today", ("reports", "documents")),
+    ("/settings/reasons", ("reasons",)),
+    ("/settings", ("catalog", "locations")),
+    ("/today", ("reports", "doc_admin")),
 ]
 ENTITY_GROUPS: Final[dict[str, tuple[str, ...]]] = {
     "item": ("items", "stock"),
-    "document": ("documents",),
-    "customer": ("partners", "documents"),
-    "supplier": ("partners", "documents"),
+    "document": ("doc_admin",),
+    "customer": ("partners", "shipments"),
+    "supplier": ("partners", "receipts"),
 }
 
 
@@ -415,8 +446,8 @@ def declared_group(tool: ToolDefinition) -> str | None:
 
 
 def group_of(tool: ToolDefinition) -> str:
-    """The tool's group: its MCP `meta.group`, else the pre-grouping table, else `core`."""
-    return declared_group(tool) or FALLBACK_GROUPS.get(tool.name, CORE)
+    """The tool's group: its MCP `meta.group`; a tool that declares none is `core` (and audited)."""
+    return declared_group(tool) or CORE
 
 
 _WARNED: set[tuple[str, str]] = set()
@@ -710,6 +741,7 @@ def select(
     used: list[str] | None = None,
     carried: list[str] | None = None,
     exact: bool = False,
+    defaults: bool = True,
 ) -> tuple[list[ToolDefinition], Selection]:
     """The tools to send (compacted) and how the choice was made.
 
@@ -728,7 +760,7 @@ def select(
         used=[] if exact else used or [],
         carried=[] if exact else carried or [],
         protected=sorted(protected),
-        defaults=not exact,
+        defaults=defaults and not exact,
         available=by_group.keys(),
     )
     ordered = sorted(ranks, key=lambda g: ranks[g])  # stable: ties keep their order
@@ -766,8 +798,13 @@ def select(
 LOAD_TOOLS_RESERVE: Final = 120  # tokens of the `load_tools` schema, which the budget cannot see
 
 
-def make_prepare(cap: int) -> Any:
-    """The `prepare` function for the MCP toolset: routing, compaction, budget, metrics."""
+def make_prepare(cap: int, *, keyword_only: bool = False) -> Any:
+    """The `prepare` function for the MCP toolset: routing, compaction, budget, metrics.
+
+    `keyword_only` (TOOL_ROUTING=false) is the plain mode: core plus the groups the current message
+    names (and `load_tools` and a paused turn's own tools), with no page, carry-over, older use or
+    default pair. It never sends every tool: the full list does not fit the model window.
+    """
     max_tokens = max(cap - LOAD_TOOLS_RESERVE, 1)
 
     def prepare(ctx: RunContext[Any], tools: list[ToolDefinition]) -> list[ToolDefinition]:
@@ -789,10 +826,11 @@ def make_prepare(cap: int) -> Any:
         chosen, selection = select(
             tools,
             message=last_user_text(ctx.messages),
-            page=ctx.deps.page,
-            sticky=sticky,
+            page=None if keyword_only else ctx.deps.page,
+            sticky=[] if keyword_only else sticky,
             used=turn_groups(ctx.messages, group_by_tool),
-            carried=carried,
+            carried=[] if keyword_only else carried,
+            defaults=not keyword_only,
             loaded=state.loaded,
             protected=protected,
             max_tokens=max_tokens,

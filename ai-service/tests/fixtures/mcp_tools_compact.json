@@ -84,6 +84,79 @@
   ],
   "type": "object"
  },
+ "adjust_stock_multi": {
+  "properties": {
+   "lines": {
+    "description": "[{item_sku, action: add|remove|set_to, quantity, unit}], one line per item",
+    "items": {
+     "description": "One stock-count line: the same words as adjust_stock, per item.",
+     "properties": {
+      "action": {
+       "description": "add / remove a quantity, or set_to when the user states the new total",
+       "enum": [
+        "add",
+        "remove",
+        "set_to"
+       ],
+       "type": "string"
+      },
+      "item_sku": {
+       "description": "Item SKU exactly as returned by search_items in this conversation",
+       "type": "string"
+      },
+      "quantity": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "string"
+        }
+       ],
+       "description": "The number the user said, in `unit`"
+      },
+      "unit": {
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Unit code or name. Default: base unit"
+      }
+     },
+     "required": [
+      "item_sku",
+      "action",
+      "quantity"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   },
+   "note": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "reason_code": {
+    "description": "One reason for all lines: shrinkage, damage, count_error, typing_error, samples, other (needs note)",
+    "type": "string"
+   }
+  },
+  "required": [
+   "lines",
+   "reason_code"
+  ],
+  "type": "object"
+ },
  "approve_document": {
   "properties": {
    "document_id": {
@@ -105,6 +178,90 @@
   },
   "required": [
    "document_id"
+  ],
+  "type": "object"
+ },
+ "clear_truck_dock": {
+  "properties": {
+   "document_id": {
+    "description": "The shipment's document_id from search_documents",
+    "format": "uuid",
+    "type": "string"
+   },
+   "vehicle_id": {
+    "description": "The vehicle `id` from list_vehicles (not the plate)",
+    "type": "string"
+   }
+  },
+  "required": [
+   "document_id",
+   "vehicle_id"
+  ],
+  "type": "object"
+ },
+ "create_adjustment_reason": {
+  "properties": {
+   "code": {
+    "description": "Short id: lowercase latin letters, digits, underscore",
+    "type": "string"
+   },
+   "name_en": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "name_he": {
+    "type": "string"
+   },
+   "requires_note": {
+    "default": false,
+    "type": "boolean"
+   }
+  },
+  "required": [
+   "code",
+   "name_he"
+  ],
+  "type": "object"
+ },
+ "create_category": {
+  "properties": {
+   "name_en": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "name_he": {
+    "type": "string"
+   },
+   "slug": {
+    "description": "Short id: lowercase latin letters, digits, dashes",
+    "type": "string"
+   },
+   "sort": {
+    "anyOf": [
+     {
+      "type": "integer"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   }
+  },
+  "required": [
+   "slug",
+   "name_he"
   ],
   "type": "object"
  },
@@ -178,6 +335,17 @@
  },
  "create_item": {
   "properties": {
+   "barcode": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "8 to 14 digits"
+   },
    "base_unit": {
     "description": "Base unit code or name from list_units, e.g. unit",
     "type": "string"
@@ -211,8 +379,39 @@
     "default": "0",
     "description": "Reorder point in base units"
    },
+   "safety_stock": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "string"
+     }
+    ],
+    "default": "0",
+    "description": "Safety stock in base units"
+   },
+   "sector_tags": {
+    "anyOf": [
+     {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Sector tags, free words"
+   },
    "sku": {
     "type": "string"
+   },
+   "tracks_lots": {
+    "default": false,
+    "description": "true = the item is tracked by lot number",
+    "type": "boolean"
    }
   },
   "required": [
@@ -223,8 +422,51 @@
   ],
   "type": "object"
  },
+ "create_location": {
+  "properties": {
+   "code": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "name": {
+    "type": "string"
+   },
+   "parent": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Parent location name or code from list_locations"
+   }
+  },
+  "required": [
+   "name"
+  ],
+  "type": "object"
+ },
  "create_receipt": {
   "properties": {
+   "external_ref": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "The paper's own number, e.g. the supplier's delivery-note number"
+   },
    "lines": {
     "description": "Lines like [{item_sku:'<sku from search_items>', quantity:3, unit:'carton'}]. quantity is in `unit`; the tool converts to base units.",
     "items": {
@@ -264,6 +506,29 @@
      "type": "object"
     },
     "type": "array"
+   },
+   "notes": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Free text on the document, up to 2000 chars"
+   },
+   "occurred_on": {
+    "anyOf": [
+     {
+      "format": "date",
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "YYYY-MM-DD the goods moved, if not today (Israel time)"
    },
    "post": {
     "default": false,
@@ -287,6 +552,17 @@
     "description": "The `id` from search_partners (not the name)",
     "type": "string"
    },
+   "external_ref": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "The paper's own number, e.g. the supplier's delivery-note number"
+   },
    "lines": {
     "description": "Lines like [{item_sku:'<sku from search_items>', quantity:3, unit:'carton'}]. quantity is in `unit`; the tool converts to base units.",
     "items": {
@@ -326,6 +602,29 @@
      "type": "object"
     },
     "type": "array"
+   },
+   "notes": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Free text on the document, up to 2000 chars"
+   },
+   "occurred_on": {
+    "anyOf": [
+     {
+      "format": "date",
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "YYYY-MM-DD the goods moved, if not today (Israel time)"
    },
    "post": {
     "default": false,
@@ -431,6 +730,29 @@
     },
     "type": "array"
    },
+   "notes": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Free text on the document, up to 2000 chars"
+   },
+   "occurred_on": {
+    "anyOf": [
+     {
+      "format": "date",
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "YYYY-MM-DD the goods moved, if not today (Israel time)"
+   },
    "post": {
     "default": false,
     "type": "boolean"
@@ -447,6 +769,124 @@
   ],
   "type": "object"
  },
+ "create_uom": {
+  "properties": {
+   "code": {
+    "description": "Short id: lowercase latin letters, digits, underscore",
+    "type": "string"
+   },
+   "is_weight": {
+    "default": false,
+    "type": "boolean"
+   },
+   "name_en": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "name_he": {
+    "type": "string"
+   },
+   "precision": {
+    "default": 0,
+    "description": "Digits after the decimal point, 0-6",
+    "type": "integer"
+   }
+  },
+  "required": [
+   "code",
+   "name_he"
+  ],
+  "type": "object"
+ },
+ "create_vehicle": {
+  "properties": {
+   "cargo_height_m": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "string"
+     }
+    ],
+    "description": "Cargo area height in metres"
+   },
+   "cargo_length_m": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "string"
+     }
+    ],
+    "description": "Cargo area length in metres"
+   },
+   "cargo_width_m": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "string"
+     }
+    ],
+    "description": "Cargo area width in metres"
+   },
+   "driver_name": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "kind": {
+    "enum": [
+     "light",
+     "medium",
+     "heavy"
+    ],
+    "type": "string"
+   },
+   "name": {
+    "type": "string"
+   },
+   "payload_kg": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "string"
+     }
+    ],
+    "description": "Maximum load in kg"
+   },
+   "plate": {
+    "description": "Licence plate like 12-345-67",
+    "type": "string"
+   }
+  },
+  "required": [
+   "name",
+   "plate",
+   "kind",
+   "payload_kg",
+   "cargo_length_m",
+   "cargo_width_m",
+   "cargo_height_m"
+  ],
+  "type": "object"
+ },
  "explain_stock": {
   "properties": {
    "item": {
@@ -457,6 +897,39 @@
   "required": [
    "item"
   ],
+  "type": "object"
+ },
+ "get_audit_history": {
+  "properties": {
+   "entity": {
+    "enum": [
+     "item",
+     "document",
+     "customer",
+     "supplier",
+     "category"
+    ],
+    "type": "string"
+   },
+   "entity_id": {
+    "description": "Item: sku from search_items. Others: the id (document, customer/supplier from search_partners, category)",
+    "type": "string"
+   },
+   "limit": {
+    "default": 20,
+    "maximum": 200,
+    "minimum": 1,
+    "type": "integer"
+   }
+  },
+  "required": [
+   "entity",
+   "entity_id"
+  ],
+  "type": "object"
+ },
+ "get_business_rules": {
+  "properties": {},
   "type": "object"
  },
  "get_document": {
@@ -483,6 +956,38 @@
   ],
   "type": "object"
  },
+ "get_ledger_check": {
+  "properties": {},
+  "type": "object"
+ },
+ "get_location_stock": {
+  "properties": {
+   "include_children": {
+    "default": true,
+    "description": "Include the locations inside it (racks, shelves)",
+    "type": "boolean"
+   },
+   "item_sku": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Only this item (sku from search_items)"
+   },
+   "location": {
+    "description": "Location name or code from list_locations",
+    "type": "string"
+   }
+  },
+  "required": [
+   "location"
+  ],
+  "type": "object"
+ },
  "get_partner": {
   "properties": {
    "kind": {
@@ -500,6 +1005,26 @@
   "required": [
    "kind",
    "partner"
+  ],
+  "type": "object"
+ },
+ "get_partner_summary": {
+  "properties": {
+   "kind": {
+    "enum": [
+     "customer",
+     "supplier"
+    ],
+    "type": "string"
+   },
+   "partner_id": {
+    "description": "The `id` from search_partners",
+    "type": "string"
+   }
+  },
+  "required": [
+   "kind",
+   "partner_id"
   ],
   "type": "object"
  },
@@ -523,7 +1048,29 @@
   "properties": {},
   "type": "object"
  },
+ "list_docks": {
+  "properties": {
+   "location": {
+    "description": "Warehouse location name or code from list_locations",
+    "type": "string"
+   }
+  },
+  "required": [
+   "location"
+  ],
+  "type": "object"
+ },
  "list_locations": {
+  "properties": {
+   "include_retired": {
+    "default": false,
+    "description": "true = also the retired locations",
+    "type": "boolean"
+   }
+  },
+  "type": "object"
+ },
+ "list_lots": {
   "properties": {},
   "type": "object"
  },
@@ -533,6 +1080,35 @@
  },
  "list_moves": {
   "properties": {
+   "document_id": {
+    "anyOf": [
+     {
+      "format": "uuid",
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Only the moves of this document"
+   },
+   "document_kind": {
+    "anyOf": [
+     {
+      "enum": [
+       "receipt",
+       "shipment",
+       "adjustment",
+       "transfer"
+      ],
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Only moves of this kind of document"
+   },
    "item": {
     "anyOf": [
      {
@@ -550,6 +1126,17 @@
     "minimum": 1,
     "type": "integer"
    },
+   "location": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Location name or code from list_locations"
+   },
    "since": {
     "anyOf": [
      {
@@ -561,8 +1148,46 @@
      }
     ],
     "description": "YYYY-MM-DD, Israel time"
+   },
+   "until": {
+    "anyOf": [
+     {
+      "format": "date",
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "YYYY-MM-DD, Israel time, inclusive"
    }
   },
+  "type": "object"
+ },
+ "list_partner_notes": {
+  "properties": {
+   "kind": {
+    "enum": [
+     "customer",
+     "supplier"
+    ],
+    "type": "string"
+   },
+   "limit": {
+    "default": 20,
+    "maximum": 200,
+    "minimum": 1,
+    "type": "integer"
+   },
+   "partner_id": {
+    "description": "The `id` from search_partners",
+    "type": "string"
+   }
+  },
+  "required": [
+   "kind",
+   "partner_id"
+  ],
   "type": "object"
  },
  "list_units": {
@@ -577,6 +1202,28 @@
      }
     ],
     "description": "SKU or id; omit for all units"
+   }
+  },
+  "type": "object"
+ },
+ "list_vehicles": {
+  "properties": {
+   "is_active": {
+    "anyOf": [
+     {
+      "type": "boolean"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "true = only active vehicles"
+   },
+   "limit": {
+    "default": 50,
+    "maximum": 200,
+    "minimum": 1,
+    "type": "integer"
    }
   },
   "type": "object"
@@ -619,6 +1266,17 @@
  },
  "search_documents": {
   "properties": {
+   "item_sku": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Only documents with a line of this item (sku from search_items)"
+   },
    "kind": {
     "anyOf": [
      {
@@ -679,12 +1337,68 @@
       "type": "null"
      }
     ]
+   },
+   "until": {
+    "anyOf": [
+     {
+      "format": "date",
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "YYYY-MM-DD, Israel time, inclusive"
    }
   },
   "type": "object"
  },
  "search_items": {
   "properties": {
+   "barcode": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Exact barcode (scanner lookup)"
+   },
+   "category": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Filter: category slug or name from list_categories"
+   },
+   "is_active": {
+    "anyOf": [
+     {
+      "type": "boolean"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Filter: active (true) or inactive items"
+   },
+   "is_published": {
+    "anyOf": [
+     {
+      "type": "boolean"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Filter: published in the catalog (true) or not"
+   },
    "limit": {
     "default": 10,
     "maximum": 200,
@@ -692,13 +1406,11 @@
     "type": "integer"
    },
    "query": {
-    "description": "Words from the item name, size or SKU, e.g. 75×90 or קשירות",
+    "default": "",
+    "description": "Words from the item name, size or SKU, e.g. 75×90 or קשירות; may be empty with a filter",
     "type": "string"
    }
   },
-  "required": [
-   "query"
-  ],
   "type": "object"
  },
  "search_partners": {
@@ -730,6 +1442,40 @@
   ],
   "type": "object"
  },
+ "set_truck_dock": {
+  "properties": {
+   "dock_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "The dock name/number as list_docks shows it"
+   },
+   "document_id": {
+    "description": "The shipment's document_id from search_documents",
+    "format": "uuid",
+    "type": "string"
+   },
+   "location": {
+    "description": "Location name or code from list_locations",
+    "type": "string"
+   },
+   "vehicle_id": {
+    "description": "The vehicle `id` from list_vehicles (not the plate)",
+    "type": "string"
+   }
+  },
+  "required": [
+   "document_id",
+   "vehicle_id",
+   "location"
+  ],
+  "type": "object"
+ },
  "today_summary": {
   "properties": {},
   "type": "object"
@@ -746,6 +1492,226 @@
   ],
   "type": "object"
  },
+ "update_adjustment_reason": {
+  "properties": {
+   "is_active": {
+    "anyOf": [
+     {
+      "type": "boolean"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "false = retire the reason (never deleted)"
+   },
+   "name_en": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "name_he": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "reason": {
+    "description": "Reason code or name from list_adjustment_reasons",
+    "type": "string"
+   },
+   "requires_note": {
+    "anyOf": [
+     {
+      "type": "boolean"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   }
+  },
+  "required": [
+   "reason"
+  ],
+  "type": "object"
+ },
+ "update_category": {
+  "properties": {
+   "category": {
+    "description": "Category slug or name from list_categories",
+    "type": "string"
+   },
+   "name_en": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "name_he": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "slug": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "sort": {
+    "anyOf": [
+     {
+      "type": "integer"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   }
+  },
+  "required": [
+   "category"
+  ],
+  "type": "object"
+ },
+ "update_draft_document": {
+  "properties": {
+   "document_id": {
+    "format": "uuid",
+    "type": "string"
+   },
+   "external_ref": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "The paper's own number, e.g. the supplier's delivery-note number"
+   },
+   "lines": {
+    "anyOf": [
+     {
+      "items": {
+       "description": "One document line; ``unit`` defaults to the item's base unit and is converted by the tool.",
+       "properties": {
+        "item_sku": {
+         "description": "Item SKU as returned by search_items in this conversation; never type one from memory (or its id)",
+         "type": "string"
+        },
+        "quantity": {
+         "anyOf": [
+          {
+           "type": "number"
+          },
+          {
+           "type": "string"
+          }
+         ],
+         "description": "Positive number in `unit`, e.g. 3 (not text, no commas)"
+        },
+        "unit": {
+         "anyOf": [
+          {
+           "type": "string"
+          },
+          {
+           "type": "null"
+          }
+         ],
+         "description": "Unit code or name: unit, roll, carton, pallet, קרטון... Default: base unit"
+        }
+       },
+       "required": [
+        "item_sku",
+        "quantity"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "The FULL new list of lines (replaces the old ones); omit to keep them"
+   },
+   "notes": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Free text on the document, up to 2000 chars"
+   },
+   "occurred_on": {
+    "anyOf": [
+     {
+      "format": "date",
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "YYYY-MM-DD the goods moved, if not today (Israel time)"
+   },
+   "partner_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "New supplier (receipt) or customer (shipment): the `id` from search_partners"
+   },
+   "reason_code": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Adjustments only: new reason code"
+   }
+  },
+  "required": [
+   "document_id"
+  ],
+  "type": "object"
+ },
  "update_item": {
   "properties": {
    "barcode": {
@@ -758,6 +1724,17 @@
      }
     ]
    },
+   "category": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "New category slug or name from list_categories"
+   },
    "is_active": {
     "anyOf": [
      {
@@ -766,7 +1743,8 @@
      {
       "type": "null"
      }
-    ]
+    ],
+    "description": "false = deactivate (irreversible from chat)"
    },
    "item_sku": {
     "description": "Item SKU exactly as returned by search_items in this conversation; never type one from memory (or its id)",
@@ -830,6 +1808,20 @@
     ],
     "description": "New safety stock, in `unit`"
    },
+   "sector_tags": {
+    "anyOf": [
+     {
+      "items": {
+       "type": "string"
+      },
+      "type": "array"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Replaces the sector tags"
+   },
    "sku": {
     "anyOf": [
      {
@@ -840,6 +1832,16 @@
      }
     ],
     "description": "NEW sku (renames the item)"
+   },
+   "tracks_lots": {
+    "anyOf": [
+     {
+      "type": "boolean"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "unit": {
     "anyOf": [
@@ -856,6 +1858,376 @@
   "required": [
    "item_sku"
   ],
+  "type": "object"
+ },
+ "update_item_units": {
+  "properties": {
+   "item_sku": {
+    "description": "Item SKU exactly as returned by search_items in this conversation; never type one from memory (or its id)",
+    "type": "string"
+   },
+   "units": {
+    "description": "Units to set or add: [{unit:'carton', factor_to_base:250}]; other units stay as they are",
+    "items": {
+     "description": "One unit of an item: how many base units it holds.",
+     "properties": {
+      "factor_to_base": {
+       "anyOf": [
+        {
+         "type": "number"
+        },
+        {
+         "type": "string"
+        }
+       ],
+       "description": "Base units in ONE of this unit, e.g. 250 for a carton of 250"
+      },
+      "unit": {
+       "description": "Unit code or name: carton, pallet, roll, קרטון...",
+       "type": "string"
+      }
+     },
+     "required": [
+      "unit",
+      "factor_to_base"
+     ],
+     "type": "object"
+    },
+    "type": "array"
+   }
+  },
+  "required": [
+   "item_sku",
+   "units"
+  ],
+  "type": "object"
+ },
+ "update_location": {
+  "properties": {
+   "code": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "is_active": {
+    "anyOf": [
+     {
+      "type": "boolean"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "false = retire, true = bring back"
+   },
+   "location": {
+    "description": "Location name, code or id from list_locations (include_retired for a retired one)",
+    "type": "string"
+   },
+   "name": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   }
+  },
+  "required": [
+   "location"
+  ],
+  "type": "object"
+ },
+ "update_partner": {
+  "properties": {
+   "contact_name": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "customer_kind": {
+    "anyOf": [
+     {
+      "enum": [
+       "municipality",
+       "healthcare",
+       "landscaping",
+       "institution",
+       "other"
+      ],
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Customers only: sector"
+   },
+   "email": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "is_active": {
+    "anyOf": [
+     {
+      "type": "boolean"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "false = deactivate (irreversible from chat)"
+   },
+   "kind": {
+    "enum": [
+     "customer",
+     "supplier"
+    ],
+    "type": "string"
+   },
+   "lead_time_days": {
+    "anyOf": [
+     {
+      "type": "integer"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Suppliers only"
+   },
+   "name": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "partner_id": {
+    "description": "The `id` from search_partners (not the name)",
+    "type": "string"
+   },
+   "payment_terms": {
+    "anyOf": [
+     {
+      "enum": [
+       "immediate",
+       "net30",
+       "net45",
+       "net60",
+       "net90"
+      ],
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Customers only"
+   },
+   "phone": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "tax_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Customers only"
+   }
+  },
+  "required": [
+   "kind",
+   "partner_id"
+  ],
+  "type": "object"
+ },
+ "update_uom": {
+  "properties": {
+   "name_en": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "name_he": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "unit": {
+    "description": "Unit code or name from list_units",
+    "type": "string"
+   }
+  },
+  "required": [
+   "unit"
+  ],
+  "type": "object"
+ },
+ "update_vehicle": {
+  "properties": {
+   "cargo_height_m": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "cargo_length_m": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "cargo_width_m": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "driver_name": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "is_active": {
+    "anyOf": [
+     {
+      "type": "boolean"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "false = take the vehicle out of service"
+   },
+   "kind": {
+    "anyOf": [
+     {
+      "enum": [
+       "light",
+       "medium",
+       "heavy"
+      ],
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "name": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "payload_kg": {
+    "anyOf": [
+     {
+      "type": "number"
+     },
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "plate": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
+   },
+   "vehicle_id": {
+    "description": "The vehicle `id` from list_vehicles (not the plate)",
+    "type": "string"
+   }
+  },
+  "required": [
+   "vehicle_id"
+  ],
+  "type": "object"
+ },
+ "who_am_i": {
+  "properties": {},
   "type": "object"
  }
 }
