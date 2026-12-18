@@ -413,7 +413,12 @@ class Resolver:
         rows = list((await self.backend.get("/api/v1/categories"))["items"])
         wanted = norm(ref)
         for r in rows:
-            if wanted in {norm(str(r["id"])), norm(str(r["slug"])), norm(str(r["name_he"]))}:
+            if wanted in {
+                norm(str(r["id"])),
+                norm(str(r["slug"])),
+                norm(str(r["name_he"])),
+                norm(str(r.get("name_en") or "")),
+            }:
                 return r  # type: ignore[no-any-return]
         names = ", ".join(f"{r['slug']} ({r['name_he']})" for r in rows)
         raise fail(

@@ -1540,3 +1540,57 @@ async def test_dropping_every_duplicate_of_an_item_is_not_ambiguous(
     removed = [x for x in resp.json()["lines"] if x["after"] == "הוסר"]
     assert len(removed) == 2
     assert all("-" not in x["label_he"] for x in removed)  # a name, not a UUID
+
+
+async def test_update_category_finds_the_category_by_its_english_name(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    two = page(
+        [
+            {
+                "id": CAT,
+                "slug": "dog-waste-bags",
+                "name_he": "שקיות לצואת כלבים",
+                "name_en": "Dog waste bags",
+                "sort": 0,
+            }
+        ]
+    )
+    answers = {
+        ("GET", "/api/v1/categories"): two,
+        ("PATCH", f"/api/v1/categories/{CAT}"): {"id": CAT},
+    }
+    await call(
+        "update_category", {"category": "Dog waste bags", "name_en": "Pet waste bags"}, answers
+    )
+    assert body(writes(recorded)[0]) == {"name_en": "Pet waste bags"}
+
+
+async def test_update_draft_accepts_customer_id_and_supplier_id_as_the_partner(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    other = "018f0000-0000-7000-8000-000000000032"
+    answers = {
+        DOC_URL: document("shipment"),
+        ("PATCH", f"/api/v1/documents/{DOC}"): {"id": DOC},
+    }
+    await call("update_draft_document", {"document_id": DOC, "customer_id": other}, answers)
+    assert body(writes(recorded)[-1])["partner_id"] == other
+    with pytest.raises(ToolError, match="one partner"):
+        await call(
+            "update_draft_document",
+            {"document_id": DOC, "customer_id": other, "partner_id": SUP},
+            answers,
+        )
+
+
+async def test_the_tools_that_invented_values_now_say_not_to() -> None:
+    tools = await mcp.get_tools()
+    assert "never invent" in (tools["create_vehicle"].description or "")
+    plate = tools["create_vehicle"].parameters["properties"]["plate"]["description"]
+    assert "12-345-67" not in plate  # an example plate got copied into real calls
+    assert (
+        "never translate"
+        in tools["create_category"].parameters["properties"]["name_he"]["description"]
+    )
+    assert "use search_documents" in (tools["today_summary"].description or "")

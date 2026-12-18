@@ -7,6 +7,7 @@ from typing import Any
 from app.plans import (
     Plan,
     UnitSet,
+    one_partner,
     plan_adjust_multi,
     plan_clear_dock,
     plan_create_category,
@@ -70,7 +71,7 @@ async def _update_draft_document(a: Any, lookup: _Lookup) -> Preview:
         Resolver(lookup.backend),
         str(a.document_id),
         lines=a.lines,
-        partner_id=a.partner_id,
+        partner_id=one_partner(a.partner_id, a.customer_id, a.supplier_id),
         notes=a.notes,
         external_ref=a.external_ref,
         occurred_on=a.occurred_on,

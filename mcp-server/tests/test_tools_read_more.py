@@ -438,3 +438,17 @@ async def test_partner_summary_of_a_supplier_without_documents(call: Callable[..
 
 def test_the_fixture_world_has_both_bag_ids() -> None:
     assert BAG40 != BAG28
+
+
+async def test_list_vehicles_filters_by_name_plate_or_driver(call: Callable[..., Any]) -> None:
+    other = {
+        **VEHICLE_ROW,
+        "id": "018f0000-0000-7000-8000-0000000000aa",
+        "name": "טנדר העיר",
+        "plate": "55-555-55",
+    }
+    rows = page([VEHICLE_ROW, other])
+    out = await call("list_vehicles", {"query": "טנדר"}, {("GET", "/api/v1/vehicles"): rows})
+    assert [v["name"] for v in out["vehicles"]] == ["טנדר העיר"]
+    out = await call("list_vehicles", {"query": "55-555"}, {("GET", "/api/v1/vehicles"): rows})
+    assert len(out["vehicles"]) == 1

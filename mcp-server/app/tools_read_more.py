@@ -83,13 +83,24 @@ async def get_location_stock(
 @mcp.tool(annotations=_READ_ONLY, meta={"group": "fleet", "label_he": "רשימת רכבים"})
 async def list_vehicles(
     is_active: Annotated[bool | None, Field(description="true = only active vehicles")] = None,
+    query: Annotated[
+        str | None, Field(description="Only vehicles whose name, plate or driver contains this")
+    ] = None,
     limit: Limit = 50,
 ) -> dict[str, Any]:
-    """Fleet vehicles (רכבים, משאיות, צי): plate, kind, payload and cargo size. Use before shipping questions."""
+    """Fleet vehicles (רכבים, משאיות, צי): id, name, plate, kind, payload and cargo size. Use it to find a vehicle's id; the whole fleet is small, so leave limit alone. Use before shipping questions."""
     page = await _get(
         "/api/v1/vehicles", {"is_active": is_active, "limit": min(limit + 1, MAX_FETCH)}
     )
     rows = page["items"]
+    if query:
+        wanted = query.strip().lower()
+        rows = [
+            v
+            for v in rows
+            if wanted
+            in " ".join(str(v.get(k) or "") for k in ("name", "plate", "driver_name")).lower()
+        ]
     out = _slice(
         rows[:limit], limit, more_exist=len(rows) > limit or page.get("next_cursor") is not None
     )

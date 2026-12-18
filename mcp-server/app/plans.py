@@ -413,6 +413,17 @@ def _meta_card(doc: dict[str, Any], meta: dict[str, Any]) -> list[Line]:
     return card
 
 
+def one_partner(
+    partner_id: str | None, customer_id: str | None, supplier_id: str | None
+) -> str | None:
+    """The one partner a draft edit names: `customer_id` / `supplier_id` are aliases of `partner_id`
+    (the create tools use them, so the model reaches for them here too)."""
+    given = {p for p in (partner_id, customer_id, supplier_id) if p}
+    if len(given) > 1:
+        raise fail("ציינו לקוח או ספק אחד בלבד", "name one partner only (they differ)")
+    return next(iter(given), None)
+
+
 async def plan_update_draft(
     r: Resolver,
     document_id: str,

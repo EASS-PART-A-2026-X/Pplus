@@ -25,6 +25,7 @@ from app.plans import (
     Plan,
     UnitSet,
     VehicleKind,
+    one_partner,
     plan_adjust_multi,
     plan_clear_dock,
     plan_create_category,
@@ -156,6 +157,12 @@ async def update_draft_document(
     reason_code: Annotated[
         str | None, Field(description="Adjustments only: new reason code")
     ] = None,
+    customer_id: Annotated[
+        str | None, Field(description="Same as partner_id, for a shipment's customer")
+    ] = None,
+    supplier_id: Annotated[
+        str | None, Field(description="Same as partner_id, for a receipt's supplier")
+    ] = None,
 ) -> dict[str, Any]:
     """Edit a DRAFT document (עריכת טיוטה: שינוי שורות, כמות, ספק, הערות, תאריך). Posted or cancelled documents cannot be edited. Needs approval."""
     client = client_from_request()
@@ -163,7 +170,7 @@ async def update_draft_document(
         w._resolver(client),
         str(document_id),
         lines=lines,
-        partner_id=partner_id,
+        partner_id=one_partner(partner_id, customer_id, supplier_id),
         notes=notes,
         external_ref=external_ref,
         occurred_on=occurred_on,
@@ -230,7 +237,7 @@ async def adjust_stock_multi(
 )
 async def create_vehicle(
     name: str,
-    plate: Annotated[str, Field(description="Licence plate like 12-345-67")],
+    plate: Annotated[str, Field(description="Licence plate exactly as the user said it")],
     kind: VehicleKind,
     payload_kg: Annotated[Decimal, Field(description="Maximum load in kg")],
     cargo_length_m: Annotated[Decimal, Field(description="Cargo area length in metres")],
@@ -238,7 +245,7 @@ async def create_vehicle(
     cargo_height_m: Annotated[Decimal, Field(description="Cargo area height in metres")],
     driver_name: str | None = None,
 ) -> dict[str, Any]:
-    """Add a NEW vehicle to the fleet (הוספת רכב, משאית). Ask the user for every missing dimension; never guess. Needs approval."""
+    """Add a NEW vehicle to the fleet (הוספת רכב, משאית). Name, plate, kind, payload and the three cargo sizes are required: ask the user for each one they did not give, never invent or guess one. Needs approval."""
     client = client_from_request()
     plan = await plan_create_vehicle(
         w._resolver(client),
@@ -403,8 +410,15 @@ async def update_location(
 )
 async def create_category(
     slug: Annotated[str, Field(description="Short id: lowercase latin letters, digits, dashes")],
-    name_he: str,
-    name_en: str | None = None,
+    name_he: Annotated[
+        str,
+        Field(
+            description="Display name as the user said it; never translate it into another language"
+        ),
+    ],
+    name_en: Annotated[
+        str | None, Field(description="English name, only when the user gave one")
+    ] = None,
     sort: int | None = None,
 ) -> dict[str, Any]:
     """Create a NEW item category (יצירת קטגוריה). Check list_categories first. Needs approval."""
@@ -418,7 +432,9 @@ async def create_category(
     meta={"group": "catalog", "label_he": "עדכון קטגוריה", "invalidates": ["items"]},
 )
 async def update_category(
-    category: Annotated[str, Field(description="Category slug or name from list_categories")],
+    category: Annotated[
+        str, Field(description="Category slug or name (Hebrew or English) from list_categories")
+    ],
     slug: str | None = None,
     name_he: str | None = None,
     name_en: str | None = None,
@@ -440,8 +456,15 @@ async def create_uom(
     code: Annotated[
         str, Field(description="Short id: lowercase latin letters, digits, underscore")
     ],
-    name_he: str,
-    name_en: str | None = None,
+    name_he: Annotated[
+        str,
+        Field(
+            description="Display name as the user said it; never translate it into another language"
+        ),
+    ],
+    name_en: Annotated[
+        str | None, Field(description="English name, only when the user gave one")
+    ] = None,
     precision: Annotated[int, Field(description="Digits after the decimal point, 0-6")] = 0,
     is_weight: bool = False,
 ) -> dict[str, Any]:

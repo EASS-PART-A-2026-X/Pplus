@@ -429,7 +429,7 @@ async def list_adjustment_reasons() -> dict[str, Any]:
 
 @mcp.tool(annotations=_READ_ONLY, meta={"group": "core", "label_he": "סיכום להיום"})
 async def today_summary() -> dict[str, Any]:
-    """Quick summary (סיכום להיום): items below reorder point, open drafts, last 5 posted documents."""
+    """Counts only (סיכום להיום): how many items are below reorder point, how many drafts are open, the last 5 posted documents. To list or read documents (open drafts, what is in them) use search_documents and get_document."""
     low = await _get("/api/v1/items", {"below_reorder_point": "true", "limit": MAX_FETCH})
     drafts = await _get("/api/v1/documents", {"status": "draft", "limit": MAX_FETCH})
     posted = await _get("/api/v1/documents", {"status": "posted", "limit": 5})
