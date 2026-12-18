@@ -54,7 +54,14 @@ export function ActionCard({
       {preview.lines.length > 0 && (
         <dl className="mt-2 divide-y divide-line text-[13.5px]">
           {preview.lines.map((l, i) => (
-            <div key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5">
+            <div
+              key={i}
+              role={preview.danger && l.label_he === 'אזהרה' ? 'alert' : undefined}
+              className={cx(
+                'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5',
+                preview.danger && l.label_he === 'אזהרה' && 'font-semibold text-danger',
+              )}
+            >
               <dt className="text-ink-2">
                 <BidiText text={l.label_he} />
               </dt>

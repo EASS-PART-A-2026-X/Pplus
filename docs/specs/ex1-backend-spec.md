@@ -688,7 +688,7 @@ import-linter contracts: `layers` (`app.api` → `app.modules` → `app.platform
 | 422 | `capability.dependency_missing` · `capability.unknown` | tenant capabilities |
 | 422 | `idempotency.mismatch` | same key, different body |
 | 401 | `assistant.token_invalid` | a `Bearer pda1.…` delegation token that is malformed, badly signed, expired, or names no active user of its tenant |
-| 403 | `assistant.scope_denied` | a delegation token used on a route outside the assistant allow-list (admin, tenant settings, deletes, `/assistant/*`) |
+| 403 | `assistant.scope_denied` | a delegation token used on a route outside the assistant allow-list (`/admin/*` except the read-only ledger check, `/audit` reads aside, tenant settings, deletes except a truck's dock un-assignment, `/assistant/*`) |
 | 404 | `assistant.conversation_not_found` | the conversation does not exist, or belongs to another user |
 | 404 | `assistant.message_not_found` | feedback on a message that is not an assistant answer of the caller's conversation |
 | 409 | `assistant.cancel_not_allowed` | `POST …/cancel` while a decision batch (approved writes may be executing) is running; it is never stopped |
