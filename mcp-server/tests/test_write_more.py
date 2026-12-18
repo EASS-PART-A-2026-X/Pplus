@@ -1,4 +1,4 @@
-# ruff: noqa: RUF001
+# ruff: noqa: RUF001, E501
 """WS5b write tools: execute, preview card, conflict and refusal for each new tool."""
 
 from __future__ import annotations
