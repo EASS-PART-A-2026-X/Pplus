@@ -13,7 +13,7 @@ import httpx2
 from openai import AsyncOpenAI
 from pydantic_ai import Agent, DeferredToolRequests, ModelRetry, RunContext
 from pydantic_ai.mcp import CallToolFunc, MCPToolset, ToolResult
-from pydantic_ai.messages import ModelMessage, ModelResponse
+from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.ollama import OllamaProvider
@@ -136,7 +136,7 @@ def _last_response_was_empty(messages: Sequence[ModelMessage]) -> bool:
     again with the same settings gives the same nothing)."""
     for message in reversed(messages):
         if isinstance(message, ModelResponse):
-            return not message.parts
+            return not any(isinstance(p, TextPart | ToolCallPart) for p in message.parts)
     return False
 
 

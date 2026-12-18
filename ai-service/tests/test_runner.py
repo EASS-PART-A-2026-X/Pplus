@@ -18,7 +18,7 @@ from pydantic_ai.messages import (
     ThinkingPart,
     ToolCallPart,
 )
-from pydantic_ai.models.function import AgentInfo
+from pydantic_ai.models.function import AgentInfo, DeltaThinkingPart, FunctionModel
 
 from app.agent import build_mcp, build_ollama_model
 from app.runner import (
@@ -819,3 +819,40 @@ async def test_a_draft_receipt_may_share_a_batch_with_another_write() -> None:
     async with mcp_transport(server) as t:
         events = await collect(run_turn(chat(), make_services(t, scripted(writes))))
     assert types(events) == ["approval_required"]
+
+
+async def test_a_resume_whose_model_goes_silent_ends_with_the_writes_reported() -> None:
+    """Real run: after the approved write ran, the model answered with nothing three times. The
+    turn ends with a plain sentence and the write's result, not `assistant.unavailable`."""
+    server, calls = build_server()
+
+    first = scripted([("adjust_stock", {"item": "i1", "qty": "5"})])
+
+    async def silent_stream(messages: list[ModelMessage], info: AgentInfo) -> Any:
+        if not any(isinstance(m, ModelResponse) for m in messages):
+            async for chunk in first.stream_function(messages, info):  # type: ignore[misc]
+                yield chunk
+            return
+        yield {0: DeltaThinkingPart(content="")}  # an answer with no text and no tool call
+
+    def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        raise AssertionError("streaming only")
+
+    async with mcp_transport(server) as t:
+        services = make_services(t, FunctionModel(fn, stream_function=silent_stream))
+        paused = (await collect(run_turn(chat("התאם מלאי"), services)))[0]
+        assert isinstance(paused, ApprovalRequired)
+        cid = paused.actions[0].tool_call_id
+        events = await collect(
+            resume_turn(resume_req(paused.new_messages, [decision(cid)]), services)
+        )
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert done.text == NO_ANSWER_TEXT
+    assert [(r.tool_call_id, r.ok) for r in done.results] == [(cid, True)]
+    assert len(calls) == 1  # the approved write ran exactly once
+    kinds = [m["kind"] for m in done.new_messages]
+    assert kinds[0] == "request" and kinds[-1] == "response"  # valid history: returns, then text
+    parts = [p["part_kind"] for m in done.new_messages for p in m["parts"]]
+    assert "tool-return" in parts
+    assert "retry-prompt" not in parts

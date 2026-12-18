@@ -14,7 +14,7 @@ import os
 import re
 import time
 from collections.abc import AsyncIterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, cast
 
 import httpx2
@@ -42,6 +42,7 @@ from pydantic_ai.messages import (
     ModelResponse,
     PartDeltaEvent,
     PartStartEvent,
+    RetryPromptPart,
     TextPart,
     TextPartDelta,
     ToolCallPart,
@@ -153,6 +154,20 @@ class PreviewFailure:
     def denial(self) -> str:
         """What the model is told; the stored tool return starts with the code in brackets."""
         return f"[{self.code}] {self.message_he}"
+
+
+def _without_empty(messages: list[ModelMessage]) -> list[ModelMessage]:
+    """Messages of a failed run without the empty answers and the retry prompts they caused."""
+    out: list[ModelMessage] = []
+    for message in messages:
+        if isinstance(message, ModelResponse):
+            if any(isinstance(p, TextPart | ToolCallPart) for p in message.parts):
+                out.append(message)
+        elif isinstance(message, ModelRequest):
+            parts = [p for p in message.parts if not isinstance(p, RetryPromptPart)]
+            if parts:
+                out.append(replace(message, parts=parts))
+    return out
 
 
 def _dump(messages: list[ModelMessage]) -> list[dict[str, Any]]:
@@ -283,6 +298,7 @@ class _Turn:
     invalidates: list[str] = field(default_factory=list)
     endpoint: ModelEndpoint | None = None  # the model server this turn was admitted to
     thinking_open: bool = False  # the immediate progress step is still showing
+    partial: list[ModelMessage] = field(default_factory=list)  # messages of a run that failed
     route: router.RouterState = field(default_factory=router.RouterState)  # tool groups of the run
 
     def meta(self) -> CallMeta:
@@ -340,11 +356,15 @@ class _Turn:
                 deferred_tool_results=approvals,
                 usage_limits=UsageLimits(tool_calls_limit=s.max_tool_calls),
             ) as run:
-                async for node in run:
-                    if Agent.is_model_request_node(node):
-                        await self._stream_text(node, run)
-                    elif Agent.is_call_tools_node(node):
-                        await self._stream_tools(node, run, exec_by_call)
+                try:
+                    async for node in run:
+                        if Agent.is_model_request_node(node):
+                            await self._stream_text(node, run)
+                        elif Agent.is_call_tools_node(node):
+                            await self._stream_tools(node, run, exec_by_call)
+                except UnexpectedModelBehavior:
+                    self.partial = list(run.ctx.state.message_history)  # what ran so far
+                    raise
                 usage = run.usage
                 self.input_tokens += usage.input_tokens
                 self.output_tokens += usage.output_tokens
@@ -426,6 +446,25 @@ class _Turn:
             if tag not in self.invalidates:
                 self.invalidates.append(str(tag))
 
+    def _resume_without_answer(self, history: list[ModelMessage]) -> Done | None:
+        """A resumed turn whose model kept answering with nothing after the approved writes ran.
+
+        The writes are done and reported (`results`, `invalidates`): end the turn with a plain
+        sentence and the tool returns that ran, instead of an error that hides them.
+        """
+        base = len(history)
+        ran = _without_empty(self.partial[base:])
+        if not ran:
+            return None
+        sealed = [*ran, ModelResponse(parts=[TextPart(NO_ANSWER_TEXT)])]
+        return Done(
+            new_messages=_dump(sealed),
+            text=NO_ANSWER_TEXT,
+            invalidates=self.invalidates,
+            results=self.results,
+            meta=self.meta(),
+        )
+
     async def verify(
         self, messages: list[ModelMessage], calls: list[ToolCallPart], cards: list[str]
     ) -> PreviewFailure | None:
@@ -482,7 +521,11 @@ class _Turn:
                 output, messages = await self.agent_run(prompt, history, approvals, exec_by_call)
             except UnexpectedModelBehavior as exc:
                 if prompt is None:
-                    raise
+                    done = self._resume_without_answer(history)
+                    if done is None:
+                        raise
+                    self.emit(done)
+                    return
                 # The model kept answering with nothing usable: end the turn with a plain
                 # refusal instead of an error, keeping the user's message in the history.
                 LOG.warning("no usable answer: %s", type(exc).__name__)
