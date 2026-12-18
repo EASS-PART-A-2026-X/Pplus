@@ -111,6 +111,14 @@ def lines_fingerprint(planned: list[PlannedLine]) -> list[list[str]]:
     ]
 
 
+_ARTICLE = re.compile(r"(?<![א-ת])ה(?=[א-ת]{2})")
+
+
+def _loose(text: str) -> str:
+    """`norm` without the Hebrew definite article: "המחסן הראשי" finds "מחסן ראשי"."""
+    return norm(_ARTICLE.sub("", text))
+
+
 def norm(text: str) -> str:
     """Case-, bidi-, niqqud-, quote- and final-letter-insensitive form used for comparisons."""
     out = unicodedata.normalize("NFC", text)
@@ -506,9 +514,9 @@ class Resolver:
             return await self.backend.get(f"/api/v1/locations/{ref}")  # type: ignore[no-any-return]
         params = {"include_retired": True} if include_retired else None
         rows = list((await self.backend.get("/api/v1/locations", params))["items"])
-        wanted = norm(ref)
+        wanted = _loose(ref)
         exact = [
-            r for r in rows if wanted in {norm(str(r["name"])), norm(str(r.get("code") or ""))}
+            r for r in rows if wanted in {_loose(str(r["name"])), _loose(str(r.get("code") or ""))}
         ]
         if len(exact) == 1:
             return dict(exact[0])

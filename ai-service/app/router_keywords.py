@@ -259,6 +259,15 @@ KEYWORDS: Final[list[Rule]] = [
         he("רציף", "מזח", "עמיד", "שבץ"),
         en("dock"),
     ),
+    # putting a truck at a dock, or taking it off: the action the docks group exists for
+    rule(
+        ACTION,
+        {"docks": ACTION, "fleet": WEAK},
+        r"(?:עמיד|העמד|שבץ|הסר|תסיר|הוצא|תוציא)\S*\s+(?:\S+\s+){0,5}(?:מזח|רציף)",
+        r"(?:מ|ה)(?:מזח|רציף)",
+        r"\b(?:put|assign|place|park|move|take|remove)\b[^.?!]{0,60}\b(?:dock|bay)\b",
+        r"\b(?:off|at|to|from)\s+(?:the\s+|a\s+)?dock\b",
+    ),
     # --- catalog ---------------------------------------------------------------------------
     rule(
         ACTION,

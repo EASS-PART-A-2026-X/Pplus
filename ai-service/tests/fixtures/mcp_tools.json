@@ -279,7 +279,7 @@
  },
  {
   "name": "clear_truck_dock",
-  "description": "Take a shipment's truck off its loading dock (הסרת משאית מהמזח). Needs approval.",
+  "description": "Take a shipment's truck off its loading dock (הסרת משאית מהמזח, הורדת משאית מהרציף). The truck goes by vehicle_id from list_vehicles. Needs approval.",
   "inputSchema": {
    "properties": {
     "document_id": {
@@ -2187,7 +2187,7 @@
  },
  {
   "name": "set_truck_dock",
-  "description": "Put a shipment's truck at a loading dock (הצבת משאית במזח). Reversible with clear_truck_dock. Needs approval.",
+  "description": "Put a shipment's truck at dock `dock_id` (מזח, רציף) of a warehouse (הצבת משאית במזח, העמדת משאית). The truck goes by vehicle_id from list_vehicles. Reversible with clear_truck_dock. Needs approval.",
   "inputSchema": {
    "properties": {
     "document_id": {
@@ -2200,7 +2200,7 @@
      "type": "string"
     },
     "location": {
-     "description": "Location name or code from list_locations",
+     "description": "The WAREHOUSE the dock is in (name from list_locations, e.g. the main warehouse), never the dock itself",
      "type": "string"
     },
     "dock_id": {
@@ -2213,7 +2213,7 @@
       }
      ],
      "default": null,
-     "description": "The dock name/number as list_docks shows it"
+     "description": "The dock number or name the user said, as list_docks shows it"
     }
    },
    "required": [
@@ -3101,7 +3101,7 @@
  },
  {
   "name": "update_vehicle",
-  "description": "Change a vehicle (עדכון רכב, נהג, מספר רישוי, השבתה). Only pass fields to change; vehicles are never deleted. Needs approval.",
+  "description": "Change a vehicle (עדכון רכב, נהג, מספר רישוי, השבתה, הוצאה משירות). Only pass fields to change; vehicles are never deleted. Not for docks: a truck at a dock is set_truck_dock. Needs approval.",
   "inputSchema": {
    "properties": {
     "vehicle_id": {

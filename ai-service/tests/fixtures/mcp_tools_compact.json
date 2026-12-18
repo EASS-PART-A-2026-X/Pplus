@@ -1468,7 +1468,7 @@
       "type": "null"
      }
     ],
-    "description": "The dock name/number as list_docks shows it"
+    "description": "The dock number or name the user said, as list_docks shows it"
    },
    "document_id": {
     "description": "The shipment's document_id from search_documents",
@@ -1476,7 +1476,7 @@
     "type": "string"
    },
    "location": {
-    "description": "Location name or code from list_locations",
+    "description": "The WAREHOUSE the dock is in (name from list_locations, e.g. the main warehouse), never the dock itself",
     "type": "string"
    },
    "vehicle_id": {

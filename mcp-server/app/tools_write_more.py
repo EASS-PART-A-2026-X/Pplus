@@ -279,7 +279,7 @@ async def update_vehicle(
         bool | None, Field(description="false = take the vehicle out of service")
     ] = None,
 ) -> dict[str, Any]:
-    """Change a vehicle (עדכון רכב, נהג, מספר רישוי, השבתה). Only pass fields to change; vehicles are never deleted. Needs approval."""
+    """Change a vehicle (עדכון רכב, נהג, מספר רישוי, השבתה, הוצאה משירות). Only pass fields to change; vehicles are never deleted. Not for docks: a truck at a dock is set_truck_dock. Needs approval."""
     client = client_from_request()
     plan = await plan_update_vehicle(
         w._resolver(client),
@@ -308,12 +308,19 @@ async def set_truck_dock(
         UUID, Field(description="The shipment's document_id from search_documents")
     ],
     vehicle_id: VehicleRef,
-    location: LocationRef,
+    location: Annotated[
+        str,
+        Field(
+            description="The WAREHOUSE the dock is in (name from list_locations, e.g. the main "
+            "warehouse), never the dock itself"
+        ),
+    ],
     dock_id: Annotated[
-        str | None, Field(description="The dock name/number as list_docks shows it")
+        str | None,
+        Field(description="The dock number or name the user said, as list_docks shows it"),
     ] = None,
 ) -> dict[str, Any]:
-    """Put a shipment's truck at a loading dock (הצבת משאית במזח). Reversible with clear_truck_dock. Needs approval."""
+    """Put a shipment's truck at dock `dock_id` (מזח, רציף) of a warehouse (הצבת משאית במזח, העמדת משאית). The truck goes by vehicle_id from list_vehicles. Reversible with clear_truck_dock. Needs approval."""
     client = client_from_request()
     plan = await plan_set_dock(w._resolver(client), str(document_id), vehicle_id, location, dock_id)
     path = f"/api/v1/documents/{document_id}/trucks/{plan.extra['vehicle_id']}/dock"
@@ -330,7 +337,7 @@ async def clear_truck_dock(
     ],
     vehicle_id: VehicleRef,
 ) -> dict[str, Any]:
-    """Take a shipment's truck off its loading dock (הסרת משאית מהמזח). Needs approval."""
+    """Take a shipment's truck off its loading dock (הסרת משאית מהמזח, הורדת משאית מהרציף). The truck goes by vehicle_id from list_vehicles. Needs approval."""
     client = client_from_request()
     plan = await plan_clear_dock(w._resolver(client), str(document_id), vehicle_id)
     path = f"/api/v1/documents/{document_id}/trucks/{plan.extra['vehicle_id']}/dock"

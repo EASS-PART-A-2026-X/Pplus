@@ -283,6 +283,9 @@ KEYWORD_CASES = [
     ("reports", "give me a report"),
     ("docks", "הצב את המשאית ברציף 2"),
     ("docks", "put the truck at a dock"),
+    ("docks", "take the truck off the dock"),
+    ("docks", "תסיר אותה מהמזח"),
+    ("docks", "put truck 1 at dock B in the main warehouse"),
     ("fleet", "אילו משאיות פעילות יש לנו"),
     ("transfers", "העבר 10 מהמחסן הראשי לחנות"),
     ("transfers", "transfer 10 to the shop"),
@@ -812,3 +815,11 @@ def test_the_default_set_leaves_room_for_the_documents_a_request_names() -> None
     assert "doc_admin" not in rt.DEFAULT_GROUPS
     all_three = core + size["stock"] + size["receipts"] + size["shipments"]
     assert all_three > cap or {"receipts", "shipments"} <= set(rt.DEFAULT_GROUPS)
+
+
+def test_a_dock_request_with_a_warehouse_word_still_gets_the_docks_group() -> None:
+    """Review of the real run: "dock B in the main warehouse" went to locations, not docks."""
+    groups = rt.keyword_groups(
+        "Open a draft shipment for X, then put truck 1 at dock B in the main warehouse"
+    )
+    assert groups.index("docks") < groups.index("locations")

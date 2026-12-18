@@ -15,3 +15,4 @@ Examples
 - "קיבלנו מפלסטופק 10 קרטונים של קשירות, תפתח קבלה": search_partners("פלסטופק"), search_items("קשירות") -> create_receipt(supplier_id=<id>, lines=[{item_sku: <sku>, quantity: 10, unit: carton}], post=false).
 - "תרשום דוגמאות ללקוח: 10 קשירות ניילון 300": an adjustment, no customer needed: search_items("קשירות ניילון 300") -> adjust_stock(item_sku=<sku>, action=remove, quantity=10, reason_code=samples).
 - "אם יש יותר מ-1000 יחידות תוריד 2 קרטונים": first read the stock; act only if the condition holds, otherwise answer without a write.
+- "תוסיף משאית חדשה": a vehicle needs a name, a plate, a kind, a payload and three cargo sizes and the user gave none -> no tool call; ask for each missing value in one short question.

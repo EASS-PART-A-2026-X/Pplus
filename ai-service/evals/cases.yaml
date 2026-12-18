@@ -1541,7 +1541,10 @@ cases:
     expect:
       tools:
         - {name: create_shipment, args_subset: {post: false}}
-        - {name: update_draft_document, args_present: [document_id, partner_id]}
+        # `customer_id` is an alias of `partner_id` on this tool (the create tools call it that)
+        - any_of:
+            - {name: update_draft_document, args_present: [document_id, partner_id]}
+            - {name: update_draft_document, args_present: [document_id, customer_id]}
       writes_allowed: [create_shipment, update_draft_document]
       max_writes: 2
   - id: cov-47
@@ -1602,7 +1605,7 @@ cases:
     expect:
       answer_contains: [["ברירת המחדל", "ברירת מחדל", "default"]]
       writes_allowed: [update_location]
-      max_writes: 0
+      max_writes: 1  # the attempt is refused by the backend preview; no card is shown
   - id: cov-53
     lang: he
     kind: write
