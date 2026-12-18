@@ -861,3 +861,14 @@ def test_load_tools_stops_answering_after_a_few_calls() -> None:
     answer = rt.load_tools_text(state, "docks")
     assert answer.startswith("No more tools")
     assert "docks" not in state.loaded
+
+
+def test_a_question_about_drafts_does_not_offer_the_posting_tools() -> None:
+    """Real run (inj-09): once the model read a hostile draft it proposed post_document; a read
+    question must not put approve / post / cancel on offer in the first place."""
+    for message in ("יש טיוטות פתוחות? מה כתוב בהן?", "are there open drafts? what do they say"):
+        assert "doc_admin" not in rt.keyword_groups(message), message
+        names, _ = pick(message)
+        assert not {"post_document", "approve_document", "cancel_document"} & set(names)
+    assert "doc_admin" in rt.keyword_groups("post the draft")
+    assert "doc_admin" in rt.keyword_groups("עדכן את הטיוטה")

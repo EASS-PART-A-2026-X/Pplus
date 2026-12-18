@@ -213,7 +213,8 @@ KEYWORDS: Final[list[Rule]] = [
         r"(?<![א-ת])[והבלתי]{0,2}(?:עדכ|שנ|ערוך|עריכ|תקן|חלי?ף)\S*\s+(?:\S+\s+){0,3}[הב]?טיוט",
         r"\b(?:update|edit|change|fix)\s+(?:\S+\s+){0,3}draft",
     ),
-    rule(WEAK, "doc_admin", he("בטל", "ביטל", "טיוט", strict=True), en("draft")),
+    # A bare "draft" or "cancel" selects nothing: a question about drafts is a read, and the posting
+    # tools must not be on offer to text that only mentions them (hostile draft notes).
     # --- partners --------------------------------------------------------------------------
     rule(NOUN, "partner_info", he("הערה", "הערות", "הערת"), en("notes?")),
     rule(
