@@ -54,6 +54,9 @@ def grouped_server() -> FastMCP:
     add("create_customer", "partners", WRITE)
     add("list_locations", "setup", READ)
     add("list_moves", "reports", READ)
+    add(
+        "brand_new_report", "reports", READ
+    )  # not in the fallback table: meta.group arrives over MCP
     return server
 
 
@@ -312,3 +315,33 @@ async def test_a_loaded_group_survives_a_full_sticky_history_under_the_cap() -> 
         )
     assert "list_locations" not in rec.offered[0]
     assert "list_locations" in rec.offered[1]  # loaded, and kept while others were dropped
+
+
+async def test_a_declared_group_arrives_over_mcp_for_a_tool_the_router_never_heard_of() -> None:
+    plain = await offered_for("שלום")
+    assert "brand_new_report" not in plain  # not core: its group is `reports`
+    report = await offered_for("תן לי דוח")
+    assert "brand_new_report" in report
+
+
+async def test_the_approved_call_actually_runs_after_a_resume() -> None:
+    rec = Recorder([("adjust_stock", {"q": "x"})])
+    async with stub_http(grouped_server()) as http:
+        first = await run(http, rec.model(), "tok", deps(), prompt="שלום")
+        call_id = first.output.approvals[0].tool_call_id
+        second = await run(
+            http,
+            Recorder().model(),
+            "tok",
+            deps({call_id: ExecHeaders(uuid4(), call_id, {})}),
+            message_history=first.all_messages(),
+            prompt=None,
+            deferred_tool_results=DeferredToolResults(approvals={call_id: True}),
+        )
+    returns = [
+        p.content
+        for m in second.all_messages()
+        for p in getattr(m, "parts", [])
+        if getattr(p, "tool_name", "") == "adjust_stock" and hasattr(p, "content")
+    ]
+    assert any("adjust_stock:x" in str(c) for c in returns)

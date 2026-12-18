@@ -738,8 +738,12 @@ def select(
     )
 
 
-def make_prepare(max_tokens: int) -> Any:
+LOAD_TOOLS_RESERVE: Final = 120  # tokens of the `load_tools` schema, which the budget cannot see
+
+
+def make_prepare(cap: int) -> Any:
     """The `prepare` function for the MCP toolset: routing, compaction, budget, metrics."""
+    max_tokens = max(cap - LOAD_TOOLS_RESERVE, 1)
 
     def prepare(ctx: RunContext[Any], tools: list[ToolDefinition]) -> list[ToolDefinition]:
         state: RouterState = ctx.deps.route

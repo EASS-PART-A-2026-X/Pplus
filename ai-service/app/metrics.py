@@ -106,7 +106,7 @@ REMOTE_MODEL_ALLOWED = Gauge(
 
 TOOL_SCHEMA_TOKENS = Histogram(
     "pplus_ai_tool_schema_tokens",
-    "Estimated tokens of the tool schemas sent to the model per turn (routed, compacted).",
+    "Estimated tokens of the tool schemas of one model run (first step; routed, compacted).",
     buckets=(250, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000),
     registry=REGISTRY,
 )
