@@ -77,8 +77,15 @@ The model window is small, so a turn does not send every tool. `app/router.py` p
   groups were loaded.
 
 Routing cases for the real model are in `evals/cases_ws5a.yaml` (`--cases evals/cases_ws5a.yaml`).
-`tests/fixtures/mcp_tools.json` is the real tool list; regenerate the golden compact schemas with
-`UPDATE_GOLDEN=1 uv run pytest tests/test_router.py -k golden`.
+`tests/fixtures/mcp_tools.json` is a dump of the mcp-server's `list_tools` (name, description,
+inputSchema, annotations, meta). After the mcp-server's tools or groups change, re-dump it (from
+`mcp-server/`: `PYTHONPATH=. uv run python -c "..."` over `fastmcp.Client(app.main.mcp).list_tools()`,
+sorted by name) and regenerate the golden compact schemas with one command:
+`UPDATE_GOLDEN=1 uv run pytest tests/test_router.py -k golden`. The routing invariants
+(`test_every_tools_group_is_a_known_group`, `test_no_tool_silently_lands_in_core`, core <= 7 tools,
+every group has keywords) hold for any tool list; the "declared group" test is skipped only while
+the mcp-server declares no group at all. At runtime `pplus_ai_tool_group_warnings_total{kind}` counts
+tools without `meta.group` (`undeclared`) and groups the router does not know (`unknown_group`).
 
 ## Message fixtures
 

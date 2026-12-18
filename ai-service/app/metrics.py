@@ -124,5 +124,14 @@ TOOL_GROUPS_DROPPED = Counter(
 )
 
 
+TOOL_GROUP_WARNINGS = Counter(
+    "pplus_ai_tool_group_warnings_total",
+    "Tools seen per run without a declared meta.group (undeclared) or in a group the router "
+    "does not know (unknown_group): a routing setup problem.",
+    ["kind"],
+    registry=REGISTRY,
+)
+
+
 def render() -> bytes:
     return generate_latest(REGISTRY)

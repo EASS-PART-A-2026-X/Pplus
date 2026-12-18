@@ -399,14 +399,47 @@ ENTITY_GROUPS: Final[dict[str, tuple[str, ...]]] = {
 }
 
 
-def group_of(tool: ToolDefinition) -> str:
-    """The tool's group: its MCP `meta.group`, else the pre-grouping table, else `core`."""
+def declared_group(tool: ToolDefinition) -> str | None:
+    """The group the mcp-server declares in the tool's `meta`, if any."""
     meta = (tool.metadata or {}).get("meta")
     if isinstance(meta, Mapping):
         declared = meta.get("group")
         if isinstance(declared, str) and declared:
             return declared
-    return FALLBACK_GROUPS.get(tool.name, CORE)
+    return None
+
+
+def group_of(tool: ToolDefinition) -> str:
+    """The tool's group: its MCP `meta.group`, else the pre-grouping table, else `core`."""
+    return declared_group(tool) or FALLBACK_GROUPS.get(tool.name, CORE)
+
+
+_WARNED: set[tuple[str, str]] = set()
+
+
+def audit_groups(tools: Iterable[ToolDefinition]) -> None:
+    """Count (and log once per process) tools without a declared group and unknown groups.
+
+    A tool left without `meta.group` silently becomes `core` and is never dropped; a group that
+    is not in `GROUP_HELP` has no keywords and is not named to the model by `load_tools`.
+    """
+    for tool in tools:
+        declared = declared_group(tool)
+        if declared is None:
+            kind, subject = "undeclared", tool.name
+        elif declared != CORE and declared not in GROUP_HELP:
+            kind, subject = "unknown_group", declared
+        else:
+            continue
+        metrics.TOOL_GROUP_WARNINGS.labels(kind).inc()
+        if (kind, subject) not in _WARNED:
+            _WARNED.add((kind, subject))
+            LOG.warning(
+                "tool routing: %s: %s (declare meta.group from %s)",
+                kind,
+                subject,
+                sorted(GROUP_HELP),
+            )
 
 
 # --- compact schemas ------------------------------------------------------------------------
@@ -744,6 +777,7 @@ def make_prepare(max_tokens: int) -> Any:
         state.unloaded = set(state.catalog) - {CORE} - set(selection.groups)
         if not state.reported:
             state.reported = True
+            audit_groups(tools)
             _report(selection)
         return chosen
 

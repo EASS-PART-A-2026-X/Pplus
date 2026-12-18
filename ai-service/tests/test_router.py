@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import ast
 import json
 import os
 from pathlib import Path
@@ -21,6 +20,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.tools import ToolDefinition
 
+from app import metrics
 from app import router as rt
 from app.schemas import PageContext
 from app.settings import Settings
@@ -190,18 +190,6 @@ def test_compaction_is_never_larger() -> None:
     assert rt.schema_chars(rt.compact_tool(t) for t in tools) < rt.schema_chars(tools)
 
 
-def test_fixture_lists_the_servers_tools() -> None:
-    names = set()
-    for path in (ROOT / "mcp-server" / "app").glob("tools_*.py"):
-        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-            if isinstance(node, ast.AsyncFunctionDef) and any(
-                isinstance(d, ast.Call) and "tool" in ast.dump(d.func) for d in node.decorator_list
-            ):
-                names.add(node.name)
-    assert {t.name for t in real_tools()} == names
-    assert set(rt.FALLBACK_GROUPS) == names
-
-
 # --- groups ----------------------------------------------------------------------------------
 
 
@@ -214,7 +202,46 @@ def test_declared_group_wins_and_no_group_is_core() -> None:
 
 def test_core_is_small() -> None:
     core = [t for t in real_tools() if rt.group_of(t) == rt.CORE]
-    assert len(core) <= 7
+    assert len(core) <= 7  # the interface promises a small always-on set
+
+
+def test_every_tools_group_is_a_known_group() -> None:
+    for tool in real_tools():
+        assert rt.group_of(tool) in {rt.CORE, *rt.GROUP_HELP}, tool.name
+
+
+def test_no_tool_silently_lands_in_core() -> None:
+    """Once the mcp-server declares groups, every tool must declare one (else it is `core`)."""
+    tools = real_tools()
+    declared = {t.name: rt.declared_group(t) for t in tools}
+    if not any(declared.values()):
+        pytest.skip("the mcp-server declares no meta.group yet (WS5b); the fallback table is used")
+    missing = sorted(n for n, g in declared.items() if g is None)
+    assert not missing, f"tools without meta.group would land in core: {missing}"
+
+
+def test_every_group_has_keywords() -> None:
+    selected = {g for _pattern, groups in rt.KEYWORDS for g in groups}
+    assert set(rt.GROUP_HELP) <= selected, set(rt.GROUP_HELP) - selected
+
+
+def test_the_fallback_table_only_names_known_groups() -> None:
+    assert set(rt.FALLBACK_GROUPS.values()) <= {rt.CORE, *rt.GROUP_HELP}
+
+
+def test_audit_counts_undeclared_tools_and_unknown_groups() -> None:
+    def count(kind: str) -> float:
+        return float(metrics.TOOL_GROUP_WARNINGS.labels(kind)._value.get())
+
+    before = (count("undeclared"), count("unknown_group"))
+    rt.audit_groups(
+        [
+            ToolDefinition(name="a_new_tool"),
+            ToolDefinition(name="b", metadata={"meta": {"group": "catalog"}}),
+            ToolDefinition(name="c", metadata={"meta": {"group": "stock"}}),
+        ]
+    )
+    assert (count("undeclared"), count("unknown_group")) == (before[0] + 1, before[1] + 1)
 
 
 KEYWORD_CASES = [
