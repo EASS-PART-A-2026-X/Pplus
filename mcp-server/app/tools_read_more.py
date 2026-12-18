@@ -97,7 +97,9 @@ async def list_vehicles(
     return _data(out)
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"group": "partners", "label_he": "הערות על לקוח או ספק"})
+@mcp.tool(
+    annotations=_READ_ONLY, meta={"group": "partner_info", "label_he": "הערות על לקוח או ספק"}
+)
 async def list_partner_notes(
     kind: PartnerKind,
     partner_id: Annotated[str, Field(description="The `id` from search_partners")],
@@ -134,7 +136,7 @@ async def get_business_rules() -> dict[str, Any]:
     )
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"group": "fleet", "label_he": "מזח טעינה"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "docks", "label_he": "מזח טעינה"})
 async def list_docks(
     location: Annotated[
         str, Field(description="Warehouse location name or code from list_locations")
@@ -190,7 +192,7 @@ async def get_audit_history(
     return _data(out)
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"group": "partners", "label_he": "סיכום לקוח או ספק"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "partner_info", "label_he": "סיכום לקוח או ספק"})
 async def get_partner_summary(
     kind: PartnerKind,
     partner_id: Annotated[str, Field(description="The `id` from search_partners")],

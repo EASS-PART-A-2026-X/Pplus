@@ -294,7 +294,7 @@ async def update_vehicle(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "fleet", "label_he": "הצבת משאית במזח", "invalidates": ["documents"]},
+    meta={"group": "docks", "label_he": "הצבת משאית במזח", "invalidates": ["documents"]},
 )
 async def set_truck_dock(
     document_id: Annotated[
@@ -315,7 +315,7 @@ async def set_truck_dock(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "fleet", "label_he": "הסרת משאית מהמזח", "invalidates": ["documents"]},
+    meta={"group": "docks", "label_he": "הסרת משאית מהמזח", "invalidates": ["documents"]},
 )
 async def clear_truck_dock(
     document_id: Annotated[
@@ -335,7 +335,7 @@ async def clear_truck_dock(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "items", "label_he": "שינוי יחידות פריט", "invalidates": ["items"]},
+    meta={"group": "item_units", "label_he": "שינוי יחידות פריט", "invalidates": ["items"]},
 )
 async def update_item_units(
     item_sku: ItemRef,

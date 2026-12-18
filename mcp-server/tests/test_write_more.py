@@ -1068,12 +1068,15 @@ async def test_every_new_write_tool_has_a_card_builder_and_a_group() -> None:
         meta = tools[name].meta or {}
         assert meta["group"] in {
             "items",
+            "item_units",
             "stock",
             "reasons",
             "doc_admin",
             "partners",
+            "partner_info",
             "locations",
             "fleet",
+            "docks",
             "catalog",
         }
         assert meta["invalidates"]

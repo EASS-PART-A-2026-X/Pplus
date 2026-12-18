@@ -698,7 +698,7 @@ async def create_supplier(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"group": "partners", "label_he": "הוספת הערה", "invalidates": ["partners"]},
+    meta={"group": "partner_info", "label_he": "הוספת הערה", "invalidates": ["partners"]},
 )
 async def add_partner_note(
     kind: PartnerKind,

@@ -15,8 +15,11 @@ GROUPS = {
     "transfers",
     "doc_admin",
     "partners",
+    "partner_info",
+    "item_units",
     "locations",
     "fleet",
+    "docks",
     "catalog",
     "reports",
 }
@@ -61,7 +64,8 @@ async def test_irreversible_document_tools_are_flagged_for_the_runner() -> None:
 
 
 EXPECTED_GROUPS = {
-    "items": {"create_item", "update_item", "update_item_units", "publish_item", "unpublish_item"},
+    "items": {"create_item", "update_item", "publish_item", "unpublish_item"},
+    "item_units": {"update_item_units"},
     "stock": {"explain_stock", "adjust_stock", "adjust_stock_multi"},
     "reasons": {"list_adjustment_reasons", "create_adjustment_reason", "update_adjustment_reason"},
     "receipts": {"create_receipt"},
@@ -69,10 +73,12 @@ EXPECTED_GROUPS = {
     "transfers": {"create_transfer"},
     "doc_admin": {"approve_document", "post_document", "cancel_document", "reverse_document", "update_draft_document"},
     "locations": {"list_locations", "create_location", "update_location"},
-    "fleet": {"list_vehicles", "create_vehicle", "update_vehicle", "list_docks", "set_truck_dock", "clear_truck_dock"},
+    "fleet": {"list_vehicles", "create_vehicle", "update_vehicle"},
+    "docks": {"list_docks", "set_truck_dock", "clear_truck_dock"},
     "catalog": {"list_categories", "create_category", "update_category", "list_units", "create_uom", "update_uom", "get_business_rules"},
     "reports": {"list_low_stock", "list_moves", "get_location_stock", "list_lots", "get_audit_history", "get_ledger_check", "who_am_i"},
-    "partners": {"get_partner", "get_partner_summary", "list_partner_notes", "create_customer", "create_supplier", "update_partner", "add_partner_note"},
+    "partners": {"get_partner", "create_customer", "create_supplier", "update_partner"},
+    "partner_info": {"add_partner_note", "list_partner_notes", "get_partner_summary"},
 }  # fmt: skip
 
 
