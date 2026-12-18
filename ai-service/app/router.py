@@ -487,6 +487,39 @@ def sticky_groups(messages: Iterable[ModelMessage], group_by_tool: Mapping[str, 
     return found
 
 
+GROUPS_KEY: Final = "tool_groups"  # metadata of the model response that ends a run
+CARRY_KEY: Final = "tool_groups_carried"
+
+
+def stamp_groups(messages: list[ModelMessage], state: RouterState) -> None:
+    """Record the tool groups of this run on its last model response.
+
+    The stored turn then carries them: a resume after an approval reuses the exact set, and the
+    next turn starts from the topics this one used (a short follow-up keeps its group).
+    """
+    if not state.selected:
+        return
+    for message in reversed(messages):
+        if isinstance(message, ModelResponse):
+            message.metadata = {
+                **(message.metadata or {}),
+                GROUPS_KEY: list(state.selected),
+                CARRY_KEY: list(state.carried),
+            }
+            return
+
+
+def recorded_groups(messages: Iterable[ModelMessage], key: str = GROUPS_KEY) -> list[str] | None:
+    """The groups stamped on the latest stamped response (None when none was)."""
+    found: list[str] | None = None
+    for message in messages:
+        if isinstance(message, ModelResponse) and message.metadata:
+            value = message.metadata.get(key)
+            if isinstance(value, list) and all(isinstance(g, str) for g in value):
+                found = list(value)
+    return found
+
+
 def pending_tools(messages: Iterable[ModelMessage]) -> set[str]:
     """Tool names called in the last response (an approval turn resumes exactly these)."""
     last: ModelResponse | None = None
@@ -509,6 +542,9 @@ class RouterState:
     group_tokens: dict[str, int] = field(default_factory=dict)  # compacted size of each group
     fixed_tokens: int = 0  # core plus groups that can never be dropped (loaded, awaiting approval)
     max_tokens: int = 0
+    resume: bool = False  # this run resumes a paused turn: reuse its exact group set
+    selected: list[str] = field(default_factory=list)  # groups sent on the latest step
+    carried: list[str] = field(default_factory=list)  # ... that were not just the default pair
 
 
 @dataclass(frozen=True)
@@ -529,6 +565,7 @@ def choose_groups(
     sticky: list[str],
     loaded: list[str],
     protected: Iterable[str] = (),
+    defaults: bool = True,
     available: Iterable[str],
 ) -> dict[str, int]:
     """Every group to load with its rank, most certain first (lowest rank wins on a tie)."""
@@ -539,7 +576,7 @@ def choose_groups(
         (KEYWORD, keyword_groups(message)),
         (PAGE, page_groups(page)),
         (STICKY, [*protected, *sticky]),
-        (DEFAULT, DEFAULT_GROUPS),
+        (DEFAULT, DEFAULT_GROUPS if defaults else ()),
     ):
         for g in groups:
             if g in known:
@@ -556,21 +593,24 @@ def select(
     loaded: list[str],
     protected: set[str],
     max_tokens: int,
+    exact: bool = False,
 ) -> tuple[list[ToolDefinition], Selection]:
     """The tools to send (compacted) and how the choice was made.
 
     Never dropped by the budget: core, `loaded` groups (the model just asked for them) and
-    `protected` groups (the tools of a paused turn that is resuming).
+    `protected` groups (the tools of a paused turn that is resuming). With `exact` there are no
+    keywords, page or default pair: only the sticky, protected and loaded groups.
     """
     by_group: dict[str, list[ToolDefinition]] = {}
     for t in tools:
         by_group.setdefault(group_of(t), []).append(t)
     ranks = choose_groups(
-        message=message,
-        page=page,
+        message="" if exact else message,
+        page=None if exact else page,
         sticky=sticky,
         loaded=loaded,
         protected=sorted(protected),
+        defaults=not exact,
         available=by_group.keys(),
     )
     ordered = sorted(ranks, key=lambda g: ranks[g])  # stable: ties keep their order
@@ -616,21 +656,30 @@ def make_prepare(max_tokens: int) -> Any:
             state.catalog.setdefault(group, []).append(name)
         sticky = sticky_groups(ctx.messages, group_by_tool)
         pending = {group_by_tool[n] for n in pending_tools(ctx.messages) if n in group_by_tool}
+        previous = recorded_groups(ctx.messages) or []
+        carried = recorded_groups(ctx.messages, CARRY_KEY) or []
+        # A resume reuses the exact set its paused turn was offered; a new turn also starts from
+        # the topics of the turn before (a short answer to a question keeps its group).
+        exact = state.resume and bool(previous)
+        protected = (pending | set(previous if exact else ())) - {CORE}
         chosen, selection = select(
             tools,
             message=last_user_text(ctx.messages),
             page=ctx.deps.page,
-            sticky=sticky,
+            sticky=[*sticky, *(g for g in carried if g not in sticky)],
             loaded=state.loaded,
-            protected=pending - {CORE},
+            protected=protected,
             max_tokens=max_tokens,
+            exact=exact,
         )
+        state.selected = list(selection.groups)
+        state.carried = [g for g in selection.groups if selection.reasons[g] != DEFAULT]
         state.max_tokens = max_tokens
         by_group: dict[str, list[ToolDefinition]] = {}
         for t in tools:
             by_group.setdefault(group_of(t), []).append(compact_tool(t))
         state.group_tokens = {g: estimate_tokens(ts) for g, ts in by_group.items()}
-        never = {CORE, *state.loaded, *(pending - {CORE})}
+        never = {CORE, *state.loaded, *protected}
         state.fixed_tokens = sum(state.group_tokens.get(g, 0) for g in never)
         state.unloaded = set(state.catalog) - {CORE} - set(selection.groups)
         if not state.reported:

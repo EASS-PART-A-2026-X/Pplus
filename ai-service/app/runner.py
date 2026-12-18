@@ -50,7 +50,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import Model
 
-from app import metrics
+from app import metrics, router
 from app.admission import (
     Admission,
     AdmissionError,
@@ -282,6 +282,7 @@ class _Turn:
     invalidates: list[str] = field(default_factory=list)
     endpoint: ModelEndpoint | None = None  # the model server this turn was admitted to
     thinking_open: bool = False  # the immediate progress step is still showing
+    route: router.RouterState = field(default_factory=router.RouterState)  # tool groups of the run
 
     def meta(self) -> CallMeta:
         s = self.services.settings
@@ -325,7 +326,12 @@ class _Turn:
             model = self.services.model if self.endpoint is None else self.endpoint.model
             agent = build_agent(s, mcp, model=model)
             TOKEN.set(self.token)
-            run_deps = RunDeps(exec_by_call=exec_by_call, page=self.page)
+            run_deps = RunDeps(
+                exec_by_call=exec_by_call,
+                page=self.page,
+                route=router.RouterState(resume=approvals is not None),
+            )
+            self.route = run_deps.route
             async with agent.iter(
                 prompt,
                 deps=run_deps,
@@ -493,6 +499,7 @@ class _Turn:
                     )
                 )
                 return
+            router.stamp_groups(messages, self.route)
             if isinstance(output, str):
                 self.emit(
                     Done(

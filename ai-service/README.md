@@ -55,8 +55,12 @@ The model window is small, so a turn does not send every tool. `app/router.py` p
   already used in the conversation (sticky; a call to `load_tools` counts too). The default pair (`stock`, `documents`) is always added at the lowest rank. A turn resumed after an approval re-reads the stored history,
   so it sees the same tools as the turn that proposed the write.
 - **Page context.** `POST /v1/chat` takes the optional `page` field (`{route, entity?, entity_id?}`;
-  the admin panel sends it, the backend relays it unchanged; it is in the OpenAPI snapshot). The
-  resume request carries no page: the proposed write's group is already sticky.
+  the admin panel sends it, the backend relays it unchanged; it is in the OpenAPI snapshot).
+- **Across turns.** The run's selected groups are stamped on its last model response
+  (`metadata.tool_groups`), which the backend stores with the turn like any other message field.
+  A resume after an approval reuses that exact set (no message, no page needed); the next turn
+  starts from the groups the previous one used (sticky rank), so a short answer to a clarifying
+  question keeps its group.
 - **`load_tools(group)`** is offered while some group is not loaded. The model calls it when the tool
   it needs is missing; the group stays for the rest of the turn and the call counts against
   `MAX_TOOL_CALLS`.
