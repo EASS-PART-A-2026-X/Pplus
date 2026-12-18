@@ -89,7 +89,7 @@ async def test_location_by_name_code_or_error(resolver: Resolver) -> None:
 
 
 async def test_location_name_ignores_the_hebrew_definite_article(resolver: Resolver) -> None:
-    """"המחסן הצפון" / "מחסן הצפון" is how people say "מחסן צפון" (the eval's main-warehouse miss)."""
+    """"המחסן צפון" is how people say "מחסן צפון" (the main-warehouse miss of the real run)."""
     assert (await resolver.location("המחסן צפון"))["name"] == "מחסן צפון"
 
 
