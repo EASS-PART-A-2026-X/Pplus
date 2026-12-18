@@ -2199,10 +2199,6 @@
      "description": "The vehicle `id` from list_vehicles (not the plate)",
      "type": "string"
     },
-    "location": {
-     "description": "The WAREHOUSE the dock is in (name from list_locations, e.g. the main warehouse), never the dock itself",
-     "type": "string"
-    },
     "dock_id": {
      "anyOf": [
       {
@@ -2214,12 +2210,23 @@
      ],
      "default": null,
      "description": "The dock number or name the user said, as list_docks shows it"
+    },
+    "location": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "The WAREHOUSE the dock is in, as the user said it (never the dock); omit when the business has one warehouse"
     }
    },
    "required": [
     "document_id",
-    "vehicle_id",
-    "location"
+    "vehicle_id"
    ],
    "type": "object"
   },

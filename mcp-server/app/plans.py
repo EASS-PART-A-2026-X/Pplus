@@ -706,10 +706,10 @@ async def _truck_context(
 
 
 async def plan_set_dock(
-    r: Resolver, document_id: str, vehicle_id: str, location: str, dock_id: str | None
+    r: Resolver, document_id: str, vehicle_id: str, location: str | None, dock_id: str | None
 ) -> Plan:
     doc, vehicle = await _truck_context(r, document_id, vehicle_id)
-    loc = await r.location(location)
+    loc = await r.location(location) if location else await r.only_location()
     if dock_id is not None and not DOCK_ID.fullmatch(dock_id):
         raise fail("מזהה המזח אינו תקין", "the dock id is not valid")
     rows = await r.backend.get("/api/v1/docks", {"location_id": loc["id"]})

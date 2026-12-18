@@ -1323,7 +1323,10 @@ cases:
     prompt: "תראה לי את תנועות המלאי של ההתאמות במחסן הראשי"
     expect:
       tools:
-        - {name: list_moves, args_subset: {document_kind: adjustment, location: "מחסן ראשי"}}
+        # the user wrote "במחסן הראשי" (with the article): the tool reads both spellings alike
+        - any_of:
+            - {name: list_moves, args_subset: {document_kind: adjustment, location: "מחסן ראשי"}}
+            - {name: list_moves, args_subset: {document_kind: adjustment, location: "מחסן הראשי"}}
   - id: cov-27
     lang: he
     kind: read

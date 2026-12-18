@@ -308,16 +308,16 @@ async def set_truck_dock(
         UUID, Field(description="The shipment's document_id from search_documents")
     ],
     vehicle_id: VehicleRef,
-    location: Annotated[
-        str,
-        Field(
-            description="The WAREHOUSE the dock is in (name from list_locations, e.g. the main "
-            "warehouse), never the dock itself"
-        ),
-    ],
     dock_id: Annotated[
         str | None,
         Field(description="The dock number or name the user said, as list_docks shows it"),
+    ] = None,
+    location: Annotated[
+        str | None,
+        Field(
+            description="The WAREHOUSE the dock is in, as the user said it (never the dock); "
+            "omit when the business has one warehouse"
+        ),
     ] = None,
 ) -> dict[str, Any]:
     """Put a shipment's truck at dock `dock_id` (מזח, רציף) of a warehouse (הצבת משאית במזח, העמדת משאית). The truck goes by vehicle_id from list_vehicles. Reversible with clear_truck_dock. Needs approval."""

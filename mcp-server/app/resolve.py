@@ -526,6 +526,17 @@ class Resolver:
             f"location {ref!r} not found or ambiguous. Locations: {names}",
         )
 
+    async def only_location(self) -> dict[str, Any]:
+        """The business's one warehouse, when the user did not name one and there is exactly one."""
+        rows = list((await self.backend.get("/api/v1/locations"))["items"])
+        if len(rows) == 1:
+            return dict(rows[0])
+        names = _names(rows, "name")
+        raise fail(
+            f"באיזה מחסן? המיקומים: {names}",
+            f"which warehouse? Locations: {names}",
+        )
+
     async def vehicle(self, ref: str) -> dict[str, Any]:
         """One vehicle by the id list_vehicles returned (never by plate or name)."""
         ref = ref.strip()

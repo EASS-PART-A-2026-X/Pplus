@@ -1594,3 +1594,43 @@ async def test_the_tools_that_invented_values_now_say_not_to() -> None:
         in tools["create_category"].parameters["properties"]["name_he"]["description"]
     )
     assert "use search_documents" in (tools["today_summary"].description or "")
+
+
+async def test_set_truck_dock_without_a_warehouse_uses_the_only_one(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    only = {"id": LOC_A, "name": "מחסן ראשי", "code": "WH1", "kind": "warehouse", "is_active": True}
+    out = await call(
+        "set_truck_dock",
+        {"document_id": DOC, "vehicle_id": VEH, "dock_id": "D2"},
+        {
+            DOC_URL: document("shipment"),
+            VEH_URL: vehicle(),
+            DOCKS: [],
+            LOC_LIST: page([only]),
+            DOCK_URL: {
+                "dock_id": "D2",
+                "document_id": DOC,
+                "vehicle_id": VEH,
+                "location_id": LOC_A,
+            },
+        },
+    )
+    assert body(writes(recorded)[0]) == {"location_id": LOC_A, "dock_id": "D2"}
+    assert out["ok"] is True
+
+
+async def test_set_truck_dock_without_a_warehouse_asks_which_when_there_are_several(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    two = [
+        {"id": LOC_A, "name": "מחסן ראשי", "code": "WH1", "kind": "warehouse", "is_active": True},
+        {"id": LOC_B, "name": "מחסן צפון", "code": "WH2", "kind": "warehouse", "is_active": True},
+    ]
+    with pytest.raises(ToolError, match="which warehouse"):
+        await call(
+            "set_truck_dock",
+            {"document_id": DOC, "vehicle_id": VEH, "dock_id": "D2"},
+            {DOC_URL: document("shipment"), VEH_URL: vehicle(), LOC_LIST: page(two)},
+        )
+    assert writes(recorded) == []
