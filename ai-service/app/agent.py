@@ -12,6 +12,7 @@ import httpx2
 from openai import AsyncOpenAI
 from pydantic_ai import Agent, DeferredToolRequests, ModelRetry, RunContext
 from pydantic_ai.mcp import CallToolFunc, MCPToolset, ToolResult
+from pydantic_ai.messages import ModelMessage, ModelResponse
 from pydantic_ai.models import Model
 from pydantic_ai.models.openai import OpenAIChatModel
 from pydantic_ai.providers.ollama import OllamaProvider
@@ -129,8 +130,17 @@ def model_settings(settings: Settings) -> ModelSettings:
     )
 
 
+def _last_response_was_empty(messages: list[ModelMessage]) -> bool:
+    """The model's latest answer had no text and no tool call (seen after a refused write: asking
+    again with the same settings gives the same nothing)."""
+    for message in reversed(messages):
+        if isinstance(message, ModelResponse):
+            return not message.parts
+    return False
+
+
 def _resample_after_glitch(ctx: RunContext[RunDeps]) -> ModelSettings:
-    if was_told_of_stray_script(ctx.messages):
+    if was_told_of_stray_script(ctx.messages) or _last_response_was_empty(ctx.messages):
         return ModelSettings(temperature=0.6, top_p=0.95, extra_body={"reasoning_effort": "high"})
     return ModelSettings()
 

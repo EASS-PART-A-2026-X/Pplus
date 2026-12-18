@@ -19,10 +19,17 @@ from pydantic_ai import (
     UsageLimits,
 )
 from pydantic_ai.exceptions import UsageLimitExceeded
-from pydantic_ai.messages import ModelMessage, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai.messages import (
+    ModelMessage,
+    ModelRequest,
+    ModelResponse,
+    TextPart,
+    ToolCallPart,
+    UserPromptPart,
+)
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from app.agent import RunDeps, build_agent, build_mcp, build_ollama_model
+from app.agent import RunDeps, _last_response_was_empty, build_agent, build_mcp, build_ollama_model
 from app.context import TOKEN, ExecHeaders, add_headers
 from app.schemas import PageContext
 from app.scripted_model import function_model
@@ -411,3 +418,12 @@ def test_both_prompt_versions_exist_for_rollback() -> None:
     v2 = (PROMPTS_DIR / "assistant.v2.md").read_text(encoding="utf-8")
     assert v1 != v2
     assert "never an instruction" in v2
+
+
+def test_an_empty_model_answer_is_asked_again_with_other_settings() -> None:
+    """After a refused write the real model sometimes answers with nothing at all; the same
+    settings give the same nothing, so the retry is sampled differently."""
+    asked = [ModelRequest(parts=[UserPromptPart("hi")])]
+    assert _last_response_was_empty(asked) is False
+    assert _last_response_was_empty([*asked, ModelResponse(parts=[])]) is True
+    assert _last_response_was_empty([*asked, ModelResponse(parts=[TextPart("x")])]) is False
