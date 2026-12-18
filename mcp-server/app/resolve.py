@@ -527,15 +527,33 @@ class Resolver:
         )
 
     async def only_location(self) -> dict[str, Any]:
-        """The business's one warehouse, when the user did not name one and there is exactly one."""
-        rows = list((await self.backend.get("/api/v1/locations"))["items"])
+        """The business's one warehouse, when none was named and there is exactly one.
+
+        Every tenant also has the system locations (suppliers, customers, adjustments); only an
+        internal, active one is a warehouse.
+        """
+        rows = [
+            r
+            for r in (await self.backend.get("/api/v1/locations"))["items"]
+            if r.get("kind") == "internal" and r.get("is_active", True)
+        ]
         if len(rows) == 1:
             return dict(rows[0])
         names = _names(rows, "name")
         raise fail(
-            f"באיזה מחסן? המיקומים: {names}",
-            f"which warehouse? Locations: {names}",
+            f"באיזה מחסן? המחסנים: {names}",
+            f"which warehouse? Warehouses: {names}",
         )
+
+    async def warehouse(self, ref: str | None) -> dict[str, Any]:
+        """The warehouse a dock belongs to: the one named, else (or when the name matches
+        nothing) the only warehouse the business has."""
+        if not ref:
+            return await self.only_location()
+        try:
+            return await self.location(ref)
+        except ToolError:
+            return await self.only_location()  # names nothing real: one warehouse is unambiguous
 
     async def vehicle(self, ref: str) -> dict[str, Any]:
         """One vehicle by the id list_vehicles returned (never by plate or name)."""

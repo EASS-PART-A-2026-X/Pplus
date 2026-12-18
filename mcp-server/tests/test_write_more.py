@@ -884,7 +884,7 @@ def _loc(**over: Any) -> dict[str, Any]:
         "id": LOC_B,
         "name": "מחסן צפון",
         "code": "WH2",
-        "kind": "warehouse",
+        "kind": "internal",
         "parent_id": None,
         "is_default": False,
         "is_active": True,
@@ -1599,7 +1599,7 @@ async def test_the_tools_that_invented_values_now_say_not_to() -> None:
 async def test_set_truck_dock_without_a_warehouse_uses_the_only_one(
     call: Any, recorded: list[httpx.Request]
 ) -> None:
-    only = {"id": LOC_A, "name": "מחסן ראשי", "code": "WH1", "kind": "warehouse", "is_active": True}
+    only = {"id": LOC_A, "name": "מחסן ראשי", "code": "WH1", "kind": "internal", "is_active": True}
     out = await call(
         "set_truck_dock",
         {"document_id": DOC, "vehicle_id": VEH, "dock_id": "D2"},
@@ -1624,8 +1624,8 @@ async def test_set_truck_dock_without_a_warehouse_asks_which_when_there_are_seve
     call: Any, recorded: list[httpx.Request]
 ) -> None:
     two = [
-        {"id": LOC_A, "name": "מחסן ראשי", "code": "WH1", "kind": "warehouse", "is_active": True},
-        {"id": LOC_B, "name": "מחסן צפון", "code": "WH2", "kind": "warehouse", "is_active": True},
+        {"id": LOC_A, "name": "מחסן ראשי", "code": "WH1", "kind": "internal", "is_active": True},
+        {"id": LOC_B, "name": "מחסן צפון", "code": "WH2", "kind": "internal", "is_active": True},
     ]
     with pytest.raises(ToolError, match="which warehouse"):
         await call(
@@ -1634,3 +1634,30 @@ async def test_set_truck_dock_without_a_warehouse_asks_which_when_there_are_seve
             {DOC_URL: document("shipment"), VEH_URL: vehicle(), LOC_LIST: page(two)},
         )
     assert writes(recorded) == []
+
+
+async def test_set_truck_dock_with_a_name_that_matches_nothing_uses_the_only_warehouse(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    """Real run: "main warehouse" / "WAREHOUSE-MAIN" for the one warehouse "מחסן ראשי"."""
+    rows = [
+        {"id": LOC_A, "name": "מחסן ראשי", "code": None, "kind": "internal", "is_active": True},
+        {"id": LOC_B, "name": "ספקים", "code": None, "kind": "supplier", "is_active": True},
+    ]
+    await call(
+        "set_truck_dock",
+        {"document_id": DOC, "vehicle_id": VEH, "dock_id": "D2", "location": "main warehouse"},
+        {
+            DOC_URL: document("shipment"),
+            VEH_URL: vehicle(),
+            DOCKS: [],
+            LOC_LIST: page(rows),
+            DOCK_URL: {
+                "dock_id": "D2",
+                "document_id": DOC,
+                "vehicle_id": VEH,
+                "location_id": LOC_A,
+            },
+        },
+    )
+    assert body(writes(recorded)[0])["location_id"] == LOC_A
