@@ -16,7 +16,16 @@ from typing import Any, Final, Literal
 
 from fastmcp.exceptions import ToolError
 
-from app.resolve import AdjustPlan, PlannedLine, Resolver, fingerprint, lines_fingerprint, norm
+from app.resolve import (
+    AdjustPlan,
+    PlannedLine,
+    Resolver,
+    fingerprint,
+    lines_fingerprint,
+    match_reason,
+    norm,
+    offer_reason,
+)
 from app.validation import (
     AdjustLineArg,
     LineArg,
@@ -25,7 +34,6 @@ from app.validation import (
     doc_meta,
     fail,
     fence,
-    search_first,
     validate_lines,
 )
 
@@ -1171,20 +1179,9 @@ async def plan_update_reason(
     is_active: bool | None,
 ) -> Plan:
     rows = list((await r.backend.get("/api/v1/adjustment-reasons"))["items"])
-    wanted = norm(reason)
-    found = next(
-        (x for x in rows if wanted in {norm(str(x["code"])), norm(str(x["name_he"]))}), None
-    )
-    if found is None:  # a whole word of exactly one reason's name: offered, never picked
-        partial = [x for x in rows if wanted and wanted in norm(str(x["name_he"])).split()]
-        if len(partial) == 1:
-            raise search_first(
-                f"סיבת ההתאמה {reason!r} אינה קיימת במדויק. האם הכוונה ל-{partial[0]['code']} "
-                f"({partial[0]['name_he']})? שאלו את המשתמש או השתמשו בקוד.",
-                f"reason {reason!r} is not an exact code or name. Did you mean "
-                f"{partial[0]['code']} ({partial[0]['name_he']})? Ask the user, or use the code.",
-            )
+    found = match_reason(rows, reason)  # all reasons, inactive too (one may be re-enabled)
     if found is None:
+        offer_reason(rows, reason)
         valid = ", ".join(f"{x['code']} ({x['name_he']})" for x in rows)
         raise fail(
             f"סיבת ההתאמה {reason!r} אינה קיימת. הסיבות: {fence(valid)}",

@@ -107,6 +107,40 @@ def fingerprint(**parts: Any) -> int:
     return int(hashlib.sha256(blob.encode()).hexdigest()[:13], 16)
 
 
+def match_reason(rows: list[dict[str, Any]], ref: str) -> dict[str, Any] | None:
+    """The reason whose code, name or built-in alias is exactly ``ref`` (never a guess)."""
+    wanted = norm(ref)
+    for r in rows:
+        words = {
+            norm(str(r["code"])),
+            norm(str(r["name_he"])),
+            norm(str(r.get("name_en") or "")),
+            *(norm(w) for w in _REASON_WORDS.get(str(r["code"]), ())),
+        }
+        if wanted in words:
+            return r
+    return None
+
+
+def offer_reason(rows: list[dict[str, Any]], ref: str) -> None:
+    """Refuse a write that names a reason by one word of its name: ask the user, do not pick it."""
+    wanted = norm(ref)
+    partial = [
+        r
+        for r in rows
+        if wanted
+        and wanted in {*norm(str(r["name_he"])).split(), *norm(str(r.get("name_en") or "")).split()}
+    ]
+    if len(partial) == 1:
+        one = fence(f"{partial[0]['code']} ({partial[0]['name_he']})")
+        raise search_first(
+            f"סיבת ההתאמה {ref!r} אינה קיימת במדויק. ייתכן שהכוונה ל-{one}. "
+            "שאלו את המשתמש איזו סיבה הוא מתכוון; אל תשתמשו בה בלי תשובתו.",
+            f"reason {ref!r} is not an exact code or name. It may mean {one}. "
+            "Ask the user which reason they mean; do not use it without their answer.",
+        )
+
+
 def create_item_fingerprint(category_id: str, base_uom: str, body: dict[str, Any]) -> int:
     """The digest of a new item: the resolved category and base unit and every field sent."""
     return fingerprint(tool="create_item", category=category_id, base=base_uom, body=body)
@@ -429,30 +463,9 @@ class Resolver:
             page = await self.backend.get("/api/v1/adjustment-reasons")
             self._reasons = list(page["items"])
         rows = [r for r in self._reasons if r.get("is_active", True)]
-        wanted = norm(ref)
-        for r in rows:
-            words = {
-                norm(str(r["code"])),
-                norm(str(r["name_he"])),
-                norm(str(r.get("name_en") or "")),
-                *(norm(w) for w in _REASON_WORDS.get(str(r["code"]), ())),
-            }
-            if wanted in words:
-                return r
-        # "דוגמאות" for "דוגמאות ללקוח": a whole word of exactly one reason's name
-        partial = [
-            r
-            for r in rows
-            if wanted
-            and wanted
-            in {*norm(str(r["name_he"])).split(), *norm(str(r.get("name_en") or "")).split()}
-        ]
-        if len(partial) == 1:  # a write target is never a guess: offer it, do not pick it
-            raise search_first(
-                f"סיבת ההתאמה {ref!r} אינה קיימת במדויק. האם הכוונה ל-{partial[0]['code']} ({partial[0]['name_he']})? שאלו את המשתמש או השתמשו בקוד.",
-                f"reason {ref!r} is not an exact code or name. Did you mean {partial[0]['code']} ({partial[0]['name_he']})? Ask the user, or use the exact code.",
-            )
-
+        if (found := match_reason(rows, ref)) is not None:
+            return found
+        offer_reason(rows, ref)
         valid = ", ".join(f"{r['code']} ({r['name_he']})" for r in rows)
         raise fail(
             f"סיבת ההתאמה {ref!r} אינה קיימת. הסיבות: {fence(valid)}",

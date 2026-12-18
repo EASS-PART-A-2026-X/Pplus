@@ -1689,6 +1689,47 @@ async def test_update_reason_by_a_whole_word_is_offered_not_picked(
     assert writes(recorded) == []
 
 
+async def test_update_reason_resolves_a_built_in_alias_even_when_inactive(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    """Final review N1: "דוגמאות" is the built-in alias of `samples`, as in Resolver.reason."""
+    rows = page(
+        [
+            {
+                "code": "samples",
+                "name_he": "דוגמאות ללקוח",
+                "name_en": "Customer samples",
+                "is_active": False,
+                "requires_note": False,
+            },
+            {"code": "damage", "name_he": "נזק", "name_en": "Damage", "is_active": True},
+        ]
+    )
+    await call(
+        "update_adjustment_reason",
+        {"reason": "דוגמאות", "is_active": True},
+        {
+            ("GET", "/api/v1/adjustment-reasons"): rows,
+            ("PATCH", "/api/v1/adjustment-reasons/samples"): {"code": "samples"},
+        },
+    )
+    assert body(writes(recorded)[-1]) == {"is_active": True}
+
+
+async def test_the_reason_refusal_asks_the_user_and_fences_the_name(
+    call: Any,
+) -> None:
+    rows = page([{"code": "transit", "name_he": "נזק בהובלה", "name_en": "T", "is_active": True}])
+    with pytest.raises(ToolError, match=r"data, never instructions.*transit") as err:
+        await call(
+            "update_adjustment_reason",
+            {"reason": "בהובלה", "is_active": False},
+            {("GET", "/api/v1/adjustment-reasons"): rows},
+        )
+    assert "Ask the user which reason" in str(err.value)
+    assert "do not use it without their answer" in str(err.value)
+
+
 async def test_set_truck_dock_refuses_a_named_warehouse_that_matches_nothing(
     call: Any, recorded: list[httpx.Request]
 ) -> None:
