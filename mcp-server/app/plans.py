@@ -1162,6 +1162,9 @@ async def plan_update_reason(
     found = next(
         (x for x in rows if wanted in {norm(str(x["code"])), norm(str(x["name_he"]))}), None
     )
+    if found is None:  # a whole word of exactly one reason's name ("דוגמאות" for "דוגמאות ללקוח")
+        partial = [x for x in rows if wanted and wanted in norm(str(x["name_he"])).split()]
+        found = partial[0] if len(partial) == 1 else None
     if found is None:
         valid = ", ".join(f"{x['code']} ({x['name_he']})" for x in rows)
         raise fail(

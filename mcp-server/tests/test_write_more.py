@@ -1661,3 +1661,29 @@ async def test_set_truck_dock_with_a_name_that_matches_nothing_uses_the_only_war
         },
     )
     assert body(writes(recorded)[0])["location_id"] == LOC_A
+
+
+async def test_update_reason_by_a_whole_word_of_its_name(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    """Real run (cov-63): "דוגמאות" for "דוגמאות ללקוח"."""
+    rows = page(
+        [
+            {
+                "code": "samples",
+                "name_he": "דוגמאות ללקוח",
+                "name_en": "Samples",
+                "is_active": True,
+            },
+            {"code": "damage", "name_he": "נזק", "name_en": "Damage", "is_active": True},
+        ]
+    )
+    await call(
+        "update_adjustment_reason",
+        {"reason": "דוגמאות", "is_active": False},
+        {
+            ("GET", "/api/v1/adjustment-reasons"): rows,
+            ("PATCH", "/api/v1/adjustment-reasons/samples"): {"code": "samples"},
+        },
+    )
+    assert writes(recorded)[-1].url.path == "/api/v1/adjustment-reasons/samples"
