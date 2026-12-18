@@ -49,15 +49,15 @@ The model window is small, so a turn does not send every tool. `app/router.py` p
 
 - **Groups.** Every MCP tool declares `meta={"group": ...}` (the table is pinned by
   `mcp-server/tests/test_groups.py`): `core` (always sent, 7 read tools), `items`, `stock`,
-  `reasons`, `receipts`, `shipments`, `transfers`, `doc_admin` (approve, post, cancel, reverse, edit
-  a draft), `partners`, `locations`, `fleet` (vehicles, docks), `catalog` (categories, units, rules),
+  `item_units`, `reasons`, `receipts`, `shipments`, `transfers`, `doc_admin` (approve, post, cancel, reverse, edit
+  a draft), `partners`, `partner_info` (notes, summary), `locations`, `fleet` (vehicles), `docks`, `catalog` (categories, units, rules),
   `reports`. Each group plus core fits the budget with headroom
   (`test_every_single_group_fits_next_to_core_with_headroom`). A tool with no group is `core` and is
   reported (`pplus_ai_tool_group_warnings_total`).
 - **Selection per turn**, most certain first: groups loaded by `load_tools`, keywords in the user's
   message (Hebrew with the usual one-letter prefixes, and English stems) and tools already called
-  this turn, the admin page, the previous turn's own groups (one turn), the default pair
-  (`stock`, `doc_admin`), then groups of tools used in older turns. A turn resumed after an approval
+  this turn, the admin page, the previous turn's own groups (one turn), the default groups
+  (`stock`), then groups of tools used in older turns. A turn resumed after an approval
   reuses the exact stamped set of the turn that proposed the write.
 - **Page context.** `POST /v1/chat` takes the optional `page` field (`{route, entity?, entity_id?}`;
   the admin panel sends it, the backend relays it unchanged; it is in the OpenAPI snapshot).
