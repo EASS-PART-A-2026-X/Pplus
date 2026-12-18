@@ -5,7 +5,7 @@ needs. The group of a tool is its MCP `meta.group` (the mcp-server declares it; 
 is `core` and is reported). Selection per turn, most certain first: groups loaded on demand with the
 `load_tools` meta-tool, keywords in the user's message (Hebrew and English) and tools already called
 this turn, the admin page, the groups the previous turn picked for itself, the default pair, and
-last the groups of tools used in older turns. A resumed approval reuses the exact stamped set. A
+last the groups of tools used in older turns. A resumed approval keeps its stamped set. A
 hard cap on the estimated schema tokens drops the least certain groups first. Nothing here changes a
 tool's name or arguments.
 """
@@ -493,7 +493,7 @@ def make_prepare(cap: int, *, keyword_only: bool = False) -> Any:
             loaded=state.loaded,
             protected=protected,
             max_tokens=max_tokens,
-            exact=exact,
+            exact=False,  # a resume keeps its stamped set and may add what the message asks
         )
         state.selected = list(selection.groups)
         state.carried = (

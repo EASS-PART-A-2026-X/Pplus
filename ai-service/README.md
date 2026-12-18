@@ -58,12 +58,13 @@ The model window is small, so a turn does not send every tool. `app/router.py` p
   message (Hebrew with the usual one-letter prefixes, and English stems) and tools already called
   this turn, the admin page, the previous turn's own groups (one turn), the default groups
   (`stock`), then groups of tools used in older turns. A turn resumed after an approval
-  reuses the exact stamped set of the turn that proposed the write.
+  keeps the stamped set of the turn that proposed the write (never dropped) and adds the groups
+  the original message names, so the next step of a multi-step request is not left without its tool.
 - **Page context.** `POST /v1/chat` takes the optional `page` field (`{route, entity?, entity_id?}`;
   the admin panel sends it, the backend relays it unchanged; it is in the OpenAPI snapshot).
 - **Across turns.** The run's selected groups are stamped on its last model response
   (`metadata.tool_groups`), which the backend stores with the turn like any other message field.
-  A resume after an approval reuses that exact set (no message, no page needed); the next turn
+  A resume after an approval keeps that set (never dropped; no page needed) and adds what the message names; the next turn
   also gets the groups the previous turn picked for itself (its own keyword, page and `load_tools`
   groups: carried for one turn only, never re-carried), so a short answer to a clarifying question
   keeps its group. Groups of tools used in older turns rank below even the default pair.

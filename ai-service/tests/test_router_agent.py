@@ -56,6 +56,7 @@ def grouped_server() -> FastMCP:
     add("create_receipt", "receipts", WRITE)
     add("post_document", "doc_admin", WRITE)
     add("create_shipment", "shipments", WRITE)
+    add("set_truck_dock", "docks", WRITE)
     add("create_customer", "partners", WRITE)
     add("list_locations", "locations", READ)
     add("list_moves", "reports", READ)
@@ -269,7 +270,7 @@ async def test_load_tools_unknown_group_is_answered_not_raised() -> None:
 async def test_load_tools_is_hidden_once_every_group_is_loaded() -> None:
     rec = Recorder([("search_items", {})], [("search_items", {})])
     # Every group is loaded by the page + keywords: nothing is left to load on the second step.
-    message = "צור פריט חדש התאמה קבלה אשר משלוח לקוח מיקום דוח"
+    message = "צור פריט חדש התאמה קבלה אשר משלוח לקוח מיקום דוח מזח"
     async with stub_http(grouped_server()) as http:
         await run(http, rec.model(), "tok", deps(), prompt=message)
     assert "load_tools" in rec.offered[0]  # unknown before the first listing
@@ -362,3 +363,32 @@ async def test_the_load_tools_reserve_covers_its_real_schema_with_a_margin() -> 
     (tool,) = agent._function_toolset.tools.values()
     measured = rt.estimate_tokens([tool.tool_def])
     assert measured < rt.LOAD_TOOLS_RESERVE <= measured * 1.3
+
+
+async def test_a_resume_keeps_its_stamped_groups_and_adds_what_the_message_asks_for() -> None:
+    """Real run (cov-39..42): the draft shipment was proposed without the docks group (the budget
+    left it out); after the approval the model needs `set_truck_dock`, which the message names."""
+    rec = Recorder([("create_shipment", {"q": "x"})])
+    async with stub_http(grouped_server()) as http:
+        first = await run(
+            http, rec.model(), "tok", deps(), prompt="תפתח משלוח ואחר כך תעמיד משאית במזח"
+        )
+        assert isinstance(first.output, DeferredToolRequests)
+        history = first.all_messages()
+        for message in history:  # the proposing step had been offered shipments only
+            if isinstance(message, ModelResponse) and message.metadata is None:
+                message.metadata = {"tool_groups": ["shipments"], "tool_groups_carried": []}
+        call_id = first.output.approvals[0].tool_call_id
+        rec2 = Recorder()
+        resumed = deps({call_id: ExecHeaders(uuid4(), call_id, {})})
+        resumed.route.resume = True
+        await run(
+            http,
+            rec2.model(),
+            "tok",
+            resumed,
+            message_history=history,
+            prompt=None,
+            deferred_tool_results=DeferredToolResults(approvals={call_id: True}),
+        )
+    assert {"create_shipment", "set_truck_dock"} <= set(rec2.offered[0])
