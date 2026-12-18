@@ -342,59 +342,28 @@ def group_of(tool: ToolDefinition) -> str:
 
 # --- compact schemas ------------------------------------------------------------------------
 
-MAX_DESCRIPTION: Final = 80
-_ABBREVIATIONS: Final = ("e.g.", "i.e.", "etc.", "vs.")
-_SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
-
-
-def first_sentence(text: str, limit: int = MAX_DESCRIPTION) -> str:
-    """The first sentence of `text`, at most `limit` characters (cut at a word, never mid-word)."""
-    flat = " ".join(text.split())
-    protected = flat
-    for abbr in _ABBREVIATIONS:
-        protected = protected.replace(abbr, abbr.replace(".", "\u0000"))
-    sentence = _SENTENCE_END.split(protected, maxsplit=1)[0].replace("\u0000", ".")
-    sentence = (
-        sentence.rstrip(".")
-        if sentence.endswith(".") and not sentence.endswith(_ABBREVIATIONS)
-        else sentence
-    )
-    if len(sentence) <= limit:
-        return sentence
-    cut = sentence[:limit]
-    head, space, _tail = cut.rpartition(" ")
-    return (head if space and len(head) >= limit // 2 else cut).rstrip(" ,;:(")
-
-
-def _is_null(schema: Any) -> bool:
-    return isinstance(schema, dict) and schema == {"type": "null"}
+_VERBATIM = frozenset({"examples", "example", "default", "const", "enum"})
 
 
 def _compact(node: Any, *, in_properties: bool = False) -> Any:
-    """What the model is shown of a schema.
+    """What the model is shown of a schema: the server's own, without `title`s and `default: null`.
 
-    Drops JSON-schema `title`s and `default: null`, shortens `description`s to a sentence, and
-    shows an optional `X | null` as plain `X` (the argument is optional anyway: it is not in
-    `required`). Names, types, enums, required and every other keyword are untouched, and the
-    arguments are still validated against the server's own full schema.
+    Every description stays whole (they carry the unit, id and write rules), and every other
+    keyword is untouched. Argument names, types, enums and `required` are the server's own, and the
+    arguments are still validated against the server's full schema.
     """
     if isinstance(node, list):
         return [_compact(n) for n in node]
     if not isinstance(node, dict):
         return node
-    any_of = node.get("anyOf")
-    if isinstance(any_of, list) and len(any_of) == 2 and sum(map(_is_null, any_of)) == 1:  # noqa: PLR2004
-        inner = next(s for s in any_of if not _is_null(s))
-        if isinstance(inner, dict):
-            node = {**{k: v for k, v in node.items() if k != "anyOf"}, **inner}
     out: dict[str, Any] = {}
     for key, value in node.items():
         if in_properties:  # keys are argument names and values are sub-schemas
             out[key] = _compact(value)
         elif (key == "title" and isinstance(value, str)) or (key == "default" and value is None):
             continue
-        elif key == "description" and isinstance(value, str):
-            out[key] = first_sentence(value)
+        elif key in _VERBATIM:
+            out[key] = value
         else:
             out[key] = _compact(value, in_properties=key == "properties")
     return out

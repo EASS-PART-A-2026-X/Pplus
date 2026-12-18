@@ -61,11 +61,10 @@ The model window is small, so a turn does not send every tool. `app/router.py` p
 - **`load_tools(group)`** is offered while some group is not loaded. The model calls it when the tool
   it needs is missing; the group stays for the rest of the turn and the call counts against
   `MAX_TOOL_CALLS`.
-- **Compact schemas.** The model sees schemas without JSON-schema `title`s and `default: null`,
-  parameter descriptions cut to their first sentence (80 characters), and an optional `X | null`
-  as plain `X`. Names, types, enums and `required` are unchanged, and arguments are still validated
-  against the server's full schema. Tool descriptions are kept whole (their Hebrew trigger words
-  drive tool choice).
+- **Compact schemas.** The model sees the server's schemas without JSON-schema `title`s and
+  `default: null`. Every description stays whole (they carry the unit, id and write rules), and
+  names, types, enums and `required` are unchanged; arguments are still validated against the
+  server's full schema. Tool descriptions are kept whole too.
 - **Budget.** The estimated tokens of the chosen schemas are logged each turn and observed in
   `pplus_ai_tool_schema_tokens`; above `TOOL_SCHEMA_MAX_TOKENS` groups are dropped from the least
   certain (default groups, then page, then keywords, then sticky) and counted in
@@ -74,7 +73,7 @@ The model window is small, so a turn does not send every tool. `app/router.py` p
 
 Routing cases for the real model are in `evals/cases_ws5a.yaml` (`--cases evals/cases_ws5a.yaml`).
 `tests/fixtures/mcp_tools.json` is the real tool list; regenerate the golden compact schemas with
-`UPDATE_GOLDEN=1 uv run pytest tests/test_router.py`.
+`UPDATE_GOLDEN=1 uv run pytest tests/test_router.py -k golden`.
 
 ## Message fixtures
 

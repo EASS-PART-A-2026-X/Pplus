@@ -51,24 +51,20 @@ def real_tools(*, declare_groups: bool = False) -> list[ToolDefinition]:
 # --- compaction ------------------------------------------------------------------------------
 
 
-def _strip_prose(node: Any, in_properties: bool = False) -> Any:
-    """A schema without titles, descriptions and null-defaults, optional types folded."""
+def _strip_titles(node: Any, in_properties: bool = False) -> Any:
+    """A schema without titles and null-defaults (the only things compaction may remove)."""
     if isinstance(node, list):
-        return [_strip_prose(n) for n in node]
+        return [_strip_titles(n) for n in node]
     if not isinstance(node, dict):
         return node
-    any_of = node.get("anyOf")
-    if isinstance(any_of, list) and len(any_of) == 2 and {"type": "null"} in any_of:
-        inner = next(s for s in any_of if s != {"type": "null"})
-        node = {**{k: v for k, v in node.items() if k != "anyOf"}, **inner}
     out = {}
     for k, v in node.items():
         if in_properties:
-            out[k] = _strip_prose(v)
-        elif k in {"title", "description"} or (k == "default" and v is None):
+            out[k] = _strip_titles(v)
+        elif k == "title" or (k == "default" and v is None):
             continue
         else:
-            out[k] = _strip_prose(v, in_properties=k == "properties")
+            out[k] = _strip_titles(v, in_properties=k == "properties")
     return out
 
 
@@ -98,25 +94,25 @@ def _titles(node: Any, in_properties: bool = False) -> int:
     return 0
 
 
-def test_compaction_keeps_names_types_enums_and_required() -> None:
+def test_compaction_changes_nothing_but_titles_and_null_defaults() -> None:
     for tool in real_tools():
         compact = rt.compact_tool(tool)
         assert compact.name == tool.name
-        assert compact.description == tool.description  # trigger words stay whole
+        assert compact.description == tool.description
         assert compact.annotations == tool.annotations
         assert compact.metadata == tool.metadata
-        assert _strip_prose(compact.parameters_json_schema) == _strip_prose(
-            tool.parameters_json_schema
-        ), tool.name
+        assert compact.parameters_json_schema == _strip_titles(tool.parameters_json_schema), (
+            tool.name
+        )
         # The originals are not modified (validation uses them).
         assert compact.parameters_json_schema is not tool.parameters_json_schema
 
 
-def test_compaction_drops_titles_and_shortens_descriptions() -> None:
+def test_compaction_drops_titles_and_keeps_every_description_whole() -> None:
     for tool in real_tools():
         schema = rt.compact_tool(tool).parameters_json_schema
         assert _titles(schema) == 0, tool.name
-        assert all(len(d) <= rt.MAX_DESCRIPTION for d in _descriptions(schema)), tool.name
+        assert _descriptions(schema) == _descriptions(tool.parameters_json_schema), tool.name
 
 
 def test_compaction_removes_a_title_but_keeps_an_argument_called_title() -> None:
@@ -134,53 +130,50 @@ def test_compaction_removes_a_title_but_keeps_an_argument_called_title() -> None
     out = rt.compact_tool(tool).parameters_json_schema
     assert out == {
         "type": "object",
-        "properties": {"title": {"type": "string", "description": "Doc title"}},
+        "properties": {"title": {"type": "string", "description": "Doc title. More."}},
         "required": ["title"],
     }
 
 
-def test_optional_null_is_shown_as_the_plain_type() -> None:
-    tool = ToolDefinition(
-        name="t",
-        parameters_json_schema={
-            "type": "object",
-            "properties": {
-                "unit": {
-                    "anyOf": [{"type": "string"}, {"type": "null"}],
-                    "default": None,
-                    "description": "Unit code",
-                },
-                "qty": {"anyOf": [{"type": "number"}, {"type": "string"}]},
+def test_compaction_leaves_examples_defaults_and_unions_alone() -> None:
+    schema = {
+        "type": "object",
+        "properties": {
+            "unit": {
+                "anyOf": [{"type": "string"}, {"type": "null"}],
+                "default": None,
+                "examples": [{"title": "x", "description": "y"}],
             },
+            "post": {"type": "boolean", "default": False},
         },
-    )
-    props = rt.compact_tool(tool).parameters_json_schema["properties"]
-    assert props["unit"] == {"type": "string", "description": "Unit code"}
-    assert props["qty"] == {"anyOf": [{"type": "number"}, {"type": "string"}]}  # real union kept
+    }
+    out = rt.compact_tool(ToolDefinition(name="t", parameters_json_schema=schema))
+    props = out.parameters_json_schema["properties"]
+    assert props["unit"] == {
+        "anyOf": [{"type": "string"}, {"type": "null"}],
+        "examples": [{"title": "x", "description": "y"}],
+    }
+    assert props["post"] == {"type": "boolean", "default": False}
 
 
-@pytest.mark.parametrize(
-    ("text", "expected"),
-    [
-        (
-            "The `id` from search_partners (not the name)",
-            "The `id` from search_partners (not the name)",
-        ),
-        (
-            "Positive number, e.g. 3 (not text). Second sentence.",
-            "Positive number, e.g. 3 (not text)",
-        ),
-        ("Short.", "Short"),
-        ("", ""),
-        ("x" * 200, "x" * 80),
-        ("word " * 30, ("word " * 16).strip()),
-    ],
-)
-def test_first_sentence(text: str, expected: str) -> None:
-    assert rt.first_sentence(text) == expected
+# The rules that stop the model from mis-converting units, ids and write semantics.
+KEPT_PHRASES = {
+    "adjust_stock": ["'one carton' is 1", "set_to = ONLY when the user", "samples", "other"],
+    "create_receipt": ["never type one from memory", "the tool converts to base units"],
+    "update_item": ["never type one from memory"],
+}
+
+
+def test_the_unit_and_id_rules_survive_compaction() -> None:
+    tools = {t.name: t for t in real_tools()}
+    for name, phrases in KEPT_PHRASES.items():
+        text = json.dumps(rt.compact_tool(tools[name]).parameters_json_schema, ensure_ascii=False)
+        for phrase in phrases:
+            assert phrase in text, f"{name}: {phrase!r} was cut"
 
 
 def test_compacted_list_matches_the_golden_file() -> None:
+    """Regenerate with: `UPDATE_GOLDEN=1 uv run pytest tests/test_router.py -k golden`."""
     golden = FIXTURES / "mcp_tools_compact.json"
     actual = {t.name: rt.compact_tool(t).parameters_json_schema for t in real_tools()}
     if os.environ.get("UPDATE_GOLDEN"):
@@ -192,12 +185,9 @@ def test_compacted_list_matches_the_golden_file() -> None:
     )
 
 
-def test_compaction_measurably_shrinks_the_real_tool_list() -> None:
+def test_compaction_is_never_larger() -> None:
     tools = real_tools()
-    before = rt.schema_chars(tools)
-    after = rt.schema_chars(rt.compact_tool(t) for t in tools)
-    assert after < before * 0.92
-    assert rt.estimate_tokens(rt.compact_tool(t) for t in tools) < rt.estimate_tokens(tools)
+    assert rt.schema_chars(rt.compact_tool(t) for t in tools) < rt.schema_chars(tools)
 
 
 def test_fixture_lists_the_servers_tools() -> None:

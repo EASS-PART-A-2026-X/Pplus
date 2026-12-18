@@ -27,7 +27,7 @@
  "adjust_stock": {
   "properties": {
    "action": {
-    "description": "add = increase stock, remove = decrease stock, set_to = ONLY when the user",
+    "description": "add = increase stock, remove = decrease stock, set_to = ONLY when the user states the new total ('there are 30'); 'N more/fewer' is add/remove",
     "enum": [
      "add",
      "remove",
@@ -36,11 +36,18 @@
     "type": "string"
    },
    "item_sku": {
-    "description": "Item SKU exactly as returned by search_items in this conversation; never type",
+    "description": "Item SKU exactly as returned by search_items in this conversation; never type one from memory (or its id)",
     "type": "string"
    },
    "note": {
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "quantity": {
     "anyOf": [
@@ -51,15 +58,22 @@
       "type": "string"
      }
     ],
-    "description": "The number the user said, positive, in `unit`, never converted: 'one carton' is"
+    "description": "The number the user said, positive, in `unit`, never converted: 'one carton' is 1 even when a carton holds 60 units"
    },
    "reason_code": {
-    "description": "shrinkage (פחת), damage (נזק), count_error (טעות ספירה), typing_error (טעות",
+    "description": "shrinkage (פחת), damage (נזק), count_error (טעות ספירה), typing_error (טעות הקלדה), samples (דוגמאות), other (אחר, needs note)",
     "type": "string"
    },
    "unit": {
-    "description": "Unit code or name: unit, roll, carton, pallet, kg, קרטון, גליל",
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Unit code or name: unit, roll, carton, pallet, kg, קרטון, גליל... Default: base unit"
    }
   },
   "required": [
@@ -102,10 +116,24 @@
     "type": "boolean"
    },
    "contact_name": {
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "email": {
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "kind": {
     "description": "Customer sector",
@@ -122,10 +150,24 @@
     "type": "string"
    },
    "phone": {
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "tax_id": {
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
    }
   },
   "required": [
@@ -145,7 +187,14 @@
     "type": "string"
    },
    "name_en": {
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "name_he": {
     "type": "string"
@@ -177,12 +226,12 @@
  "create_receipt": {
   "properties": {
    "lines": {
-    "description": "Lines like [{item_sku:'<sku from search_items>', quantity:3, unit:'carton'}]",
+    "description": "Lines like [{item_sku:'<sku from search_items>', quantity:3, unit:'carton'}]. quantity is in `unit`; the tool converts to base units.",
     "items": {
-     "description": "One document line; ``unit`` defaults to the item's base unit and is converted",
+     "description": "One document line; ``unit`` defaults to the item's base unit and is converted by the tool.",
      "properties": {
       "item_sku": {
-       "description": "Item SKU as returned by search_items in this conversation; never type one from",
+       "description": "Item SKU as returned by search_items in this conversation; never type one from memory (or its id)",
        "type": "string"
       },
       "quantity": {
@@ -197,8 +246,15 @@
        "description": "Positive number in `unit`, e.g. 3 (not text, no commas)"
       },
       "unit": {
-       "description": "Unit code or name: unit, roll, carton, pallet, קרטון",
-       "type": "string"
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Unit code or name: unit, roll, carton, pallet, קרטון... Default: base unit"
       }
      },
      "required": [
@@ -232,12 +288,12 @@
     "type": "string"
    },
    "lines": {
-    "description": "Lines like [{item_sku:'<sku from search_items>', quantity:3, unit:'carton'}]",
+    "description": "Lines like [{item_sku:'<sku from search_items>', quantity:3, unit:'carton'}]. quantity is in `unit`; the tool converts to base units.",
     "items": {
-     "description": "One document line; ``unit`` defaults to the item's base unit and is converted",
+     "description": "One document line; ``unit`` defaults to the item's base unit and is converted by the tool.",
      "properties": {
       "item_sku": {
-       "description": "Item SKU as returned by search_items in this conversation; never type one from",
+       "description": "Item SKU as returned by search_items in this conversation; never type one from memory (or its id)",
        "type": "string"
       },
       "quantity": {
@@ -252,8 +308,15 @@
        "description": "Positive number in `unit`, e.g. 3 (not text, no commas)"
       },
       "unit": {
-       "description": "Unit code or name: unit, roll, carton, pallet, קרטון",
-       "type": "string"
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Unit code or name: unit, roll, carton, pallet, קרטון... Default: base unit"
       }
      },
      "required": [
@@ -284,16 +347,37 @@
     "type": "boolean"
    },
    "contact_name": {
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "email": {
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "name": {
     "type": "string"
    },
    "phone": {
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
    }
   },
   "required": [
@@ -308,12 +392,12 @@
     "type": "string"
    },
    "lines": {
-    "description": "Lines like [{item_sku:'<sku from search_items>', quantity:3, unit:'carton'}]",
+    "description": "Lines like [{item_sku:'<sku from search_items>', quantity:3, unit:'carton'}]. quantity is in `unit`; the tool converts to base units.",
     "items": {
-     "description": "One document line; ``unit`` defaults to the item's base unit and is converted",
+     "description": "One document line; ``unit`` defaults to the item's base unit and is converted by the tool.",
      "properties": {
       "item_sku": {
-       "description": "Item SKU as returned by search_items in this conversation; never type one from",
+       "description": "Item SKU as returned by search_items in this conversation; never type one from memory (or its id)",
        "type": "string"
       },
       "quantity": {
@@ -328,8 +412,15 @@
        "description": "Positive number in `unit`, e.g. 3 (not text, no commas)"
       },
       "unit": {
-       "description": "Unit code or name: unit, roll, carton, pallet, קרטון",
-       "type": "string"
+       "anyOf": [
+        {
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "description": "Unit code or name: unit, roll, carton, pallet, קרטון... Default: base unit"
       }
      },
      "required": [
@@ -443,8 +534,15 @@
  "list_moves": {
   "properties": {
    "item": {
-    "description": "SKU or id; omit for all items",
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "SKU or id; omit for all items"
    },
    "limit": {
     "default": 20,
@@ -453,9 +551,16 @@
     "type": "integer"
    },
    "since": {
-    "description": "YYYY-MM-DD, Israel time",
-    "format": "date",
-    "type": "string"
+    "anyOf": [
+     {
+      "format": "date",
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "YYYY-MM-DD, Israel time"
    }
   },
   "type": "object"
@@ -463,8 +568,15 @@
  "list_units": {
   "properties": {
    "item": {
-    "description": "SKU or id; omit for all units",
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "SKU or id; omit for all units"
    }
   },
   "type": "object"
@@ -484,7 +596,7 @@
  "publish_item": {
   "properties": {
    "item_sku": {
-    "description": "Item SKU exactly as returned by search_items in this conversation; never type",
+    "description": "Item SKU exactly as returned by search_items in this conversation; never type one from memory (or its id)",
     "type": "string"
    }
   },
@@ -508,13 +620,20 @@
  "search_documents": {
   "properties": {
    "kind": {
-    "enum": [
-     "receipt",
-     "shipment",
-     "adjustment",
-     "transfer"
-    ],
-    "type": "string"
+    "anyOf": [
+     {
+      "enum": [
+       "receipt",
+       "shipment",
+       "adjustment",
+       "transfer"
+      ],
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "limit": {
     "default": 20,
@@ -523,22 +642,43 @@
     "type": "integer"
    },
    "partner": {
-    "description": "The `id` from search_partners",
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "The `id` from search_partners"
    },
    "since": {
-    "description": "YYYY-MM-DD, Israel time",
-    "format": "date",
-    "type": "string"
+    "anyOf": [
+     {
+      "format": "date",
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "YYYY-MM-DD, Israel time"
    },
    "status": {
-    "enum": [
-     "draft",
-     "approved",
-     "posted",
-     "cancelled"
-    ],
-    "type": "string"
+    "anyOf": [
+     {
+      "enum": [
+       "draft",
+       "approved",
+       "posted",
+       "cancelled"
+      ],
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
    }
   },
   "type": "object"
@@ -597,7 +737,7 @@
  "unpublish_item": {
   "properties": {
    "item_sku": {
-    "description": "Item SKU exactly as returned by search_items in this conversation; never type",
+    "description": "Item SKU exactly as returned by search_items in this conversation; never type one from memory (or its id)",
     "type": "string"
    }
   },
@@ -609,23 +749,58 @@
  "update_item": {
   "properties": {
    "barcode": {
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "is_active": {
-    "type": "boolean"
+    "anyOf": [
+     {
+      "type": "boolean"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "item_sku": {
-    "description": "Item SKU exactly as returned by search_items in this conversation; never type",
+    "description": "Item SKU exactly as returned by search_items in this conversation; never type one from memory (or its id)",
     "type": "string"
    },
    "lead_time_days": {
-    "type": "integer"
+    "anyOf": [
+     {
+      "type": "integer"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "name_en": {
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "name_he": {
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ]
    },
    "reorder_point": {
     "anyOf": [
@@ -656,12 +831,26 @@
     "description": "New safety stock, in `unit`"
    },
    "sku": {
-    "description": "NEW sku (renames the item)",
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "NEW sku (renames the item)"
    },
    "unit": {
-    "description": "Unit of reorder_point/safety_stock",
-    "type": "string"
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Unit of reorder_point/safety_stock. Default: base unit"
    }
   },
   "required": [
