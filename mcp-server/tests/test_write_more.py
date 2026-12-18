@@ -1066,7 +1066,16 @@ async def test_every_new_write_tool_has_a_card_builder_and_a_group() -> None:
     ):
         assert name in preview.PREVIEW_BUILDERS
         meta = tools[name].meta or {}
-        assert meta["group"] in {"items", "stock", "documents", "partners", "setup"}
+        assert meta["group"] in {
+            "items",
+            "stock",
+            "reasons",
+            "doc_admin",
+            "partners",
+            "locations",
+            "fleet",
+            "catalog",
+        }
         assert meta["invalidates"]
         assert (tools[name].description or "").endswith("Needs approval.")
 
@@ -1236,9 +1245,13 @@ async def test_editing_one_line_sends_the_others_verbatim_and_merges_the_edited_
     )
     sent = body(writes(recorded)[-1])["lines"]
     assert sent[0] == {
-        "item_id": BAG28, "qty": "6", "uom_code": "carton", "vehicle_id": VEH,
-        "weight_kg": "12.5", "note": "שביר", "expected_qty": "5",
-    }  # fmt: skip
+        "item_id": BAG28,
+        "qty": "6",
+        "uom_code": "carton",
+        "vehicle_id": VEH,
+        "note": "שביר",
+        "expected_qty": "5",
+    }  # fmt: skip  (the weight described 5 cartons, so it is cleared; the card says so)
     assert sent[1] == {"item_id": ROLL, "qty": "2", "uom_code": "roll"}  # unchanged: as it was
 
 
@@ -1369,4 +1382,105 @@ async def test_set_truck_dock_notices_a_move_of_the_truck(
         "set_truck_dock", args, {**base, DOCKS: [{**row, "dock_id": "D3"}]}, bound=bound
     )
     assert out["error"]["code"] == "version.conflict"
+    assert writes(recorded) == []
+
+
+# --- update_draft_document: what a changed line must not keep (review R1-I1, R1-M4) ---------
+
+
+def _doc_with_expected(
+    base: str, qty: str, uom: str, weight: str | None = "12.5"
+) -> dict[str, Any]:
+    doc = document()
+    line = dict(doc["lines"][0])
+    line.update({"qty": qty, "uom_code": uom, "expected_qty_base": base, "weight_kg": weight})
+    doc["lines"] = [line]
+    return doc
+
+
+async def test_a_unit_change_converts_expected_qty_when_exact(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    answers = {
+        DOC_URL: _doc_with_expected("1250", "5", "carton", weight=None),
+        ("PATCH", f"/api/v1/documents/{DOC}"): {"id": DOC, "version": 5},
+    }
+    await call(
+        "update_draft_document",
+        {"document_id": DOC, "lines": [{"item_sku": BAG28, "quantity": "1000", "unit": "unit"}]},
+        answers,
+    )
+    (line,) = body(writes(recorded)[0])["lines"]
+    assert (line["qty"], line["uom_code"], line["expected_qty"]) == ("1000", "unit", "1250")
+
+
+async def test_a_unit_change_clears_an_inexact_expected_qty_and_says_so(card: Call) -> None:
+    resp = await card(
+        "update_draft_document",
+        {"document_id": DOC, "lines": [{"item_sku": BAG28, "quantity": "1", "unit": "pallet"}]},
+        {DOC_URL: _doc_with_expected("1250", "1250", "unit", weight=None)},
+    )
+    assert resp.status_code == 200, resp.text
+    labels = {line["label_he"]: line for line in resp.json()["lines"]}
+    cleared = next(v for k, v in labels.items() if k.startswith("כמות צפויה / expected quantity"))
+    assert "cleared" in cleared["after"]
+    assert "נמחקה" in cleared["after"]
+
+
+async def test_an_inexact_expected_qty_is_not_sent(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    answers = {
+        DOC_URL: _doc_with_expected("1250", "1250", "unit", weight=None),
+        ("PATCH", f"/api/v1/documents/{DOC}"): {"id": DOC, "version": 5},
+    }
+    await call(
+        "update_draft_document",
+        {"document_id": DOC, "lines": [{"item_sku": BAG28, "quantity": "1", "unit": "pallet"}]},
+        answers,
+    )
+    (line,) = body(writes(recorded)[0])["lines"]
+    assert "expected_qty" not in line
+
+
+async def test_a_quantity_change_clears_the_weight_and_says_so(
+    call: Any, card: Call, recorded: list[httpx.Request]
+) -> None:
+    args = {"document_id": DOC, "lines": [{"item_sku": BAG28, "quantity": "8", "unit": "carton"}]}
+    doc = _doc_with_expected("1250", "5", "carton")
+    resp = await card("update_draft_document", args, {DOC_URL: doc})
+    labels = {line["label_he"]: line for line in resp.json()["lines"]}
+    weight = next(v for k, v in labels.items() if k.startswith("משקל / weight"))
+    assert weight["before"] == "12.5 ק״ג"
+    assert "re-enter" in weight["after"]
+    answers = {DOC_URL: doc, ("PATCH", f"/api/v1/documents/{DOC}"): {"id": DOC, "version": 5}}
+    await call("update_draft_document", args, answers)
+    (line,) = body(writes(recorded)[0])["lines"]
+    assert "weight_kg" not in line
+    assert line["expected_qty"] == "5"  # the expectation is not the quantity: kept, same unit
+
+
+async def test_an_unchanged_line_keeps_its_weight(call: Any, recorded: list[httpx.Request]) -> None:
+    doc = _doc_with_expected("1250", "5", "carton")
+    answers = {DOC_URL: doc, ("PATCH", f"/api/v1/documents/{DOC}"): {"id": DOC, "version": 5}}
+    await call(
+        "update_draft_document",
+        {"document_id": DOC, "lines": [{"item_sku": BAG28, "quantity": "5", "unit": "carton"}]},
+        answers,
+    )
+    (line,) = body(writes(recorded)[0])["lines"]
+    assert line["weight_kg"] == "12.5"
+
+
+async def test_duplicate_lines_of_one_item_are_refused_when_the_edit_is_ambiguous(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    doc = document()
+    doc["lines"] = [dict(doc["lines"][0]), {**doc["lines"][0], "line_no": 2, "qty": "3"}]
+    with pytest.raises(ToolError, match="which line"):
+        await call(
+            "update_draft_document",
+            {"document_id": DOC, "lines": [{"item_sku": BAG28, "quantity": "8", "unit": "carton"}]},
+            {DOC_URL: doc},
+        )
     assert writes(recorded) == []

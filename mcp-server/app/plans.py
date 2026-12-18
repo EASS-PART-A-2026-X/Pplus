@@ -264,14 +264,21 @@ def _qty_text(qty: Any, uom: Any) -> str:
 _KEPT_FIELDS = ("note", "vehicle_id", "weight_kg", "location_from_id", "location_to_id")
 
 
+_SIX_PLACES = Decimal("0.000001")
+
+
 def _merged_line(
     p: PlannedLine, unused: list[dict[str, Any]], default_locs: dict[str, str]
-) -> dict[str, Any]:
-    """The line to send: the old line verbatim when nothing changed, else only qty/unit replaced.
+) -> tuple[dict[str, Any], list[Line]]:
+    """The line to send, plus the card lines for what was dropped on the way.
 
-    ``expected_qty`` is stored in base units; it is converted back to the line's unit.
+    The old line is sent verbatim when nothing changed. Otherwise only qty/unit are replaced:
+    ``expected_qty`` (stored in base units) is converted to the new unit only when that is exact at
+    six decimals, else cleared; ``weight_kg`` described the old quantity, so it is cleared. Both
+    are said on the card, never dropped silently.
     """
     item_id = str(p.item["id"])
+    name = str(p.item["name_he"])
     old = next((x for x in unused if str(x["item_id"]) == item_id), None)
     if old is None:
         return {
@@ -279,7 +286,7 @@ def _merged_line(
             "qty": dec_str(p.qty),
             "uom_code": p.unit.code,
             **default_locs,
-        }
+        }, []
     unused.remove(old)
     same = Decimal(str(old["qty"])) == p.qty and old["uom_code"] == p.unit.code
     out: dict[str, Any] = {
@@ -287,15 +294,56 @@ def _merged_line(
         "qty": str(old["qty"]) if same else dec_str(p.qty),
         "uom_code": old["uom_code"] if same else p.unit.code,
     }
+    notes: list[Line] = []
     for key in _KEPT_FIELDS:
-        if old.get(key) is not None:
-            out[key] = str(old[key])
+        if old.get(key) is None:
+            continue
+        if key == "weight_kg" and not same:
+            notes.append(
+                Line(
+                    f"משקל / weight: {name}",
+                    f"{old[key]} ק״ג",
+                    "נמחק: הזינו מחדש במסך המסמך / cleared: re-enter it in the document",
+                )
+            )
+            continue
+        out[key] = str(old[key])
     if old.get("expected_qty_base") is not None:
-        factor = p.unit.factor_to_base
-        out["expected_qty"] = dec_str(Decimal(str(old["expected_qty_base"])) / factor)
+        base = Decimal(str(old["expected_qty_base"]))
+        converted = base / p.unit.factor_to_base
+        if converted == converted.quantize(_SIX_PLACES):
+            out["expected_qty"] = dec_str(converted.quantize(_SIX_PLACES).normalize())
+        else:
+            notes.append(
+                Line(
+                    f"כמות צפויה / expected quantity: {name}",
+                    f"{dec_str(base)} {p.base_unit}".strip(),
+                    "נמחקה: אינה מתחלקת ביחידה החדשה / cleared: not a whole number of the new unit",
+                )
+            )
     for key, value in default_locs.items():
         out.setdefault(key, value)
-    return out
+    return out, notes
+
+
+def _refuse_ambiguous_duplicates(
+    planned: list[PlannedLine], old_lines: list[dict[str, Any]]
+) -> None:
+    """A draft with two lines of one item is edited only by naming both (same count back)."""
+    for item_id in {str(x["item_id"]) for x in old_lines}:
+        before = sum(1 for x in old_lines if str(x["item_id"]) == item_id)
+        after = sum(1 for p in planned if str(p.item["id"]) == item_id)
+        if before > 1 and after != before:
+            name = (
+                next(str(p.item["name_he"]) for p in planned if str(p.item["id"]) == item_id)
+                if after
+                else item_id
+            )
+            raise fail(
+                f"בטיוטה יש {before} שורות של {name}: לאיזו שורה הכוונה? ציינו את כל השורות של הפריט",
+                f"the draft has {before} lines of this item ({name}): which line do you mean? "
+                "give every line of the item",
+            )
 
 
 async def _lines_change(
@@ -319,14 +367,18 @@ async def _lines_change(
             "location_from_id": str(first["location_from_id"]),
             "location_to_id": str(first["location_to_id"]),
         }
+    _refuse_ambiguous_duplicates(planned, old_lines)
     unused = list(old_lines)
-    new_lines = [_merged_line(p, unused, default_locs) for p in planned]
+    merged = [_merged_line(p, unused, default_locs) for p in planned]
+    new_lines = [line for line, _ in merged]
     old = {str(x["item_id"]): _qty_text(x["qty"], x["uom_code"]) for x in doc.get("lines", [])}
     card: list[Line] = []
     for p in planned:
         before = old.get(str(p.item["id"]))
         if before != _qty_text(p.qty, p.unit.code):
             card.append(Line(str(p.item["name_he"]), before, f"{dec_str(p.qty)} {p.unit.name_he}"))
+    for _, notes in merged:
+        card.extend(notes)
     kept = {str(p.item["id"]) for p in planned}
     for item_id, text in old.items():
         if item_id not in kept:

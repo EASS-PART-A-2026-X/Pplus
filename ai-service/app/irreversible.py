@@ -17,7 +17,8 @@ IRREVERSIBLE_TEXT: Final = (
     "פעולה בלתי הפיכה (רישום, ביטול, היפוך, השבתה או שינוי מלאי) מוצעת לבדה, בלי פעולות כתיבה "
     "אחרות באותה בקשה; "
     "הצע רק אותה ובקש מהמשתמש להמשיך בנפרד / an irreversible action (post, cancel, reverse, "
-    "deactivate) is proposed alone, never with another write in the same request: propose only "
+    "deactivate, or a stock change: adjust_stock, adjust_stock_multi, create_* with post) is "
+    "proposed alone, never with another write in the same request: propose only "
     "that one and ask the user to continue separately"
 )
 
