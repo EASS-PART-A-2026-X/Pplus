@@ -1687,3 +1687,17 @@ async def test_update_reason_by_a_whole_word_of_its_name(
         },
     )
     assert writes(recorded)[-1].url.path == "/api/v1/adjustment-reasons/samples"
+
+
+async def test_set_truck_dock_refuses_a_named_warehouse_that_matches_nothing(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    """Review N3: "the north warehouse" must not silently become the only warehouse."""
+    rows = [{"id": LOC_A, "name": "מחסן ראשי", "code": None, "kind": "internal", "is_active": True}]
+    with pytest.raises(ToolError, match="not found"):
+        await call(
+            "set_truck_dock",
+            {"document_id": DOC, "vehicle_id": VEH, "dock_id": "D2", "location": "המחסן הצפוני"},
+            {DOC_URL: document("shipment"), VEH_URL: vehicle(), LOC_LIST: page(rows)},
+        )
+    assert writes(recorded) == []

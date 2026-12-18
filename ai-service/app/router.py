@@ -280,8 +280,8 @@ CARRY_KEY: Final = "tool_groups_carried"
 def stamp_groups(messages: list[ModelMessage], state: RouterState) -> None:
     """Record the tool groups of this run on its last model response.
 
-    The stored turn then carries them: a resume after an approval reuses the exact set, and the
-    next turn starts from the topics this one used (a short follow-up keeps its group).
+    The stored turn then carries them: a resume after an approval ranks them as carried, and
+    the next turn starts from the topics this one used (a short follow-up keeps its group).
     """
     if not state.selected:
         return
@@ -341,7 +341,7 @@ class RouterState:
     group_tokens: dict[str, int] = field(default_factory=dict)  # compacted size of each group
     fixed_tokens: int = 0  # core plus groups that can never be dropped (loaded, awaiting approval)
     max_tokens: int = 0
-    resume: bool = False  # this run resumes a paused turn: reuse its exact group set
+    resume: bool = False  # this run resumes a paused turn: its stamped groups rank as carried
     load_calls: int = 0  # `load_tools` calls this run (a model that cannot find a tool loops)
     selected: list[str] = field(default_factory=list)  # groups sent on the latest step
     carried: list[str] = field(default_factory=list)  # ... that were not just the default pair
@@ -477,7 +477,8 @@ def make_prepare(cap: int, *, keyword_only: bool = False) -> Any:
         pending = {group_by_tool[n] for n in pending_tools(ctx.messages) if n in group_by_tool}
         previous = recorded_groups(ctx.messages) or []
         carried = recorded_groups(ctx.messages, CARRY_KEY) or []
-        # A resume reuses the exact set its paused turn was offered; a new turn also starts from
+        # A resume ranks the groups its paused turn was offered with the previous picks (only the
+        # approved call's own group is untouchable); a new turn also starts from
         # the topics of the turn before (a short answer to a question keeps its group).
         exact = state.resume and bool(previous)
         if state.resume and not previous and not state.reported:

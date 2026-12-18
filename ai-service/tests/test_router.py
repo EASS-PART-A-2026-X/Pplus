@@ -872,3 +872,43 @@ def test_a_question_about_drafts_does_not_offer_the_posting_tools() -> None:
         assert not {"post_document", "approve_document", "cancel_document"} & set(names)
     assert "doc_admin" in rt.keyword_groups("post the draft")
     assert "doc_admin" in rt.keyword_groups("עדכן את הטיוטה")
+
+
+# --- review N1: Hebrew item edits carry the article or a prefix on the noun -----------------
+ITEM_EDITS = [
+    "תשנה את שם הפריט STR-50 לשקית חזקה",
+    "תעדכן את שם המוצר STR-50",
+    "שנה שם לפריט STR-50",
+    "תשנה את הברקוד של STR-50",
+]
+
+
+@pytest.mark.parametrize("message", ITEM_EDITS)
+def test_hebrew_item_edits_select_items_and_offer_update_item(message: str) -> None:
+    assert rt.keyword_groups(message)[0] == "items", message
+    names, _ = pick(
+        message,
+        max_tokens=Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens
+        - rt.LOAD_TOOLS_RESERVE,
+    )
+    assert "update_item" in names
+
+
+def test_renaming_a_category_or_a_partner_is_not_an_item_edit() -> None:
+    assert "items" not in rt.keyword_groups("תשנה את שם הקטגוריה אחר ל-שונות")
+    assert "items" not in rt.keyword_groups("תשנה את שם הלקוח")
+
+
+# --- review N6 --------------------------------------------------------------------------------
+def test_a_customer_buying_is_a_sale_and_we_buying_is_a_receipt() -> None:
+    assert rt.keyword_groups("the municipality bought 5 cartons")[0] == "shipments"
+    assert "receipts" not in rt.keyword_groups("the customer bought 5 cartons")
+    assert rt.keyword_groups("we bought 10 rolls from the supplier")[0] == "receipts"
+    assert rt.keyword_groups("bought 10 rolls from Plastopack")[0] == "receipts"
+
+
+@pytest.mark.parametrize(
+    "message", ["תפתח יחידה חדשה בשם קופסה", "צור יחידת מידה חדשה", "יחידה חדשה: ארגז"]
+)
+def test_a_new_unit_selects_catalog(message: str) -> None:
+    assert "catalog" in rt.keyword_groups(message), message

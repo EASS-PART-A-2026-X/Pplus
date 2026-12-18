@@ -114,6 +114,19 @@ def lines_fingerprint(planned: list[PlannedLine]) -> list[list[str]]:
 _ARTICLE = re.compile(r"(?<![א-ת])ה(?=[א-ת]{2})")
 
 
+_GENERIC_WAREHOUSE = frozenset(
+    {
+        "warehouse",
+        "the warehouse",
+        "main",
+        "main warehouse",
+        "default warehouse",
+        "מחסן",
+        "מחסן ראשי",
+    }
+)
+
+
 def _loose(text: str) -> str:
     """`norm` without the Hebrew definite article: "המחסן הראשי" finds "מחסן ראשי"."""
     return norm(_ARTICLE.sub("", text))
@@ -556,14 +569,15 @@ class Resolver:
         )
 
     async def warehouse(self, ref: str | None) -> dict[str, Any]:
-        """The warehouse a dock belongs to: the one named, else (or when the name matches
-        nothing) the only warehouse the business has."""
-        if not ref:
-            return await self.only_location()
-        try:
-            return await self.location(ref)
-        except ToolError:
-            return await self.only_location()  # names nothing real: one warehouse is unambiguous
+        """The warehouse a dock belongs to: the one named; with no name, or only a generic word for
+        "the warehouse" ("main warehouse"), the business's only warehouse. A specific name that
+        matches nothing is refused (the list of warehouses is in the message)."""
+        if not ref or _loose(ref) in _GENERIC_WAREHOUSE:
+            try:
+                return await self.location(ref) if ref else await self.only_location()
+            except ToolError:
+                return await self.only_location()
+        return await self.location(ref)
 
     async def vehicle(self, ref: str) -> dict[str, Any]:
         """One vehicle by the id list_vehicles returned (never by plate or name)."""

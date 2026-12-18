@@ -77,7 +77,8 @@ _EDIT = (
 )
 _STOCK_OPEN = r"(?:(?!\S*(?:מלאי|stock))\S+\s+)"  # a word that is not "stock" / "מלאי"
 _UPDATE_EN = r"(?:update|edit|rename|change|set|raise|lower|increase|decrease)"
-_ITEM_NOUN_HE = r"(?:פריט|מוצר|ברקוד|מקט|מק.ט|נקודת|זמן אספקה|מלאי ביטחון)"
+# the noun may carry the article or a one-letter prefix: הפריט, לפריט, המוצר, הברקוד
+_ITEM_NOUN_HE = r"(?:[והבלמש]{0,2}(?:פריט|מוצר|ברקוד|מקט|מק.ט)|נקודת|זמן אספקה|מלאי ביטחון)"
 
 KEYWORDS: Final[list[Rule]] = [
     # --- items -----------------------------------------------------------------------------
@@ -172,7 +173,10 @@ KEYWORDS: Final[list[Rule]] = [
             "הגיע",
             "סיפק",
         ),
-        en("received?", r"got\b", "arriv", "bought", "purchas"),
+        en("received?", r"got\b", "arriv"),
+        # "we bought" or "bought ... from X": from a supplier; a customer buying is a sale
+        r"\bwe (?:bought|purchased)\b",
+        r"\b(?:bought|purchased)\b[^.?!]{0,40}\bfrom\b",
         r"\b(?:supplier|vendor)\b[^.?!]{0,60}\bdeliver",
         r"\bdeliver\w*\b[^.?!]{0,30}\b(?:to us|from|by)\b",
         he(r"פתח(?:\S*)\s+(?:\S+\s+){0,1}קבלה"),
@@ -187,6 +191,8 @@ KEYWORDS: Final[list[Rule]] = [
         rf"{_CREATE}\S*\s+(?:\S+\s+){{0,2}}ה?משלוח",
         r"(?<![א-ת])[" + _PREFIX + r"]{0,2}יצא\S*\s+(?:\S+\s+){0,2}\d",
         en("ship", "send", "sent", "sell", "sold", "dispatch"),
+        r"\b(?:customer|client|municipality|buyer)\b[^.?!]{0,30}\b(?:bought|purchased|ordered)\b",
+        r"\b(?:bought|purchased)\s+(?:by|from us)\b",
         r"\bdeliver\w*\b[^.?!]{0,40}\bto\s+(?:the\s+|our\s+)?(?:customer|client)",
     ),
     rule(NOUN, "shipments", he("משלוח"), en("shipment")),
@@ -278,6 +284,7 @@ KEYWORDS: Final[list[Rule]] = [
         en("business rules"),
         rf"(?<![א-ת])[{_PREFIX}]{{0,2}}(?:שנ|שיני)\S*\s+(?:\S+\s+){{0,3}}(?:קטגוריה|קטגורית|יחידת)",
         rf"{_CREATE}\s+(?:\S+\s+){{0,2}}(?:יחידת מידה|קטגוריה)",
+        r"(?<![א-ת])[והבלמש]{0,2}יחיד(?:ה|ת מידה)\s+חדש",  # "a new unit" (create_uom)
         r"\b(?:rename|change|create|add|new)\s+(?:\S+\s+){0,3}(?:categor|units?\b)",
     ),
     rule(

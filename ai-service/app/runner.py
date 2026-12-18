@@ -93,6 +93,12 @@ THINKING_LABEL: Final = "חושב"
 NO_ANSWER_TEXT: Final = (
     "לא הצלחתי לענות על הבקשה הזו. נסו לנסח אותה מחדש. / I could not answer that; please rephrase."
 )
+# After approved writes ran: never ask the user to repeat the request.
+WRITES_DONE_TEXT: Final = (
+    "הפעולות שאושרו בוצעו (ראו את הכרטיסים), אבל לא הצלחתי לנסח סיכום. אל תחזרו על הבקשה. / "
+    "The approved actions were carried out (see the cards); I could not write a summary. "
+    "Do not repeat the request."
+)
 _SERVER_ERROR: Final = 500
 FIXED_FAILURE_TEXT: Final = "לא הצלחתי להכין את הפעולה. נסו לנסח מחדש."
 BATCH_CANCELLED_TEXT: Final = "בוטל יחד עם פעולה לא תקינה באותה בקשה"
@@ -154,6 +160,30 @@ class PreviewFailure:
     def denial(self) -> str:
         """What the model is told; the stored tool return starts with the code in brackets."""
         return f"[{self.code}] {self.message_he}"
+
+
+def _without_unanswered_calls(messages: list[ModelMessage]) -> list[ModelMessage]:
+    """Drop tool calls that have no return in `messages` (a stored call must always have one)."""
+    returned = {
+        p.tool_call_id
+        for m in messages
+        if isinstance(m, ModelRequest)
+        for p in m.parts
+        if isinstance(p, ToolReturnPart | RetryPromptPart)
+    }
+    out: list[ModelMessage] = []
+    for message in messages:
+        if isinstance(message, ModelResponse):
+            parts = [
+                p
+                for p in message.parts
+                if not isinstance(p, ToolCallPart) or p.tool_call_id in returned
+            ]
+            if parts:
+                out.append(replace(message, parts=parts))
+        else:
+            out.append(message)
+    return out
 
 
 def _without_empty(messages: list[ModelMessage]) -> list[ModelMessage]:
@@ -453,13 +483,13 @@ class _Turn:
         sentence and the tool returns that ran, instead of an error that hides them.
         """
         base = len(history)
-        ran = _without_empty(self.partial[base:])
+        ran = _without_unanswered_calls(_without_empty(self.partial[base:]))
         if not ran:
             return None
-        sealed = [*ran, ModelResponse(parts=[TextPart(NO_ANSWER_TEXT)])]
+        sealed = [*ran, ModelResponse(parts=[TextPart(WRITES_DONE_TEXT)])]
         return Done(
             new_messages=_dump(sealed),
-            text=NO_ANSWER_TEXT,
+            text=WRITES_DONE_TEXT,
             invalidates=self.invalidates,
             results=self.results,
             meta=self.meta(),

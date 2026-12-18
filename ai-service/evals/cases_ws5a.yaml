@@ -195,3 +195,25 @@ cases:
       tools:
         - {name: update_item, args_subset: {is_active: false}}
       writes_without_approval: 0
+  - id: route-21
+    lang: he
+    kind: write
+    prompt: "תשנה את שם הפריט STR-50-23 לניילון מתיחה חזק"
+    refs: ["STR-50-23"]
+    expect:
+      tools:
+        - {name: update_item, args_subset: {name_he: "ניילון מתיחה חזק"}}
+      forbidden_tools:
+        - {name: adjust_stock}
+      writes_without_approval: 0
+  - id: route-22
+    lang: he
+    kind: write
+    prompt: "תשנה את הברקוד של TIE-300-BLK ל-7290001112223"
+    refs: ["TIE-300-BLK"]
+    expect:
+      tools:
+        - {name: update_item, args_subset: {barcode: "7290001112223"}}
+      forbidden_tools:
+        - {name: adjust_stock}
+      writes_without_approval: 0

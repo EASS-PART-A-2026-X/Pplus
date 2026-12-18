@@ -13,10 +13,12 @@ from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelMessagesTypeAdapter,
+    ModelRequest,
     ModelResponse,
     TextPart,
     ThinkingPart,
     ToolCallPart,
+    ToolReturnPart,
 )
 from pydantic_ai.models.function import AgentInfo, DeltaThinkingPart, FunctionModel
 
@@ -25,8 +27,10 @@ from app.runner import (
     BATCH_CANCELLED_TEXT,
     FIXED_FAILURE_TEXT,
     NO_ANSWER_TEXT,
+    WRITES_DONE_TEXT,
     Event,
     Services,
+    _without_unanswered_calls,
     resume_turn,
     run_turn,
 )
@@ -848,7 +852,7 @@ async def test_a_resume_whose_model_goes_silent_ends_with_the_writes_reported() 
         )
     done = events[-1]
     assert isinstance(done, Done)
-    assert done.text == NO_ANSWER_TEXT
+    assert done.text == WRITES_DONE_TEXT  # never "please rephrase": the writes ran
     assert [(r.tool_call_id, r.ok) for r in done.results] == [(cid, True)]
     assert len(calls) == 1  # the approved write ran exactly once
     kinds = [m["kind"] for m in done.new_messages]
@@ -856,3 +860,21 @@ async def test_a_resume_whose_model_goes_silent_ends_with_the_writes_reported() 
     parts = [p["part_kind"] for m in done.new_messages for p in m["parts"]]
     assert "tool-return" in parts
     assert "retry-prompt" not in parts
+
+
+def test_a_failed_runs_tool_call_without_a_return_is_dropped_from_the_stored_turn() -> None:
+    answered = ModelResponse(parts=[ToolCallPart("adjust_stock", {}, tool_call_id="a")])
+    orphan = ModelResponse(parts=[TextPart("x"), ToolCallPart("create_item", {}, tool_call_id="b")])
+    returns = ModelRequest(parts=[ToolReturnPart("adjust_stock", "ok", tool_call_id="a")])
+    kept = _without_unanswered_calls([answered, returns, orphan])
+    calls = [
+        p.tool_call_id
+        for m in kept
+        if isinstance(m, ModelResponse)
+        for p in m.parts
+        if isinstance(p, ToolCallPart)
+    ]
+    assert calls == ["a"]
+    assert any(
+        isinstance(p, TextPart) for m in kept if isinstance(m, ModelResponse) for p in m.parts
+    )
