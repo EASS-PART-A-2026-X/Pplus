@@ -1,6 +1,7 @@
 # ruff: noqa: RUF001
 from __future__ import annotations
 
+import inspect
 import json
 from collections.abc import Callable
 from decimal import Decimal
@@ -16,6 +17,7 @@ from app import tools_write, tools_write_more, validation
 from app.backend import BackendClient, ExecContext, idem_key
 from app.main import mcp
 from app.preview import build_preview
+from app.resolve import PLAN_KEY
 from tests.conftest import Responses, backend_mock
 from tests.world import BAG28, BAG40, CAT, CUS, DOC, ITEMS, LOC_A, LOC_B, ROLL, SUP, world
 
@@ -780,6 +782,8 @@ STALE = {"plan": 1}
             {},
         ),
         ("add_partner_note", {"kind": "supplier", "partner_id": SUP, "body": "x"}, {}),
+        ("create_customer", {"name": "לקוח חדש", "kind": "other"}, {}),
+        ("create_supplier", {"name": "ספק חדש", "phone": "03-1"}, {}),
         ("publish_item", {"item_sku": BAG28}, {}),
         ("unpublish_item", {"item_sku": BAG28}, {}),
     ],
@@ -1038,3 +1042,38 @@ async def test_update_item_refuses_when_the_resolved_category_changed_after_the_
     )
     assert out["error"]["code"] == "version.conflict"
     assert posts(recorded) == []
+
+
+async def test_a_new_partner_card_binds_a_digest_of_every_field_it_shows() -> None:
+    quiet = httpx.AsyncClient(transport=backend_mock(world()), base_url="http://api")
+    client = BackendClient(quiet, "t", None)
+    base = {"name": "לקוח חדש", "kind": "other"}
+    one = await build_preview("create_customer", base, client)
+    two = await build_preview("create_customer", {**base, "phone": "03-1"}, client)
+    assert PLAN_KEY in one.bound_versions
+    assert one.bound_versions[PLAN_KEY] != two.bound_versions[PLAN_KEY]
+    sup = await build_preview("create_supplier", {"name": "ספק חדש"}, client)
+    assert PLAN_KEY in sup.bound_versions
+
+
+async def test_every_write_tool_binds_something_the_tool_then_checks() -> None:
+    """A write tool's card binds a plan digest or an entity version, and the tool checks it.
+
+    Adding a write tool fails this test until it is classified here.
+    """
+    async with Client(mcp) as client:
+        tools = {t.name for t in await client.list_tools() if not t.annotations.readOnlyHint}
+    assert tools == EXPECTED_TOOLS | NEW_WRITE_TOOLS
+    checks = ("_plan_changed(", "_bound_version(")
+    helpers: dict[str, Any] = {
+        "_apply(": tools_write_more._apply,
+        "_item_toggle(": tools_write._item_toggle,
+        "_document_command(": tools_write._document_command,
+    }
+    for name, fn in helpers.items():
+        assert any(c in inspect.getsource(fn) for c in checks), name
+    for tool in sorted(tools):
+        module = tools_write_more if tool in NEW_WRITE_TOOLS else tools_write
+        registered: Any = getattr(module, tool)
+        source = inspect.getsource(registered.fn)
+        assert any(c in source for c in (*checks, *helpers)), f"{tool} binds nothing"

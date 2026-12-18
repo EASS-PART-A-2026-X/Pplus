@@ -112,6 +112,11 @@ def create_item_fingerprint(category_id: str, base_uom: str, body: dict[str, Any
     return fingerprint(tool="create_item", category=category_id, base=base_uom, body=body)
 
 
+def partner_fingerprint(tool: str, **fields: Any) -> int:
+    """The digest of a new customer or supplier: the tool and every field the card shows."""
+    return fingerprint(tool=tool, fields=fields)
+
+
 def item_changes_fingerprint(item: dict[str, Any], changes: dict[str, Any]) -> int:
     """The digest of an item update: which item and exactly which resolved fields change."""
     return fingerprint(tool="update_item", item=str(item["id"]), changes=changes)

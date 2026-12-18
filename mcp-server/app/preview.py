@@ -33,6 +33,7 @@ from app.resolve import (
     fingerprint,
     item_changes_fingerprint,
     lines_fingerprint,
+    partner_fingerprint,
 )
 from app.settings import get_settings
 from app.validation import (
@@ -602,6 +603,17 @@ async def _create_customer(a: Any, lookup: _Lookup) -> Preview:
         f"Create customer: {_quote(a.name)}",
         _partner_lines(a, _CUSTOMER_KIND_HE[a.kind]),
         invalidates=["partners"],
+        bound={
+            PLAN_KEY: partner_fingerprint(
+                "create_customer",
+                name=a.name,
+                kind=a.kind,
+                tax_id=a.tax_id,
+                contact_name=a.contact_name,
+                phone=a.phone,
+                email=a.email,
+            )
+        },
     )
 
 
@@ -615,6 +627,15 @@ async def _create_supplier(a: Any, lookup: _Lookup) -> Preview:
         f"Create supplier: {_quote(a.name)}",
         _partner_lines(a, None),
         invalidates=["partners"],
+        bound={
+            PLAN_KEY: partner_fingerprint(
+                "create_supplier",
+                name=a.name,
+                contact_name=a.contact_name,
+                phone=a.phone,
+                email=a.email,
+            )
+        },
     )
 
 

@@ -26,6 +26,7 @@ from app.resolve import (
     fingerprint,
     item_changes_fingerprint,
     lines_fingerprint,
+    partner_fingerprint,
 )
 from app.validation import (
     LineArg,
@@ -655,6 +656,19 @@ async def create_customer(
         await _resolver(client).ensure_not_duplicate("customer", name, allow_similar=allow_similar)
     except BackendError as exc:
         return _failed(exc)
+    if changed := _plan_changed(
+        client,
+        partner_fingerprint(
+            "create_customer",
+            name=name,
+            kind=kind,
+            tax_id=tax_id,
+            contact_name=contact_name,
+            phone=phone,
+            email=email,
+        ),
+    ):
+        return changed
     body: dict[str, Any] = {"name": name, "kind": kind}
     if tax_id is not None:
         body["tax_id"] = tax_id
@@ -690,6 +704,17 @@ async def create_supplier(
         await _resolver(client).ensure_not_duplicate("supplier", name, allow_similar=allow_similar)
     except BackendError as exc:
         return _failed(exc)
+    if changed := _plan_changed(
+        client,
+        partner_fingerprint(
+            "create_supplier",
+            name=name,
+            contact_name=contact_name,
+            phone=phone,
+            email=email,
+        ),
+    ):
+        return changed
     body: dict[str, Any] = {"name": name}
     contacts = _contacts(name, contact_name, phone, email)
     if contacts:
