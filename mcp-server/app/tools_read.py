@@ -223,7 +223,7 @@ async def explain_stock(item: Annotated[str, Field(description="SKU or id")]) ->
     return _data(compact_explain(await _get(f"/api/v1/items/{raw['id']}/explain")))
 
 
-@mcp.tool(annotations=_READ_ONLY, meta={"group": "stock", "label_he": "פריטים מתחת לנקודת הזמנה"})
+@mcp.tool(annotations=_READ_ONLY, meta={"group": "reports", "label_he": "פריטים מתחת לנקודת הזמנה"})
 async def list_low_stock() -> dict[str, Any]:
     """ALL items below their reorder point (מה נגמר, מה חסר, מתחת לנקודת הזמנה), with the shortfall. Not for a question about one named item."""
     page = await _get("/api/v1/items", {"below_reorder_point": "true", "limit": MAX_FETCH})
