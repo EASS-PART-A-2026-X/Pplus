@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from functools import cache
 from pathlib import Path
@@ -130,7 +131,7 @@ def model_settings(settings: Settings) -> ModelSettings:
     )
 
 
-def _last_response_was_empty(messages: list[ModelMessage]) -> bool:
+def _last_response_was_empty(messages: Sequence[ModelMessage]) -> bool:
     """The model's latest answer had no text and no tool call (seen after a refused write: asking
     again with the same settings gives the same nothing)."""
     for message in reversed(messages):
