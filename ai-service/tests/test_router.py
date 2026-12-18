@@ -823,3 +823,14 @@ def test_a_dock_request_with_a_warehouse_word_still_gets_the_docks_group() -> No
         "Open a draft shipment for X, then put truck 1 at dock B in the main warehouse"
     )
     assert groups.index("docks") < groups.index("locations")
+
+
+def test_stamped_groups_of_a_paused_step_do_not_crowd_out_the_next_steps_group() -> None:
+    """Real run (cov-41): the paused step had fleet + locations; the message also names docks."""
+    message = "Open a draft shipment for X, then put truck 1 at dock B in the main warehouse"
+    cap = Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens
+    cap -= rt.LOAD_TOOLS_RESERVE
+    names, sel = pick(message, carried=["fleet", "locations", "shipments"], max_tokens=cap)
+    assert "docks" in sel.groups
+    assert "set_truck_dock" in names
+    assert sel.reasons["docks"] < sel.reasons["fleet"]  # the message's own word outranks the stamp

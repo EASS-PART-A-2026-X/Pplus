@@ -693,7 +693,9 @@ async def _produce(turn: _Turn, coro_args: tuple[Any, ...]) -> None:
         )
     except Exception as exc:
         code = classify_error(exc, turn_expired=deadline.expired())
-        LOG.warning("turn failed: %s (%s)", code, type(exc).__name__)
+        # The model's own failure message names a tool or a retry count, never user data.
+        detail = str(exc)[:200] if isinstance(exc, UnexpectedModelBehavior) else ""
+        LOG.warning("turn failed: %s (%s) %s", code, type(exc).__name__, detail)
         turn.emit(ErrorEvent(code=code, meta=turn.meta(), results=turn.results))
     finally:
         turn.queue.put_nowait(None)

@@ -481,19 +481,22 @@ def make_prepare(cap: int, *, keyword_only: bool = False) -> Any:
         exact = state.resume and bool(previous)
         if state.resume and not previous and not state.reported:
             metrics.TOOL_RESUME_UNSTAMPED.inc()  # the stored history lost its group stamp
-        protected = (pending | set(previous if exact else ())) - {CORE}
+        # Only what the approved call needs is untouchable. The groups the paused step was
+        # offered rank with the previous turn's picks: above the default, below this message's
+        # own words, so a multi-step request can still bring in the group of its next step.
+        protected = pending - {CORE}
+        stamped = list(previous) if exact else []
         chosen, selection = select(
             tools,
             message=last_user_text(ctx.messages),
             page=None if keyword_only else ctx.deps.page,
             sticky=[] if keyword_only else sticky,
             used=turn_groups(ctx.messages, group_by_tool),
-            carried=[] if keyword_only else carried,
+            carried=[] if keyword_only else [*carried, *(g for g in stamped if g not in carried)],
             defaults=not keyword_only,
             loaded=state.loaded,
             protected=protected,
             max_tokens=max_tokens,
-            exact=False,  # a resume keeps its stamped set and may add what the message asks
         )
         state.selected = list(selection.groups)
         state.carried = (
