@@ -10,22 +10,24 @@ from tests.test_router_agent import Recorder, grouped_server
 from tests.test_runner import chat, collect, decision, resume_req
 
 
-async def test_a_default_routed_proposal_is_still_offered_create_receipt_after_resume() -> None:
-    """Review I2: nothing matched the message ("שלום"), so `documents` came from the default pair;
-    the resume has no message keywords and no page, yet must see the same tools."""
+async def test_a_group_that_came_from_the_page_is_still_offered_after_resume() -> None:
+    """Review I2: the resume has no message keywords and no page, yet must see the same tools."""
     rec = Recorder([("adjust_stock", {"q": "x"})], [("post_document", {"q": "y"})])
     async with mcp_transport(grouped_server()) as t:
         services = make_services(t, rec.model())
-        paused = (await collect(run_turn(chat("שלום"), services)))[0]
+        req = ChatRequest(
+            history=[], message="שלום", token="tok", page=PageContext(route="/receipts")
+        )
+        paused = (await collect(run_turn(req, services)))[0]
         assert isinstance(paused, ApprovalRequired)
         proposing = rec.offered[0]
-        assert "post_document" in proposing
+        assert {"post_document", "create_receipt", "adjust_stock"} <= set(proposing)
         cid = paused.actions[0].tool_call_id
         events = await collect(
             resume_turn(resume_req(paused.new_messages, [decision(cid)]), services)
         )
     assert rec.offered[1] == proposing  # the resume's first model call
-    assert isinstance(events[-1], ApprovalRequired)  # the model proposed create_receipt next
+    assert isinstance(events[-1], ApprovalRequired)  # the model proposed post_document next
 
 
 async def test_a_page_only_group_is_kept_on_resume() -> None:

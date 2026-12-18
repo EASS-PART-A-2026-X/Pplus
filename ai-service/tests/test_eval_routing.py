@@ -15,12 +15,16 @@ import pytest
 
 from app import router as rt
 from app.schemas import PageContext
+from app.settings import Settings
 from evals.schema import AnyOfTools, Case, load_cases
 from tests.test_router import real_tools
 
 EVALS = Path(__file__).resolve().parents[1] / "evals"
 CASES = [*load_cases(EVALS / "cases.yaml"), *load_cases(EVALS / "cases_ws5a.yaml")]
-CAP = 3000 - rt.LOAD_TOOLS_RESERVE
+CAP = (
+    Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens
+    - rt.LOAD_TOOLS_RESERVE
+)
 
 
 def _wanted(case: Case) -> list[set[str]]:

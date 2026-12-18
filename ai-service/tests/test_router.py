@@ -1,3 +1,4 @@
+# ruff: noqa: RUF003, E501
 """Tool router: schema compaction, group selection, budget guard (pure functions)."""
 
 from __future__ import annotations
@@ -219,7 +220,7 @@ def test_no_tool_silently_lands_in_core() -> None:
 
 
 def test_every_group_has_keywords() -> None:
-    selected = {g for _pattern, groups in rt.KEYWORDS for g in groups}
+    selected = {g for r in rt.KEYWORDS for g in r.groups}
     assert set(rt.GROUP_HELP) <= selected, set(rt.GROUP_HELP) - selected
 
 
@@ -280,8 +281,9 @@ KEYWORD_CASES = [
     ("reports", "what is running out"),
     ("reports", "show the stock moves history"),
     ("reports", "give me a report"),
-    ("fleet", "הצב את המשאית ברציף 2"),
-    ("fleet", "put the truck at a dock"),
+    ("docks", "הצב את המשאית ברציף 2"),
+    ("docks", "put the truck at a dock"),
+    ("fleet", "אילו משאיות פעילות יש לנו"),
     ("transfers", "העבר 10 מהמחסן הראשי לחנות"),
     ("transfers", "transfer 10 to the shop"),
     ("shipments", "פתח משלוח ללקוח"),
@@ -297,7 +299,10 @@ KEYWORD_CASES = [
     ("reports", "who changed this item"),
     ("reports", "run the ledger check"),
     ("reports", "מה יש במדף B"),
-    ("items", "שנה את הפקטור של הקרטון ל-60"),
+    ("item_units", "שנה את הפקטור של הקרטון ל-60"),
+    ("item_units", "a pallet holds 10000 units"),
+    ("partner_info", "יש הערות על הלקוח?"),
+    ("partner_info", "show the notes on the supplier"),
     ("doc_admin", "עדכן את הטיוטה"),
 ]
 
@@ -350,8 +355,8 @@ def test_final_letters_do_not_defeat_a_stem() -> None:
         ("/adjustments/new", None, ["stock", "reasons"]),
         ("/settings/reasons", None, ["reasons"]),
         ("/documents/abc", "document", ["doc_admin"]),
-        ("/customers/abc", "customer", ["partners", "shipments"]),
-        ("/suppliers", None, ["partners", "receipts"]),
+        ("/customers/abc", "customer", ["partners", "partner_info", "shipments"]),
+        ("/suppliers", None, ["partners", "partner_info", "receipts"]),
         ("/warehouse", None, ["locations", "reports"]),
         ("/moves", None, ["reports", "stock"]),
         ("/settings/rules", None, ["catalog", "locations"]),
@@ -415,11 +420,12 @@ def pick(message: str = "", **kw: Any) -> tuple[list[str], rt.Selection]:
     return [t.name for t in tools], sel
 
 
-def test_nothing_matched_loads_core_and_the_two_default_groups() -> None:
+def test_nothing_matched_loads_core_and_the_default_groups() -> None:
     names, sel = pick("שלום")
-    assert sel.groups == ["stock", "doc_admin"]
+    assert sel.groups == list(rt.DEFAULT_GROUPS)
     assert set(sel.reasons.values()) == {rt.DEFAULT}
-    assert {"search_items", "adjust_stock", "approve_document"} <= set(names)
+    assert {"search_items", "adjust_stock"} <= set(names)
+    assert "approve_document" not in names  # doc_admin is not worth its tokens by default
     assert "create_customer" not in names
     assert "create_item" not in names
 
@@ -432,10 +438,9 @@ def test_ranks_order_loaded_keyword_page_sticky_default() -> None:
         "items": rt.KEYWORD,
         "reports": rt.PAGE,
         "stock": rt.PAGE,
-        "doc_admin": rt.DEFAULT,
         "partners": rt.STICKY,
     }
-    assert sel.groups == ["catalog", "items", "reports", "stock", "doc_admin", "partners"]
+    assert sel.groups == ["catalog", "items", "reports", "stock", "partners"]
 
 
 def test_the_previous_turns_own_groups_rank_above_the_default_pair_and_old_use_below() -> None:
@@ -443,17 +448,16 @@ def test_the_previous_turns_own_groups_rank_above_the_default_pair_and_old_use_b
     assert sel.reasons == {
         "items": rt.CARRIED,
         "stock": rt.DEFAULT,
-        "doc_admin": rt.DEFAULT,
         "partners": rt.STICKY,
     }
     assert sel.groups[-1] == "partners"  # an old topic is the first to go
 
 
-def test_the_default_pair_is_always_offered_at_the_lowest_rank() -> None:
+def test_the_default_groups_are_always_offered_at_the_lowest_rank() -> None:
     names, sel = pick("הוסף לקוח חדש")
     assert sel.reasons["partners"] == rt.KEYWORD
-    assert sel.reasons["doc_admin"] == rt.DEFAULT
-    assert {"create_customer", "approve_document"} <= set(names)
+    assert sel.reasons["stock"] == rt.DEFAULT
+    assert {"create_customer", "adjust_stock"} <= set(names)
 
 
 def test_tools_keep_the_servers_order_and_are_compacted() -> None:
@@ -481,15 +485,19 @@ def test_budget_drops_from_the_bottom_of_the_ranking() -> None:
     page = PageContext(route="/customers")  # partners + shipments, rank PAGE
     _, full = pick("תפרסם", page=page, sticky=["catalog"])
     assert full.dropped == []
-    assert set(full.groups) == {"catalog", "items", "partners", "shipments", "doc_admin", "stock"}
+    assert set(full.groups) == {
+        "catalog",
+        "items",
+        "partners",
+        "partner_info",
+        "shipments",
+        "stock",
+    }
     assert full.reasons["stock"] == rt.DEFAULT
     names, sel = pick("תפרסם", page=page, sticky=["catalog"], max_tokens=full.tokens - 1)
     assert sel.dropped == ["catalog"]  # old stickiness goes first, below even the default pair
     _, tighter = pick("תפרסם", page=page, sticky=["catalog"], max_tokens=full.tokens - 1100)
-    assert tighter.dropped[:2] == [
-        "catalog",
-        "doc_admin",
-    ]  # then the default pair, before page groups
+    assert tighter.dropped[:2] == ["catalog", "stock"]  # then the defaults, before page groups
     assert {"items", "partners"} <= set(tighter.groups)
     assert ("create_customer" in names) == ("partners" in sel.groups)
 
@@ -499,13 +507,13 @@ def test_budget_never_drops_a_protected_group() -> None:
     names, sel = pick("שלום", sticky=["items"], page=page, protected={"items"}, max_tokens=1)
     assert sel.groups == ["items"]
     assert "update_item" in names
-    assert set(sel.dropped) == {"reports", "stock", "doc_admin"}
+    assert set(sel.dropped) == {"reports", "stock"}
 
 
 def test_budget_never_drops_a_loaded_group() -> None:
     _, sel = pick("תפרסם", loaded=["catalog"], max_tokens=1)
     assert sel.groups == ["catalog"]
-    assert sel.dropped == ["doc_admin", "stock", "items"]
+    assert sel.dropped == ["stock", "items"]
 
 
 def test_a_current_request_group_beats_a_full_sticky_history() -> None:
@@ -626,3 +634,181 @@ def test_the_usual_pairs_fit_together() -> None:
         _, sel = pick(message, max_tokens=cap)
         wanted = set(rt.keyword_groups(message))
         assert wanted <= set(sel.groups), (message, sel.groups, sel.dropped)
+
+
+# --- review I2: hollow and weak verb roots lose a letter in the future and the infinitive ----------
+TRANSFER_FORMS = [
+    "תעביר 10 גלילים מהמחסן הראשי למדף B",  # imperative of העביר
+    "צריך להעביר 20 שקיות למחסן הצפוני",  # infinitive
+    "העביר דני 5 קרטונים לחנות",  # past
+    "נעביר את זה מחר",  # first person future
+    "העברנו 3 משטחים",  # past, first person plural
+    "תזיז 10 גלילים למדף C",  # imperative of הזיז
+    "צריך להזיז את הקרטונים",  # infinitive
+    "הזזנו את המשטח",  # past
+    "הזזה של 5 קרטונים למחסן B",  # noun
+    "העברה בין מחסנים",  # noun
+]
+
+
+@pytest.mark.parametrize("message", TRANSFER_FORMS)
+def test_every_transfer_verb_form_selects_transfers(message: str) -> None:
+    assert "transfers" in rt.keyword_groups(message), message
+
+
+WEAK_ROOT_FORMS = [
+    ("stock", "תוריד 5 שקיות מהמלאי"),  # הוריד: י-ר-ד loses the yod
+    ("stock", "להוריד 3 קרטונים"),
+    ("stock", "הורדנו 10 יחידות"),
+    ("stock", "תוסיף 20 קרטונים למלאי"),  # הוסיף: י-ס-ף
+    ("stock", "להוסיף 5 יחידות"),
+    ("stock", "הוספנו 5 יחידות"),
+    ("stock", "תגדיר את המלאי ל-30"),  # הגדיר: ג-ד-ר
+    ("stock", "להגדיר את המלאי ל-30"),
+    ("stock", "תקבע את המלאי ל-30"),  # קבע / לקבוע
+    ("stock", "לקבוע את המלאי ל-30"),
+    ("doc_admin", "תבטל את המסמך"),  # ביטל: root ב-ט-ל
+    ("doc_admin", "לבטל את הקבלה"),
+    ("doc_admin", "ביטלנו את המשלוח"),
+    ("doc_admin", "תאשר את המסמך"),  # אישר: א-ש-ר
+    ("doc_admin", "לאשר את הטיוטה"),
+    ("doc_admin", "תהפוך את ההעברה"),  # הפך: הפוך
+    ("doc_admin", "להפוך את המסמך"),
+    ("doc_admin", "תרשום את הקבלה"),  # רשם
+    ("receipts", "נקלט משלוח מהספק"),  # קלט / נקלט / לקלוט
+    ("receipts", "תקלוט את הסחורה"),
+    ("receipts", "לקלוט 10 קרטונים"),
+    ("shipments", "תשלח 5 קרטונים ללקוח"),
+    ("shipments", "לשלוח 5 קרטונים ללקוח"),
+    ("shipments", "תמכור 5 קרטונים"),  # מכר / למכור
+    ("shipments", "למכור 5 קרטונים לעירייה"),
+    ("items", "תשבית את הפריט"),  # השבית: ש-ב-ת
+    ("items", "להשבית את הפריט"),
+    ("fleet", "תעמיד את משאית 1 במזח 2"),  # העמיד: ע-מ-ד
+    ("fleet", "להעמיד את הרכב ברציף"),
+]
+
+
+@pytest.mark.parametrize(("group", "message"), WEAK_ROOT_FORMS)
+def test_weak_and_hollow_root_forms_select_their_group(group: str, message: str) -> None:
+    assert group in rt.keyword_groups(message), message
+
+
+# --- review I3: an action verb outranks a noun-only match, and ties never go by table order ---
+STOCK_WITH_ITEM_WORD = [
+    "set the stock of item STR-50 to 40",
+    "change the stock of item STR-50 to 30",
+    "update item STR-50 stock to 30",
+    "תעדכן את המלאי של פריט STR-50 ל-30",
+    "שנה את מלאי הפריט STR-50 ל-30",
+]
+
+
+@pytest.mark.parametrize("message", STOCK_WITH_ITEM_WORD)
+def test_a_stock_change_that_mentions_the_item_keeps_the_stock_group(message: str) -> None:
+    groups = rt.keyword_groups(message)
+    assert groups[0] == "stock", (message, groups)
+    assert "items" not in groups
+    names, _ = pick(
+        message,
+        max_tokens=Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens,
+    )
+    assert "adjust_stock" in names
+
+
+def test_a_group_asked_for_by_a_verb_outranks_one_that_was_only_mentioned() -> None:
+    # "customer" is a noun; "send ... sold" are verbs of shipments
+    groups = rt.keyword_groups("we sold 5 cartons to the customer")
+    assert groups.index("shipments") < groups.index("partners")
+    groups = rt.keyword_groups("העבר 10 קרטונים לספק")  # transfer verb vs supplier noun
+    assert groups.index("transfers") < groups.index("partners")
+
+
+def test_noun_only_matches_are_dropped_before_action_matches_at_the_same_rank() -> None:
+    names, sel = pick("אשר את הטיוטה של הלקוח", max_tokens=2000)  # approve (verb), customer (noun)
+    assert "doc_admin" in sel.groups
+    assert "partners" not in sel.groups
+    assert "approve_document" in names
+
+
+def test_a_tie_is_not_decided_by_table_order() -> None:
+    # two noun-only groups with the same strength: the one with more matches comes first
+    groups = rt.keyword_groups("יש לקוח וספק ומשלוח?")
+    assert groups.index("partners") < groups.index("shipments")  # 2 partner words, 1 shipment word
+
+
+# --- review I4: sales and receipts reach the right document tool, in either voice ---------------
+SALES = [
+    "נמכרו 5 קרטונים לעיריית חיפה",
+    "נשלחו 3 משטחים ללקוח כרמל",
+    "יצאו 10 קרטונים ללקוח",
+    "מכרנו 3 קרטונים",
+    "we sold 3 cartons",
+    "5 cartons were sold to the municipality",
+    "we shipped 10 rolls to the customer",
+    "10 rolls were shipped",
+    "the goods were delivered to the customer",
+    "delivered 10 cartons to the customer",
+]
+RECEIPTS = [
+    "נקלטו 10 קרטונים מפלסטופק",
+    "התקבלו 20 גלילים מהספק",
+    "סיפקו לנו 5 קרטונים",
+    "קיבלנו 20 קרטונים מהספק",
+    "we received 20 cartons",
+    "we bought 10 rolls from the supplier",
+    "10 cartons were received from Plastopack",
+    "Plastopack delivered 10 cartons",
+    "the supplier delivered 10 cartons to us",
+    "goods delivered to us from the vendor",
+]
+
+
+@pytest.mark.parametrize("message", SALES)
+def test_every_sale_phrase_selects_shipments(message: str) -> None:
+    groups = rt.keyword_groups(message)
+    assert "shipments" in groups, (message, groups)
+    assert groups[0] != "stock"
+
+
+@pytest.mark.parametrize("message", RECEIPTS)
+def test_every_receipt_phrase_selects_receipts(message: str) -> None:
+    groups = rt.keyword_groups(message)
+    assert "receipts" in groups, (message, groups)
+    assert groups[0] != "stock"
+
+
+@pytest.mark.parametrize("message", [*SALES, *RECEIPTS])
+def test_a_sale_or_receipt_is_never_routed_to_stock_only(message: str) -> None:
+    groups = set(rt.keyword_groups(message))
+    assert groups & {"shipments", "receipts"}, message
+    names, _ = pick(
+        message,
+        max_tokens=Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens,
+    )
+    assert {"create_shipment", "create_receipt"} & set(names), message
+
+
+def test_delivery_direction_decides_between_receipt_and_shipment() -> None:
+    assert rt.keyword_groups("Plastopack delivered 10 cartons")[0] == "receipts"
+    assert rt.keyword_groups("delivered 10 cartons to the customer")[0] == "shipments"
+    assert rt.keyword_groups("the supplier delivered 10 cartons to us")[0] == "receipts"
+
+
+def test_the_default_set_leaves_room_for_the_documents_a_request_names() -> None:
+    """Core + stock + receipts + shipments does not fit the cap, so doc_admin is not a default
+    and each document group is reached by its own words."""
+    cap = Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens
+    cap -= rt.LOAD_TOOLS_RESERVE
+    tools = real_tools()
+    size = {
+        g: rt.estimate_tokens([rt.compact_tool(t) for t in tools if rt.group_of(t) == g])
+        for g in rt.GROUP_HELP
+        if g != rt.CORE
+    }
+    core = rt.estimate_tokens([rt.compact_tool(t) for t in tools if rt.group_of(t) == rt.CORE])
+    defaults = sum(size[g] for g in rt.DEFAULT_GROUPS)
+    assert core + defaults <= cap
+    assert "doc_admin" not in rt.DEFAULT_GROUPS
+    all_three = core + size["stock"] + size["receipts"] + size["shipments"]
+    assert all_three > cap or {"receipts", "shipments"} <= set(rt.DEFAULT_GROUPS)

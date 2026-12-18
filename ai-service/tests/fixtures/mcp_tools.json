@@ -31,7 +31,7 @@
    "readOnlyHint": false
   },
   "meta": {
-   "group": "partners",
+   "group": "partner_info",
    "label_he": "הוספת הערה",
    "invalidates": [
     "partners"
@@ -302,7 +302,7 @@
    "readOnlyHint": false
   },
   "meta": {
-   "group": "fleet",
+   "group": "docks",
    "label_he": "הסרת משאית מהמזח",
    "invalidates": [
     "documents"
@@ -1479,7 +1479,7 @@
    "readOnlyHint": true
   },
   "meta": {
-   "group": "partners",
+   "group": "partner_info",
    "label_he": "סיכום לקוח או ספק",
    "_fastmcp": {
     "tags": []
@@ -1567,7 +1567,7 @@
    "readOnlyHint": true
   },
   "meta": {
-   "group": "fleet",
+   "group": "docks",
    "label_he": "מזח טעינה",
    "_fastmcp": {
     "tags": []
@@ -1773,7 +1773,7 @@
    "readOnlyHint": true
   },
   "meta": {
-   "group": "partners",
+   "group": "partner_info",
    "label_he": "הערות על לקוח או ספק",
    "_fastmcp": {
     "tags": []
@@ -2211,7 +2211,7 @@
    "readOnlyHint": false
   },
   "meta": {
-   "group": "fleet",
+   "group": "docks",
    "label_he": "הצבת משאית במזח",
    "invalidates": [
     "documents"
@@ -2780,7 +2780,7 @@
    "readOnlyHint": false
   },
   "meta": {
-   "group": "items",
+   "group": "item_units",
    "label_he": "שינוי יחידות פריט",
    "invalidates": [
     "items"

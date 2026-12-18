@@ -348,7 +348,7 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `MAX_TOOL_CALLS` | `12` | Tool calls per turn; more ends the turn with `assistant.turn_limit`. |
 | `MAX_WRITE_PROPOSALS` | `5` | Write actions per approval batch; more are denied and the model is told. |
 | `TOOL_ROUTING` | `true` | Tool router (`false` = keyword-only, never all 56 tools, which do not fit the 8k window): each turn sends `core` plus the tool groups the request needs (keywords, admin page, tools used earlier), and caps the estimated tokens of the tool schemas; past the cap the least certain groups are dropped first. |
-| `TOOL_SCHEMA_MAX_TOKENS` | `3000` | Hard cap on the estimated tokens of the tool schemas of one model call; past it the least certain groups are dropped first (never core, loaded groups or the tools of a pending approval). |
+| `TOOL_SCHEMA_MAX_TOKENS` | `3200` | Hard cap on the estimated tokens of the tool schemas of one model call; past it the least certain groups are dropped first (never core, loaded groups or the tools of a pending approval). |
 | `VERIFY_TIMEOUT_SECONDS` | `20` | Own deadline of the write check; past it (or on an error) the card is shown unchecked (the approval still gates the write). |
 | `VERIFY_MAX_TOKENS` | `1024` | Reasoning budget of the write check. |
 | `PROGRESS_EVENT` | `true` | The ai-service sends an immediate `thinking` progress step, so the first event of a turn never waits for the queue or the model. |

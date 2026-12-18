@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 from fastmcp import FastMCP
-from pydantic_ai import DeferredToolRequests, DeferredToolResults
+from pydantic_ai import Agent, DeferredToolRequests, DeferredToolResults
 from pydantic_ai.exceptions import UsageLimitExceeded
 from pydantic_ai.messages import (
     ModelMessage,
@@ -20,8 +20,11 @@ from pydantic_ai.messages import (
     UserPromptPart,
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.test import TestModel
 
 from app import metrics
+from app import router as rt
+from app.agent import RunDeps, _add_load_tools
 from app.context import ExecHeaders
 from app.schemas import PageContext
 from app.scripted_model import function_model
@@ -117,7 +120,7 @@ async def test_only_core_and_the_matching_group_are_offered() -> None:
 
 async def test_no_match_offers_core_and_the_default_groups() -> None:
     names = await offered_for("שלום")
-    assert set(names) == CORE | {"adjust_stock", "explain_stock", "post_document", "load_tools"}
+    assert set(names) == CORE | {"adjust_stock", "explain_stock", "load_tools"}
 
 
 async def test_page_context_adds_its_groups() -> None:
@@ -317,7 +320,7 @@ async def test_a_loaded_group_survives_a_full_sticky_history_under_the_cap() -> 
             deps(),
             prompt="תודה",
             message_history=first.all_messages(),
-            settings=make_settings(tool_schema_max_tokens=700),
+            settings=make_settings(tool_schema_max_tokens=1060),
         )
     assert "list_locations" not in rec.offered[0]
     assert "list_locations" in rec.offered[1]  # loaded, and kept while others were dropped
@@ -351,3 +354,11 @@ async def test_the_approved_call_actually_runs_after_a_resume() -> None:
         if getattr(p, "tool_name", "") == "adjust_stock" and hasattr(p, "content")
     ]
     assert any("adjust_stock:x" in str(c) for c in returns)
+
+
+async def test_the_load_tools_reserve_covers_its_real_schema_with_a_margin() -> None:
+    agent: Agent[RunDeps, str] = Agent(TestModel(), deps_type=RunDeps)
+    _add_load_tools(agent)
+    (tool,) = agent._function_toolset.tools.values()
+    measured = rt.estimate_tokens([tool.tool_def])
+    assert measured < rt.LOAD_TOOLS_RESERVE <= measured * 1.3
