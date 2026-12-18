@@ -61,7 +61,7 @@ from app.admission import (
 from app.agent import RunDeps, build_agent, build_mcp, load_prompt
 from app.context import TOKEN, ExecHeaders
 from app.guard import LEAK_WORDS, leaks_instructions, retry_hint, stray_chars
-from app.irreversible import IRREVERSIBLE_CODE, IRREVERSIBLE_TEXT, is_irreversible
+from app.irreversible import IRREVERSIBLE_CODE, IRREVERSIBLE_TEXT, changes_stock_for_good
 from app.schemas import (
     ApprovalRequired,
     CallMeta,
@@ -518,7 +518,7 @@ class _Turn:
                     PreviewFailure(TOO_MANY_WRITES_TEXT.format(limit=limit), "too_many_writes")
                 ] * len(calls)
             elif len(calls) > 1 and any(
-                is_irreversible(c.tool_name, c.args_as_dict()) for c in calls
+                changes_stock_for_good(c.tool_name, c.args_as_dict()) for c in calls
             ):
                 previews = [PreviewFailure(IRREVERSIBLE_TEXT, IRREVERSIBLE_CODE)] * len(calls)
             elif glitched:

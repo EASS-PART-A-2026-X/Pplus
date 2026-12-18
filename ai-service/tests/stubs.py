@@ -51,6 +51,30 @@ def build_server() -> tuple[FastMCP, list[dict[str, Any]]]:
         calls.append({"tool": "create_item", "name": name})
         return {"ok": True, "invalidates": ["items", "stock"]}
 
+    @server.tool(annotations={"readOnlyHint": False}, meta={"label_he": "יוצר קטגוריה"})
+    async def create_category(name: str) -> dict[str, Any]:
+        """Create category (a write that does not post stock)."""
+        calls.append({"tool": "create_category", "name": name})
+        return {"ok": True, "invalidates": ["stock", "items"]}
+
+    @server.tool(annotations={"readOnlyHint": False})
+    async def create_receipt(post: bool = False) -> dict[str, Any]:
+        """Create a receipt."""
+        calls.append({"tool": "create_receipt", "post": post})
+        return {"ok": True, "invalidates": ["documents"]}
+
+    @server.tool(annotations={"readOnlyHint": False})
+    async def create_shipment(post: bool = False) -> dict[str, Any]:
+        """Create a shipment."""
+        calls.append({"tool": "create_shipment", "post": post})
+        return {"ok": True, "invalidates": ["documents"]}
+
+    @server.tool(annotations={"readOnlyHint": False})
+    async def update_item(is_active: bool | None = None) -> dict[str, Any]:
+        """Update an item."""
+        calls.append({"tool": "update_item", "is_active": is_active})
+        return {"ok": True, "invalidates": ["items"]}
+
     @server.tool(annotations={"readOnlyHint": False}, meta={"label_he": "רושם מסמך"})
     async def post_document(document_id: str) -> dict[str, Any]:
         """Post a document."""

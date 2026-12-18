@@ -139,8 +139,8 @@ async def test_mixed_batch_denies_both_and_none_execute() -> None:
     server, calls = build_server()
     model = scripted(
         [
-            ("adjust_stock", {"item": "ok", "qty": "1"}),
-            ("adjust_stock", {"item": "bad", "qty": "1"}),
+            ("create_item", {"name": "ok"}),
+            ("create_category", {"name": "bad"}),
         ],
         "לא בוצע",
     )
@@ -374,9 +374,7 @@ async def test_resume_executes_approved_write_and_reports_invalidates_and_result
 
 async def test_resume_invalidates_is_union_across_writes() -> None:
     server, _ = build_server()
-    model = scripted(
-        [("adjust_stock", {"item": "i1", "qty": "5"}), ("create_item", {"name": "n"})], "בוצע"
-    )
+    model = scripted([("create_category", {"name": "c"}), ("create_item", {"name": "n"})], "בוצע")
     async with mcp_transport(server) as t:
         services = make_services(t, model)
         paused = (await collect(run_turn(chat(), services)))[0]
@@ -567,7 +565,7 @@ async def test_too_many_write_proposals_are_denied_and_the_model_explains() -> N
 
 async def test_proposals_within_the_cap_are_offered() -> None:
     server, _ = build_server()
-    writes = [("adjust_stock", {"item": f"good{i}", "qty": "1"}) for i in range(2)]
+    writes = [("create_item", {"name": "good0"}), ("create_category", {"name": "good1"})]
     async with mcp_transport(server) as t:
         events = await collect(
             run_turn(
@@ -787,4 +785,34 @@ async def test_an_irreversible_write_alone_is_offered_as_a_card() -> None:
         events = await collect(
             run_turn(chat(), make_services(t, scripted([("post_document", {"document_id": "d1"})])))
         )
+    assert types(events) == ["approval_required"]
+
+
+@pytest.mark.parametrize(
+    "posting",
+    [
+        ("adjust_stock", {"item": "i", "qty": "1"}),
+        ("create_receipt", {"post": True}),
+        ("create_shipment", {"post": "true"}),
+        ("update_item", {"is_active": "false"}),
+    ],
+)
+async def test_any_posting_or_deactivating_write_is_refused_in_a_batch(
+    posting: tuple[str, dict[str, Any]],
+) -> None:
+    server, calls = build_server()
+    writes: list[tuple[str, dict[str, Any]]] = [posting, ("create_category", {"name": "c"})]
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, scripted(writes, "אחד בכל פעם"))))
+    done = events[0]
+    assert isinstance(done, Done)
+    assert "[irreversible_batched]" in json.dumps(done.new_messages, ensure_ascii=False)
+    assert calls == []
+
+
+async def test_a_draft_receipt_may_share_a_batch_with_another_write() -> None:
+    server, _ = build_server()
+    writes = [("create_receipt", {"post": False}), ("create_category", {"name": "c"})]
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, scripted(writes))))
     assert types(events) == ["approval_required"]
