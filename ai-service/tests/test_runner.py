@@ -812,7 +812,10 @@ async def test_any_posting_or_deactivating_write_is_refused_in_a_batch(
 
 async def test_a_draft_receipt_may_share_a_batch_with_another_write() -> None:
     server, _ = build_server()
-    writes = [("create_receipt", {"post": False}), ("create_category", {"name": "c"})]
+    writes: list[tuple[str, dict[str, Any]]] = [
+        ("create_receipt", {"post": False}),
+        ("create_category", {"name": "c"}),
+    ]
     async with mcp_transport(server) as t:
         events = await collect(run_turn(chat(), make_services(t, scripted(writes))))
     assert types(events) == ["approval_required"]
