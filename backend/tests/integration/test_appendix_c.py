@@ -405,7 +405,8 @@ async def test_assistant_scope_denied(client: httpx.AsyncClient) -> None:
         UUID(me["id"]), UUID(me["tenant"]["id"]), "owner", uuid7(), int(time.time()) + 60
     )
     token = mint_token(claims, b"test-assistant-secret-0123456789")
-    r = await client.get("/api/v1/audit", headers={"Authorization": f"Bearer {token}"})
+    headers = {"Authorization": f"Bearer {token}", "Idempotency-Key": str(uuid7())}
+    r = await client.post("/api/v1/admin/ledger/rebuild", headers=headers)
     assert_problem(r, 403, "assistant.scope_denied")
 
 
