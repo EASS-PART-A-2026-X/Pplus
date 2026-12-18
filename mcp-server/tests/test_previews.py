@@ -192,7 +192,8 @@ async def test_update_item_binds_the_version_and_shows_the_base_unit_quantity(po
         {"item_sku": "BAG-75x90-28-LD", "reorder_point": "30", "unit": "carton", "name_en": "Bag"},
     )
     out = resp.json()
-    assert out["bound_versions"] == {BAG28: 3}
+    assert set(out["bound_versions"]) == {BAG28, "plan"}
+    assert out["bound_versions"][BAG28] == 3
     lines = {line["label_he"]: line for line in out["lines"]}
     assert lines["נקודת הזמנה"] == {
         "label_he": "נקודת הזמנה",

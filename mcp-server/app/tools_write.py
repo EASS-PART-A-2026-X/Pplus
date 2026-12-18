@@ -23,6 +23,7 @@ from app.resolve import (
     PlannedLine,
     Resolver,
     fingerprint,
+    item_changes_fingerprint,
     lines_fingerprint,
 )
 from app.validation import (
@@ -299,6 +300,8 @@ async def update_item(
         )
     except BackendError as exc:
         return _failed(exc)
+    if changed := _plan_changed(client, item_changes_fingerprint(found, body)):
+        return changed
     body["version"] = _bound_version(client, UUID(str(found["id"])))
     try:
         updated = await client.patch(f"/api/v1/items/{found['id']}", body, step=0)

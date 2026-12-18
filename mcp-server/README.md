@@ -53,7 +53,7 @@ Every tool declares `meta.group` (`core`, `items`, `stock`, `documents`, `partne
   `update_category`, `create_uom`, `update_uom`, `create_adjustment_reason`,
   `update_adjustment_reason`.
 
-Never exposed: deletes of any kind (deactivate instead), users, roles, permissions, tenant
+Never exposed: deletes of data (deactivate instead; the only DELETE is the reversible `clear_truck_dock`), users, roles, permissions, tenant
 capabilities, business profile and rules writes, ledger rebuild, idempotency purge, layout save,
 delivery-note scan, secrets. `danger: true` cards (post, cancel, reverse, deactivate an item or a
 partner) carry a bilingual warning line and the confirm label "אישור פעולה בלתי הפיכה"; ai-service

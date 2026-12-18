@@ -684,6 +684,7 @@ async def plan_set_dock(
             vehicle=str(vehicle["id"]),
             location=str(loc["id"]),
             dock=dock_id,
+            current=current.get("dock_id") if current else None,
         ),
         ["documents"],
         entity_id=str(document_id),
@@ -840,6 +841,7 @@ async def plan_update_location(
         raise fail("מיקום מערכת אינו ניתן לשינוי", "a system location cannot be changed")
     body: dict[str, Any] = {}
     card: list[Line] = []
+    held_count: int | None = None
     if name is not None and name.strip() != loc["name"]:
         body["name"] = _text("name", name, MAX_NAME, "השם")
         card.append(Line("שם", _q(loc["name"]), _q(body["name"])))
@@ -857,15 +859,21 @@ async def plan_update_location(
             held = await r.backend.get(
                 "/api/v1/stock/balances", {"location_id": loc["id"], "include_children": True}
             )
-            count = sum(1 for b in held["items"] if Decimal(str(b["on_hand"])) != 0)
-            card.append(Line("פריטים עם מלאי במיקום", after=str(count)))
+            held_count = sum(1 for b in held["items"] if Decimal(str(b["on_hand"])) != 0)
+            card.append(Line("פריטים עם מלאי במיקום", after=str(held_count)))
     _need_changes(body)
     return Plan(
         f"עדכון מיקום: {_q(loc['name'])}",
         f"Update location: {_q(loc['name'])}",
         card,
         body,
-        fingerprint(tool="update_location", id=str(loc["id"]), body=body),
+        fingerprint(
+            tool="update_location",
+            id=str(loc["id"]),
+            updated=str(loc.get("updated_at")),
+            held=held_count,
+            body=body,
+        ),
         ["stock"],
         entity_id=str(loc["id"]),
     )
@@ -955,7 +963,12 @@ async def plan_update_category(
         f"Update category: {_q(cat['name_he'])}",
         card,
         body,
-        fingerprint(tool="update_category", id=str(cat["id"]), body=body),
+        fingerprint(
+            tool="update_category",
+            id=str(cat["id"]),
+            updated=str(cat.get("updated_at")),
+            body=body,
+        ),
         ["items"],
         entity_id=str(cat["id"]),
     )

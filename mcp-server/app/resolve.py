@@ -100,6 +100,11 @@ def fingerprint(**parts: Any) -> int:
     return int(hashlib.sha256(blob.encode()).hexdigest()[:13], 16)
 
 
+def item_changes_fingerprint(item: dict[str, Any], changes: dict[str, Any]) -> int:
+    """The digest of an item update: which item and exactly which resolved fields change."""
+    return fingerprint(tool="update_item", item=str(item["id"]), changes=changes)
+
+
 def lines_fingerprint(planned: list[PlannedLine]) -> list[list[str]]:
     return [
         [str(p.item["id"]), p.unit.code, str(p.unit.factor_to_base), str(p.qty)] for p in planned

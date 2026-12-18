@@ -22,7 +22,7 @@ from app.preview import build_preview
 from app.resolve import PLAN_KEY
 from app.settings import get_settings
 from tests.conftest import Responses, backend_mock
-from tests.world import BAG28, BAG40, CAT, CUS, DOC, LOC_A, LOC_B, ROLL, SUP, world
+from tests.world import BAG28, BAG40, CAT, CUS, DOC, ITEMS, LOC_A, LOC_B, ROLL, SUP, world
 
 CONV = UUID("018f0000-0000-7000-8000-0000000000c1")
 VEH = "018f0000-0000-7000-8000-000000000071"
@@ -1287,5 +1287,86 @@ async def test_the_digest_covers_the_full_resulting_lines(
     moved = _rich_shipment()
     moved["lines"][0]["vehicle_id"] = None  # someone un-assigned the truck after the card
     out = await call("update_draft_document", args, {DOC_URL: moved}, bound=card.bound_versions)
+    assert out["error"]["code"] == "version.conflict"
+    assert writes(recorded) == []
+
+
+# --- the digest changes when the world changes between the card and the approval (M7) -------
+
+
+async def _card_bound(
+    name: str, args: dict[str, Any], responses: Responses | None = None
+) -> dict[str, int]:
+    http = httpx.AsyncClient(transport=backend_mock(world(responses)), base_url="http://api")
+    return (await build_preview(name, args, BackendClient(http, "t", None))).bound_versions
+
+
+async def test_a_stock_count_refuses_when_the_on_hand_it_was_computed_from_moved(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    bound = await _card_bound("adjust_stock_multi", COUNT)
+    moved: Responses = {**ADJ_OK}
+    moved[("GET", f"/api/v1/items/{ROLL}")] = _moved_roll()
+    out = await call("adjust_stock_multi", COUNT, moved, bound=bound)
+    assert out["error"]["code"] == "version.conflict"
+    assert writes(recorded) == []
+
+
+def _moved_roll() -> dict[str, Any]:
+    roll: dict[str, Any] = json.loads(json.dumps(ITEMS[2]))
+    roll["stat"]["on_hand"] = "26"  # someone posted a receipt after the card
+    return roll
+
+
+def _cats(stamp: str) -> Responses:
+    row = {
+        "id": CAT,
+        "slug": "bags",
+        "name_he": "שקיות",
+        "name_en": "Bags",
+        "sort": 0,
+        "updated_at": stamp,
+    }
+    return {("GET", "/api/v1/categories"): page([row])}
+
+
+async def test_location_and_category_updates_notice_a_concurrent_edit(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    loc_args = {"location": LOC_B, "name": "צפון"}
+    before: Responses = {
+        ("GET", f"/api/v1/locations/{LOC_B}"): _loc(updated_at="2026-01-01T00:00:00Z")
+    }
+    bound = await _card_bound("update_location", loc_args, before)
+    after: Responses = {
+        ("GET", f"/api/v1/locations/{LOC_B}"): _loc(updated_at="2026-02-02T00:00:00Z")
+    }
+    out = await call("update_location", loc_args, after, bound=bound)
+    assert out["error"]["code"] == "version.conflict"
+    cat_args = {"category": "bags", "sort": 4}
+    bound = await _card_bound("update_category", cat_args, _cats("a"))
+    out = await call("update_category", cat_args, _cats("b"), bound=bound)
+    assert out["error"]["code"] == "version.conflict"
+    assert writes(recorded) == []
+
+
+async def test_set_truck_dock_notices_a_move_of_the_truck(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    args = {"document_id": DOC, "vehicle_id": VEH, "location": "WH1", "dock_id": "D2"}
+    row = {
+        "dock_id": "D1",
+        "document_id": DOC,
+        "vehicle_id": VEH,
+        "location_id": LOC_A,
+        "document_date": "2026-12-18",
+        "document_number": "S",
+        "partner_name": "x",
+    }
+    base: Responses = {DOC_URL: document("shipment"), VEH_URL: vehicle()}
+    bound = await _card_bound("set_truck_dock", args, {**base, DOCKS: [row]})
+    out = await call(
+        "set_truck_dock", args, {**base, DOCKS: [{**row, "dock_id": "D3"}]}, bound=bound
+    )
     assert out["error"]["code"] == "version.conflict"
     assert writes(recorded) == []

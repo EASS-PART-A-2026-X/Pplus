@@ -491,10 +491,9 @@ async def test_update_item_converts_reorder_point_and_sends_bound_version(
             "name_he": HEAVY_BAG,
         },
         {("PATCH", f"/api/v1/items/{BAG28}"): {"id": BAG28, "version": 5}},
-        bound={BAG28: 4},
     )
     sent = posts(recorded)[0]
-    assert body(sent) == {"name_he": HEAVY_BAG, "reorder_point": "5000", "version": 4}
+    assert body(sent) == {"name_he": HEAVY_BAG, "reorder_point": "5000", "version": 3}
     assert key(sent) == str(idem_key(ctx_of(), 0))
     assert out["ok"] is True
     assert out["invalidates"] == ["items"]
@@ -510,7 +509,6 @@ async def test_update_item_version_conflict_surfaces_code(call: Any) -> None:
         "update_item",
         {"item_sku": BAG28, "name_en": "x"},
         {("PATCH", f"/api/v1/items/{BAG28}"): problem(409, "version.conflict")},
-        bound={BAG28: 1},
     )
     assert out["ok"] is False
     assert out["error"]["code"] == "version.conflict"
@@ -1013,4 +1011,30 @@ async def test_update_item_refuses_a_bad_barcode_and_an_unknown_category(
         await call("update_item", {"item_sku": BAG28, "barcode": "12"})
     with pytest.raises(ToolError, match="not found"):
         await call("update_item", {"item_sku": BAG28, "category": "nothing"})
+    assert posts(recorded) == []
+
+
+async def test_update_item_refuses_when_the_resolved_category_changed_after_the_card(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    args = {"item_sku": BAG28, "category": "bags"}
+    other = {
+        ("GET", "/api/v1/categories"): {
+            "items": [{"id": CAT2, "slug": "bags", "name_he": "שקיות", "name_en": "Bags"}]
+        }
+    }
+    card = await build_preview(
+        "update_item",
+        args,
+        BackendClient(
+            httpx.AsyncClient(transport=backend_mock(world()), base_url="http://api"), "t", None
+        ),
+    )
+    out = await call(
+        "update_item",
+        args,
+        {**other, ("PATCH", f"/api/v1/items/{BAG28}"): ITEMS[0]},
+        bound=card.bound_versions,
+    )
+    assert out["error"]["code"] == "version.conflict"
     assert posts(recorded) == []

@@ -25,7 +25,14 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from app.backend import BackendClient, BackendError, _shared_http
-from app.resolve import PLAN_KEY, PlannedLine, Resolver, fingerprint, lines_fingerprint
+from app.resolve import (
+    PLAN_KEY,
+    PlannedLine,
+    Resolver,
+    fingerprint,
+    item_changes_fingerprint,
+    lines_fingerprint,
+)
 from app.settings import get_settings
 from app.validation import (
     SEARCH_FIRST_CODE,
@@ -293,7 +300,7 @@ async def _update_item(a: Any, lookup: _Lookup) -> Preview:
         f"Update item: {name}",
         lines,
         invalidates=["items"],
-        bound={str(item["id"]): _version(item)},
+        bound={str(item["id"]): _version(item), PLAN_KEY: item_changes_fingerprint(item, changes)},
         danger=danger,
     )
 
