@@ -59,7 +59,7 @@ GROUP_HELP: Final[dict[str, str]] = {
 }
 
 # Nothing matched at all: the two groups most requests need.
-DEFAULT_GROUPS: Final = ("stock",)
+DEFAULT_GROUPS: Final = ("stock", "receipts", "shipments")
 
 # Order of certainty (the budget guard drops from the bottom): core, groups loaded by `load_tools`
 # this turn (never dropped), the current message's keywords (and the groups of tools already called

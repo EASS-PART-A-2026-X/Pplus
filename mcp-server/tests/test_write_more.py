@@ -1593,7 +1593,7 @@ async def test_the_tools_that_invented_values_now_say_not_to() -> None:
         "never translate"
         in tools["create_category"].parameters["properties"]["name_he"]["description"]
     )
-    assert "use search_documents" in (tools["today_summary"].description or "")
+    assert "search_documents" in (tools["today_summary"].description or "")
 
 
 async def test_set_truck_dock_without_a_warehouse_uses_the_only_one(

@@ -95,9 +95,10 @@ NO_ANSWER_TEXT: Final = (
 )
 # A resumed turn whose model then says nothing: the text follows what really happened.
 WRITES_DONE_TEXT: Final = (
-    "הפעולות שאושרו בוצעו (ראו את הכרטיסים), אבל לא הצלחתי לנסח סיכום. אל תחזרו על הבקשה. / "
-    "The approved actions were carried out (see the cards); I could not write a summary. "
-    "Do not repeat the request."
+    "חלק מהפעולות שאושרו בוצעו, אבל הבקשה לא הושלמה ולא הצלחתי לנסח סיכום. בדקו את הסטטוס "
+    "בכרטיסים ואל תחזרו על הבקשה. / Some approved actions were carried out, but the request did "
+    "not finish and I could not write a summary. Check the cards for the status and do not "
+    "repeat the request."
 )
 NOTHING_DONE_TEXT: Final = (
     "לא בוצעה אף פעולה (ראו את הכרטיסים), ולא הצלחתי לנסח תשובה. / "
@@ -164,6 +165,16 @@ class PreviewFailure:
     def denial(self) -> str:
         """What the model is told; the stored tool return starts with the code in brackets."""
         return f"[{self.code}] {self.message_he}"
+
+
+def closing_text(results: Sequence[ToolResult], invalidates: Sequence[str]) -> str:
+    """What to tell the user when the model went silent after approved writes: never that nothing
+    happened when a write returned ok or changed data, and the documents a write returned."""
+    if not (any(r.ok for r in results) or invalidates):
+        return NOTHING_DONE_TEXT
+    documents = sorted({r.document_number for r in results if r.ok and r.document_number})
+    named = f" ({', '.join(documents)})" if documents else ""
+    return WRITES_DONE_TEXT + named
 
 
 def _consistent(messages: list[ModelMessage], whole: list[ModelMessage]) -> list[ModelMessage]:
@@ -508,7 +519,7 @@ class _Turn:
         ran = _consistent(self.partial[turn_base:], self.partial)
         if not ran:
             return None
-        text = WRITES_DONE_TEXT if any(r.ok for r in self.results) else NOTHING_DONE_TEXT
+        text = closing_text(self.results, self.invalidates)
         sealed = [*ran, ModelResponse(parts=[TextPart(text)])]
         return Done(
             new_messages=_dump(sealed),

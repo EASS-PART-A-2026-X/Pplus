@@ -323,7 +323,7 @@ async def publish_item(item_sku: ItemRef) -> dict[str, Any]:
     meta={"group": "items", "label_he": "הסרת פרסום פריט", "invalidates": ["items"]},
 )
 async def unpublish_item(item_sku: ItemRef) -> dict[str, Any]:
-    """Take an item off the published catalog only (הסרת פרסום, הסרה מהקטלוג); deactivating it (השבתה) is update_item is_active=false. Needs approval."""
+    """Take an item off the published catalog (הסרת פרסום); not deactivation (השבתה: update_item). Needs approval."""
     return await _item_toggle(item_sku, "unpublish")
 
 

@@ -1957,7 +1957,7 @@
  },
  {
   "name": "search_documents",
-  "description": "Search stock documents (מסמכים: קבלות, משלוחים, התאמות, העברות; טיוטות): receipt, shipment, adjustment, transfer; by status (draft, posted), partner, item, dates. Use for 'recent adjustments' and 'open drafts'. Stock movements (תנועות מלאי), by location or kind, are list_moves.",
+  "description": "Search stock documents (מסמכים: קבלות, משלוחים, התאמות, העברות; טיוטות): receipt, shipment, adjustment, transfer; by status (draft, posted), partner, item, dates. Use for 'recent adjustments' and 'open drafts'.",
   "inputSchema": {
    "properties": {
     "kind": {
@@ -2066,7 +2066,7 @@
  },
  {
   "name": "search_items",
-  "description": "Find items by name, size or SKU (חיפוש פריט, מק\"ט), or list them by category / barcode / published / active (ברקוד, לא מפורסמים). Returns sku, stock in base units\n(on_hand) and in the display unit (on_hand_text); with <=5 results also `unit_factors`\n(how many base units in one carton/roll/pallet). Use the sku in write tools.",
+  "description": "Find items by name, size or SKU (חיפוש פריט, מק\"ט), or list them by category / barcode / published / active (ברקוד, לא מפורסמים). Returns sku, stock in base units\n(on_hand) and in the display unit (on_hand_text); with <=5 results also `unit_factors`\n(how many base units in one carton/roll/pallet).",
   "inputSchema": {
    "properties": {
     "query": {
@@ -2246,7 +2246,7 @@
  },
  {
   "name": "today_summary",
-  "description": "Counts only (סיכום להיום): items below reorder point, open drafts, last 5 posted. To list or read documents use search_documents.",
+  "description": "Counts only (סיכום להיום): low-stock items, open drafts, last 5 posted. Documents: search_documents.",
   "inputSchema": {
    "properties": {},
    "type": "object"
@@ -2264,7 +2264,7 @@
  },
  {
   "name": "unpublish_item",
-  "description": "Take an item off the published catalog only (הסרת פרסום, הסרה מהקטלוג); deactivating it (השבתה) is update_item is_active=false. Needs approval.",
+  "description": "Take an item off the published catalog (הסרת פרסום); not deactivation (השבתה: update_item). Needs approval.",
   "inputSchema": {
    "properties": {
     "item_sku": {

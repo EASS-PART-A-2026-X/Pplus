@@ -79,7 +79,7 @@ _EDIT = (
 _STOCK_OPEN = r"(?:(?!\S*(?:מלאי|stock|\d|קרטונ|גליל|משטח|יחיד))\S+\s+)"
 _UPDATE_EN = r"(?:update|edit|rename|change|set|raise|lower|increase|decrease)"
 # the noun may carry the article or a one-letter prefix: הפריט, לפריט, המוצר, הברקוד
-_ITEM_NOUN_HE = r"(?:[והבלמש]{0,2}(?:פריט|מוצר|ברקוד|מקט|מק.ט)|נקודת|זמן אספקה|מלאי ביטחון)"
+_ITEM_NOUN_HE = r"(?:[והבלמש]{0,2}(?:פריט|מוצר|ברקוד|מקט|מק.ט)|נקודת|זמן ה?אספקה|מלאי ה?ביטחון)"
 
 KEYWORDS: Final[list[Rule]] = [
     # --- items -----------------------------------------------------------------------------
@@ -88,7 +88,12 @@ KEYWORDS: Final[list[Rule]] = [
         "items",
         rf"{_CREATE}\s+(?:\S+\s+)?(?:פריט|מוצר|מק)",
         he(r"פריט\S* חדש", "פרסם", "פרסו"),
-        rf"{_EDIT}\S*\s+{_STOCK_OPEN}{{0,3}}{_ITEM_NOUN_HE}(?![^.?!]{{0,60}}מלאי(?!\s+ביטחון))",
+        # No rule removes a group because another one matched: an edit that also names a stock
+        # change selects both items and stock, and the model picks the tool.
+        rf"{_EDIT}\S*\s+{_STOCK_OPEN}{{0,3}}{_ITEM_NOUN_HE}",
+        # "change the name of <long description> in item X", "update the lead time of the item"
+        r"(?:עדכ|שנ|שיני)\S*\s+(?:\S+\s+){0,2}\S{0,2}שם\s+(?:\S+\s+){0,6}\S{0,2}(?:פריט|מוצר)",
+        r"(?:עדכ|שנ|שיני)\S*\s+(?:\S+\s+){0,2}זמן ה?אספקה\s+של\s+\S{0,2}(?:פריט|מוצר)",
         r"(?<![א-ת])["
         + _PREFIX
         + r"]{0,2}(?:הסר|תסיר|הוצא|תוציא)\S*\s+(?:\S+\s+){0,2}\S{0,2}קטלוג",

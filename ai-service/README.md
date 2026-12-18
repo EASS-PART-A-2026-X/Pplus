@@ -57,7 +57,7 @@ The model window is small, so a turn does not send every tool. `app/router.py` p
 - **Selection per turn**, most certain first: groups loaded by `load_tools`, keywords in the user's
   message (Hebrew with the usual one-letter prefixes, and English stems) and tools already called
   this turn, the admin page, the previous turn's own groups (one turn), the default groups
-  (`stock`), then groups of tools used in older turns. A turn resumed after an approval
+  (`stock`, `receipts`, `shipments`), then groups of tools used in older turns. A turn resumed after an approval
   keeps the stamped set of the turn that proposed the write (never dropped) and adds the groups
   the original message names, so the next step of a multi-step request is not left without its tool.
 - **Page context.** `POST /v1/chat` takes the optional `page` field (`{route, entity?, entity_id?}`;

@@ -121,7 +121,13 @@ async def test_only_core_and_the_matching_group_are_offered() -> None:
 
 async def test_no_match_offers_core_and_the_default_groups() -> None:
     names = await offered_for("שלום")
-    assert set(names) == CORE | {"adjust_stock", "explain_stock", "load_tools"}
+    assert set(names) == CORE | {
+        "adjust_stock",
+        "explain_stock",
+        "create_receipt",
+        "create_shipment",
+        "load_tools",
+    }
 
 
 async def test_page_context_adds_its_groups() -> None:

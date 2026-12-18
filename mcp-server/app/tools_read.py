@@ -149,7 +149,7 @@ async def search_items(
 ) -> dict[str, Any]:
     """Find items by name, size or SKU (חיפוש פריט, מק"ט), or list them by category / barcode / published / active (ברקוד, לא מפורסמים). Returns sku, stock in base units
     (on_hand) and in the display unit (on_hand_text); with <=5 results also `unit_factors`
-    (how many base units in one carton/roll/pallet). Use the sku in write tools."""
+    (how many base units in one carton/roll/pallet)."""
     resolver = Resolver(client_from_request())
     filtered = any(v is not None for v in (category, is_active, is_published, barcode))
     if not query.strip() and not filtered:
@@ -290,7 +290,7 @@ async def search_documents(
         Field(description="Only documents with a line of this item (sku from search_items)"),
     ] = None,
 ) -> dict[str, Any]:
-    """Search stock documents (מסמכים: קבלות, משלוחים, התאמות, העברות; טיוטות): receipt, shipment, adjustment, transfer; by status (draft, posted), partner, item, dates. Use for 'recent adjustments' and 'open drafts'. Stock movements (תנועות מלאי), by location or kind, are list_moves."""
+    """Search stock documents (מסמכים: קבלות, משלוחים, התאמות, העברות; טיוטות): receipt, shipment, adjustment, transfer; by status (draft, posted), partner, item, dates. Use for 'recent adjustments' and 'open drafts'."""
     partner_id = None
     item_id = None
     if item_sku is not None:
@@ -429,7 +429,7 @@ async def list_adjustment_reasons() -> dict[str, Any]:
 
 @mcp.tool(annotations=_READ_ONLY, meta={"group": "core", "label_he": "סיכום להיום"})
 async def today_summary() -> dict[str, Any]:
-    """Counts only (סיכום להיום): items below reorder point, open drafts, last 5 posted. To list or read documents use search_documents."""
+    """Counts only (סיכום להיום): low-stock items, open drafts, last 5 posted. Documents: search_documents."""
     low = await _get("/api/v1/items", {"below_reorder_point": "true", "limit": MAX_FETCH})
     drafts = await _get("/api/v1/documents", {"status": "draft", "limit": MAX_FETCH})
     posted = await _get("/api/v1/documents", {"status": "posted", "limit": 5})

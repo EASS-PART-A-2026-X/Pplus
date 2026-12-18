@@ -32,6 +32,7 @@ from app.runner import (
     Event,
     Services,
     _consistent,
+    closing_text,
     resume_turn,
     run_turn,
 )
@@ -44,6 +45,7 @@ from app.schemas import (
     ResumeRequest,
     TextDelta,
     ToolEnd,
+    ToolResult,
     ToolStart,
     superseded_return,
 )
@@ -853,7 +855,8 @@ async def test_a_resume_whose_model_goes_silent_ends_with_the_writes_reported() 
         )
     done = events[-1]
     assert isinstance(done, Done)
-    assert done.text == WRITES_DONE_TEXT  # never "please rephrase": the writes ran
+    assert done.text.startswith(WRITES_DONE_TEXT)  # never "please rephrase"; names the document
+    assert "ADJ-7" in done.text
     assert [(r.tool_call_id, r.ok) for r in done.results] == [(cid, True)]
     assert len(calls) == 1  # the approved write ran exactly once
     kinds = [m["kind"] for m in done.new_messages]
@@ -945,7 +948,9 @@ async def test_all_cards_denied_then_a_silent_model_says_nothing_was_done() -> N
     assert ("request", "tool-return") in kinds and kinds[-1] == ("response", "text")
 
 
-async def test_approved_writes_that_all_failed_are_not_reported_as_done() -> None:
+async def test_approved_writes_that_failed_after_a_partial_effect_are_not_denied() -> None:
+    """Review R4-M1: the write returned ok=false but changed data (the stub reports a partial
+    effect in `invalidates`): "no action was carried out" would be false."""
     server, calls = build_server()
     model = _model_that_goes_silent_after(("failing_write", {"name": "x"}))
     async with mcp_transport(server) as t:
@@ -959,8 +964,20 @@ async def test_approved_writes_that_all_failed_are_not_reported_as_done() -> Non
     done = events[-1]
     assert isinstance(done, Done)
     assert [r.ok for r in done.results] == [False]
-    assert done.text == NOTHING_DONE_TEXT
+    assert done.invalidates  # data changed
+    assert done.text.startswith(WRITES_DONE_TEXT)
+    assert NOTHING_DONE_TEXT not in done.text
     assert len(calls) == 1
+
+
+def test_the_closing_text_follows_results_and_names_the_documents() -> None:
+    ok = ToolResult(tool_call_id="a", ok=True, document_number="RCP-7")
+    failed = ToolResult(tool_call_id="b", ok=False, error_code="stock.negative")
+    assert closing_text([failed], []) == NOTHING_DONE_TEXT
+    assert closing_text([], []) == NOTHING_DONE_TEXT
+    assert closing_text([failed], ["documents"]).startswith(WRITES_DONE_TEXT)
+    named = closing_text([ok, failed], [])
+    assert named.startswith(WRITES_DONE_TEXT) and "RCP-7" in named
 
 
 async def test_an_approval_then_a_refusal_then_silence_keeps_the_earlier_write_returns() -> None:
@@ -980,7 +997,7 @@ async def test_an_approval_then_a_refusal_then_silence_keeps_the_earlier_write_r
         )
     done = events[-1]
     assert isinstance(done, Done)
-    assert done.text == WRITES_DONE_TEXT
+    assert done.text.startswith(WRITES_DONE_TEXT)
     assert [(r.tool_call_id, r.ok) for r in done.results] == [(cid, True)]
     returns = [
         p["tool_call_id"]

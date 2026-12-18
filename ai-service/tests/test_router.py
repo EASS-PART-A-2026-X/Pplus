@@ -441,9 +441,19 @@ def test_ranks_order_loaded_keyword_page_sticky_default() -> None:
         "items": rt.KEYWORD,
         "reports": rt.PAGE,
         "stock": rt.PAGE,
+        "receipts": rt.DEFAULT,
+        "shipments": rt.DEFAULT,
         "partners": rt.STICKY,
     }
-    assert sel.groups == ["catalog", "items", "reports", "stock", "partners"]
+    assert sel.groups == [
+        "catalog",
+        "items",
+        "reports",
+        "stock",
+        "receipts",
+        "shipments",
+        "partners",
+    ]
 
 
 def test_the_previous_turns_own_groups_rank_above_the_default_pair_and_old_use_below() -> None:
@@ -451,6 +461,8 @@ def test_the_previous_turns_own_groups_rank_above_the_default_pair_and_old_use_b
     assert sel.reasons == {
         "items": rt.CARRIED,
         "stock": rt.DEFAULT,
+        "receipts": rt.DEFAULT,
+        "shipments": rt.DEFAULT,
         "partners": rt.STICKY,
     }
     assert sel.groups[-1] == "partners"  # an old topic is the first to go
@@ -493,6 +505,7 @@ def test_budget_drops_from_the_bottom_of_the_ranking() -> None:
         "items",
         "partners",
         "partner_info",
+        "receipts",
         "shipments",
         "stock",
     }
@@ -500,7 +513,11 @@ def test_budget_drops_from_the_bottom_of_the_ranking() -> None:
     names, sel = pick("תפרסם", page=page, sticky=["catalog"], max_tokens=full.tokens - 1)
     assert sel.dropped == ["catalog"]  # old stickiness goes first, below even the default pair
     _, tighter = pick("תפרסם", page=page, sticky=["catalog"], max_tokens=full.tokens - 1100)
-    assert tighter.dropped[:2] == ["catalog", "stock"]  # then the defaults, before page groups
+    assert tighter.dropped[0] == "catalog"  # old stickiness first
+    assert set(tighter.dropped[1:3]) <= {
+        "stock",
+        "receipts",
+    }  # then the defaults, before page groups
     assert {"items", "partners"} <= set(tighter.groups)
     assert ("create_customer" in names) == ("partners" in sel.groups)
 
@@ -510,13 +527,13 @@ def test_budget_never_drops_a_protected_group() -> None:
     names, sel = pick("שלום", sticky=["items"], page=page, protected={"items"}, max_tokens=1)
     assert sel.groups == ["items"]
     assert "update_item" in names
-    assert set(sel.dropped) == {"reports", "stock"}
+    assert set(sel.dropped) == {"reports", "stock", "receipts", "shipments"}
 
 
 def test_budget_never_drops_a_loaded_group() -> None:
     _, sel = pick("תפרסם", loaded=["catalog"], max_tokens=1)
     assert sel.groups == ["catalog"]
-    assert sel.dropped == ["stock", "items"]
+    assert sel.dropped == ["shipments", "receipts", "stock", "items"]
 
 
 def test_a_current_request_group_beats_a_full_sticky_history() -> None:
@@ -799,8 +816,8 @@ def test_delivery_direction_decides_between_receipt_and_shipment() -> None:
 
 
 def test_the_default_set_leaves_room_for_the_documents_a_request_names() -> None:
-    """Core + stock + receipts + shipments does not fit the cap, so doc_admin is not a default
-    and each document group is reached by its own words."""
+    """Core + stock + receipts + shipments fits the cap (with a few tokens to spare), so a sale or
+    a receipt without a keyword still finds its document tool; doc_admin never is a default."""
     cap = Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens
     cap -= rt.LOAD_TOOLS_RESERVE
     tools = real_tools()
@@ -926,7 +943,49 @@ STOCK_CHANGES_NAMING_THE_ITEM = [
 def test_a_stock_change_that_names_the_item_still_offers_adjust_stock(message: str) -> None:
     groups = rt.keyword_groups(message)
     assert "stock" in groups, (message, groups)
-    assert groups[0] == "stock" or "items" not in groups, (message, groups)
     cap = Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens
     names, _ = pick(message, max_tokens=cap - rt.LOAD_TOOLS_RESERVE)
     assert "adjust_stock" in names, message
+
+
+# --- review R4: no rule removes items or stock because the other matched -----------------------
+REORDER_WITH_STOCK_WORDS = [
+    "תעדכן את נקודת ההזמנה של הפריט STR-50 ל-100 כי המלאי נגמר מהר",
+    "תעלה את נקודת ההזמנה של STR-50 ל-200, המלאי נגמר כל שבוע",
+    "תעדכן את נקודת ההזמנה של STR-50 ל-100 יחידות במלאי",
+    "תשנה את שם המוצר כדי שיופיע נכון בדוח המלאי",
+    "תעדכן את מלאי הביטחון של הפריט STR-50 ל-200",
+    "תעדכן את מלאי ביטחון של הפריט STR-50 ל-200",
+]
+
+
+@pytest.mark.parametrize("message", REORDER_WITH_STOCK_WORDS)
+def test_an_item_field_edit_that_mentions_stock_still_offers_update_item(message: str) -> None:
+    groups = rt.keyword_groups(message)
+    assert "items" in groups, (message, groups)
+    cap = Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens
+    names, _ = pick(message, max_tokens=cap - rt.LOAD_TOOLS_RESERVE)
+    assert "update_item" in names, message
+
+
+def test_items_and_stock_together_fit_the_budget_with_core() -> None:
+    """The measured size of core + items + stock under the cap (the ruling: do not raise it)."""
+    cap = Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens
+    tools = real_tools()
+    size = rt.estimate_tokens(
+        [rt.compact_tool(t) for t in tools if rt.group_of(t) in {rt.CORE, "items", "stock"}]
+    )
+    assert size <= cap - rt.LOAD_TOOLS_RESERVE, size
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "תשנה את השם של שקית 50 מיקרון בפריט STR-50",
+        "תעדכן את זמן האספקה של הפריט STR-50",
+        "תעדכן את זמן האספקה של המוצר",
+    ],
+)
+def test_the_remaining_item_edit_phrasings_select_items(message: str) -> None:
+    groups = rt.keyword_groups(message)
+    assert groups and groups[0] == "items", (message, groups)
