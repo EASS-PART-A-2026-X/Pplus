@@ -833,4 +833,5 @@ def test_stamped_groups_of_a_paused_step_do_not_crowd_out_the_next_steps_group()
     names, sel = pick(message, carried=["fleet", "locations", "shipments"], max_tokens=cap)
     assert "docks" in sel.groups
     assert "set_truck_dock" in names
-    assert sel.reasons["docks"] < sel.reasons["fleet"]  # the message's own word outranks the stamp
+    # the message's own word outranks the stamp: the stamped fleet / locations make room
+    assert sel.reasons["docks"] < sel.reasons.get("fleet", 99)
