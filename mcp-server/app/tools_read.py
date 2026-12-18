@@ -249,7 +249,7 @@ async def list_moves(
         str | None, Field(description="Location name or code from list_locations")
     ] = None,
 ) -> dict[str, Any]:
-    """Stock moves of ONE item or all items (תנועות מלאי), newest first; filter by dates, document or location. For "adjustments / receipts / shipments made" use search_documents instead."""
+    """Stock moves (תנועות מלאי, תנועות של התאמות / קבלות / משלוחים), newest first; filter by item, dates, document kind or location. The documents themselves (recent receipts, open drafts) are search_documents."""
     item_id = location_id = None
     resolver = Resolver(client_from_request())
     try:
@@ -290,7 +290,7 @@ async def search_documents(
         Field(description="Only documents with a line of this item (sku from search_items)"),
     ] = None,
 ) -> dict[str, Any]:
-    """Search stock documents (מסמכים: קבלות, משלוחים, התאמות, העברות; טיוטות): receipt, shipment, adjustment, transfer; by status (draft, posted), partner, item, dates. Use for 'recent adjustments' and 'open drafts'."""
+    """Search stock documents (מסמכים: קבלות, משלוחים, התאמות, העברות; טיוטות): receipt, shipment, adjustment, transfer; by status (draft, posted), partner, item, dates. Use for 'recent adjustments' and 'open drafts'. Stock movements (תנועות מלאי), by location or kind, are list_moves."""
     partner_id = None
     item_id = None
     if item_sku is not None:
@@ -429,7 +429,7 @@ async def list_adjustment_reasons() -> dict[str, Any]:
 
 @mcp.tool(annotations=_READ_ONLY, meta={"group": "core", "label_he": "סיכום להיום"})
 async def today_summary() -> dict[str, Any]:
-    """Counts only (סיכום להיום): how many items are below reorder point, how many drafts are open, the last 5 posted documents. To list or read documents (open drafts, what is in them) use search_documents and get_document."""
+    """Counts only (סיכום להיום): items below reorder point, open drafts, last 5 posted. To list or read documents use search_documents."""
     low = await _get("/api/v1/items", {"below_reorder_point": "true", "limit": MAX_FETCH})
     drafts = await _get("/api/v1/documents", {"status": "draft", "limit": MAX_FETCH})
     posted = await _get("/api/v1/documents", {"status": "posted", "limit": 5})

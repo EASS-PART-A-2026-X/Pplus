@@ -263,8 +263,9 @@ KEYWORDS: Final[list[Rule]] = [
     rule(
         ACTION,
         {"docks": ACTION, "fleet": WEAK},
-        r"(?:עמיד|העמד|שבץ|הסר|תסיר|הוצא|תוציא)\S*\s+(?:\S+\s+){0,5}(?:מזח|רציף)",
-        r"(?:מ|ה)(?:מזח|רציף)",
+        r"(?:עמיד|העמד|שבץ|הסר|תסיר|הוצא|תוציא)\S*\s+(?:\S+\s+){0,5}\S{0,2}(?:מזח|רציף)",
+        r"(?<![א-ת])[מה]{1}(?:מזח|רציף)",
+        r"(?<![א-ת])[בל]{1}(?:מזח|רציף)\s*\S{0,3}\s*\d",  # "at dock 2": the number follows
         r"\b(?:put|assign|place|park|move|take|remove)\b[^.?!]{0,60}\b(?:dock|bay)\b",
         r"\b(?:off|at|to|from)\s+(?:the\s+|a\s+)?dock\b",
     ),

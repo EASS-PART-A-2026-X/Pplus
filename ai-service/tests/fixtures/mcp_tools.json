@@ -1640,7 +1640,7 @@
  },
  {
   "name": "list_moves",
-  "description": "Stock moves of ONE item or all items (תנועות מלאי), newest first; filter by dates, document or location. For \"adjustments / receipts / shipments made\" use search_documents instead.",
+  "description": "Stock moves (תנועות מלאי, תנועות של התאמות / קבלות / משלוחים), newest first; filter by item, dates, document kind or location. The documents themselves (recent receipts, open drafts) are search_documents.",
   "inputSchema": {
    "properties": {
     "item": {
@@ -1817,7 +1817,7 @@
  },
  {
   "name": "list_vehicles",
-  "description": "Fleet vehicles (רכבים, משאיות, צי): id, name, plate, kind, payload and cargo size. Use it to find a vehicle's id; the whole fleet is small, so leave limit alone. Use before shipping questions.",
+  "description": "Fleet vehicles (רכבים, משאיות, צי): id, name, plate, payload, cargo size. The only way to get a vehicle's id; leave limit alone.",
   "inputSchema": {
    "properties": {
     "is_active": {
@@ -1957,7 +1957,7 @@
  },
  {
   "name": "search_documents",
-  "description": "Search stock documents (מסמכים: קבלות, משלוחים, התאמות, העברות; טיוטות): receipt, shipment, adjustment, transfer; by status (draft, posted), partner, item, dates. Use for 'recent adjustments' and 'open drafts'.",
+  "description": "Search stock documents (מסמכים: קבלות, משלוחים, התאמות, העברות; טיוטות): receipt, shipment, adjustment, transfer; by status (draft, posted), partner, item, dates. Use for 'recent adjustments' and 'open drafts'. Stock movements (תנועות מלאי), by location or kind, are list_moves.",
   "inputSchema": {
    "properties": {
     "kind": {
@@ -2239,7 +2239,7 @@
  },
  {
   "name": "today_summary",
-  "description": "Counts only (סיכום להיום): how many items are below reorder point, how many drafts are open, the last 5 posted documents. To list or read documents (open drafts, what is in them) use search_documents and get_document.",
+  "description": "Counts only (סיכום להיום): items below reorder point, open drafts, last 5 posted. To list or read documents use search_documents.",
   "inputSchema": {
    "properties": {},
    "type": "object"

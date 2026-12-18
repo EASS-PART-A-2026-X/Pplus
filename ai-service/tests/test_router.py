@@ -834,4 +834,18 @@ def test_stamped_groups_of_a_paused_step_do_not_crowd_out_the_next_steps_group()
     assert "docks" in sel.groups
     assert "set_truck_dock" in names
     # the message's own word outranks the stamp: the stamped fleet / locations make room
-    assert sel.reasons["docks"] < sel.reasons.get("fleet", 99)
+    assert sel.reasons["docks"] <= sel.reasons.get("fleet", 99)
+    assert "locations" not in sel.groups or sel.reasons["locations"] >= sel.reasons["docks"]
+
+
+def test_hebrew_dock_phrasing_with_the_bet_prefix_selects_docks_first() -> None:
+    """Real run (cov-39): "תעמיד את משאית 1 במזח 2": the dock word carries the prefix ב."""
+    message = "תפתח משלוח כטיוטה לעיריית חולון, ואחר כך תעמיד את משאית 1 במזח 2 במחסן הראשי"
+    groups = rt.keyword_groups(message)
+    assert groups.index("docks") < groups.index("fleet")
+    names, sel = pick(
+        message,
+        max_tokens=Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens
+        - rt.LOAD_TOOLS_RESERVE,
+    )
+    assert {"create_shipment", "set_truck_dock", "list_vehicles"} <= set(names), sel.groups

@@ -20,7 +20,7 @@ turns to it; tools come from the internal `mcp-server`. Run `make check` before 
 | `MAX_OUTPUT_TOKENS` | `2048` | cap of one model call |
 | `MAX_WRITE_PROPOSALS` | `5` | write actions per approval batch |
 | `TOOL_ROUTING` | `true` | send `core` plus only the tool groups the request needs, with compact schemas (see Tool router); `false` is keyword-only: `core` plus the groups the message names, no page, carry-over or default pair (it never sends all 56 tools, which do not fit the 8k window) |
-| `TOOL_SCHEMA_MAX_TOKENS` | `3200` | hard cap (estimated tokens) on the tool schemas of one model call; past it the least certain groups are dropped first (never the group of a tool awaiting approval) |
+| `TOOL_SCHEMA_MAX_TOKENS` | `3300` | hard cap (estimated tokens) on the tool schemas of one model call; past it the least certain groups are dropped first (never the group of a tool awaiting approval) |
 | `VERIFY_TIMEOUT_SECONDS` | `20` | own deadline of the write check (also capped by the turn budget left); on timeout or error the card is shown unchecked and `pplus_ai_verify_failures_total` counts it |
 | `VERIFY_MAX_TOKENS` | `1024` | reasoning budget of the write check |
 | `PROGRESS_EVENT` | `true` | immediate `tool_start`/`tool_end` pair `thinking` before any queue or model wait (first event < 1 s) |

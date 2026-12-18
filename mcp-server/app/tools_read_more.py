@@ -88,7 +88,7 @@ async def list_vehicles(
     ] = None,
     limit: Limit = 50,
 ) -> dict[str, Any]:
-    """Fleet vehicles (רכבים, משאיות, צי): id, name, plate, kind, payload and cargo size. Use it to find a vehicle's id; the whole fleet is small, so leave limit alone. Use before shipping questions."""
+    """Fleet vehicles (רכבים, משאיות, צי): id, name, plate, payload, cargo size. The only way to get a vehicle's id; leave limit alone."""
     page = await _get(
         "/api/v1/vehicles", {"is_active": is_active, "limit": min(limit + 1, MAX_FETCH)}
     )
