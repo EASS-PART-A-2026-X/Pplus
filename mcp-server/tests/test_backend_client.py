@@ -140,6 +140,41 @@ async def test_patch_sends_idempotency_key(
     assert recorded[0].headers["idempotency-key"] == str(idem_key(CTX, 0))
 
 
+DOCK = f"/api/v1/documents/{CONV}/trucks/{CONV}/dock"
+
+
+async def test_put_sends_idempotency_key_and_body(
+    make_http: Factory, recorded: list[httpx.Request]
+) -> None:
+    http = make_http({("PUT", DOCK): {"dock_id": "D1"}})
+    client = BackendClient(http, "tok", CTX)
+    body = {"location_id": str(CONV), "dock_id": "D1"}
+    assert await client.put(DOCK, body, step=0) == {"dock_id": "D1"}
+    assert recorded[0].method == "PUT"
+    assert recorded[0].headers["idempotency-key"] == str(idem_key(CTX, 0))
+    assert json.loads(recorded[0].content) == body
+
+
+async def test_delete_sends_idempotency_key_and_no_body(
+    make_http: Factory, recorded: list[httpx.Request]
+) -> None:
+    http = make_http({("DELETE", DOCK): httpx.Response(204)})
+    client = BackendClient(http, "tok", CTX)
+    assert await client.delete(DOCK, step=1) is None
+    assert recorded[0].method == "DELETE"
+    assert recorded[0].headers["idempotency-key"] == str(idem_key(CTX, 1))
+    assert not recorded[0].content
+
+
+async def test_put_and_delete_without_context_raise(make_http: Factory) -> None:
+    http = make_http({})
+    client = BackendClient(http, "t", None)
+    with pytest.raises(RuntimeError, match="execution context"):
+        await client.put(DOCK, {}, step=0)
+    with pytest.raises(RuntimeError, match="execution context"):
+        await client.delete(DOCK, step=0)
+
+
 async def test_empty_response_body_returns_none(make_http: Factory) -> None:
     http = make_http({("POST", "/api/v1/categories"): httpx.Response(204)})
     assert await BackendClient(http, "t", CTX).post("/api/v1/categories", CATEGORY, step=0) is None

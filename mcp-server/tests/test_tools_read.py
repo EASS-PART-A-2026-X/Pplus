@@ -72,13 +72,13 @@ def params(request: httpx.Request) -> dict[str, str]:
 # --- registry ----------------------------------------------------------------------------
 
 
-async def test_exactly_the_fifteen_read_tools_all_read_only() -> None:
+async def test_the_fifteen_original_read_tools_are_all_read_only() -> None:
     tools = {
         n: t
         for n, t in (await mcp.get_tools()).items()
         if t.annotations and t.annotations.readOnlyHint
     }
-    assert set(tools) == EXPECTED_TOOLS
+    assert set(tools) >= EXPECTED_TOOLS
     for tool in tools.values():
         assert tool.annotations is not None
         assert tool.meta is not None

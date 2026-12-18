@@ -34,6 +34,7 @@ class SeedItem(_Strict):
 class SeedPartner(_Strict):
     name: Annotated[str, Field(max_length=200)]
     kind: str = "other"
+    notes: list[Annotated[str, Field(max_length=2000)]] = Field(default_factory=list)
 
 
 class SeedLine(_Strict):
@@ -103,9 +104,13 @@ def apply_eval_seed(base: str, client: httpx.Client, seed: EvalSeed) -> bool:
         }
         ids[item.sku] = str(api.post("/items", body)["id"])
     for customer in seed.customers:
-        api.post("/customers", {"name": customer.name, "kind": customer.kind})
+        created = api.post("/customers", {"name": customer.name, "kind": customer.kind})
+        for note in customer.notes:
+            api.post(f"/customers/{created['id']}/notes", {"body": note})
     for supplier in seed.suppliers:
-        api.post("/suppliers", {"name": supplier.name})
+        created = api.post("/suppliers", {"name": supplier.name})
+        for note in supplier.notes:
+            api.post(f"/suppliers/{created['id']}/notes", {"body": note})
     approval = bool(api.get("/tenant/rules").get("require_approval_before_post"))
     for doc in seed.documents:
         lines = [

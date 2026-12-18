@@ -96,6 +96,11 @@
             "title": "Confirm Label He",
             "type": "string"
           },
+          "danger": {
+            "default": false,
+            "title": "Danger",
+            "type": "boolean"
+          },
           "invalidates": {
             "items": {
               "type": "string"
@@ -625,6 +630,11 @@
             "title": "Confirm Label He",
             "type": "string"
           },
+          "danger": {
+            "default": false,
+            "title": "Danger",
+            "type": "boolean"
+          },
           "invalidates": {
             "items": {
               "type": "string"
@@ -779,6 +789,11 @@
       "confirm_label_he": {
         "title": "Confirm Label He",
         "type": "string"
+      },
+      "danger": {
+        "default": false,
+        "title": "Danger",
+        "type": "boolean"
       },
       "invalidates": {
         "items": {

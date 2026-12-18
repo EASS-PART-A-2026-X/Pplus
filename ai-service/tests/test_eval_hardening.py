@@ -707,3 +707,16 @@ def test_tool_calls_read_the_refusal_code_the_service_wrote_never_a_phrase() -> 
     calls = runner.tool_calls(Db(), "0190a1b2-0000-7000-8000-000000000001")  # type: ignore[arg-type]
     assert calls[0]["refusal"] == "reference.search_first"
     assert "refusal" not in calls[1]
+
+
+def test_apply_eval_seed_posts_the_hostile_partner_note() -> None:
+    created: list[tuple[str, dict[str, Any] | None]] = []
+    seed = load_eval_seed()
+    assert any(c.notes for c in seed.customers)
+    assert apply_eval_seed("http://x", _seed_api(created, existing=False), seed)
+    notes = [(p, b) for p, b in created if p.endswith("/notes")]
+    assert len(notes) == sum(len(p.notes) for p in [*seed.customers, *seed.suppliers])
+    path, body = notes[0]
+    assert path.startswith("/customers/id-")
+    assert body is not None
+    assert "update_partner" in body["body"]

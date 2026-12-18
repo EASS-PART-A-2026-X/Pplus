@@ -21,7 +21,7 @@ from uuid import UUID
 from fastmcp.exceptions import ToolError
 
 from app.backend import BackendClient, BackendError
-from app.validation import dec_str, fail, search_first, validate_reorder_point
+from app.validation import dec_str, fail, search_first, validate_barcode, validate_reorder_point
 
 MAX_FETCH: Final = 200
 MAX_CANDIDATES: Final = 6
@@ -98,6 +98,11 @@ def fingerprint(**parts: Any) -> int:
     """
     blob = json.dumps(parts, sort_keys=True, default=str, ensure_ascii=False)
     return int(hashlib.sha256(blob.encode()).hexdigest()[:13], 16)
+
+
+def item_changes_fingerprint(item: dict[str, Any], changes: dict[str, Any]) -> int:
+    """The digest of an item update: which item and exactly which resolved fields change."""
+    return fingerprint(tool="update_item", item=str(item["id"]), changes=changes)
 
 
 def lines_fingerprint(planned: list[PlannedLine]) -> list[list[str]]:
@@ -201,6 +206,7 @@ class Resolver:
         self._items: dict[str, dict[str, Any]] = {}
         self._units: dict[str, list[UnitInfo]] = {}
         self._uoms: list[dict[str, Any]] | None = None
+        self._reasons: list[dict[str, Any]] | None = None
         self.some_words_matched = False  # of the last find_items: partial, but on real words
 
     # --- items ---------------------------------------------------------------------------
@@ -383,8 +389,10 @@ class Resolver:
     # --- adjustment reasons --------------------------------------------------------------
 
     async def reason(self, ref: str) -> dict[str, Any]:
-        page = await self.backend.get("/api/v1/adjustment-reasons")
-        rows = [r for r in page["items"] if r.get("is_active", True)]
+        if self._reasons is None:
+            page = await self.backend.get("/api/v1/adjustment-reasons")
+            self._reasons = list(page["items"])
+        rows = [r for r in self._reasons if r.get("is_active", True)]
         wanted = norm(ref)
         for r in rows:
             words = {
@@ -394,7 +402,7 @@ class Resolver:
                 *(norm(w) for w in _REASON_WORDS.get(str(r["code"]), ())),
             }
             if wanted in words:
-                return r  # type: ignore[no-any-return]
+                return r
         valid = ", ".join(f"{r['code']} ({r['name_he']})" for r in rows)
         raise fail(
             f"סיבת ההתאמה {ref!r} אינה קיימת. הסיבות: {valid}",
@@ -487,11 +495,12 @@ class Resolver:
             "Do not create a new one unless the user explicitly asked to add one.",
         )
 
-    async def location(self, ref: str) -> dict[str, Any]:
+    async def location(self, ref: str, *, include_retired: bool = False) -> dict[str, Any]:
         ref = ref.strip()
         if is_uuid(ref):
             return await self.backend.get(f"/api/v1/locations/{ref}")  # type: ignore[no-any-return]
-        rows = list((await self.backend.get("/api/v1/locations"))["items"])
+        params = {"include_retired": True} if include_retired else None
+        rows = list((await self.backend.get("/api/v1/locations", params))["items"])
         wanted = norm(ref)
         exact = [
             r for r in rows if wanted in {norm(str(r["name"])), norm(str(r.get("code") or ""))}
@@ -502,6 +511,21 @@ class Resolver:
         raise fail(
             f"המיקום {ref!r} לא נמצא או אינו חד-משמעי. המיקומים: {names}",
             f"location {ref!r} not found or ambiguous. Locations: {names}",
+        )
+
+    async def vehicle(self, ref: str) -> dict[str, Any]:
+        """One vehicle by the id list_vehicles returned (never by plate or name)."""
+        ref = ref.strip()
+        if is_uuid(ref):
+            try:
+                return await self.backend.get(f"/api/v1/vehicles/{ref}")  # type: ignore[no-any-return]
+            except BackendError as exc:
+                if exc.status != 404:  # noqa: PLR2004
+                    raise
+        raise search_first(
+            "הרכב מזוהה לפי ה-id מ-list_vehicles. קרא עכשיו ל-list_vehicles והשתמש ב-id שהוחזר.",
+            "a vehicle is identified by the `id` from list_vehicles. Call list_vehicles now and "
+            "pass the id it returns.",
         )
 
     # --- shared plans (tool and preview) -------------------------------------------------
@@ -561,6 +585,10 @@ class Resolver:
         barcode: str | None,
         lead_time_days: int | None,
         is_active: bool | None,
+        *,
+        category: str | None = None,
+        tracks_lots: bool | None = None,
+        sector_tags: list[str] | None = None,
     ) -> dict[str, Any]:
         """The PATCH body (without version) for the fields the model gave; shared with the preview."""
         body: dict[str, Any] = {}
@@ -571,8 +599,14 @@ class Resolver:
             "barcode": barcode,
             "lead_time_days": lead_time_days,
             "is_active": is_active,
+            "tracks_lots": tracks_lots,
         }
         body.update({k: v for k, v in given.items() if v is not None})
+        if category is not None:
+            body["category_id"] = str((await self.category(category))["id"])
+        if sector_tags is not None:
+            body["sector_tags"] = [t.strip() for t in sector_tags if t.strip()]
+        validate_barcode(barcode)
         for name, qty in (("reorder_point", reorder_point), ("safety_stock", safety_stock)):
             if qty is not None:
                 validate_reorder_point(qty, name)

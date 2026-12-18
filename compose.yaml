@@ -108,6 +108,7 @@ services:
     environment:
       PREVIEW_SECRET: ${PREVIEW_SECRET:?set in backend/.env}
       BACKEND_URL: http://api:8000
+      ADJUST_MULTI_MAX_LINES: ${ADJUST_MULTI_MAX_LINES:-20}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8200/health').status==200 else 1)"]
       interval: 5s

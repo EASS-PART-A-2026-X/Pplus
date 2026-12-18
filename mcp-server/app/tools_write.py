@@ -14,6 +14,7 @@ from uuid import UUID
 import httpx
 from pydantic import Field
 
+from app.argtypes import ExternalRef, ItemRef, Notes, OccurredOn, PartnerRef
 from app.backend import BackendClient, BackendError, client_from_request
 from app.main import mcp
 from app.resolve import (
@@ -22,9 +23,18 @@ from app.resolve import (
     PlannedLine,
     Resolver,
     fingerprint,
+    item_changes_fingerprint,
     lines_fingerprint,
 )
-from app.validation import LineArg, dec_str, validate_note_body, validate_reorder_point
+from app.validation import (
+    LineArg,
+    dec_str,
+    doc_meta,
+    item_extras,
+    validate_barcode,
+    validate_note_body,
+    validate_reorder_point,
+)
 
 _WRITE = {"readOnlyHint": False}
 
@@ -32,13 +42,6 @@ CustomerKind = Literal["municipality", "healthcare", "landscaping", "institution
 PartnerKind = Literal["customer", "supplier"]
 Action = Literal["add", "remove", "set_to"]
 
-ItemRef = Annotated[
-    str,
-    Field(
-        description="Item SKU exactly as returned by search_items in this conversation; never type one from memory (or its id)"
-    ),
-]
-PartnerRef = Annotated[str, Field(description="The `id` from search_partners (not the name)")]
 UnitRef = Annotated[
     str | None,
     Field(
@@ -195,7 +198,9 @@ async def _create_and_maybe_post(
 # --- items -------------------------------------------------------------------------------
 
 
-@mcp.tool(annotations=_WRITE, meta={"label_he": "יצירת פריט", "invalidates": ["items"]})
+@mcp.tool(
+    annotations=_WRITE, meta={"group": "items", "label_he": "יצירת פריט", "invalidates": ["items"]}
+)
 async def create_item(
     sku: str,
     name_he: str,
@@ -207,9 +212,17 @@ async def create_item(
         0
     ),
     name_en: str | None = None,
+    barcode: Annotated[str | None, Field(description="8 to 14 digits")] = None,
+    safety_stock: Annotated[Decimal, Field(description="Safety stock in base units")] = Decimal(0),
+    tracks_lots: Annotated[
+        bool, Field(description="true = the item is tracked by lot number")
+    ] = False,
+    sector_tags: Annotated[list[str] | None, Field(description="Sector tags, free words")] = None,
 ) -> dict[str, Any]:
     """Create a NEW catalog item (יצירת פריט). Search first: never create an item that exists. Needs approval."""
     validate_reorder_point(reorder_point)
+    validate_reorder_point(safety_stock, "safety_stock")
+    validate_barcode(barcode)
     client = client_from_request()
     try:
         r = _resolver(client)
@@ -227,6 +240,9 @@ async def create_item(
     }
     if name_en is not None:
         body["name_en"] = name_en
+    body.update(
+        item_extras(barcode, safety_stock, tracks_lots=tracks_lots, sector_tags=sector_tags)
+    )
     try:
         item = await client.post("/api/v1/items", body, step=0)
     except BackendError as exc:
@@ -234,7 +250,9 @@ async def create_item(
     return _result(["items"], item)
 
 
-@mcp.tool(annotations=_WRITE, meta={"label_he": "עדכון פריט", "invalidates": ["items"]})
+@mcp.tool(
+    annotations=_WRITE, meta={"group": "items", "label_he": "עדכון פריט", "invalidates": ["items"]}
+)
 async def update_item(
     item_sku: ItemRef,
     reorder_point: Annotated[
@@ -251,7 +269,14 @@ async def update_item(
     sku: Annotated[str | None, Field(description="NEW sku (renames the item)")] = None,
     barcode: str | None = None,
     lead_time_days: int | None = None,
-    is_active: bool | None = None,
+    is_active: Annotated[
+        bool | None, Field(description="false = deactivate (irreversible from chat)")
+    ] = None,
+    category: Annotated[
+        str | None, Field(description="New category slug or name from list_categories")
+    ] = None,
+    tracks_lots: bool | None = None,
+    sector_tags: Annotated[list[str] | None, Field(description="Replaces the sector tags")] = None,
 ) -> dict[str, Any]:
     """Change fields of an existing item (עדכון פריט, נקודת הזמנה). Only pass fields to change. Needs approval."""
     client = client_from_request()
@@ -269,9 +294,14 @@ async def update_item(
             barcode,
             lead_time_days,
             is_active,
+            category=category,
+            tracks_lots=tracks_lots,
+            sector_tags=sector_tags,
         )
     except BackendError as exc:
         return _failed(exc)
+    if changed := _plan_changed(client, item_changes_fingerprint(found, body)):
+        return changed
     body["version"] = _bound_version(client, UUID(str(found["id"])))
     try:
         updated = await client.patch(f"/api/v1/items/{found['id']}", body, step=0)
@@ -280,13 +310,18 @@ async def update_item(
     return _result(["items"], updated, doc_id=str(found["id"]))
 
 
-@mcp.tool(annotations=_WRITE, meta={"label_he": "פרסום פריט", "invalidates": ["items"]})
+@mcp.tool(
+    annotations=_WRITE, meta={"group": "items", "label_he": "פרסום פריט", "invalidates": ["items"]}
+)
 async def publish_item(item_sku: ItemRef) -> dict[str, Any]:
     """Publish an item in the catalog (פרסום פריט). Needs approval."""
     return await _item_toggle(item_sku, "publish")
 
 
-@mcp.tool(annotations=_WRITE, meta={"label_he": "הסרת פרסום פריט", "invalidates": ["items"]})
+@mcp.tool(
+    annotations=_WRITE,
+    meta={"group": "items", "label_he": "הסרת פרסום פריט", "invalidates": ["items"]},
+)
 async def unpublish_item(item_sku: ItemRef) -> dict[str, Any]:
     """Remove an item from the catalog (הסרת פרסום). Needs approval."""
     return await _item_toggle(item_sku, "unpublish")
@@ -312,7 +347,11 @@ async def _item_toggle(ref: str, action: str) -> dict[str, Any]:
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"label_he": "התאמת מלאי", "invalidates": ["stock", "documents", "items"]},
+    meta={
+        "group": "stock",
+        "label_he": "התאמת מלאי",
+        "invalidates": ["stock", "documents", "items"],
+    },
 )
 async def adjust_stock(
     item_sku: ItemRef,
@@ -385,12 +424,15 @@ def _adjust_summary(plan: AdjustPlan) -> str:
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"label_he": "יצירת קבלה", "invalidates": ["stock", "documents"]},
+    meta={"group": "documents", "label_he": "יצירת קבלה", "invalidates": ["stock", "documents"]},
 )
 async def create_receipt(
     supplier_id: PartnerRef,
     lines: Lines,
     post: Annotated[bool, Field(description="true = also add to stock")] = False,
+    notes: Notes = None,
+    external_ref: ExternalRef = None,
+    occurred_on: OccurredOn = None,
 ) -> dict[str, Any]:
     """Create a goods receipt from a supplier (קבלת סחורה). post=false saves a draft (user said open/prepare), post=true also adds to stock (user said record/register/תרשום). Needs approval."""
     client = client_from_request()
@@ -398,12 +440,15 @@ async def create_receipt(
         r = _resolver(client)
         partner = await r.partner("supplier", supplier_id)
         planned = await r.plan_lines(lines)
-        body = {"supplier_id": str(partner["id"]), "lines": _doc_lines(planned)}
+        meta = doc_meta(notes, external_ref, occurred_on)
+        body = {"supplier_id": str(partner["id"]), "lines": _doc_lines(planned), **meta}
     except BackendError as exc:
         return _failed(exc)
     if changed := _plan_changed(
         client,
-        fingerprint(tool="receipt", who=[str(partner["id"])], lines=lines_fingerprint(planned)),
+        fingerprint(
+            tool="receipt", who=[str(partner["id"])], lines=lines_fingerprint(planned), **meta
+        ),
     ):
         return changed
     out = await _create_and_maybe_post(
@@ -415,12 +460,15 @@ async def create_receipt(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"label_he": "יצירת משלוח", "invalidates": ["stock", "documents"]},
+    meta={"group": "documents", "label_he": "יצירת משלוח", "invalidates": ["stock", "documents"]},
 )
 async def create_shipment(
     customer_id: PartnerRef,
     lines: Lines,
     post: Annotated[bool, Field(description="true = also deduct from stock")] = False,
+    notes: Notes = None,
+    external_ref: ExternalRef = None,
+    occurred_on: OccurredOn = None,
 ) -> dict[str, Any]:
     """Create a shipment to a customer (משלוח). post=false saves a draft (user said open/prepare), post=true also deducts from stock (user said record/register/תרשום). Needs approval."""
     client = client_from_request()
@@ -428,12 +476,15 @@ async def create_shipment(
         r = _resolver(client)
         partner = await r.partner("customer", customer_id)
         planned = await r.plan_lines(lines)
-        body = {"customer_id": str(partner["id"]), "lines": _doc_lines(planned)}
+        meta = doc_meta(notes, external_ref, occurred_on)
+        body = {"customer_id": str(partner["id"]), "lines": _doc_lines(planned), **meta}
     except BackendError as exc:
         return _failed(exc)
     if changed := _plan_changed(
         client,
-        fingerprint(tool="shipment", who=[str(partner["id"])], lines=lines_fingerprint(planned)),
+        fingerprint(
+            tool="shipment", who=[str(partner["id"])], lines=lines_fingerprint(planned), **meta
+        ),
     ):
         return changed
     out = await _create_and_maybe_post(
@@ -445,7 +496,7 @@ async def create_shipment(
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"label_he": "יצירת העברה", "invalidates": ["stock", "documents"]},
+    meta={"group": "documents", "label_he": "יצירת העברה", "invalidates": ["stock", "documents"]},
 )
 async def create_transfer(
     from_location: Annotated[
@@ -456,6 +507,8 @@ async def create_transfer(
     ],
     lines: Lines,
     post: bool = False,
+    notes: Notes = None,
+    occurred_on: OccurredOn = None,
 ) -> dict[str, Any]:
     """Move stock between two locations (העברה בין מיקומים), same locations for all lines. Needs approval."""
     client = client_from_request()
@@ -464,11 +517,13 @@ async def create_transfer(
         source = await r.location(from_location)
         target = await r.location(to_location)
         planned = await r.plan_lines(lines)
+        meta = doc_meta(notes, None, occurred_on)
         body = {
             "lines": _doc_lines(
                 planned,
                 {"location_from_id": str(source["id"]), "location_to_id": str(target["id"])},
-            )
+            ),
+            **meta,
         }
     except BackendError as exc:
         return _failed(exc)
@@ -478,6 +533,7 @@ async def create_transfer(
             tool="transfer",
             who=[str(source["id"]), str(target["id"])],
             lines=lines_fingerprint(planned),
+            **meta,
         ),
     ):
         return changed
@@ -504,7 +560,7 @@ async def _document_command(document_id: UUID, command: str, *, versioned: bool)
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"label_he": "אישור מסמך", "invalidates": ["stock", "documents"]},
+    meta={"group": "documents", "label_he": "אישור מסמך", "invalidates": ["stock", "documents"]},
 )
 async def approve_document(document_id: UUID) -> dict[str, Any]:
     """Approve a draft document (אישור מסמך). Needs approval."""
@@ -513,7 +569,12 @@ async def approve_document(document_id: UUID) -> dict[str, Any]:
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"label_he": "רישום מסמך", "invalidates": ["stock", "documents"]},
+    meta={
+        "group": "documents",
+        "label_he": "רישום מסמך",
+        "irreversible": True,
+        "invalidates": ["stock", "documents"],
+    },
 )
 async def post_document(document_id: UUID) -> dict[str, Any]:
     """Post a document and update stock (רישום מסמך). Needs approval."""
@@ -522,7 +583,12 @@ async def post_document(document_id: UUID) -> dict[str, Any]:
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"label_he": "ביטול מסמך", "invalidates": ["stock", "documents"]},
+    meta={
+        "group": "documents",
+        "label_he": "ביטול מסמך",
+        "irreversible": True,
+        "invalidates": ["stock", "documents"],
+    },
 )
 async def cancel_document(document_id: UUID) -> dict[str, Any]:
     """Cancel a document that is not posted yet (ביטול מסמך). Needs approval."""
@@ -531,7 +597,12 @@ async def cancel_document(document_id: UUID) -> dict[str, Any]:
 
 @mcp.tool(
     annotations=_WRITE,
-    meta={"label_he": "היפוך מסמך", "invalidates": ["stock", "documents"]},
+    meta={
+        "group": "documents",
+        "label_he": "היפוך מסמך",
+        "irreversible": True,
+        "invalidates": ["stock", "documents"],
+    },
 )
 async def reverse_document(document_id: UUID) -> dict[str, Any]:
     """Reverse a posted document with a correcting document (היפוך מסמך). Needs approval."""
@@ -555,7 +626,10 @@ def _contacts(
     return [contact]
 
 
-@mcp.tool(annotations=_WRITE, meta={"label_he": "יצירת לקוח", "invalidates": ["partners"]})
+@mcp.tool(
+    annotations=_WRITE,
+    meta={"group": "partners", "label_he": "יצירת לקוח", "invalidates": ["partners"]},
+)
 async def create_customer(
     name: str,
     kind: Annotated[CustomerKind, Field(description="Customer sector")],
@@ -589,7 +663,10 @@ async def create_customer(
     return _result(["partners"], customer)
 
 
-@mcp.tool(annotations=_WRITE, meta={"label_he": "יצירת ספק", "invalidates": ["partners"]})
+@mcp.tool(
+    annotations=_WRITE,
+    meta={"group": "partners", "label_he": "יצירת ספק", "invalidates": ["partners"]},
+)
 async def create_supplier(
     name: str,
     contact_name: str | None = None,
@@ -619,7 +696,10 @@ async def create_supplier(
     return _result(["partners"], supplier)
 
 
-@mcp.tool(annotations=_WRITE, meta={"label_he": "הוספת הערה", "invalidates": ["partners"]})
+@mcp.tool(
+    annotations=_WRITE,
+    meta={"group": "partners", "label_he": "הוספת הערה", "invalidates": ["partners"]},
+)
 async def add_partner_note(
     kind: PartnerKind,
     partner_id: PartnerRef,

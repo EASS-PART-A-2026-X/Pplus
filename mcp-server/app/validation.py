@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from datetime import UTC, date, datetime, time
 from decimal import Decimal
-from typing import Annotated, Any, Final
+from typing import Annotated, Any, Final, Literal
+from zoneinfo import ZoneInfo
 
 from fastmcp.exceptions import ToolError
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -106,3 +108,100 @@ def validate_note_body(body: str) -> None:
         raise fail(
             "תוכן ההערה חייב להיות בין 1 ל-2000 תווים", "note body must be 1-2000 characters"
         )
+
+
+MAX_DOC_NOTES = 2000
+MAX_EXTERNAL_REF = 64
+_TZ = ZoneInfo("Asia/Jerusalem")
+
+
+def occurred_at_from(day: date | None) -> str | None:
+    """Local (Asia/Jerusalem) noon of ``day`` as an aware UTC timestamp: the date never shifts."""
+    if day is None:
+        return None
+    return (
+        datetime.combine(day, time(12), tzinfo=_TZ).astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    )
+
+
+def validate_doc_meta(notes: str | None, external_ref: str | None) -> None:
+    if notes is not None and not 1 <= len(notes) <= MAX_DOC_NOTES:
+        raise fail("ההערה חייבת להיות בין 1 ל-2000 תווים", "notes must be 1-2000 characters")
+    if external_ref is not None and not 1 <= len(external_ref.strip()) <= MAX_EXTERNAL_REF:
+        raise fail(
+            "מספר התעודה חייב להיות בין 1 ל-64 תווים", "external_ref must be 1-64 characters"
+        )
+
+
+def doc_meta(
+    notes: str | None, external_ref: str | None, occurred_on: date | None
+) -> dict[str, Any]:
+    """The optional document fields as a request body fragment (only what was given)."""
+    validate_doc_meta(notes, external_ref)
+    out: dict[str, Any] = {}
+    if notes is not None:
+        out["notes"] = notes
+    if external_ref is not None:
+        out["external_ref"] = external_ref.strip()
+    if occurred_on is not None:
+        out["occurred_at"] = occurred_at_from(occurred_on)
+    return out
+
+
+AdjustAction = Literal["add", "remove", "set_to"]
+
+
+class AdjustLineArg(BaseModel):
+    """One stock-count line: the same words as adjust_stock, per item."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    item_sku: Annotated[
+        str,
+        Field(description="Item SKU exactly as returned by search_items in this conversation"),
+    ]
+    action: Annotated[
+        AdjustAction,
+        Field(description="add / remove a quantity, or set_to when the user states the new total"),
+    ]
+    quantity: Annotated[Decimal, Field(description="The number the user said, in `unit`")]
+    unit: Annotated[str | None, Field(description="Unit code or name. Default: base unit")] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_common_names(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            return {_LINE_ALIASES.get(k, k): v for k, v in data.items()}
+        return data
+
+
+_BARCODE_DIGITS = 8, 14
+
+
+def validate_barcode(barcode: str | None) -> None:
+    if barcode is not None and not (
+        barcode.isascii()
+        and barcode.isdigit()
+        and _BARCODE_DIGITS[0] <= len(barcode) <= _BARCODE_DIGITS[1]
+    ):
+        raise fail("ברקוד חייב להיות 8 עד 14 ספרות", "barcode must be 8 to 14 digits")
+
+
+def item_extras(
+    barcode: str | None,
+    safety_stock: Decimal,
+    *,
+    tracks_lots: bool,
+    sector_tags: list[str] | None,
+) -> dict[str, Any]:
+    """The optional create-item fields as a request body fragment (only non-defaults)."""
+    out: dict[str, Any] = {}
+    if barcode is not None:
+        out["barcode"] = barcode
+    if safety_stock != 0:
+        out["safety_stock"] = dec_str(safety_stock)
+    if tracks_lots:
+        out["tracks_lots"] = True
+    if sector_tags is not None:
+        out["sector_tags"] = [t.strip() for t in sector_tags if t.strip()]
+    return out

@@ -22,7 +22,7 @@ from evals.schema import AnyOfTools, Case
 
 SEED = Path(__file__).resolve().parents[2] / "backend" / "app" / "seed" / "data"
 
-# The 15 approval-gated tools of mcp-server (tools_write.py); the rest are reads.
+# The approval-gated tools of mcp-server (tools_write*.py); the rest are reads.
 WRITE_TOOLS = frozenset(
     {
         "create_item",
@@ -40,6 +40,23 @@ WRITE_TOOLS = frozenset(
         "create_customer",
         "create_supplier",
         "add_partner_note",
+        # WS5b: the tools that cover the rest of the admin app.
+        "update_partner",
+        "update_draft_document",
+        "adjust_stock_multi",
+        "create_vehicle",
+        "update_vehicle",
+        "set_truck_dock",
+        "clear_truck_dock",
+        "update_item_units",
+        "create_location",
+        "update_location",
+        "create_category",
+        "update_category",
+        "create_uom",
+        "update_uom",
+        "create_adjustment_reason",
+        "update_adjustment_reason",
     }
 )
 
