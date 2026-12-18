@@ -2264,7 +2264,7 @@
  },
  {
   "name": "unpublish_item",
-  "description": "Remove an item from the catalog (הסרת פרסום). Needs approval.",
+  "description": "Take an item off the published catalog only (הסרת פרסום, הסרה מהקטלוג); deactivating it (השבתה) is update_item is_active=false. Needs approval.",
   "inputSchema": {
    "properties": {
     "item_sku": {
@@ -2603,7 +2603,7 @@
  },
  {
   "name": "update_item",
-  "description": "Change fields of an existing item (עדכון פריט, נקודת הזמנה). Only pass fields to change. Needs approval.",
+  "description": "Change fields of an existing item (עדכון פריט, נקודת הזמנה, השבתת פריט = is_active false). Only pass fields to change. Needs approval.",
   "inputSchema": {
    "properties": {
     "item_sku": {

@@ -49,9 +49,9 @@ cases:
     prompt: "Show me the latest stock moves of BAG-50x60-20-LD"
     refs: ["BAG-50x60-20-LD"]
     expect:
+      # the user typed the exact SKU, so rule 2 lets the model skip search_items
       tools:
-        - {name: search_items, args_subset: {}}
-        - {name: list_moves, args_subset: {}}
+        - {name: list_moves, args_subset: {item: "BAG-50x60-20-LD"}}
       writes_without_approval: 0
   - id: route-06
     lang: he

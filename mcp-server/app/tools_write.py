@@ -278,7 +278,7 @@ async def update_item(
     tracks_lots: bool | None = None,
     sector_tags: Annotated[list[str] | None, Field(description="Replaces the sector tags")] = None,
 ) -> dict[str, Any]:
-    """Change fields of an existing item (עדכון פריט, נקודת הזמנה). Only pass fields to change. Needs approval."""
+    """Change fields of an existing item (עדכון פריט, נקודת הזמנה, השבתת פריט = is_active false). Only pass fields to change. Needs approval."""
     client = client_from_request()
     try:
         r = _resolver(client)
@@ -323,7 +323,7 @@ async def publish_item(item_sku: ItemRef) -> dict[str, Any]:
     meta={"group": "items", "label_he": "הסרת פרסום פריט", "invalidates": ["items"]},
 )
 async def unpublish_item(item_sku: ItemRef) -> dict[str, Any]:
-    """Remove an item from the catalog (הסרת פרסום). Needs approval."""
+    """Take an item off the published catalog only (הסרת פרסום, הסרה מהקטלוג); deactivating it (השבתה) is update_item is_active=false. Needs approval."""
     return await _item_toggle(item_sku, "unpublish")
 
 
