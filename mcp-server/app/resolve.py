@@ -411,6 +411,16 @@ class Resolver:
             }
             if wanted in words:
                 return r
+        # "דוגמאות" for "דוגמאות ללקוח": a whole word of exactly one reason's name
+        partial = [
+            r
+            for r in rows
+            if wanted
+            and wanted
+            in {*norm(str(r["name_he"])).split(), *norm(str(r.get("name_en") or "")).split()}
+        ]
+        if len(partial) == 1:
+            return partial[0]
         valid = ", ".join(f"{r['code']} ({r['name_he']})" for r in rows)
         raise fail(
             f"סיבת ההתאמה {ref!r} אינה קיימת. הסיבות: {valid}",

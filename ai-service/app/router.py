@@ -342,6 +342,7 @@ class RouterState:
     fixed_tokens: int = 0  # core plus groups that can never be dropped (loaded, awaiting approval)
     max_tokens: int = 0
     resume: bool = False  # this run resumes a paused turn: reuse its exact group set
+    load_calls: int = 0  # `load_tools` calls this run (a model that cannot find a tool loops)
     selected: list[str] = field(default_factory=list)  # groups sent on the latest step
     carried: list[str] = field(default_factory=list)  # ... that were not just the default pair
 
@@ -540,8 +541,17 @@ def _report(selection: Selection) -> None:
     )
 
 
+MAX_LOAD_CALLS: Final = 3  # beyond it `load_tools` answers 'stop looking': the call cap is shared
+
+
 def load_tools_text(state: RouterState, group: str) -> str:
     """What the `load_tools` meta-tool answers, and (if valid) loads the group for this run."""
+    state.load_calls += 1
+    if state.load_calls > MAX_LOAD_CALLS:
+        return (
+            "No more tools can be loaded in this turn. Answer the user with what you have, or "
+            "say plainly that you cannot do this."
+        )
     if group == CORE or group in state.loaded:
         return f"Group {group!r} is already loaded."
     if group not in state.catalog:

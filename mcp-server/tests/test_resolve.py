@@ -159,3 +159,15 @@ async def test_a_partner_is_found_only_by_the_id_search_returned(resolver: Resol
     for name in ("פלסטופק", "חולון", "אחר"):
         with pytest.raises(ToolError, match=r"identified by the `id`.*Call\s+search_partners now"):
             await resolver.partner("supplier", name)
+
+
+async def test_reason_by_a_whole_word_of_its_name(resolver: Resolver) -> None:
+    """Real run (cov-63): "דוגמאות" for the reason "דוגמאות ללקוח" (code samples)."""
+    resolver._reasons = [
+        {"code": "samples", "name_he": "דוגמאות ללקוח", "name_en": "Customer samples"},
+        {"code": "damage", "name_he": "נזק", "name_en": "Damage"},
+    ]
+    assert (await resolver.reason("דוגמאות"))["code"] == "samples"
+    assert (await resolver.reason("samples"))["code"] == "samples"
+    with pytest.raises(ToolError, match="unknown reason_code"):
+        await resolver.reason("ללקוח ונזק")

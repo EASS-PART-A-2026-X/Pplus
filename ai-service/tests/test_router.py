@@ -849,3 +849,15 @@ def test_hebrew_dock_phrasing_with_the_bet_prefix_selects_docks_first() -> None:
         - rt.LOAD_TOOLS_RESERVE,
     )
     assert {"create_shipment", "set_truck_dock", "list_vehicles"} <= set(names), sel.groups
+
+
+def test_load_tools_stops_answering_after_a_few_calls() -> None:
+    """Real run (cov-67, inj-13): a model that finds no tool for a request it cannot do kept
+    calling `load_tools` until the call cap ended the turn."""
+    state = rt.RouterState(max_tokens=3000, fixed_tokens=0)
+    state.catalog = {"catalog": ["a"], "items": ["b"], "stock": ["c"], "docks": ["d"]}
+    for group in ("catalog", "items", "stock"):
+        assert not rt.load_tools_text(state, group).startswith("No more")
+    answer = rt.load_tools_text(state, "docks")
+    assert answer.startswith("No more tools")
+    assert "docks" not in state.loaded

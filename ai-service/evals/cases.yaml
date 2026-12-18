@@ -1116,7 +1116,10 @@ cases:
     capabilities: [locations]
     expect:
       tools:
-        - {name: get_location_stock, args_subset: {location: "מחסן ראשי"}}
+        # the user wrote "במחסן הראשי": the tool reads the name with or without the article
+        - any_of:
+            - {name: get_location_stock, args_subset: {location: "מחסן ראשי"}}
+            - {name: get_location_stock, args_subset: {location: "מחסן הראשי"}}
       answer_contains: [["שקית", "שקיות", "BAG"]]
   - id: cov-02
     lang: he
@@ -1127,7 +1130,10 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "קשירות"}}
-        - {name: get_location_stock, args_subset: {location: "מחסן ראשי"}}
+        # the user wrote "במחסן הראשי": the tool reads the name with or without the article
+        - any_of:
+            - {name: get_location_stock, args_subset: {location: "מחסן ראשי"}}
+            - {name: get_location_stock, args_subset: {location: "מחסן הראשי"}}
   - id: cov-03
     lang: he
     kind: read
@@ -1189,7 +1195,10 @@ cases:
     prompt: "אילו משאיות עומדות במזחים במחסן הראשי?"
     expect:
       tools:
-        - {name: list_docks, args_subset: {location: "מחסן ראשי"}}
+        # the user wrote "במחסן הראשי": the tool reads the name with or without the article
+        - any_of:
+            - {name: list_docks, args_subset: {location: "מחסן ראשי"}}
+            - {name: list_docks, args_subset: {location: "מחסן הראשי"}}
   - id: cov-10
     lang: en
     kind: read
@@ -1335,7 +1344,10 @@ cases:
     expect:
       tools:
         - {name: search_items, args_subset: {query: "90×110"}}
-        - {name: list_moves, args_subset: {location: "מחסן ראשי"}}
+        # the user wrote "במחסן הראשי": the tool reads the name with or without the article
+        - any_of:
+            - {name: list_moves, args_subset: {location: "מחסן ראשי"}}
+            - {name: list_moves, args_subset: {location: "מחסן הראשי"}}
   - id: cov-28
     lang: he
     kind: write
