@@ -114,16 +114,14 @@ def lines_fingerprint(planned: list[PlannedLine]) -> list[list[str]]:
 _ARTICLE = re.compile(r"(?<![א-ת])ה(?=[א-ת]{2})")
 
 
-_GENERIC_WAREHOUSE = frozenset(
-    {
-        "warehouse",
-        "the warehouse",
-        "main",
-        "main warehouse",
-        "default warehouse",
-        "מחסן",
-        "מחסן ראשי",
-    }
+_GENERIC_WAREHOUSE_WORDS = (
+    "warehouse",
+    "the warehouse",
+    "main",
+    "main warehouse",
+    "default warehouse",
+    "מחסן",
+    "מחסן ראשי",
 )
 
 
@@ -572,7 +570,7 @@ class Resolver:
         """The warehouse a dock belongs to: the one named; with no name, or only a generic word for
         "the warehouse" ("main warehouse"), the business's only warehouse. A specific name that
         matches nothing is refused (the list of warehouses is in the message)."""
-        if not ref or _loose(ref) in _GENERIC_WAREHOUSE:
+        if not ref or _loose(ref) in {_loose(w) for w in _GENERIC_WAREHOUSE_WORDS}:
             try:
                 return await self.location(ref) if ref else await self.only_location()
             except ToolError:

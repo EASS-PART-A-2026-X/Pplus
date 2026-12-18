@@ -1701,3 +1701,28 @@ async def test_set_truck_dock_refuses_a_named_warehouse_that_matches_nothing(
             {DOC_URL: document("shipment"), VEH_URL: vehicle(), LOC_LIST: page(rows)},
         )
     assert writes(recorded) == []
+
+
+async def test_set_truck_dock_takes_the_only_warehouse_for_the_generic_hebrew_words(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    """Review R3-M1: "מחסן" / "המחסן" fold to the same letters as the set's entries."""
+    rows = [{"id": LOC_A, "name": "מחסן צפון", "code": None, "kind": "internal", "is_active": True}]
+    for word in ("מחסן", "המחסן", "המחסן הראשי"):
+        await call(
+            "set_truck_dock",
+            {"document_id": DOC, "vehicle_id": VEH, "dock_id": "D2", "location": word},
+            {
+                DOC_URL: document("shipment"),
+                VEH_URL: vehicle(),
+                DOCKS: [],
+                LOC_LIST: page(rows),
+                DOCK_URL: {
+                    "dock_id": "D2",
+                    "document_id": DOC,
+                    "vehicle_id": VEH,
+                    "location_id": LOC_A,
+                },
+            },
+        )
+        assert body(writes(recorded)[-1])["location_id"] == LOC_A, word

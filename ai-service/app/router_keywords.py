@@ -75,7 +75,8 @@ _EDIT = (
     r"(?<![א-ת])[" + _PREFIX + r"]{0,2}"
     r"(?:עדכ|עודכ|שנ|שיני|ערוך|עריכ|תקן|תקנ|עלה|העל|הורד|וריד|גדי?ר|קבע|קבוע|הגדר)"
 )
-_STOCK_OPEN = r"(?:(?!\S*(?:מלאי|stock))\S+\s+)"  # a word that is not "stock" / "מלאי"
+# a word that is not "stock" or "מלאי" and carries no quantity or unit: "3 קרטונים מהפריט" is stock
+_STOCK_OPEN = r"(?:(?!\S*(?:מלאי|stock|\d|קרטונ|גליל|משטח|יחיד))\S+\s+)"
 _UPDATE_EN = r"(?:update|edit|rename|change|set|raise|lower|increase|decrease)"
 # the noun may carry the article or a one-letter prefix: הפריט, לפריט, המוצר, הברקוד
 _ITEM_NOUN_HE = r"(?:[והבלמש]{0,2}(?:פריט|מוצר|ברקוד|מקט|מק.ט)|נקודת|זמן אספקה|מלאי ביטחון)"
@@ -87,7 +88,7 @@ KEYWORDS: Final[list[Rule]] = [
         "items",
         rf"{_CREATE}\s+(?:\S+\s+)?(?:פריט|מוצר|מק)",
         he(r"פריט\S* חדש", "פרסם", "פרסו"),
-        rf"{_EDIT}\S*\s+{_STOCK_OPEN}{{0,3}}{_ITEM_NOUN_HE}(?!\s+(?:\S+\s+){{0,2}}מלאי(?!\s+ביטחון))",
+        rf"{_EDIT}\S*\s+{_STOCK_OPEN}{{0,3}}{_ITEM_NOUN_HE}(?![^.?!]{{0,60}}מלאי(?!\s+ביטחון))",
         r"(?<![א-ת])["
         + _PREFIX
         + r"]{0,2}(?:הסר|תסיר|הוצא|תוציא)\S*\s+(?:\S+\s+){0,2}\S{0,2}קטלוג",
@@ -134,6 +135,8 @@ KEYWORDS: Final[list[Rule]] = [
         r"\d\S*\s+(?:\S+\s+){0,3}(?:מ|ל|ב)?ה?מלאי",
         r"(?:עדכ|שנ|שיני|קבע|קבוע|גדי?ר|תקנ|תקן)\S*\s+(?:\S+\s+){0,2}מלאי",
         r"מלאי\S*\s+(?:\S+\s+){0,3}(?:ל-?\d|עדכ|שנ)",
+        r"מלאי\S*\s+(?:הוא|יהיה|הנוכחי)\s+-?\d",  # "המלאי הוא 30"
+        r"(?:גדי?ר|קבע|קבוע)\S*\s+-?\d\S*\s+(?:יחיד|קרטונ|גליל|משטח)",  # "set 30 units"
         en(
             "adjust",
             "stocktak",

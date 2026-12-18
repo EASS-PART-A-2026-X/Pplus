@@ -93,11 +93,15 @@ THINKING_LABEL: Final = "חושב"
 NO_ANSWER_TEXT: Final = (
     "לא הצלחתי לענות על הבקשה הזו. נסו לנסח אותה מחדש. / I could not answer that; please rephrase."
 )
-# After approved writes ran: never ask the user to repeat the request.
+# A resumed turn whose model then says nothing: the text follows what really happened.
 WRITES_DONE_TEXT: Final = (
     "הפעולות שאושרו בוצעו (ראו את הכרטיסים), אבל לא הצלחתי לנסח סיכום. אל תחזרו על הבקשה. / "
     "The approved actions were carried out (see the cards); I could not write a summary. "
     "Do not repeat the request."
+)
+NOTHING_DONE_TEXT: Final = (
+    "לא בוצעה אף פעולה (ראו את הכרטיסים), ולא הצלחתי לנסח תשובה. / "
+    "No action was carried out (see the cards), and I could not write an answer."
 )
 _SERVER_ERROR: Final = 500
 FIXED_FAILURE_TEXT: Final = "לא הצלחתי להכין את הפעולה. נסו לנסח מחדש."
@@ -162,27 +166,45 @@ class PreviewFailure:
         return f"[{self.code}] {self.message_he}"
 
 
-def _without_unanswered_calls(messages: list[ModelMessage]) -> list[ModelMessage]:
-    """Drop tool calls that have no return in `messages` (a stored call must always have one)."""
+def _consistent(messages: list[ModelMessage], whole: list[ModelMessage]) -> list[ModelMessage]:
+    """The turn's messages of a failed run, usable as stored history.
+
+    Empty answers and retry prompts go; a tool call without a return goes; a tool return whose
+    call is nowhere in `whole` (the run's complete history) goes. What stays is valid model input.
+    """
+    cleaned = _without_empty(messages)
     returned = {
         p.tool_call_id
-        for m in messages
+        for m in cleaned
         if isinstance(m, ModelRequest)
         for p in m.parts
-        if isinstance(p, ToolReturnPart | RetryPromptPart)
+        if isinstance(p, ToolReturnPart)
+    }
+    called = {
+        p.tool_call_id
+        for m in whole
+        if isinstance(m, ModelResponse)
+        for p in m.parts
+        if isinstance(p, ToolCallPart)
     }
     out: list[ModelMessage] = []
-    for message in messages:
+    for message in cleaned:
         if isinstance(message, ModelResponse):
-            parts = [
+            answered = [
                 p
                 for p in message.parts
                 if not isinstance(p, ToolCallPart) or p.tool_call_id in returned
             ]
-            if parts:
-                out.append(replace(message, parts=parts))
-        else:
-            out.append(message)
+            if answered:
+                out.append(replace(message, parts=answered))
+        elif isinstance(message, ModelRequest):
+            kept_parts = [
+                p
+                for p in message.parts
+                if not isinstance(p, ToolReturnPart) or p.tool_call_id in called
+            ]
+            if kept_parts:
+                out.append(replace(message, parts=kept_parts))
     return out
 
 
@@ -476,20 +498,21 @@ class _Turn:
             if tag not in self.invalidates:
                 self.invalidates.append(str(tag))
 
-    def _resume_without_answer(self, history: list[ModelMessage]) -> Done | None:
-        """A resumed turn whose model kept answering with nothing after the approved writes ran.
+    def _resume_without_answer(self, turn_base: int) -> Done | None:
+        """A resumed turn whose model kept answering with nothing.
 
-        The writes are done and reported (`results`, `invalidates`): end the turn with a plain
-        sentence and the tool returns that ran, instead of an error that hides them.
+        `turn_base` is where the turn began (the history the resume request carried), not where
+        a later retry started. The stored turn keeps every call with its return; the closing text
+        says what really happened: the approved writes ran (some `results` are ok) or not.
         """
-        base = len(history)
-        ran = _without_unanswered_calls(_without_empty(self.partial[base:]))
+        ran = _consistent(self.partial[turn_base:], self.partial)
         if not ran:
             return None
-        sealed = [*ran, ModelResponse(parts=[TextPart(WRITES_DONE_TEXT)])]
+        text = WRITES_DONE_TEXT if any(r.ok for r in self.results) else NOTHING_DONE_TEXT
+        sealed = [*ran, ModelResponse(parts=[TextPart(text)])]
         return Done(
             new_messages=_dump(sealed),
-            text=WRITES_DONE_TEXT,
+            text=text,
             invalidates=self.invalidates,
             results=self.results,
             meta=self.meta(),
@@ -546,12 +569,13 @@ class _Turn:
         exec_by_call: dict[str, ExecHeaders],
     ) -> None:
         base = len(history)
+        turn_base, turn_prompt = base, prompt
         while True:
             try:
                 output, messages = await self.agent_run(prompt, history, approvals, exec_by_call)
             except UnexpectedModelBehavior as exc:
-                if prompt is None:
-                    done = self._resume_without_answer(history)
+                if turn_prompt is None:
+                    done = self._resume_without_answer(turn_base)
                     if done is None:
                         raise
                     self.emit(done)
@@ -560,7 +584,7 @@ class _Turn:
                 # refusal instead of an error, keeping the user's message in the history.
                 LOG.warning("no usable answer: %s", type(exc).__name__)
                 fallback: list[ModelMessage] = [
-                    ModelRequest(parts=[UserPromptPart(prompt)]),
+                    ModelRequest(parts=[UserPromptPart(turn_prompt)]),
                     ModelResponse(parts=[TextPart(NO_ANSWER_TEXT)]),
                 ]
                 self.emit(

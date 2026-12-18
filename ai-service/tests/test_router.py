@@ -912,3 +912,21 @@ def test_a_customer_buying_is_a_sale_and_we_buying_is_a_receipt() -> None:
 )
 def test_a_new_unit_selects_catalog(message: str) -> None:
     assert "catalog" in rt.keyword_groups(message), message
+
+
+# --- review R3-I2: a stock change that names the item is still a stock change ------------------
+STOCK_CHANGES_NAMING_THE_ITEM = [
+    "תוריד 3 קרטונים מהפריט STR-50",
+    "תעדכן את הפריט STR-50: המלאי הוא 30",
+    "תגדיר 30 יחידות לפריט STR-50",
+]
+
+
+@pytest.mark.parametrize("message", STOCK_CHANGES_NAMING_THE_ITEM)
+def test_a_stock_change_that_names_the_item_still_offers_adjust_stock(message: str) -> None:
+    groups = rt.keyword_groups(message)
+    assert "stock" in groups, (message, groups)
+    assert groups[0] == "stock" or "items" not in groups, (message, groups)
+    cap = Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens
+    names, _ = pick(message, max_tokens=cap - rt.LOAD_TOOLS_RESERVE)
+    assert "adjust_stock" in names, message

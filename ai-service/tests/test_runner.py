@@ -27,10 +27,11 @@ from app.runner import (
     BATCH_CANCELLED_TEXT,
     FIXED_FAILURE_TEXT,
     NO_ANSWER_TEXT,
+    NOTHING_DONE_TEXT,
     WRITES_DONE_TEXT,
     Event,
     Services,
-    _without_unanswered_calls,
+    _consistent,
     resume_turn,
     run_turn,
 )
@@ -866,7 +867,7 @@ def test_a_failed_runs_tool_call_without_a_return_is_dropped_from_the_stored_tur
     answered = ModelResponse(parts=[ToolCallPart("adjust_stock", {}, tool_call_id="a")])
     orphan = ModelResponse(parts=[TextPart("x"), ToolCallPart("create_item", {}, tool_call_id="b")])
     returns = ModelRequest(parts=[ToolReturnPart("adjust_stock", "ok", tool_call_id="a")])
-    kept = _without_unanswered_calls([answered, returns, orphan])
+    kept = _consistent([answered, returns, orphan], [answered, returns, orphan])
     calls = [
         p.tool_call_id
         for m in kept
@@ -878,3 +879,114 @@ def test_a_failed_runs_tool_call_without_a_return_is_dropped_from_the_stored_tur
     assert any(
         isinstance(p, TextPart) for m in kept if isinstance(m, ModelResponse) for p in m.parts
     )
+
+
+def test_a_return_without_its_call_is_dropped_but_one_with_a_call_in_the_history_stays() -> None:
+    call = ModelResponse(parts=[ToolCallPart("adjust_stock", {}, tool_call_id="old")])
+    kept_return = ModelRequest(parts=[ToolReturnPart("adjust_stock", "ok", tool_call_id="old")])
+    stray = ModelRequest(parts=[ToolReturnPart("create_item", "denied", tool_call_id="ghost")])
+    out = _consistent([kept_return, stray], [call, kept_return, stray])
+    ids = [p.tool_call_id for m in out for p in m.parts if isinstance(p, ToolReturnPart)]
+    assert ids == ["old"]
+
+
+def _model_that_goes_silent_after(*steps: tuple[str, dict[str, Any]]) -> FunctionModel:
+    """Calls the given tools one response each, then answers with nothing at all."""
+    scripted_model = scripted(*[[s] for s in steps])
+
+    async def stream(messages: list[ModelMessage], info: AgentInfo) -> Any:
+        if sum(1 for m in messages if isinstance(m, ModelResponse)) < len(steps):
+            async for chunk in scripted_model.stream_function(messages, info):  # type: ignore[misc]
+                yield chunk
+            return
+        yield {0: DeltaThinkingPart(content="")}
+
+    def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        raise AssertionError("streaming only")
+
+    return FunctionModel(fn, stream_function=stream)
+
+
+def _stored(done: Done) -> list[tuple[str, str]]:
+    return [(m["kind"], p["part_kind"]) for m in done.new_messages for p in m["parts"]]
+
+
+async def test_a_refused_proposal_then_a_silent_model_does_not_claim_anything_ran() -> None:
+    """Review R3-I1 (a): a fresh turn, nothing approved, the model proposes a write that is
+    refused and then says nothing: the user must not be told that actions were carried out."""
+    server, _ = build_server()
+    model = _model_that_goes_silent_after(("adjust_stock", {"item": "bad", "qty": "5"}))
+    async with mcp_transport(server) as t:
+        services = make_services(t, model)
+        events = await collect(run_turn(chat("התאם מלאי"), services))
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert done.text == NO_ANSWER_TEXT
+    assert _stored(done)[0] == ("request", "user-prompt")  # the user's own message is kept
+    assert not done.results
+
+
+async def test_all_cards_denied_then_a_silent_model_says_nothing_was_done() -> None:
+    server, calls = build_server()
+    model = _model_that_goes_silent_after(("adjust_stock", {"item": "i1", "qty": "5"}))
+    async with mcp_transport(server) as t:
+        services = make_services(t, model)
+        paused = (await collect(run_turn(chat("התאם מלאי"), services)))[0]
+        assert isinstance(paused, ApprovalRequired)
+        cid = paused.actions[0].tool_call_id
+        events = await collect(
+            resume_turn(resume_req(paused.new_messages, [decision(cid, approved=False)]), services)
+        )
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert done.text == NOTHING_DONE_TEXT
+    assert calls == []  # nothing ran
+    kinds = _stored(done)
+    assert ("request", "tool-return") in kinds and kinds[-1] == ("response", "text")
+
+
+async def test_approved_writes_that_all_failed_are_not_reported_as_done() -> None:
+    server, calls = build_server()
+    model = _model_that_goes_silent_after(("failing_write", {"name": "x"}))
+    async with mcp_transport(server) as t:
+        services = make_services(t, model)
+        paused = (await collect(run_turn(chat("התאם מלאי"), services)))[0]
+        assert isinstance(paused, ApprovalRequired)
+        cid = paused.actions[0].tool_call_id
+        events = await collect(
+            resume_turn(resume_req(paused.new_messages, [decision(cid)]), services)
+        )
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert [r.ok for r in done.results] == [False]
+    assert done.text == NOTHING_DONE_TEXT
+    assert len(calls) == 1
+
+
+async def test_an_approval_then_a_refusal_then_silence_keeps_the_earlier_write_returns() -> None:
+    """Review R3-I1 (b): the first write ran; the model's next proposal is refused; the denial
+    resume gets nothing. The stored turn still holds the write's call and its return."""
+    server, calls = build_server()
+    model = _model_that_goes_silent_after(
+        ("adjust_stock", {"item": "i1", "qty": "5"}), ("create_item", {"name": "bad"})
+    )
+    async with mcp_transport(server) as t:
+        services = make_services(t, model)
+        paused = (await collect(run_turn(chat("התאם מלאי"), services)))[0]
+        assert isinstance(paused, ApprovalRequired)
+        cid = paused.actions[0].tool_call_id
+        events = await collect(
+            resume_turn(resume_req(paused.new_messages, [decision(cid)]), services)
+        )
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert done.text == WRITES_DONE_TEXT
+    assert [(r.tool_call_id, r.ok) for r in done.results] == [(cid, True)]
+    returns = [
+        p["tool_call_id"]
+        for m in done.new_messages
+        for p in m["parts"]
+        if p["part_kind"] == "tool-return"
+    ]
+    assert cid in returns  # the write that ran is in the stored turn
+    assert len(calls) == 1
