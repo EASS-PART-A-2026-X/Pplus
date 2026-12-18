@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """Every MCP tool declares a loading group (WS5 shared interface); `core` stays small."""
 
 from __future__ import annotations
