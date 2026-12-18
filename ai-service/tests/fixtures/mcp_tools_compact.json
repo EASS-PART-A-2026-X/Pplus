@@ -202,7 +202,7 @@
  "create_adjustment_reason": {
   "properties": {
    "code": {
-    "description": "Short id: lowercase latin letters, digits, underscore",
+    "description": "Short id: lowercase latin letters and underscore",
     "type": "string"
    },
    "name_en": {
@@ -774,7 +774,7 @@
  "create_uom": {
   "properties": {
    "code": {
-    "description": "Short id: lowercase latin letters, digits, underscore",
+    "description": "Short id: lowercase latin letters and underscore",
     "type": "string"
    },
    "is_weight": {

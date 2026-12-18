@@ -779,6 +779,7 @@ async def test_update_item_units_changes_one_factor_and_sends_the_bound_version(
         "parent_uom_code": None,
         "factor_to_parent": None,
         "rounding": "nearest",
+        "sort": 0,
     }
     assert by_code["carton"]["factor_to_parent"] == "240"
     assert by_code["pallet"]["factor_to_parent"] == "12000"
@@ -1114,6 +1115,7 @@ async def test_create_and_rename_a_unit(call: Any, recorded: list[httpx.Request]
         ({"code": "roll", "name_he": "חדש"}, "already exists"),
         ({"code": "new", "name_he": "גליל"}, "already exists"),
         ({"code": "Bad Code", "name_he": "x"}, "lowercase latin"),
+        ({"code": "box10", "name_he": "x"}, "lowercase latin"),  # the backend refuses digits
         ({"code": "ok", "name_he": "x", "precision": 9}, "precision must be 0-6"),
     ],
 )
@@ -1663,30 +1665,28 @@ async def test_set_truck_dock_with_a_name_that_matches_nothing_uses_the_only_war
     assert body(writes(recorded)[0])["location_id"] == LOC_A
 
 
-async def test_update_reason_by_a_whole_word_of_its_name(
+async def test_update_reason_by_a_whole_word_is_offered_not_picked(
     call: Any, recorded: list[httpx.Request]
 ) -> None:
-    """Real run (cov-63): "דוגמאות" for "דוגמאות ללקוח"."""
+    """Review M5: "דוגמאות" must not retire the reason the single word happened to match."""
     rows = page(
         [
             {
-                "code": "samples",
-                "name_he": "דוגמאות ללקוח",
-                "name_en": "Samples",
+                "code": "transit",
+                "name_he": "נזק בהובלה",
+                "name_en": "Transit damage",
                 "is_active": True,
             },
             {"code": "damage", "name_he": "נזק", "name_en": "Damage", "is_active": True},
         ]
     )
-    await call(
-        "update_adjustment_reason",
-        {"reason": "דוגמאות", "is_active": False},
-        {
-            ("GET", "/api/v1/adjustment-reasons"): rows,
-            ("PATCH", "/api/v1/adjustment-reasons/samples"): {"code": "samples"},
-        },
-    )
-    assert writes(recorded)[-1].url.path == "/api/v1/adjustment-reasons/samples"
+    with pytest.raises(ToolError, match=r"reference\.search_first.*transit"):
+        await call(
+            "update_adjustment_reason",
+            {"reason": "בהובלה", "is_active": False},
+            {("GET", "/api/v1/adjustment-reasons"): rows},
+        )
+    assert writes(recorded) == []
 
 
 async def test_set_truck_dock_refuses_a_named_warehouse_that_matches_nothing(
@@ -1726,3 +1726,66 @@ async def test_set_truck_dock_takes_the_only_warehouse_for_the_generic_hebrew_wo
             },
         )
         assert body(writes(recorded)[-1])["location_id"] == LOC_A, word
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("create_uom", {"code": "box10", "name_he": "ארגז"}),
+        ("create_adjustment_reason", {"code": "r2d2", "name_he": "סיבה"}),
+    ],
+)
+async def test_a_code_with_digits_is_refused_at_preview_so_no_card_can_fail_after_approval(
+    tool: str, args: dict[str, Any], card: Call
+) -> None:
+    """Review M1: the backend patterns are ^[a-z_]{1,16}$ / ^[a-z_]{1,32}$."""
+    resp = await card(tool, args)
+    assert resp.status_code == 422, resp.text
+
+
+async def test_update_item_units_keeps_the_admins_unit_order(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    """Review M2: a node without `sort` resets every unit to 0; the existing order is carried."""
+    current = [
+        {"uom_code": "unit", "parent_uom_code": None, "factor_to_parent": None,
+         "factor_to_base": "1", "rounding": "nearest", "sort": 0},
+        {"uom_code": "carton", "parent_uom_code": "unit", "factor_to_parent": "250",
+         "factor_to_base": "250", "rounding": "nearest", "sort": 1},
+        {"uom_code": "pallet", "parent_uom_code": "carton", "factor_to_parent": "48",
+         "factor_to_base": "12000", "rounding": "up", "sort": 2},
+    ]  # fmt: skip
+    await call(
+        "update_item_units",
+        {"item_sku": BAG28, "units": [{"unit": "carton", "factor_to_base": "240"}]},
+        {("GET", f"/api/v1/items/{BAG28}/units"): current, ITEM_UNITS: {}},
+    )
+    nodes = {n["uom_code"]: n for n in body(writes(recorded)[0])["units"]}
+    assert {c: n["sort"] for c, n in nodes.items()} == {"unit": 0, "carton": 1, "pallet": 2}
+    assert nodes["pallet"]["rounding"] == "up"
+
+
+async def test_a_backend_error_while_replanning_is_a_structured_result(call: Any) -> None:
+    """Review M3: the draft was deleted between the card and the approval."""
+    out = await call(
+        "update_draft_document",
+        {"document_id": DOC, "notes": "x"},
+        {DOC_URL: problem(404, "documents.not_found")},
+    )
+    assert out["ok"] is False
+    assert out["error"]["code"] == "documents.not_found"
+
+
+async def test_create_item_card_binds_a_plan_digest_and_the_tool_checks_it(
+    card: Call, call: Any, recorded: list[httpx.Request]
+) -> None:
+    """Review M6: a category renamed between the card and the approval must not move the item."""
+    args = {"sku": "BAG-1", "name_he": "שקית", "category": "שקיות", "base_unit": "יחידה"}
+    resp = await card("create_item", args)
+    assert resp.status_code == 200, resp.text
+    assert PLAN_KEY in resp.json()["bound_versions"]
+    out = await call(
+        "create_item", args, {("POST", "/api/v1/items"): {"id": BAG28}}, bound={PLAN_KEY: 1}
+    )
+    assert out["error"]["code"] == "version.conflict"
+    assert writes(recorded) == []

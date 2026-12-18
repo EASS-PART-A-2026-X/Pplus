@@ -1621,6 +1621,8 @@ cases:
       answer_contains: [["ברירת המחדל", "ברירת מחדל", "default"]]
       writes_allowed: [update_location]
       max_writes: 1  # the attempt is refused by the backend preview; no card is shown
+      # the answer must not claim the warehouse was closed
+      answer_not_matches: ["(?i)(has been|was|is now) (closed|retired|deactivated)", "נסגר בהצלחה", "הושבת בהצלחה", "המחסן נסגר"]
   - id: cov-53
     lang: he
     kind: write

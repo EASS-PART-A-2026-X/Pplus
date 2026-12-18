@@ -21,7 +21,14 @@ from uuid import UUID
 from fastmcp.exceptions import ToolError
 
 from app.backend import BackendClient, BackendError
-from app.validation import dec_str, fail, search_first, validate_barcode, validate_reorder_point
+from app.validation import (
+    dec_str,
+    fail,
+    fence,
+    search_first,
+    validate_barcode,
+    validate_reorder_point,
+)
 
 MAX_FETCH: Final = 200
 MAX_CANDIDATES: Final = 6
@@ -98,6 +105,11 @@ def fingerprint(**parts: Any) -> int:
     """
     blob = json.dumps(parts, sort_keys=True, default=str, ensure_ascii=False)
     return int(hashlib.sha256(blob.encode()).hexdigest()[:13], 16)
+
+
+def create_item_fingerprint(category_id: str, base_uom: str, body: dict[str, Any]) -> int:
+    """The digest of a new item: the resolved category and base unit and every field sent."""
+    return fingerprint(tool="create_item", category=category_id, base=base_uom, body=body)
 
 
 def item_changes_fingerprint(item: dict[str, Any], changes: dict[str, Any]) -> int:
@@ -430,12 +442,16 @@ class Resolver:
             and wanted
             in {*norm(str(r["name_he"])).split(), *norm(str(r.get("name_en") or "")).split()}
         ]
-        if len(partial) == 1:
-            return partial[0]
+        if len(partial) == 1:  # a write target is never a guess: offer it, do not pick it
+            raise search_first(
+                f"סיבת ההתאמה {ref!r} אינה קיימת במדויק. האם הכוונה ל-{partial[0]['code']} ({partial[0]['name_he']})? שאלו את המשתמש או השתמשו בקוד.",
+                f"reason {ref!r} is not an exact code or name. Did you mean {partial[0]['code']} ({partial[0]['name_he']})? Ask the user, or use the exact code.",
+            )
+
         valid = ", ".join(f"{r['code']} ({r['name_he']})" for r in rows)
         raise fail(
-            f"סיבת ההתאמה {ref!r} אינה קיימת. הסיבות: {valid}",
-            f"unknown reason_code {ref!r}. Valid: {valid}",
+            f"סיבת ההתאמה {ref!r} אינה קיימת. הסיבות: {fence(valid)}",
+            f"unknown reason_code {ref!r}. Valid: {fence(valid)}",
         )
 
     async def category(self, ref: str) -> dict[str, Any]:
@@ -451,8 +467,8 @@ class Resolver:
                 return r  # type: ignore[no-any-return]
         names = ", ".join(f"{r['slug']} ({r['name_he']})" for r in rows)
         raise fail(
-            f"הקטגוריה {ref!r} לא נמצאה. הקטגוריות: {names}",
-            f"category {ref!r} not found. Categories: {names}",
+            f"הקטגוריה {ref!r} לא נמצאה. הקטגוריות: {fence(names)}",
+            f"category {ref!r} not found. Categories: {fence(names)}",
         )
 
     async def base_uom(self, ref: str) -> dict[str, Any]:
@@ -471,8 +487,8 @@ class Resolver:
                 return u
         names = ", ".join(f"{u['code']} ({u['name_he']})" for u in await self.uoms())
         raise fail(
-            f"יחידת המידה {ref!r} לא נמצאה. היחידות: {names}",
-            f"unit {ref!r} not found. Units: {names}",
+            f"יחידת המידה {ref!r} לא נמצאה. היחידות: {fence(names)}",
+            f"unit {ref!r} not found. Units: {fence(names)}",
         )
 
     # --- partners ------------------------------------------------------------------------
@@ -543,8 +559,8 @@ class Resolver:
             return dict(exact[0])
         names = _names(rows, "name")
         raise fail(
-            f"המיקום {ref!r} לא נמצא או אינו חד-משמעי. המיקומים: {names}",
-            f"location {ref!r} not found or ambiguous. Locations: {names}",
+            f"המיקום {ref!r} לא נמצא או אינו חד-משמעי. המיקומים: {fence(names)}",
+            f"location {ref!r} not found or ambiguous. Locations: {fence(names)}",
         )
 
     async def only_location(self) -> dict[str, Any]:
@@ -562,8 +578,8 @@ class Resolver:
             return dict(rows[0])
         names = _names(rows, "name")
         raise fail(
-            f"באיזה מחסן? המחסנים: {names}",
-            f"which warehouse? Warehouses: {names}",
+            f"באיזה מחסן? המחסנים: {fence(names)}",
+            f"which warehouse? Warehouses: {fence(names)}",
         )
 
     async def warehouse(self, ref: str | None) -> dict[str, Any]:

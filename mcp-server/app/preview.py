@@ -29,6 +29,7 @@ from app.resolve import (
     PLAN_KEY,
     PlannedLine,
     Resolver,
+    create_item_fingerprint,
     fingerprint,
     item_changes_fingerprint,
     lines_fingerprint,
@@ -217,7 +218,8 @@ async def _create_item(a: Any, lookup: _Lookup) -> Preview:
     validate_barcode(a.barcode)
     r = Resolver(lookup.backend)
     category = await r.category(a.category)
-    base_uom = str((await r.base_uom(a.base_unit))["name_he"])
+    uom = await r.base_uom(a.base_unit)
+    base_uom = str(uom["name_he"])
     lines = [
         PreviewLine(label_he="שם", after=_quote(a.name_he)),
         PreviewLine(label_he='מק"ט', after=_quote(a.sku)),
@@ -234,11 +236,23 @@ async def _create_item(a: Any, lookup: _Lookup) -> Preview:
     for field, value in extras.items():
         shown = _extra_item_value(field, value)
         lines.append(PreviewLine(label_he=_ITEM_FIELDS_HE[field], after=shown))
+    body: dict[str, Any] = {
+        "sku": a.sku,
+        "name_he": a.name_he,
+        "category_id": str(category["id"]),
+        "base_uom_code": str(uom["code"]),
+        "display_uom_code": str(uom["code"]),
+        "reorder_point": dec_str(a.reorder_point),
+    }
+    if a.name_en is not None:
+        body["name_en"] = a.name_en
+    body.update(extras)
     return _preview(
         f"יצירת פריט: {_quote(a.name_he)}",
         f"Create item: {_quote(a.name_he)}",
         lines,
         invalidates=["items"],
+        bound={PLAN_KEY: create_item_fingerprint(str(category["id"]), str(uom["code"]), body)},
     )
 
 

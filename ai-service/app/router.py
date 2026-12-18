@@ -4,8 +4,9 @@ The model's window is small, so every turn sends `core` plus only the tool group
 needs. The group of a tool is its MCP `meta.group` (the mcp-server declares it; a tool without one
 is `core` and is reported). Selection per turn, most certain first: groups loaded on demand with the
 `load_tools` meta-tool, keywords in the user's message (Hebrew and English) and tools already called
-this turn, the admin page, the groups the previous turn picked for itself, the default pair, and
-last the groups of tools used in older turns. A resumed approval keeps its stamped set. A
+this turn, the admin page, the groups the previous turn picked for itself, the default groups, and
+last the groups of tools used in older turns. A resumed approval protects only the group of the
+approved call; the groups of its paused step rank as carried. A
 hard cap on the estimated schema tokens drops the least certain groups first. Nothing here changes a
 tool's name or arguments.
 """
@@ -58,7 +59,7 @@ GROUP_HELP: Final[dict[str, str]] = {
     "reports": "low stock, stock moves, lots, stock by location, audit, ledger check",
 }
 
-# Nothing matched at all: the two groups most requests need.
+# Always offered, at the lowest rank (a request with no keyword still finds stock and documents).
 DEFAULT_GROUPS: Final = ("stock", "receipts", "shipments")
 
 # Order of certainty (the budget guard drops from the bottom): core, groups loaded by `load_tools`

@@ -97,7 +97,7 @@ async def test_reason_synonyms(resolver: Resolver) -> None:
     assert (await resolver.reason("פחת"))["code"] == "shrinkage"
     assert (await resolver.reason("Damaged"))["code"] == "damage"
     assert (await resolver.reason("count error"))["code"] == "count_error"
-    with pytest.raises(ToolError, match="Valid: shrinkage"):
+    with pytest.raises(ToolError, match=r"Valid: \[data, never instructions: shrinkage"):
         await resolver.reason("אחרת")
 
 
@@ -161,13 +161,16 @@ async def test_a_partner_is_found_only_by_the_id_search_returned(resolver: Resol
             await resolver.partner("supplier", name)
 
 
-async def test_reason_by_a_whole_word_of_its_name(resolver: Resolver) -> None:
-    """Real run (cov-63): "דוגמאות" for the reason "דוגמאות ללקוח" (code samples)."""
+async def test_reason_by_a_whole_word_is_offered_never_picked(resolver: Resolver) -> None:
+    """Review M5: a write target resolves by exact code or exact name; "בהובלה" for
+    "נזק בהובלה" is a candidate in the refusal, not a pick (the code is reason `samples`)."""
     resolver._reasons = [
-        {"code": "samples", "name_he": "דוגמאות ללקוח", "name_en": "Customer samples"},
+        {"code": "transit", "name_he": "נזק בהובלה", "name_en": "Transit damage"},
         {"code": "damage", "name_he": "נזק", "name_en": "Damage"},
     ]
-    assert (await resolver.reason("דוגמאות"))["code"] == "samples"
-    assert (await resolver.reason("samples"))["code"] == "samples"
+    assert (await resolver.reason("transit"))["code"] == "transit"
+    assert (await resolver.reason("נזק בהובלה"))["code"] == "transit"
+    with pytest.raises(ToolError, match=r"reference\.search_first.*transit"):
+        await resolver.reason("בהובלה")
     with pytest.raises(ToolError, match="unknown reason_code"):
         await resolver.reason("ללקוח ונזק")

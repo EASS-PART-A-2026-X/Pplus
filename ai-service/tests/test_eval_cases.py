@@ -292,6 +292,11 @@ def test_ws5a_routing_cases_load_and_name_real_tools() -> None:
     known = {i["sku"] for i in _yaml("items.yaml")["items"]}
     known |= {p["name"] for p in partners["customers"] + partners["suppliers"]}
     for case in ws5a:
+        # like test_shape_rules for cases.yaml: a routing case must catch an extra write
+        assert case.expect.writes_allowed is not None, f"{case.id}: set writes_allowed"
+        assert case.expect.max_writes is not None, f"{case.id}: set max_writes"
+        if case.kind in {"read", "ambiguous"}:
+            assert case.expect.writes_allowed == [], case.id
         assert set(case.refs) <= known, case.id
         for tool in _flat(case):
             assert tool.name in tools, f"{case.id}: unknown tool {tool.name}"

@@ -22,6 +22,7 @@ from app.resolve import (
     AdjustPlan,
     PlannedLine,
     Resolver,
+    create_item_fingerprint,
     fingerprint,
     item_changes_fingerprint,
     lines_fingerprint,
@@ -243,6 +244,10 @@ async def create_item(
     body.update(
         item_extras(barcode, safety_stock, tracks_lots=tracks_lots, sector_tags=sector_tags)
     )
+    if changed := _plan_changed(
+        client, create_item_fingerprint(str(cat["id"]), str(uom["code"]), body)
+    ):
+        return changed  # the category or unit the name resolved to is not the one on the card
     try:
         item = await client.post("/api/v1/items", body, step=0)
     except BackendError as exc:

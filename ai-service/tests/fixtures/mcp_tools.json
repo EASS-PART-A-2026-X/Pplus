@@ -318,7 +318,7 @@
   "inputSchema": {
    "properties": {
     "code": {
-     "description": "Short id: lowercase latin letters, digits, underscore",
+     "description": "Short id: lowercase latin letters and underscore",
      "type": "string"
     },
     "name_he": {
@@ -1072,7 +1072,7 @@
   "inputSchema": {
    "properties": {
     "code": {
-     "description": "Short id: lowercase latin letters, digits, underscore",
+     "description": "Short id: lowercase latin letters and underscore",
      "type": "string"
     },
     "name_he": {

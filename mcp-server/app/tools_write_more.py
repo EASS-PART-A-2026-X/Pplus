@@ -9,6 +9,8 @@ No tool here deletes anything: master data is deactivated, never removed.
 
 from __future__ import annotations
 
+import functools
+from collections.abc import Awaitable, Callable
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -65,6 +67,22 @@ class UnitFactor(BaseModel):
     ]
 
 
+def _plan_errors_are_results(
+    fn: Callable[..., Awaitable[dict[str, Any]]],
+) -> Callable[..., Awaitable[dict[str, Any]]]:
+    """A backend error while the tool re-plans (a draft deleted after the card, a 5xx) is the
+    structured `{ok: false, error: {code}}` result, like `tools_write`, not an MCP error."""
+
+    @functools.wraps(fn)
+    async def wrapper(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        try:
+            return await fn(*args, **kwargs)
+        except BackendError as exc:
+            return w._failed(exc)
+
+    return wrapper
+
+
 async def _apply(
     client: BackendClient,
     plan: Plan,
@@ -96,6 +114,7 @@ async def _apply(
     annotations=_WRITE,
     meta={"group": "partners", "label_he": "עדכון לקוח או ספק", "invalidates": ["partners"]},
 )
+@_plan_errors_are_results
 async def update_partner(
     kind: PartnerKind,
     partner_id: PartnerRef,
@@ -139,6 +158,7 @@ async def update_partner(
     annotations=_WRITE,
     meta={"group": "doc_admin", "label_he": "עריכת טיוטה", "invalidates": ["documents"]},
 )
+@_plan_errors_are_results
 async def update_draft_document(
     document_id: UUID,
     lines: Annotated[
@@ -191,6 +211,7 @@ async def update_draft_document(
         "invalidates": ["stock", "documents", "items"],
     },
 )
+@_plan_errors_are_results
 async def adjust_stock_multi(
     lines: Annotated[
         list[AdjustLineArg],
@@ -235,6 +256,7 @@ async def adjust_stock_multi(
     annotations=_WRITE,
     meta={"group": "fleet", "label_he": "הוספת רכב", "invalidates": ["documents"]},
 )
+@_plan_errors_are_results
 async def create_vehicle(
     name: str,
     plate: Annotated[str, Field(description="Licence plate exactly as the user said it")],
@@ -265,6 +287,7 @@ async def create_vehicle(
     annotations=_WRITE,
     meta={"group": "fleet", "label_he": "עדכון רכב", "invalidates": ["documents"]},
 )
+@_plan_errors_are_results
 async def update_vehicle(
     vehicle_id: VehicleRef,
     name: str | None = None,
@@ -303,6 +326,7 @@ async def update_vehicle(
     annotations=_WRITE,
     meta={"group": "docks", "label_he": "הצבת משאית במזח", "invalidates": ["documents"]},
 )
+@_plan_errors_are_results
 async def set_truck_dock(
     document_id: Annotated[
         UUID, Field(description="The shipment's document_id from search_documents")
@@ -331,6 +355,7 @@ async def set_truck_dock(
     annotations=_WRITE,
     meta={"group": "docks", "label_he": "הסרת משאית מהמזח", "invalidates": ["documents"]},
 )
+@_plan_errors_are_results
 async def clear_truck_dock(
     document_id: Annotated[
         UUID, Field(description="The shipment's document_id from search_documents")
@@ -351,6 +376,7 @@ async def clear_truck_dock(
     annotations=_WRITE,
     meta={"group": "item_units", "label_he": "שינוי יחידות פריט", "invalidates": ["items"]},
 )
+@_plan_errors_are_results
 async def update_item_units(
     item_sku: ItemRef,
     units: Annotated[
@@ -373,6 +399,7 @@ async def update_item_units(
     annotations=_WRITE,
     meta={"group": "locations", "label_he": "יצירת מיקום", "invalidates": ["stock"]},
 )
+@_plan_errors_are_results
 async def create_location(
     name: str,
     code: str | None = None,
@@ -390,6 +417,7 @@ async def create_location(
     annotations=_WRITE,
     meta={"group": "locations", "label_he": "עדכון מיקום", "invalidates": ["stock"]},
 )
+@_plan_errors_are_results
 async def update_location(
     location: Annotated[
         str,
@@ -415,6 +443,7 @@ async def update_location(
     annotations=_WRITE,
     meta={"group": "catalog", "label_he": "יצירת קטגוריה", "invalidates": ["items"]},
 )
+@_plan_errors_are_results
 async def create_category(
     slug: Annotated[str, Field(description="Short id: lowercase latin letters, digits, dashes")],
     name_he: Annotated[
@@ -438,6 +467,7 @@ async def create_category(
     annotations=_WRITE,
     meta={"group": "catalog", "label_he": "עדכון קטגוריה", "invalidates": ["items"]},
 )
+@_plan_errors_are_results
 async def update_category(
     category: Annotated[
         str, Field(description="Category slug or name (Hebrew or English) from list_categories")
@@ -459,10 +489,9 @@ async def update_category(
     annotations=_WRITE,
     meta={"group": "catalog", "label_he": "יצירת יחידת מידה", "invalidates": ["items"]},
 )
+@_plan_errors_are_results
 async def create_uom(
-    code: Annotated[
-        str, Field(description="Short id: lowercase latin letters, digits, underscore")
-    ],
+    code: Annotated[str, Field(description="Short id: lowercase latin letters and underscore")],
     name_he: Annotated[
         str,
         Field(
@@ -487,6 +516,7 @@ async def create_uom(
     annotations=_WRITE,
     meta={"group": "catalog", "label_he": "שינוי שם יחידת מידה", "invalidates": ["items"]},
 )
+@_plan_errors_are_results
 async def update_uom(
     unit: Annotated[str, Field(description="Unit code or name from list_units")],
     name_he: str | None = None,
@@ -502,10 +532,9 @@ async def update_uom(
     annotations=_WRITE,
     meta={"group": "reasons", "label_he": "יצירת סיבת התאמה", "invalidates": ["stock"]},
 )
+@_plan_errors_are_results
 async def create_adjustment_reason(
-    code: Annotated[
-        str, Field(description="Short id: lowercase latin letters, digits, underscore")
-    ],
+    code: Annotated[str, Field(description="Short id: lowercase latin letters and underscore")],
     name_he: str,
     name_en: str | None = None,
     requires_note: bool = False,
@@ -522,6 +551,7 @@ async def create_adjustment_reason(
     annotations=_WRITE,
     meta={"group": "reasons", "label_he": "עדכון סיבת התאמה", "invalidates": ["stock"]},
 )
+@_plan_errors_are_results
 async def update_adjustment_reason(
     reason: Annotated[str, Field(description="Reason code or name from list_adjustment_reasons")],
     name_he: str | None = None,

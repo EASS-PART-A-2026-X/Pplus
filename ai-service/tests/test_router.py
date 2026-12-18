@@ -23,6 +23,7 @@ from pydantic_ai.tools import ToolDefinition
 
 from app import metrics
 from app import router as rt
+from app.irreversible import IRREVERSIBLE_TOOLS
 from app.schemas import PageContext
 from app.settings import Settings
 
@@ -997,3 +998,11 @@ def test_a_suppliers_lead_time_edit_does_not_load_items() -> None:
     assert "items" not in groups
     assert "partners" in groups
     assert "items" in rt.keyword_groups("תעדכן את זמן האספקה של הפריט STR-50")
+
+
+def test_the_runners_irreversible_list_equals_the_tools_the_server_flags() -> None:
+    """Review M4: `app/irreversible.py` keeps a copy of the tools whose meta says irreversible;
+    a new flagged tool on the server must not be batched with another write."""
+    raw = json.loads((FIXTURES / "mcp_tools.json").read_text(encoding="utf-8"))
+    flagged = {t["name"] for t in raw if (t.get("meta") or {}).get("irreversible")}
+    assert flagged == set(IRREVERSIBLE_TOOLS)

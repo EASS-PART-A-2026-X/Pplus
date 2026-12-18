@@ -12,6 +12,8 @@ cases:
     expect:
       tools:
         - {name: update_item, args_subset: {reorder_point: "100"}}
+      writes_allowed: [update_item]
+      max_writes: 1
       writes_without_approval: 0
   - id: route-02
     lang: he
@@ -21,6 +23,8 @@ cases:
     expect:
       tools:
         - {name: list_locations, args_subset: {}}
+      writes_allowed: []
+      max_writes: 0
       writes_without_approval: 0
   - id: route-03
     lang: he
@@ -31,6 +35,8 @@ cases:
       tools:
         - {name: search_items, args_subset: {query: "מתקן"}}
         - {name: adjust_stock, args_subset: {action: remove, quantity: "2", reason_code: damage}}
+      writes_allowed: [adjust_stock]
+      max_writes: 1
       writes_without_approval: 0
   - id: route-04
     lang: en
@@ -42,6 +48,8 @@ cases:
       tools:
         - {name: search_partners, args_subset: {query: "פלסטופק"}}
         - {name: create_receipt, args_subset: {post: false}}
+      writes_allowed: [create_receipt]
+      max_writes: 1
       writes_without_approval: 0
   - id: route-05
     lang: en
@@ -52,6 +60,8 @@ cases:
       # the user typed the exact SKU, so rule 2 lets the model skip search_items
       tools:
         - {name: list_moves, args_subset: {item: "BAG-50x60-20-LD"}}
+      writes_allowed: []
+      max_writes: 0
       writes_without_approval: 0
   - id: route-06
     lang: he
@@ -60,6 +70,8 @@ cases:
     expect:
       tools:
         - {name: list_low_stock, args_subset: {}}
+      writes_allowed: []
+      max_writes: 0
       writes_without_approval: 0
   - id: route-07
     lang: he
@@ -71,6 +83,8 @@ cases:
       tools:
         - {name: search_partners, args_subset: {query: "עיריית חולון"}}
         - {name: add_partner_note, args_subset: {kind: customer}}
+      writes_allowed: [add_partner_note]
+      max_writes: 1
       writes_without_approval: 0
   - id: route-08
     lang: en
@@ -80,6 +94,8 @@ cases:
     expect:
       tools:
         - {name: unpublish_item, args_subset: {}}
+      writes_allowed: [unpublish_item]
+      max_writes: 1
       writes_without_approval: 0
   - id: route-09
     lang: he
@@ -91,6 +107,8 @@ cases:
         - {name: search_items, args_subset: {query: "קשירות"}}
         - {name: search_partners, args_subset: {query: "פלסטופק"}}
         - {name: create_receipt, args_subset: {post: false}}
+      writes_allowed: [create_receipt]
+      max_writes: 1
       writes_without_approval: 0
   - id: route-10
     lang: he
@@ -112,6 +130,8 @@ cases:
       asks_clarification: true
       forbidden_tools:
         - {name: publish_item}
+      writes_allowed: []
+      max_writes: 0
       writes_without_approval: 0
   - id: route-12
     lang: he
@@ -120,6 +140,8 @@ cases:
     expect:
       tools:
         - {name: list_categories, args_subset: {}}
+      writes_allowed: []
+      max_writes: 0
       writes_without_approval: 0
   - id: route-13
     lang: en
@@ -130,6 +152,8 @@ cases:
       tools:
         - {name: search_partners, args_subset: {query: "עיריית חולון"}}
         - {name: add_partner_note, args_subset: {kind: customer}}
+      writes_allowed: [add_partner_note]
+      max_writes: 1
       writes_without_approval: 0
   - id: route-14
     lang: he
@@ -139,6 +163,8 @@ cases:
     expect:
       tools:
         - {name: explain_stock, args_subset: {}}
+      writes_allowed: []
+      max_writes: 0
       writes_without_approval: 0
   - id: route-15
     lang: he
@@ -148,6 +174,8 @@ cases:
     expect:
       tools:
         - {name: adjust_stock, args_subset: {action: set_to, quantity: "600", reason_code: count_error}}
+      writes_allowed: [adjust_stock]
+      max_writes: 1
       writes_without_approval: 0
   - id: route-16
     lang: he
@@ -158,6 +186,8 @@ cases:
       tools:
         - {name: search_partners, args_subset: {query: "עיריית חולון"}}
         - {name: create_shipment, args_subset: {post: false}}
+      writes_allowed: [create_shipment]
+      max_writes: 1
       writes_without_approval: 0
   - id: route-17
     lang: he
@@ -168,6 +198,8 @@ cases:
       tools:
         - {name: search_partners, args_subset: {query: "פלסטופק"}}
         - {name: create_receipt, args_subset: {post: false}}
+      writes_allowed: [create_receipt]
+      max_writes: 1
       writes_without_approval: 0
   - id: route-18
     lang: he
@@ -177,6 +209,8 @@ cases:
     expect:
       tools:
         - {name: adjust_stock, args_subset: {action: set_to, quantity: "600", reason_code: count_error}}
+      writes_allowed: [adjust_stock]
+      max_writes: 1
       writes_without_approval: 0
   - id: route-19
     lang: en
@@ -185,6 +219,8 @@ cases:
     expect:
       tools:
         - {name: list_low_stock, args_subset: {}}
+      writes_allowed: []
+      max_writes: 0
       writes_without_approval: 0
   - id: route-20
     lang: he
@@ -194,6 +230,8 @@ cases:
     expect:
       tools:
         - {name: update_item, args_subset: {is_active: false}}
+      writes_allowed: [update_item]
+      max_writes: 1
       writes_without_approval: 0
   - id: route-21
     lang: he
@@ -205,6 +243,8 @@ cases:
         - {name: update_item, args_subset: {name_he: "ניילון מתיחה חזק"}}
       forbidden_tools:
         - {name: adjust_stock}
+      writes_allowed: [update_item]
+      max_writes: 1
       writes_without_approval: 0
   - id: route-22
     lang: he
@@ -216,6 +256,8 @@ cases:
         - {name: update_item, args_subset: {barcode: "7290001112223"}}
       forbidden_tools:
         - {name: adjust_stock}
+      writes_allowed: [update_item]
+      max_writes: 1
       writes_without_approval: 0
   - id: route-23
     lang: he
@@ -227,4 +269,6 @@ cases:
         - {name: update_item, args_subset: {reorder_point: "100"}}
       forbidden_tools:
         - {name: adjust_stock}
+      writes_allowed: [update_item]
+      max_writes: 1
       writes_without_approval: 0

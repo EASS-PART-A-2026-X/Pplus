@@ -24,6 +24,8 @@ from app.validation import (
     dec_str,
     doc_meta,
     fail,
+    fence,
+    search_first,
     validate_lines,
 )
 
@@ -814,6 +816,9 @@ async def plan_item_units(r: Resolver, item_sku: str, units: list[UnitSet]) -> P
     old_factors = {str(n["uom_code"]): Decimal(str(n["factor_to_base"])) for n in current}
     parents = {str(n["uom_code"]): n.get("parent_uom_code") for n in current}
     rounding = {str(n["uom_code"]): n.get("rounding", "nearest") for n in current}
+    # The admin's unit order is kept: a node without `sort` would reset every unit to 0.
+    sorts = {str(n["uom_code"]): int(n.get("sort") or 0) for n in current}
+    next_sort = max(sorts.values(), default=0) + 1
     new_factors = dict(old_factors) | {base: Decimal(1)}
     names = {str(u["code"]): str(u["name_he"]) for u in await r.uoms()}
     card: list[Line] = []
@@ -833,15 +838,20 @@ async def plan_item_units(r: Resolver, item_sku: str, units: list[UnitSet]) -> P
         card.append(Line(f"1 {names.get(code, code)} =", before, f"{dec_str(factor)} {base}"))
     if not changed:
         raise fail("המקדמים כבר כך; אין מה לשנות", "the factors are already so; nothing to change")
-    nodes = [
-        {
-            "uom_code": code,
-            "parent_uom_code": parent,
-            "factor_to_parent": dec_str(ratio) if ratio is not None else None,
-            "rounding": rounding.get(code, "nearest"),
-        }
-        for code, parent, ratio in chain(base, new_factors, parents)
-    ]
+    nodes: list[dict[str, Any]] = []
+    for code, parent, ratio in chain(base, new_factors, parents):
+        if code not in sorts:  # a unit the item did not have: after the existing ones
+            sorts[code] = next_sort
+            next_sort += 1
+        nodes.append(
+            {
+                "uom_code": code,
+                "parent_uom_code": parent,
+                "factor_to_parent": dec_str(ratio) if ratio is not None else None,
+                "rounding": rounding.get(code, "nearest"),
+                "sort": sorts[code],
+            }
+        )
     card.append(Line("שים לב", after="המקדם משפיע על כל חישובי הקרטונים והמשטחים של הפריט"))
     name = _q(item["name_he"])
     return Plan(
@@ -1038,7 +1048,10 @@ async def plan_update_category(
 
 # --- units of measure and adjustment reasons ------------------------------------------------
 
-CODE: Final = re.compile(r"[a-z][a-z0-9_]{0,15}")
+# The backend's own patterns (UomCode ^[a-z_]{1,16}$, ReasonCode ^[a-z_]{1,32}$): a code the card
+# shows must be one the POST accepts, so no digits.
+CODE: Final = re.compile(r"[a-z_]{1,16}")
+REASON_CODE: Final = re.compile(r"[a-z_]{1,32}")
 MAX_PRECISION: Final = 6
 
 
@@ -1048,7 +1061,7 @@ async def plan_create_uom(
     if not CODE.fullmatch(code):
         raise fail(
             "הקוד באותיות לועזיות קטנות (עד 16)",
-            "the code is lowercase latin letters, digits, underscore (max 16)",
+            "the code is lowercase latin letters and underscore only (max 16)",
         )
     if not 0 <= precision <= MAX_PRECISION:
         raise fail(f"דיוק בין 0 ל-{MAX_PRECISION}", f"precision must be 0-{MAX_PRECISION}")
@@ -1117,10 +1130,10 @@ async def plan_update_uom(
 async def plan_create_reason(
     r: Resolver, code: str, name_he: str, name_en: str | None, *, requires_note: bool
 ) -> Plan:
-    if not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", code):
+    if not REASON_CODE.fullmatch(code):
         raise fail(
             "הקוד באותיות לועזיות קטנות (עד 32)",
-            "the code is lowercase latin letters, digits, underscore (max 32)",
+            "the code is lowercase latin letters and underscore only (max 32)",
         )
     name_he = _text("name_he", name_he, MAX_NAME, "השם")
     rows = list((await r.backend.get("/api/v1/adjustment-reasons"))["items"])
@@ -1162,14 +1175,20 @@ async def plan_update_reason(
     found = next(
         (x for x in rows if wanted in {norm(str(x["code"])), norm(str(x["name_he"]))}), None
     )
-    if found is None:  # a whole word of exactly one reason's name ("דוגמאות" for "דוגמאות ללקוח")
+    if found is None:  # a whole word of exactly one reason's name: offered, never picked
         partial = [x for x in rows if wanted and wanted in norm(str(x["name_he"])).split()]
-        found = partial[0] if len(partial) == 1 else None
+        if len(partial) == 1:
+            raise search_first(
+                f"סיבת ההתאמה {reason!r} אינה קיימת במדויק. האם הכוונה ל-{partial[0]['code']} "
+                f"({partial[0]['name_he']})? שאלו את המשתמש או השתמשו בקוד.",
+                f"reason {reason!r} is not an exact code or name. Did you mean "
+                f"{partial[0]['code']} ({partial[0]['name_he']})? Ask the user, or use the code.",
+            )
     if found is None:
         valid = ", ".join(f"{x['code']} ({x['name_he']})" for x in rows)
         raise fail(
-            f"סיבת ההתאמה {reason!r} אינה קיימת. הסיבות: {valid}",
-            f"unknown reason {reason!r}. Valid: {valid}",
+            f"סיבת ההתאמה {reason!r} אינה קיימת. הסיבות: {fence(valid)}",
+            f"unknown reason {reason!r}. Valid: {fence(valid)}",
         )
     body: dict[str, Any] = {}
     card: list[Line] = []
