@@ -63,3 +63,57 @@ async def test_without_a_previous_turn_a_bare_answer_gets_core_and_the_default_p
         await collect(run_turn(chat("STR-50-23, ל-100"), services))
     assert "create_item" not in rec.offered[0]
     assert "adjust_stock" in rec.offered[0]
+
+
+async def test_a_bare_stock_request_after_a_receipt_conversation_is_offered_adjust_stock() -> None:
+    """Review R1: the receipt turn's groups are carried one turn, but must not crowd out the
+    default pair for a message with its own stock words ("תוריד 5 שקיות מהמלאי")."""
+    rec = Recorder()
+    async with mcp_transport(grouped_server()) as t:
+        services = make_services(t, rec.model())
+        first = (await collect(run_turn(chat("פתח קבלה מהספק"), services)))[-1]
+        assert isinstance(first, Done)
+        second = ChatRequest(
+            history=first.new_messages, message="תוריד 5 שקיות מהמלאי", token="tok"
+        )
+        await collect(run_turn(second, services))
+    assert "adjust_stock" in rec.offered[1]
+
+
+async def test_an_unused_topic_is_carried_for_one_turn_only() -> None:
+    rec = Recorder()
+    async with mcp_transport(grouped_server()) as t:
+        services = make_services(t, rec.model())
+        history: list[dict[str, object]] = []
+        for message in ("הוסף לקוח חדש", "תודה", "תודה רבה"):
+            done = (
+                await collect(
+                    run_turn(ChatRequest(history=history, message=message, token="t"), services)
+                )
+            )[-1]
+            assert isinstance(done, Done)
+            history = [*history, *done.new_messages]
+    assert "create_customer" in rec.offered[0]  # the keyword
+    assert "create_customer" in rec.offered[1]  # carried one turn (a short follow-up)
+    assert "create_customer" not in rec.offered[2]  # then gone: never used, never re-carried
+
+
+async def test_a_resume_hands_on_what_the_paused_turn_picked_for_itself() -> None:
+    """Review R3: the default pair of the proposing turn must not turn into a carried topic."""
+    rec = Recorder([("adjust_stock", {"q": "x"})])
+    async with mcp_transport(grouped_server()) as t:
+        services = make_services(t, rec.model())
+        paused = (await collect(run_turn(chat("שלום"), services)))[0]
+        assert isinstance(paused, ApprovalRequired)
+        cid = paused.actions[0].tool_call_id
+        events = await collect(
+            resume_turn(resume_req(paused.new_messages, [decision(cid)]), services)
+        )
+        done = events[-1]
+        assert isinstance(done, Done)
+        follow = ChatRequest(
+            history=[*paused.new_messages, *done.new_messages], message="תודה", token="t"
+        )
+        await collect(run_turn(follow, services))
+    # "שלום" matched nothing, so nothing was carried; only the default pair is offered again
+    assert "create_customer" not in rec.offered[-1]

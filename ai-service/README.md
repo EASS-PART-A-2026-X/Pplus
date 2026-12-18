@@ -59,8 +59,9 @@ The model window is small, so a turn does not send every tool. `app/router.py` p
 - **Across turns.** The run's selected groups are stamped on its last model response
   (`metadata.tool_groups`), which the backend stores with the turn like any other message field.
   A resume after an approval reuses that exact set (no message, no page needed); the next turn
-  starts from the groups the previous one used (sticky rank), so a short answer to a clarifying
-  question keeps its group.
+  also gets the groups the previous turn picked for itself (its own keyword, page and `load_tools`
+  groups: carried for one turn only, never re-carried), so a short answer to a clarifying question
+  keeps its group. Groups of tools used in older turns rank below even the default pair.
 - **`load_tools(group)`** is offered while some group is not loaded. The model calls it when the tool
   it needs is missing; the group stays for the rest of the turn and the call counts against
   `MAX_TOOL_CALLS`.
@@ -70,8 +71,8 @@ The model window is small, so a turn does not send every tool. `app/router.py` p
   server's full schema. Tool descriptions are kept whole too.
 - **Budget.** The estimated tokens of the chosen schemas are logged each turn and observed in
   `pplus_ai_tool_schema_tokens`; above `TOOL_SCHEMA_MAX_TOKENS` groups are dropped from the least
-  certain: the default pair, then groups used earlier in the conversation, then page groups, then
-  keyword groups of the current message; core and groups loaded by `load_tools` this turn are never
+  certain: groups used in older turns, then the default pair, then the previous turn's carried
+  groups, then page groups, then keyword groups (and tools called in this turn); core and groups loaded by `load_tools` this turn are never
   dropped (`load_tools` says so honestly when a group cannot fit) and counted in
   `pplus_ai_tool_groups_dropped_total`. `pplus_ai_tool_group_loads_total{group,source}` shows why
   groups were loaded.

@@ -416,10 +416,21 @@ def test_ranks_order_loaded_keyword_page_sticky_default() -> None:
         "items": rt.KEYWORD,
         "reports": rt.PAGE,
         "stock": rt.PAGE,
-        "partners": rt.STICKY,
         "documents": rt.DEFAULT,
+        "partners": rt.STICKY,
     }
-    assert sel.groups == ["setup", "items", "reports", "stock", "partners", "documents"]
+    assert sel.groups == ["setup", "items", "reports", "stock", "documents", "partners"]
+
+
+def test_the_previous_turns_own_groups_rank_above_the_default_pair_and_old_use_below() -> None:
+    _, sel = pick("תודה", carried=["items"], sticky=["partners"])
+    assert sel.reasons == {
+        "items": rt.CARRIED,
+        "stock": rt.DEFAULT,
+        "documents": rt.DEFAULT,
+        "partners": rt.STICKY,
+    }
+    assert sel.groups[-1] == "partners"  # an old topic is the first to go
 
 
 def test_the_default_pair_is_always_offered_at_the_lowest_rank() -> None:
@@ -457,9 +468,9 @@ def test_budget_drops_from_the_bottom_of_the_ranking() -> None:
     assert set(full.groups) == {"setup", "items", "partners", "documents", "stock"}
     assert full.reasons["stock"] == rt.DEFAULT
     names, sel = pick("תפרסם", page=page, sticky=["setup"], max_tokens=full.tokens - 1)
-    assert sel.dropped == ["stock"]  # the default pair goes first
+    assert sel.dropped == ["setup"]  # old stickiness goes first, below even the default pair
     _, tighter = pick("תפרסם", page=page, sticky=["setup"], max_tokens=full.tokens - 700)
-    assert tighter.dropped[:2] == ["stock", "setup"]  # then sticky, before the page groups
+    assert tighter.dropped[:2] == ["setup", "stock"]  # then the default pair, before page groups
     assert {"items", "partners"} <= set(tighter.groups)
     assert ("create_customer" in names) == ("partners" in sel.groups)
 
@@ -481,6 +492,7 @@ def test_budget_never_drops_a_loaded_group() -> None:
 def test_a_current_request_group_beats_a_full_sticky_history() -> None:
     """Review I1: three sticky groups must not push out the group the message asks for."""
     cap = Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens
+    cap -= rt.LOAD_TOOLS_RESERVE
     _, sel = pick(
         "תתאים את המלאי של השקיות", sticky=["documents", "partners", "items"], max_tokens=cap
     )
@@ -491,6 +503,7 @@ def test_a_current_request_group_beats_a_full_sticky_history() -> None:
 
 def test_default_budget_fits_the_default_selection_of_the_real_tools() -> None:
     cap = Settings(preview_secret="p", ai_service_secret="s").tool_schema_max_tokens
+    cap -= rt.LOAD_TOOLS_RESERVE  # what `make_prepare` really allows
     _, sel = pick("שלום", max_tokens=cap)
     assert sel.dropped == [] and sel.tokens <= cap
 
@@ -550,3 +563,20 @@ def test_everyday_phrasing_is_offered_the_tool_it_needs(message: str) -> None:
     names, _ = pick(message)
     wanted = {"create_shipment", "create_receipt", "create_transfer", "adjust_stock"}
     assert wanted & set(names)
+
+
+# Review R1 / R4: carry-over lasts one turn; two load_tools calls respect the cap together.
+def test_turn_groups_are_those_called_since_the_latest_user_message() -> None:
+    by_tool = {t.name: rt.group_of(t) for t in real_tools()}
+    assert rt.turn_groups(history(), by_tool) == []  # the latest message has no calls yet
+    msgs = [*history(), call("explain_stock", item_sku="s")]
+    assert rt.turn_groups(msgs, by_tool) == ["stock"]
+
+
+def test_load_tools_calls_in_one_response_share_the_budget() -> None:
+    state = rt.RouterState(max_tokens=1000, fixed_tokens=500)
+    state.catalog = {"setup": ["a"], "items": ["b"]}
+    state.group_tokens = {"setup": 300, "items": 300}
+    assert rt.load_tools_text(state, "setup").startswith("Loaded")
+    assert rt.load_tools_text(state, "items").startswith("Cannot load")  # 500 + 300 + 300 > 1000
+    assert state.loaded == ["setup"]

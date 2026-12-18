@@ -89,18 +89,21 @@ FALLBACK_GROUPS: Final[dict[str, str]] = {
 # Nothing matched at all: the two groups most requests need.
 DEFAULT_GROUPS: Final = ("stock", "documents")
 
-# Rank = how certain the reason for loading a group is; the budget guard drops the highest first.
 # Order of certainty (the budget guard drops from the bottom): core, groups loaded by `load_tools`
-# this turn (never dropped), the current message's keywords, the admin page, groups used earlier in
-# the conversation, then the default pair.
-LOADED, KEYWORD, PAGE, STICKY, DEFAULT = 0, 1, 2, 3, 4
+# this turn (never dropped), the current message's keywords (and the groups of tools already called
+# in this turn), the admin page, the groups the PREVIOUS turn picked for itself (one turn only),
+# the default pair, and last whatever older turns used (stale topics must not crowd out the pair).
+LOADED, KEYWORD, PAGE, CARRIED, DEFAULT, STICKY = 0, 1, 2, 3, 4, 5
 SOURCE_NAMES: Final = {
     LOADED: "fallback",
     KEYWORD: "keyword",
     PAGE: "page",
-    STICKY: "sticky",
+    CARRIED: "carried",
     DEFAULT: "default",
+    STICKY: "sticky",
 }
+# What the next turn inherits: only a turn's own choices, never what it inherited itself.
+CARRY_RANKS: Final = frozenset({LOADED, KEYWORD, PAGE})
 
 
 _FINAL_LETTERS = str.maketrans("םןךףץ", "מנכפצ")
@@ -159,7 +162,9 @@ KEYWORDS: Final[list[tuple[re.Pattern[str], tuple[str, ...]]]] = [
             _he("ספרתי"),
             _he("ספור"),
             _he(r"(?:הוסף|תוסיף|להוסיף)\s+(?:\S+\s+)?(?:\d|יחיד|קרטון|גליל|משטח|אחד|אחת)"),
-            _he("הורד"),
+            _he("ורי?ד"),
+            _he("גרע"),
+            r"\d\S*\s+(?:\S+\s+){0,3}(?:מ|ל|ב)?ה?מלאי",
             _he("הפחת"),
             _he("תפחית"),
             _he("הגדר"),
@@ -613,6 +618,19 @@ def recorded_groups(messages: Iterable[ModelMessage], key: str = GROUPS_KEY) -> 
     return found
 
 
+def turn_groups(messages: Iterable[ModelMessage], group_by_tool: Mapping[str, str]) -> list[str]:
+    """Groups of the tools already called since the user's latest message (this turn)."""
+    mine: list[ModelMessage] = []
+    for message in messages:
+        if isinstance(message, ModelRequest) and any(
+            isinstance(p, UserPromptPart) for p in message.parts
+        ):
+            mine = []
+        else:
+            mine.append(message)
+    return sticky_groups(mine, group_by_tool)
+
+
 def pending_tools(messages: Iterable[ModelMessage]) -> set[str]:
     """Tool names called in the last response (an approval turn resumes exactly these)."""
     last: ModelResponse | None = None
@@ -657,6 +675,8 @@ def choose_groups(
     page: PageContext | None,
     sticky: list[str],
     loaded: list[str],
+    used: Iterable[str] = (),
+    carried: Iterable[str] = (),
     protected: Iterable[str] = (),
     defaults: bool = True,
     available: Iterable[str],
@@ -666,10 +686,11 @@ def choose_groups(
     ranks: dict[str, int] = {}
     for rank, groups in (
         (LOADED, loaded),
-        (KEYWORD, keyword_groups(message)),
+        (KEYWORD, [*keyword_groups(message), *used]),
         (PAGE, page_groups(page)),
-        (STICKY, [*protected, *sticky]),
+        (CARRIED, carried),
         (DEFAULT, DEFAULT_GROUPS if defaults else ()),
+        (STICKY, [*protected, *sticky]),
     ):
         for g in groups:
             if g in known:
@@ -686,6 +707,8 @@ def select(
     loaded: list[str],
     protected: set[str],
     max_tokens: int,
+    used: list[str] | None = None,
+    carried: list[str] | None = None,
     exact: bool = False,
 ) -> tuple[list[ToolDefinition], Selection]:
     """The tools to send (compacted) and how the choice was made.
@@ -702,6 +725,8 @@ def select(
         page=None if exact else page,
         sticky=sticky,
         loaded=loaded,
+        used=[] if exact else used or [],
+        carried=[] if exact else carried or [],
         protected=sorted(protected),
         defaults=not exact,
         available=by_group.keys(),
@@ -763,14 +788,20 @@ def make_prepare(cap: int) -> Any:
             tools,
             message=last_user_text(ctx.messages),
             page=ctx.deps.page,
-            sticky=[*sticky, *(g for g in carried if g not in sticky)],
+            sticky=sticky,
+            used=turn_groups(ctx.messages, group_by_tool),
+            carried=carried,
             loaded=state.loaded,
             protected=protected,
             max_tokens=max_tokens,
             exact=exact,
         )
         state.selected = list(selection.groups)
-        state.carried = [g for g in selection.groups if selection.reasons[g] != DEFAULT]
+        state.carried = (
+            carried  # an exact resume hands on what its paused turn had picked for itself
+            if exact
+            else [g for g in selection.groups if selection.reasons[g] in CARRY_RANKS]
+        )
         state.max_tokens = max_tokens
         by_group: dict[str, list[ToolDefinition]] = {}
         for t in tools:
@@ -822,4 +853,5 @@ def load_tools_text(state: RouterState, group: str) -> str:
             "in this request and suggest a separate, shorter request."
         )
     state.loaded.append(group)
+    state.fixed_tokens += state.group_tokens.get(group, 0)  # a second call sees this one's size
     return f"Loaded {group}: {', '.join(sorted(state.catalog[group]))}. Call them now."
