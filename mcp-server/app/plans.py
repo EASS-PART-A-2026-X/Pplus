@@ -269,8 +269,9 @@ _SIX_PLACES = Decimal("0.000001")
 
 def _merged_line(
     p: PlannedLine, unused: list[dict[str, Any]], default_locs: dict[str, str]
-) -> tuple[dict[str, Any], list[Line]]:
-    """The line to send, plus the card lines for what was dropped on the way.
+) -> tuple[dict[str, Any], list[Line], dict[str, Any] | None]:
+    """The line to send, the card lines for what was dropped on the way, and the exact old line
+    it was paired with (None for a new line): the card is built from that pairing.
 
     The old line is sent verbatim when nothing changed. Otherwise only qty/unit are replaced:
     ``expected_qty`` (stored in base units) is converted to the new unit only when that is exact at
@@ -281,12 +282,16 @@ def _merged_line(
     name = str(p.item["name_he"])
     old = next((x for x in unused if str(x["item_id"]) == item_id), None)
     if old is None:
-        return {
-            "item_id": item_id,
-            "qty": dec_str(p.qty),
-            "uom_code": p.unit.code,
-            **default_locs,
-        }, []
+        return (
+            {
+                "item_id": item_id,
+                "qty": dec_str(p.qty),
+                "uom_code": p.unit.code,
+                **default_locs,
+            },
+            [],
+            None,
+        )
     unused.remove(old)
     same = Decimal(str(old["qty"])) == p.qty and old["uom_code"] == p.unit.code
     out: dict[str, Any] = {
@@ -323,22 +328,19 @@ def _merged_line(
             )
     for key, value in default_locs.items():
         out.setdefault(key, value)
-    return out, notes
+    return out, notes, old
 
 
-def _refuse_ambiguous_duplicates(
-    planned: list[PlannedLine], old_lines: list[dict[str, Any]]
+async def _refuse_ambiguous_duplicates(
+    r: Resolver, planned: list[PlannedLine], old_lines: list[dict[str, Any]]
 ) -> None:
-    """A draft with two lines of one item is edited only by naming both (same count back)."""
+    """A draft with two lines of one item is edited only by naming every one of them (or none:
+    dropping the item is unambiguous)."""
     for item_id in {str(x["item_id"]) for x in old_lines}:
         before = sum(1 for x in old_lines if str(x["item_id"]) == item_id)
         after = sum(1 for p in planned if str(p.item["id"]) == item_id)
-        if before > 1 and after != before:
-            name = (
-                next(str(p.item["name_he"]) for p in planned if str(p.item["id"]) == item_id)
-                if after
-                else item_id
-            )
+        if before > 1 and after not in (0, before):
+            name = str((await r.item(item_id))["name_he"])
             raise fail(
                 f"בטיוטה יש {before} שורות של {name}: לאיזו שורה הכוונה? ציינו את כל השורות של הפריט",
                 f"the draft has {before} lines of this item ({name}): which line do you mean? "
@@ -367,22 +369,19 @@ async def _lines_change(
             "location_from_id": str(first["location_from_id"]),
             "location_to_id": str(first["location_to_id"]),
         }
-    _refuse_ambiguous_duplicates(planned, old_lines)
+    await _refuse_ambiguous_duplicates(r, planned, old_lines)
     unused = list(old_lines)
     merged = [_merged_line(p, unused, default_locs) for p in planned]
-    new_lines = [line for line, _ in merged]
-    old = {str(x["item_id"]): _qty_text(x["qty"], x["uom_code"]) for x in doc.get("lines", [])}
+    new_lines = [line for line, _, _ in merged]
     card: list[Line] = []
-    for p in planned:
-        before = old.get(str(p.item["id"]))
+    for p, (_, notes, old) in zip(planned, merged, strict=True):
+        before = _qty_text(old["qty"], old["uom_code"]) if old else None
         if before != _qty_text(p.qty, p.unit.code):
             card.append(Line(str(p.item["name_he"]), before, f"{dec_str(p.qty)} {p.unit.name_he}"))
-    for _, notes in merged:
         card.extend(notes)
-    kept = {str(p.item["id"]) for p in planned}
-    for item_id, text in old.items():
-        if item_id not in kept:
-            card.append(Line(str((await r.item(item_id))["name_he"]), text, "הוסר"))
+    for left in unused:  # old lines nothing was paired with are removed
+        name = str((await r.item(str(left["item_id"])))["name_he"])
+        card.append(Line(name, _qty_text(left["qty"], left["uom_code"]), "הוסר"))
     parts = {"lines": lines_fingerprint(planned), "full_lines": new_lines}
     return new_lines, parts, card
 

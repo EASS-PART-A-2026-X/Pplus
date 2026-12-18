@@ -1484,3 +1484,56 @@ async def test_duplicate_lines_of_one_item_are_refused_when_the_edit_is_ambiguou
             {DOC_URL: doc},
         )
     assert writes(recorded) == []
+
+
+def _doc_with_duplicates(first: str = "10", second: str = "5") -> dict[str, Any]:
+    doc = document()
+    base = dict(doc["lines"][0])
+    doc["lines"] = [
+        {**base, "line_no": 1, "qty": first, "uom_code": "carton"},
+        {**base, "line_no": 2, "qty": second, "uom_code": "carton"},
+    ]
+    return doc
+
+
+async def test_duplicate_lines_card_shows_the_line_that_changed(card: Call) -> None:
+    """Review I1: X 10 + X 5 edited to X 5 + X 5 must show 10 -> 5, not an empty card."""
+    two = {"item_sku": BAG28, "quantity": "5", "unit": "carton"}
+    resp = await card(
+        "update_draft_document",
+        {"document_id": DOC, "lines": [two, two]},
+        {DOC_URL: _doc_with_duplicates()},
+    )
+    assert resp.status_code == 200, resp.text
+    lines = resp.json()["lines"]
+    assert [(x["before"], x["after"]) for x in lines] == [("10 carton", "5 קרטון")]
+
+
+async def test_duplicate_lines_card_shows_swapped_quantities_per_line(card: Call) -> None:
+    resp = await card(
+        "update_draft_document",
+        {
+            "document_id": DOC,
+            "lines": [
+                {"item_sku": BAG28, "quantity": "5", "unit": "carton"},
+                {"item_sku": BAG28, "quantity": "10", "unit": "carton"},
+            ],
+        },
+        {DOC_URL: _doc_with_duplicates()},
+    )
+    pairs = [(x["before"], x["after"]) for x in resp.json()["lines"]]
+    assert pairs == [("10 carton", "5 קרטון"), ("5 carton", "10 קרטון")]
+
+
+async def test_dropping_every_duplicate_of_an_item_is_not_ambiguous(
+    card: Call,
+) -> None:
+    resp = await card(
+        "update_draft_document",
+        {"document_id": DOC, "lines": [{"item_sku": ROLL, "quantity": "1", "unit": "roll"}]},
+        {DOC_URL: _doc_with_duplicates()},
+    )
+    assert resp.status_code == 200, resp.text
+    removed = [x for x in resp.json()["lines"] if x["after"] == "הוסר"]
+    assert len(removed) == 2
+    assert all("-" not in x["label_he"] for x in removed)  # a name, not a UUID
