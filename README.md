@@ -340,15 +340,21 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `PREVIEW_SECRET` | `change-me-preview` | Secret shared by ai-service and mcp-server for the out-of-band preview call; `make env-check` fails if empty. |
 | `AI_MODE` | `test` | ai-service model: `test` (scripted deterministic model, no Ollama: "כמה" searches items and answers, "הוסף" proposes `adjust_stock` of +1) or `real` (local Ollama); see [`docs/runbook-assistant.md`](docs/runbook-assistant.md). The api also reads it only to tell the admin (`mode` on `GET /assistant/conversations/{id}`) to show a "test mode" badge. |
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container. |
-| `CHAT_MODEL` | `qwen3:14b` | Chat model the ai-service asks Ollama for. |
-| `CHAT_THINK` | `true` | Whether the model may emit reasoning tokens (slower). |
+| `CHAT_MODEL` | `pplus-qwen3-14b` | Chat model the ai-service asks Ollama for: derived from `qwen3:14b` with an 8192-token context (`make -C ai-service ollama-model`). |
+| `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower; `false` really turns reasoning off). |
+| `CHAT_TEMPERATURE` / `CHAT_TOP_P` | `0.3` / `0.8` | Sampling of the chat model. |
+| `MAX_OUTPUT_TOKENS` | `2048` | Cap of one model call. |
+| `MAX_TOOL_CALLS` / `MAX_WRITE_PROPOSALS` | `12` / `5` | Per-turn caps: tool calls, and write actions per approval batch. |
+| `VERIFY_TIMEOUT_SECONDS` / `VERIFY_MAX_TOKENS` | `20` / `1024` | Own deadline and reasoning budget of the write check; past the deadline (or on an error) the card is shown unchecked, since the approval still gates the write. |
+| `PROGRESS_EVENT` | `true` | The ai-service sends an immediate `thinking` progress step, so the first event of a turn never waits for the queue or the model. |
+| `VERIFY_WRITES` | `true` | A second reasoning call confirms every proposed write before its card is shown. |
+| `PROMPT_VERSION` | `assistant.v2` | Prompt file in `ai-service/app/prompts` (`assistant.v1` to roll back). |
 | `OLLAMA_BASE_URLS` | unset | Optional comma list of model servers (overrides `OLLAMA_URL`); turns go to the least busy healthy one, a failed one is skipped. |
 | `MODEL_SLOTS_PER_ENDPOINT` | `1` | Turns one model server runs at the same time; more wait in line (see `docs/assistant-capacity.md`). |
 | `QUEUE_MAX_LENGTH` | `8` | Turns allowed to wait for a slot; one more gets the stream error `assistant.busy`. Waiting turns are told their position. |
 | `QUEUE_MAX_WAIT_SECONDS` | `30` | The longest wait for a slot before `assistant.busy`; it counts toward the 90 s turn budget. |
 | `MODEL_DIGEST` | unset | Pin of `CHAT_MODEL`'s weights (12 or more hex characters of the ID `ollama list` shows). Another digest degrades `/health` and refuses chat with `assistant.model_mismatch`. Empty = no pin. |
 | `ALLOW_REMOTE_MODEL` | `false` | The ai-service (chat model) and the api (`SCAN_OLLAMA_URL`) refuse to start when a model URL is not loopback, RFC 1918, link-local, ULA or a local/compose-internal name; `true` allows it on purpose (personal data then leaves your network) and logs a warning. |
-| `PROMPT_VERSION` | unset | Which `ai-service/app/prompts/<name>.md` the assistant uses (rollout and rollback: `docs/runbook-assistant.md`). Empty = the service default. |
 | `SCRIPTED_DELAY_MS` | `0` | `AI_MODE=test` only: pause before every scripted model response, so load tests can imitate a slow model. |
 | `GRAFANA_ADMIN_PASSWORD` | unset | Required by `make monitoring-up`: the Grafana admin password (the container refuses to start without one; there is no default). |
 | `METRICS_TOKEN` | unset | Bearer token for `GET /metrics` on `api` and `ai-service`. Unset disables `/metrics` (404). Also block `/metrics` at the reverse proxy. |

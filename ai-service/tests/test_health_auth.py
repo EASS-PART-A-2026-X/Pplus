@@ -43,7 +43,7 @@ def test_health_without_secret(c: TestClient) -> None:
     r = c.get("/health")
     assert r.status_code == 200
     body = r.json()
-    assert (body["status"], body["mode"], body["model"]) == ("ok", "test", "qwen3:14b")
+    assert (body["status"], body["mode"], body["model"]) == ("ok", "test", "pplus-qwen3-14b")
     assert body["endpoints"][0]["usable"] is True
     assert body["queue"] == {"depth": 0, "max": 8}
 

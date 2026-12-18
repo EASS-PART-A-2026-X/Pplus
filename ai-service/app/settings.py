@@ -21,8 +21,12 @@ class Settings(BaseSettings):
 
     ai_mode: Literal["real", "test"] = "test"
     ollama_url: str = "http://host.docker.internal:11434"
-    chat_model: str = "qwen3:14b"
-    chat_think: bool = True
+    chat_model: str = "pplus-qwen3-14b"
+    chat_think: bool = False
+    # 0 = deterministic tool arguments. `max_output_tokens` caps one model call (thinking included).
+    chat_temperature: float = 0.3
+    chat_top_p: float = 0.8
+    max_output_tokens: int = 2048
     # Only "ollama": a non-local provider needs PII masking first (spec §7).
     provider: Literal["ollama"] = "ollama"
     mcp_url: str = "http://mcp-server:8200/mcp"
@@ -33,8 +37,18 @@ class Settings(BaseSettings):
     # require to be at least 5 s longer: AI_TURN_BUDGET_SECONDS there mirrors this value), so the
     # service always ends a turn, and reports the writes it ran, before the backend gives up.
     turn_timeout_seconds: int = 80
-    max_tool_calls: int = 8
-    prompt_version: str = "assistant.v1"
+    max_tool_calls: int = 12
+    prompt_version: str = "assistant.v2"
+    max_write_proposals: int = 5
+    # A second, reasoning call that confirms every proposed write before a card is shown.
+    verify_writes: bool = True
+    # An immediate `tool_start`/`tool_end` pair ("thinking") so the first event of a turn never
+    # waits for the model; the unit tests that count events turn it off.
+    progress_event: bool = True
+    verify_max_tokens: int = 1024
+    # Own deadline of that call: past it (or on any error) the card is shown unchecked, because
+    # the user's approval still gates the write. Also capped by what is left of the turn budget.
+    verify_timeout_seconds: float = Field(default=20.0, gt=0)
     # Comma-separated Ollama base URLs (one model server each); empty means just `ollama_url`.
     ollama_base_urls: str = ""
     # Concurrent turns per endpoint (a local GPU serves about one at a time) and the wait line

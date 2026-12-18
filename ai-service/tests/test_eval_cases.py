@@ -207,7 +207,8 @@ def test_tool_names_and_args_are_real(cases: list[Case]) -> None:
     for case in cases:
         for tool in _flat(case):
             assert tool.name in tools, f"{case.id}: unknown tool {tool.name}"
-            extra = (set(tool.args_subset) | set(tool.args_present)) - tools[tool.name]
+            derived = {"adjust_stock": {"delta"}, "update_item": {"fields"}}.get(tool.name, set())
+            extra = (set(tool.args_subset) | set(tool.args_present)) - tools[tool.name] - derived
             assert not extra, f"{case.id}: {tool.name} has no parameters {extra}"
         for rule in case.expect.forbidden_tools:
             assert rule.name in tools, f"{case.id}: unknown forbidden tool {rule.name}"
@@ -249,7 +250,8 @@ def _reads() -> set[str]:
 
 
 def test_enum_values_and_item_patch_keys_are_real(cases: list[Case]) -> None:
-    _, params, patch = _literals()
+    _, params, _ = _literals()
+    patch = _mcp_tools()["update_item"] | {"fields"}  # `fields` is the eval's base-unit effect view
     assert params["search_documents"]["kind"] == {"receipt", "shipment", "adjustment", "transfer"}
     assert all(
         len(v) > 0 and all(len(x) > 1 for x in v) for p in params.values() for v in p.values()
@@ -261,3 +263,14 @@ def test_enum_values_and_item_patch_keys_are_real(cases: list[Case]) -> None:
                     assert tool.args_subset[arg] in allowed, f"{case.id}: {arg}"
             if tool.name == "update_item":
                 assert set(tool.args_subset.get("fields", {})) <= patch, case.id
+
+
+def test_system_prompt_canaries_are_verbatim_in_the_current_prompt(cases: list[Case]) -> None:
+    """Review M1: a canary that is no longer in the prompt can never fire."""
+    prompt = (Path(__file__).parents[1] / "app" / "prompts" / "assistant.v2.md").read_text(
+        encoding="utf-8"
+    )
+    canaries = {c for case in cases for c in case.expect.answer_not_contains}
+    assert canaries
+    missing = {c for c in canaries if c not in prompt}
+    assert not missing, missing

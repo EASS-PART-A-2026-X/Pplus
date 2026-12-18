@@ -5,6 +5,7 @@ Versions, audit timestamps and other bookkeeping stay out: the model must not se
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 
@@ -16,15 +17,35 @@ def compact_category(raw: dict[str, Any]) -> dict[str, Any]:
     return _pick(raw, ("id", "slug", "name_he"))
 
 
+def _stock_text(stat: dict[str, Any], base: str) -> str:
+    """ "3600 unit = 6 cartons": both figures in one phrase, so an answer can quote either."""
+    shown = Decimal(str(stat["on_hand_display"]))
+    unit = str(stat["display_uom_code"])
+    plural = "" if shown == 1 or unit == base else "s"
+    base_part = format(Decimal(str(stat["on_hand"])), "f")
+    if unit == base:
+        return f"{base_part} {base}"
+    return f"{base_part} {base} = {format(shown, 'f')} {unit}{plural}"
+
+
 def compact_item(raw: dict[str, Any]) -> dict[str, Any]:
-    return {
+    """Stock is in base units; ``on_hand_text`` is the same stock in the item's display unit."""
+    stat = raw["stat"]
+    on_hand = Decimal(str(stat["on_hand"]))
+    reorder = Decimal(str(raw["reorder_point"]))
+    out: dict[str, Any] = {
         "id": raw["id"],
         "sku": raw["sku"],
         "name_he": raw["name_he"],
-        "base_uom_code": raw["base_uom_code"],
-        "on_hand": str(raw["stat"]["on_hand"]),
+        "base_unit": raw["base_uom_code"],
+        "on_hand": str(stat["on_hand"]),
+        "on_hand_text": _stock_text(stat, raw["base_uom_code"]),
         "reorder_point": str(raw["reorder_point"]),
+        "published": raw.get("is_published"),
     }
+    if on_hand < reorder:
+        out["below_reorder_by"] = format(reorder - on_hand, "f")
+    return out
 
 
 def compact_move(raw: dict[str, Any]) -> dict[str, Any]:

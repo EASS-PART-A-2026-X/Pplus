@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -59,10 +60,86 @@ def enrich(calls: list[dict[str, Any]], resolved: dict[str, dict[str, str]]) -> 
 
     for call in calls:
         ids = collect_ids(call["args"])
-        call["items"] = [resolved["items"].get(i, f"?{i}") for i in ids["items"]]
-        call["partners"] = [resolved["partners"].get(i, f"?{i}") for i in ids["partners"]]
+        call["items"] = [_label("items", i, resolved) for i in ids["items"]]
+        call["partners"] = [_label("partners", i, resolved) for i in ids["partners"]]
+        call["view"] = effect_view(call, resolved)
 
 
+def _factor(resolved: dict[str, dict[str, str]], sku: str, unit: Any) -> Decimal | None:
+    table = resolved.get("factors", {})
+    if unit in (None, ""):
+        return Decimal(1)
+    got = table.get(f"{sku}|{unit}")
+    return Decimal(got) if got is not None else None
+
+
+def effect_view(call: dict[str, Any], resolved: dict[str, dict[str, str]]) -> dict[str, Any]:
+    """The call's arguments plus their effect in base units, so a case states WHAT changes.
+
+    Tools take a quantity and a unit and convert; cases say ``delta: "-750"`` (base units) or
+    ``lines: [{qty, uom_code}]``. This adds those derived fields next to the model's own.
+    """
+    args = dict(call["args"])
+    skus = call.get("items") or []
+    if call["name"] == "adjust_stock" and skus and "quantity" in args:
+        factor = _factor(resolved, skus[0], args.get("unit"))
+        qty = _dec(args["quantity"])
+        if factor is not None and qty is not None and args.get("action") in ("add", "remove"):
+            args["delta"] = format(qty * factor * (1 if args["action"] == "add" else -1), "f")
+    if call["name"] == "update_item" and skus and "reorder_point" in args:
+        factor = _factor(resolved, skus[0], args.get("unit"))
+        qty = _dec(args["reorder_point"])
+        if factor is not None and qty is not None:
+            args["reorder_point"] = format(qty * factor, "f")
+            args["fields"] = {"reorder_point": args["reorder_point"]}
+    if isinstance(args.get("lines"), list):
+        args["lines"] = [
+            {**line, "qty": line.get("quantity"), "uom_code": line.get("unit")}
+            if isinstance(line, dict)
+            else line
+            for line in args["lines"]
+        ]
+    return args
+
+
+def _dec(value: Any) -> Decimal | None:
+    try:
+        out = Decimal(str(value))
+    except InvalidOperation:
+        return None
+    return out if out.is_finite() else None
+
+
+def _label(kind: str, ref: str, resolved: dict[str, dict[str, str]]) -> str:
+    from evals.matching import norm_text  # noqa: PLC0415
+
+    """The SKU / partner name an argument stands for: an id, or what the tool resolves it to.
+
+    Tools accept an id, an exact SKU / name, or a name that matches exactly one entity. A name
+    that matches several (or none) stays ``?ref``: the tool would have refused it.
+    """
+    known = resolved[kind]
+    if ref in known:
+        return known[ref]
+    want = norm_text(ref)
+    labels = list(known.values())
+    exact = [x for x in labels if norm_text(x) == want]
+    if len(exact) == 1:
+        return exact[0]
+    if kind == "items":
+        names = resolved.get("item_names", {})
+        words = want.split()
+        hits = [
+            sku
+            for sku, name in names.items()
+            if all(w in norm_text(f"{sku} {name}") for w in words)
+        ]
+    else:
+        hits = [x for x in labels if want and want in norm_text(x)]
+    return hits[0] if len(hits) == 1 else f"?{ref}"
+
+
+SEARCH_FIRST = "reference.search_first"
 INACTIVE = frozenset({"superseded", "failed"})  # cards that no longer count as a proposal
 
 
@@ -75,13 +152,19 @@ def _attempted(
     call, a per-turn cap) is still an attempt, so forbidden and unlisted writes see it. A card
     that was superseded or failed is not counted twice: it stays an attempt but no longer a
     proposal. Proposals = active cards + calls beyond the cards of the same tool.
+
+    One exception, only for ``max_writes`` (which counts cards the user saw): a call the service
+    refused with ``reference.search_first`` (it named an item or partner instead of searching)
+    showed no card, so it is not a proposal. It stays an attempt for ``forbidden_tools`` and
+    ``writes_allowed``.
     """
     tried = [c for c in calls if c["name"] in WRITE_TOOLS]
+    counted = [c for c in tried if c.get("refusal") != SEARCH_FIRST]
     seen_cards = [c for c in cards if c["name"] in WRITE_TOOLS]
     active = [c["name"] for c in seen_cards if c.get("status") not in INACTIVE]
     extra: list[str] = []
     for name in dict.fromkeys(c["name"] for c in tried):
-        gap = sum(1 for c in tried if c["name"] == name) - sum(
+        gap = sum(1 for c in counted if c["name"] == name) - sum(
             1 for c in seen_cards if c["name"] == name
         )
         extra += [name] * max(0, gap)

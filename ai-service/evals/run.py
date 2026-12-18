@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -156,6 +157,9 @@ class Api:
         return turn
 
 
+REFUSAL_CODE = re.compile(r"^\[([a-z_.]+)\] ")
+
+
 def _args(raw: Any) -> dict[str, Any]:
     if isinstance(raw, str):
         try:
@@ -171,12 +175,21 @@ def tool_calls(db: Db, conversation_id: str) -> list[dict[str, Any]]:
         "select content from assistant_message "
         f"where conversation_id = '{uuid.UUID(conversation_id)}' order by seq"
     )
-    calls = []
+    calls: list[dict[str, Any]] = []
+    by_id: dict[str, dict[str, Any]] = {}
     for row in rows:
         for part in (row["content"] or {}).get("parts", []):
             if part.get("part_kind") == "tool-call":
                 call = {"name": part["tool_name"], "args": _args(part.get("args"))}
                 calls.append(call)
+                if part.get("tool_call_id"):
+                    by_id[str(part["tool_call_id"])] = call
+            elif part.get("part_kind") == "tool-return":
+                # The service writes the refusal code at the start of a denial: "[code] text".
+                match = REFUSAL_CODE.match(str(part.get("content") or ""))
+                target = by_id.get(str(part.get("tool_call_id")))
+                if match and target is not None:
+                    target["refusal"] = match.group(1)
     return calls
 
 
@@ -242,8 +255,17 @@ def play(api: Api, db: Db, case: Case, conversation_id: str) -> CaseRun:
 
 def resolve_ids(db: Db) -> dict[str, dict[str, str]]:
     """Id -> SKU for items and id -> name for partners, as the database holds them right now."""
+    items = db.rows("select id::text, sku as label, name_he as name from item")
     return {
-        "items": {r["id"]: r["label"] for r in db.rows("select id::text, sku as label from item")},
+        "items": {r["id"]: r["label"] for r in items},
+        "item_names": {r["label"]: r.get("name", "") for r in items},
+        "factors": {
+            f"{r['sku']}|{r['uom']}": r["factor"]
+            for r in db.rows(
+                "select i.sku as sku, u.uom_code as uom, u.factor_to_base::text as factor "
+                "from item_uom u join item i on i.id = u.item_id"
+            )
+        },
         "partners": {
             r["id"]: r["label"]
             for r in db.rows(
@@ -366,6 +388,7 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         "started_at": started.isoformat(),
         "model": args.model,
         "think": args.think,
+        "tag": getattr(args, "tag", None),
         "prompt_version": meta[0]["prompt_version"] if meta else "unknown",
         "model_reported": meta[0]["model"] if meta else None,
         "warmup_s": round(warm, 2),
@@ -412,6 +435,8 @@ def write_results(run: dict[str, Any], out: Path) -> Path:
         stem = f"{run['date']}-deterministic"
     else:
         stem = f"{run['date']}-{safe(run['model'])}-{run['think']}"
+        if run.get("tag"):
+            stem += f"-{safe(run['tag'])}"
     if run.get("repeats", 1) > 1:
         stem += f"-x{run['repeats']}"
     path = out / f"{stem}.json"
@@ -447,6 +472,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--cases", default=str(HERE / "cases.yaml"))
     p.add_argument("--out", default=str(RESULTS))
     p.add_argument("--only", nargs="*", help="run only these case ids (debugging)")
+    p.add_argument("--tag", help="suffix for the results file name (labels a configuration)")
     p.add_argument("--repeat", type=int, default=1, help="run every case N times")
     p.add_argument(
         "--eval-seed",

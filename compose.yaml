@@ -63,8 +63,17 @@ services:
       PREVIEW_SECRET: ${PREVIEW_SECRET:?set in backend/.env}
       AI_MODE: ${AI_MODE:-test}
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
-      CHAT_MODEL: ${CHAT_MODEL:-qwen3:14b}
-      CHAT_THINK: ${CHAT_THINK:-true}
+      CHAT_MODEL: ${CHAT_MODEL:-pplus-qwen3-14b}
+      CHAT_THINK: ${CHAT_THINK:-false}
+      CHAT_TEMPERATURE: ${CHAT_TEMPERATURE:-0.3}
+      CHAT_TOP_P: ${CHAT_TOP_P:-0.8}
+      MAX_OUTPUT_TOKENS: ${MAX_OUTPUT_TOKENS:-2048}
+      MAX_TOOL_CALLS: ${MAX_TOOL_CALLS:-12}
+      MAX_WRITE_PROPOSALS: ${MAX_WRITE_PROPOSALS:-5}
+      VERIFY_WRITES: ${VERIFY_WRITES:-true}
+      PROGRESS_EVENT: ${PROGRESS_EVENT:-true}
+      VERIFY_TIMEOUT_SECONDS: ${VERIFY_TIMEOUT_SECONDS:-20}
+      VERIFY_MAX_TOKENS: ${VERIFY_MAX_TOKENS:-1024}
       # Operations (docs/runbook-assistant.md); all optional, no secret except the metrics token.
       OLLAMA_BASE_URLS: ${OLLAMA_BASE_URLS:-}
       TURN_TIMEOUT_SECONDS: ${AI_TURN_BUDGET_SECONDS:-80}

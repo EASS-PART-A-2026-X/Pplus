@@ -131,6 +131,8 @@ class FakeDb:
     def rows(self, sql: str) -> list[dict[str, Any]]:
         if "assistant_pending_action" in sql:
             return self.writes
+        if "item_uom" in sql:
+            return []
         if "from item" in sql:
             return [{"id": "i-1", "label": "BAG-50x60-20-LD"}, {"id": "i-2", "label": "NYL-1"}]
         if "from customer" in sql:

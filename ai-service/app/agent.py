@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
+from functools import cache
 from pathlib import Path
 from typing import Any
 
@@ -17,10 +19,25 @@ from pydantic_ai.settings import ModelSettings
 from pydantic_ai.tools import ToolDefinition
 
 from app.context import EXEC_CTX, ExecHeaders, add_headers
+from app.guard import (
+    REFUSAL,
+    announces_instead_of_acting,
+    leaks_instructions,
+    retry_hint,
+    scrub,
+    stray_chars,
+    was_told_of_stray_script,
+)
 from app.schemas import PageContext
 from app.settings import Settings
 
+LOG = logging.getLogger(__name__)
 PROMPTS_DIR = Path(__file__).parent / "prompts"
+
+
+@cache
+def load_prompt(version: str) -> str:
+    return (PROMPTS_DIR / f"{version}.md").read_text(encoding="utf-8")
 
 
 @dataclass
@@ -33,6 +50,9 @@ async def _set_exec_ctx(
     ctx: RunContext[RunDeps], call_tool: CallToolFunc, name: str, args: dict[str, Any]
 ) -> ToolResult:
     """Bind this call's execution headers for the duration of the MCP request."""
+    stray = stray_chars(args, ctx.messages)
+    if stray:  # a glitch in the model's own text: ask again rather than search for garbage
+        raise ModelRetry(retry_hint(stray, ctx.messages))
     headers = ctx.deps.exec_by_call.get(ctx.tool_call_id or "")
     if headers is None:
         if ctx.tool_call_approved:
@@ -94,6 +114,24 @@ def _page_instruction(ctx: RunContext[RunDeps]) -> str:
     return f"המשתמש צופה כעת בפריט {page.entity_id} (סוג: {page.entity}, נתיב: {page.route})."
 
 
+def model_settings(settings: Settings) -> ModelSettings:
+    """Inference settings. Ollama's /v1 endpoint ignores ``think: false``; only
+    ``reasoning_effort: "none"`` really turns reasoning off (measured: 18 s -> 2 s)."""
+    extra: dict[str, Any] = {} if settings.chat_think else {"reasoning_effort": "none"}
+    return ModelSettings(
+        temperature=settings.chat_temperature,
+        top_p=settings.chat_top_p,
+        max_tokens=settings.max_output_tokens,
+        extra_body=extra,
+    )
+
+
+def _resample_after_glitch(ctx: RunContext[RunDeps]) -> ModelSettings:
+    if was_told_of_stray_script(ctx.messages):
+        return ModelSettings(temperature=0.6, top_p=0.95, extra_body={"reasoning_effort": "high"})
+    return ModelSettings()
+
+
 def build_ollama_model(
     settings: Settings, base_url: str | None = None
 ) -> tuple[Model, AsyncOpenAI]:
@@ -111,7 +149,7 @@ def build_ollama_model(
     model = OpenAIChatModel(
         settings.chat_model,
         provider=OllamaProvider(openai_client=client),
-        settings=ModelSettings(extra_body={"think": settings.chat_think}),
+        settings=model_settings(settings),
     )
     return model, client
 
@@ -120,13 +158,35 @@ def build_agent(
     settings: Settings, mcp: MCPToolset[RunDeps], model: Model
 ) -> Agent[RunDeps, str | DeferredToolRequests]:
     """Build the agent around a long-lived `model` (see `build_ollama_model`)."""
-    prompt = (PROMPTS_DIR / f"{settings.prompt_version}.md").read_text(encoding="utf-8")
+    prompt = load_prompt(settings.prompt_version)
     agent: Agent[RunDeps, str | DeferredToolRequests] = Agent(
         model,
         deps_type=RunDeps,
         output_type=[str, DeferredToolRequests],
         instructions=prompt,
         toolsets=[mcp.approval_required(_needs_approval)],
+        retries=3,
+        model_settings=_resample_after_glitch,
     )
     agent.instructions(_page_instruction)
+
+    @agent.output_validator
+    def _no_stray_script(
+        ctx: RunContext[RunDeps], output: str | DeferredToolRequests
+    ) -> str | DeferredToolRequests:
+        if not isinstance(output, str):
+            return output
+        if leaks_instructions(output, prompt):
+            return REFUSAL
+        if ctx.retry < ctx.max_retries and announces_instead_of_acting(output, ctx.messages):
+            raise ModelRetry(
+                "Do not announce a lookup: call the tool now and answer from its result."
+            )
+        stray = stray_chars(output, ctx.messages)
+        if not stray:
+            return output
+        if ctx.retry >= ctx.max_retries:
+            return scrub(output, ctx.messages)
+        raise ModelRetry(retry_hint(stray, ctx.messages))
+
     return agent

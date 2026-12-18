@@ -28,11 +28,17 @@ _ASK_WORDS = (
     "בחר", "בחרו", "פרט", "פרטו", "איזה", "איזו", "אילו", "לאיזה", "הבהר", "הבהירו", "תבהיר",
     "which", "please specify", "specify", "clarify", "please choose",
 )  # fmt: skip
+# Argument names that carry an entity: ids, or (since the tools resolve them) a SKU / exact name.
 _ID_KEYS = {
     "item_id": "items",
     "supplier_id": "partners",
     "customer_id": "partners",
     "partner_id": "partners",
+    "item": "items",
+    "item_sku": "items",
+    "supplier": "partners",
+    "customer": "partners",
+    "partner": "partners",
 }
 _MIN_FALLBACK = 3
 _TRUE_WORDS = frozenset({"true", "1", "yes", "y", "on", "t"})
@@ -107,6 +113,12 @@ def value_matches(expected: Any, actual: Any, *, key: str | None = None) -> bool
     if key == "query" and isinstance(expected, str) and isinstance(actual, str):
         return _query_match(expected, actual)
     return _scalar_match(expected, actual)
+
+
+def _view(call: dict[str, Any]) -> dict[str, Any]:
+    """The arguments as the effect view saw them (base-unit delta, legacy line fields)."""
+    view = call.get("view")
+    return view if isinstance(view, dict) else call["args"]
 
 
 def collect_ids(value: Any) -> dict[str, list[str]]:
@@ -197,16 +209,16 @@ def tool_matches(expected: ExpectedTool, calls: list[dict[str, Any]], ctx: Conte
         if call["name"] != expected.name:
             continue
         if is_search:
-            if args_ok(expected, call["args"]):
+            if args_ok(expected, _view(call)):
                 return True
             rest = {k: v for k, v in expected.args_subset.items() if k != "query"}
             relaxed = expected.model_copy(update={"args_subset": rest})
-            if "query" in expected.args_subset and args_ok(relaxed, call["args"]):
+            if "query" in expected.args_subset and args_ok(relaxed, _view(call)):
                 if _variants_match(str(call["args"].get("query", "")), ctx.variants()):
                     return True
                 if _targets_ref(calls, ctx.refs, kind, optimistic=ctx.optimistic):
                     return True
-        elif args_ok(expected, call["args"]):
+        elif args_ok(expected, _view(call)):
             state = identity_state(call, ctx.refs)
             if state == "ok" or (state == "unknown" and ctx.optimistic):
                 return True

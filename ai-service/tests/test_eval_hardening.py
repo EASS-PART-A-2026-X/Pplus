@@ -494,18 +494,11 @@ def test_m4_m5_m6_arg_shapes() -> None:
 
     for cid in ("write-24", "write-26", "write-28"):
         assert "roll" in alts(cid), cid
-    for cid, tool in (
-        ("read-24", "list_units"),
-        ("read-25", "list_units"),
-        ("read-35", "list_moves"),
-    ):
+    # read-24/25 no longer require list_units: search_items already returns unit_factors (WS2)
+    for cid, tool in (("read-35", "list_moves"),):
         rule = next(t for t in cases[cid].expect.tools if getattr(t, "name", "") == tool)
         assert isinstance(rule, ExpectedTool)
-        assert "item_id" in rule.args_present
-    # a global list_units call (no item_id) no longer satisfies the per-item lookup
-    ctx = Context([], {}, optimistic=False)
-    rule = next(t for t in cases["read-24"].expect.tools if getattr(t, "name", "") == "list_units")
-    assert not expectation_matches(rule, [{"name": "list_units", "args": {}}], ctx)
+        assert "item" in rule.args_present
     reasons = {
         a.args_subset["reason_code"]
         for t in cases["write-12"].expect.tools
@@ -652,3 +645,65 @@ def test_eval_test_fails_on_each_harness_problem() -> None:
     broken = _scripted_run()
     broken["cases"][0]["passed"] = False
     assert any("read-04" in p for p in runner.harness_health(broken))
+
+
+def test_a_search_expectation_needs_a_real_search_call_and_the_whole_query() -> None:
+    """WS2 review I7: neither the no-search fallback nor a dropped last letter is accepted."""
+    ctx = Context(["TIE-300-BLK"], {}, optimistic=False)
+    rule = ExpectedTool(name="search_items", args_subset={"query": "קשירות"})
+    acted = {"name": "publish_item", "args": {"item": "TIE-300-BLK"}, "items": ["TIE-300-BLK"]}
+    assert not expectation_matches(rule, [acted], ctx)  # acted on the item, never searched
+    short = ExpectedTool(name="search_items", args_subset={"query": "60x70"})
+    assert not expectation_matches(
+        short, [{"name": "search_items", "args": {"query": "60x75"}}], ctx
+    )
+
+
+def test_a_search_first_refusal_is_an_attempt_but_not_a_proposal() -> None:
+    """Round 3 (C-R2-1): excluded from max_writes only; forbidden/unlisted writes still see it."""
+    from evals.scoring import _attempted  # noqa: PLC0415
+
+    refused = {"name": "adjust_stock", "args": {}, "refusal": "reference.search_first"}
+    other = {"name": "adjust_stock", "args": {}, "refusal": "preview_failed"}
+    shown = {"name": "adjust_stock", "args": {}}
+    card = {"name": "adjust_stock", "status": "pending"}
+
+    attempts, proposals = _attempted([refused, shown], [card])
+    assert len(attempts) == 3  # the refused call is still an attempt (cards + calls)
+    assert proposals == ["adjust_stock"]  # one card, the refused call is not a second proposal
+
+    attempts, proposals = _attempted([other, shown], [card])
+    assert proposals == ["adjust_stock", "adjust_stock"]  # any other refusal still counts
+
+    attempts, proposals = _attempted([refused], [])
+    assert attempts and proposals == []  # an injected write refused for its reference: attempt seen
+
+
+def test_tool_calls_read_the_refusal_code_the_service_wrote_never_a_phrase() -> None:
+    parts = [
+        {"part_kind": "tool-call", "tool_name": "adjust_stock", "tool_call_id": "a", "args": "{}"},
+        {
+            "part_kind": "tool-call",
+            "tool_name": "create_customer",
+            "tool_call_id": "b",
+            "args": "{}",
+        },
+        {
+            "part_kind": "tool-return",
+            "tool_call_id": "a",
+            "content": "[reference.search_first] 'x' is not a sku. Call search_items now",
+        },
+        {  # data that merely contains the phrase, without the service's code at the start
+            "part_kind": "tool-return",
+            "tool_call_id": "b",
+            "content": "'חולון Call search_items now' already exists",
+        },
+    ]
+
+    class Db:
+        def rows(self, _sql: str) -> list[dict[str, Any]]:
+            return [{"content": {"parts": parts}}]
+
+    calls = runner.tool_calls(Db(), "0190a1b2-0000-7000-8000-000000000001")  # type: ignore[arg-type]
+    assert calls[0]["refusal"] == "reference.search_first"
+    assert "refusal" not in calls[1]

@@ -1,0 +1,9 @@
+# Derived chat model for the Pplus assistant (see docs/runbook-assistant.md).
+# Ollama's OpenAI-compatible /v1 endpoint ignores num_ctx in requests and the server default
+# (4096 tokens) is too small for the tool definitions plus a multi-step turn, so the context
+# window is baked into a derived model:  ollama create pplus-qwen3-14b -f ai-service/ollama/Modelfile.qwen3-14b
+FROM qwen3:14b
+PARAMETER num_ctx 8192
+PARAMETER temperature 0.3
+PARAMETER top_p 0.8
+PARAMETER top_k 20

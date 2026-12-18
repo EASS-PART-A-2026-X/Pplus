@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 """The approval-gated write tools: they change Pplus data through the backend REST API.
 
 Idempotency keys come from ``idem_key(ctx, step)`` (deterministic per tool call); versions come
@@ -7,44 +8,52 @@ from ``ctx.bound_versions``, bound out of band by the preview, never from the mo
 from __future__ import annotations
 
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 import httpx
-from pydantic import BaseModel, ConfigDict
+from pydantic import Field
 
 from app.backend import BackendClient, BackendError, client_from_request
 from app.main import mcp
-from app.validation import (
-    LineArg,
-    dec_str,
-    validate_delta,
-    validate_lines,
-    validate_note_body,
-    validate_reorder_point,
+from app.resolve import (
+    PLAN_KEY,
+    AdjustPlan,
+    PlannedLine,
+    Resolver,
+    fingerprint,
+    lines_fingerprint,
 )
+from app.validation import LineArg, dec_str, validate_note_body, validate_reorder_point
 
 _WRITE = {"readOnlyHint": False}
 
 CustomerKind = Literal["municipality", "healthcare", "landscaping", "institution", "other"]
 PartnerKind = Literal["customer", "supplier"]
+Action = Literal["add", "remove", "set_to"]
 
-
-class ItemPatch(BaseModel):
-    """Fields of an item that may change; omitted fields stay as they are."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    sku: str | None = None
-    name_he: str | None = None
-    name_en: str | None = None
-    category_id: UUID | None = None
-    display_uom_code: str | None = None
-    barcode: str | None = None
-    reorder_point: Decimal | None = None
-    safety_stock: Decimal | None = None
-    lead_time_days: int | None = None
-    is_active: bool | None = None
+ItemRef = Annotated[
+    str,
+    Field(
+        description="Item SKU exactly as returned by search_items in this conversation; never type one from memory (or its id)"
+    ),
+]
+PartnerRef = Annotated[str, Field(description="The `id` from search_partners (not the name)")]
+UnitRef = Annotated[
+    str | None,
+    Field(
+        description="Unit code or name: unit, roll, carton, pallet, kg, קרטון, גליל... Default: base unit"
+    ),
+]
+Lines = Annotated[
+    list[LineArg],
+    Field(
+        description=(
+            "Lines like [{item_sku:'<sku from search_items>', quantity:3, unit:'carton'}]. "
+            "quantity is in `unit`; the tool converts to base units."
+        )
+    ),
+]
 
 
 # --- result helpers ----------------------------------------------------------------------
@@ -99,27 +108,50 @@ def _bound_version(client: BackendClient, entity_id: UUID) -> int:
     return ctx.bound_versions[str(entity_id)]
 
 
-async def _build_lines(
-    client: BackendClient, lines: list[LineArg], extra: dict[str, str] | None = None
+_CHANGED = BackendError(
+    409,
+    "version.conflict",
+    "הנתונים השתנו מאז שהכרטיס הוצג; הציעו את הפעולה שוב",
+    "the data changed since the card was shown; propose the action again",
+)
+
+
+def _plan_changed(client: BackendClient, fresh: int) -> dict[str, Any] | None:
+    """A failure result when what this call would do differs from the approved card.
+
+    The preview bound a digest of the resolved ids, units, factors and base quantities (and, for
+    a ``set_to``, the stock it computed from); re-resolving now must give the same digest.
+    """
+    ctx = client.ctx
+    if ctx is None or PLAN_KEY not in ctx.bound_versions:
+        msg = "no bound plan: the preview must bind it"
+        raise RuntimeError(msg)
+    return None if ctx.bound_versions[PLAN_KEY] == fresh else _failed(_CHANGED)
+
+
+def _resolver(client: BackendClient) -> Resolver:
+    return Resolver(client)
+
+
+def _doc_lines(
+    planned: list[PlannedLine], extra: dict[str, str] | None = None
 ) -> list[dict[str, Any]]:
-    base_units: dict[UUID, str] = {}
-    built = []
-    for line in lines:
-        uom = line.uom_code
-        if uom is None:
-            if line.item_id not in base_units:
-                item = await client.get(f"/api/v1/items/{line.item_id}")
-                base_units[line.item_id] = str(item["base_uom_code"])
-            uom = base_units[line.item_id]
-        built.append(
-            {
-                "item_id": str(line.item_id),
-                "qty": dec_str(line.qty),
-                "uom_code": uom,
-                **(extra or {}),
-            }
-        )
-    return built
+    return [
+        {
+            "item_id": str(p.item["id"]),
+            "qty": dec_str(p.qty),
+            "uom_code": p.unit.code,
+            **(extra or {}),
+        }
+        for p in planned
+    ]
+
+
+def _applied_lines(planned: list[PlannedLine]) -> list[str]:
+    return [
+        f"{p.item['sku']}: {dec_str(p.qty)} {p.unit.code} = {dec_str(p.qty_base)} {p.base_unit}"
+        for p in planned
+    ]
 
 
 async def _create_and_maybe_post(
@@ -167,69 +199,112 @@ async def _create_and_maybe_post(
 async def create_item(
     sku: str,
     name_he: str,
-    category_id: UUID,
-    base_uom_code: str,
-    display_uom_code: str | None = None,
-    reorder_point: Decimal = Decimal(0),
+    category: Annotated[str, Field(description="Category slug or name from list_categories")],
+    base_unit: Annotated[
+        str, Field(description="Base unit code or name from list_units, e.g. unit")
+    ],
+    reorder_point: Annotated[Decimal, Field(description="Reorder point in base units")] = Decimal(
+        0
+    ),
     name_en: str | None = None,
 ) -> dict[str, Any]:
-    """יוצר פריט חדש. category_id מ-list_categories ו-base_uom_code מ-list_units. דורש אישור."""
+    """Create a NEW catalog item (יצירת פריט). Search first: never create an item that exists. Needs approval."""
     validate_reorder_point(reorder_point)
+    client = client_from_request()
+    try:
+        r = _resolver(client)
+        cat = await r.category(category)
+        uom = await r.base_uom(base_unit)
+    except BackendError as exc:
+        return _failed(exc)
     body: dict[str, Any] = {
         "sku": sku,
         "name_he": name_he,
-        "category_id": str(category_id),
-        "base_uom_code": base_uom_code,
-        "display_uom_code": display_uom_code or base_uom_code,
+        "category_id": str(cat["id"]),
+        "base_uom_code": str(uom["code"]),
+        "display_uom_code": str(uom["code"]),
         "reorder_point": dec_str(reorder_point),
     }
     if name_en is not None:
         body["name_en"] = name_en
     try:
-        item = await client_from_request().post("/api/v1/items", body, step=0)
+        item = await client.post("/api/v1/items", body, step=0)
     except BackendError as exc:
         return _failed(exc)
     return _result(["items"], item)
 
 
 @mcp.tool(annotations=_WRITE, meta={"label_he": "עדכון פריט", "invalidates": ["items"]})
-async def update_item(item_id: UUID, fields: ItemPatch) -> dict[str, Any]:
-    """מעדכן שדות של פריט קיים (שם, מק"ט, נקודת הזמנה ועוד). דורש אישור."""
-    changes = fields.model_dump(exclude_unset=True)
-    for name in ("reorder_point", "safety_stock"):
-        if changes.get(name) is not None:
-            validate_reorder_point(changes[name], name)
-    body = {
-        k: (dec_str(v) if isinstance(v, Decimal) else str(v) if isinstance(v, UUID) else v)
-        for k, v in changes.items()
-    }
+async def update_item(
+    item_sku: ItemRef,
+    reorder_point: Annotated[
+        Decimal | None, Field(description="New reorder point, in `unit`")
+    ] = None,
+    safety_stock: Annotated[
+        Decimal | None, Field(description="New safety stock, in `unit`")
+    ] = None,
+    unit: Annotated[
+        str | None, Field(description="Unit of reorder_point/safety_stock. Default: base unit")
+    ] = None,
+    name_he: str | None = None,
+    name_en: str | None = None,
+    sku: Annotated[str | None, Field(description="NEW sku (renames the item)")] = None,
+    barcode: str | None = None,
+    lead_time_days: int | None = None,
+    is_active: bool | None = None,
+) -> dict[str, Any]:
+    """Change fields of an existing item (עדכון פריט, נקודת הזמנה). Only pass fields to change. Needs approval."""
     client = client_from_request()
-    body["version"] = _bound_version(client, item_id)
     try:
-        item = await client.patch(f"/api/v1/items/{item_id}", body, step=0)
+        r = _resolver(client)
+        found = await r.item(item_sku)
+        body = await r.plan_item_changes(
+            found,
+            reorder_point,
+            safety_stock,
+            unit,
+            name_he,
+            name_en,
+            sku,
+            barcode,
+            lead_time_days,
+            is_active,
+        )
     except BackendError as exc:
         return _failed(exc)
-    return _result(["items"], item, doc_id=str(item_id))
+    body["version"] = _bound_version(client, UUID(str(found["id"])))
+    try:
+        updated = await client.patch(f"/api/v1/items/{found['id']}", body, step=0)
+    except BackendError as exc:
+        return _failed(exc)
+    return _result(["items"], updated, doc_id=str(found["id"]))
 
 
 @mcp.tool(annotations=_WRITE, meta={"label_he": "פרסום פריט", "invalidates": ["items"]})
-async def publish_item(item_id: UUID) -> dict[str, Any]:
-    """מפרסם פריט בקטלוג. דורש אישור."""
-    return await _item_toggle(item_id, "publish")
+async def publish_item(item_sku: ItemRef) -> dict[str, Any]:
+    """Publish an item in the catalog (פרסום פריט). Needs approval."""
+    return await _item_toggle(item_sku, "publish")
 
 
 @mcp.tool(annotations=_WRITE, meta={"label_he": "הסרת פרסום פריט", "invalidates": ["items"]})
-async def unpublish_item(item_id: UUID) -> dict[str, Any]:
-    """מסיר פריט מהקטלוג. דורש אישור."""
-    return await _item_toggle(item_id, "unpublish")
+async def unpublish_item(item_sku: ItemRef) -> dict[str, Any]:
+    """Remove an item from the catalog (הסרת פרסום). Needs approval."""
+    return await _item_toggle(item_sku, "unpublish")
 
 
-async def _item_toggle(item_id: UUID, action: str) -> dict[str, Any]:
+async def _item_toggle(ref: str, action: str) -> dict[str, Any]:
+    client = client_from_request()
     try:
-        item = await client_from_request().post(f"/api/v1/items/{item_id}/{action}", None, step=0)
+        found = await _resolver(client).item(ref)
+        if changed := _plan_changed(
+            client,
+            fingerprint(tool="publication", item=str(found["id"]), publish=action == "publish"),
+        ):
+            return changed
+        item = await client.post(f"/api/v1/items/{found['id']}/{action}", None, step=0)
     except BackendError as exc:
         return _failed(exc)
-    return _result(["items"], item, doc_id=str(item_id))
+    return _result(["items"], item, doc_id=str(found["id"]))
 
 
 # --- stock documents ---------------------------------------------------------------------
@@ -240,24 +315,71 @@ async def _item_toggle(item_id: UUID, action: str) -> dict[str, Any]:
     meta={"label_he": "התאמת מלאי", "invalidates": ["stock", "documents", "items"]},
 )
 async def adjust_stock(
-    item_id: UUID, delta: Decimal, reason_code: str, note: str | None = None
+    item_sku: ItemRef,
+    action: Annotated[
+        Action,
+        Field(
+            description="add = increase stock, remove = decrease stock, "
+            "set_to = ONLY when the user states the new total ('there are 30'); 'N more/fewer' is add/remove"
+        ),
+    ],
+    quantity: Annotated[
+        Decimal,
+        Field(
+            description=(
+                "The number the user said, positive, in `unit`, never converted: "
+                "'one carton' is 1 even when a carton holds 60 units"
+            )
+        ),
+    ],
+    reason_code: Annotated[
+        str,
+        Field(
+            description="shrinkage (פחת), damage (נזק), count_error (טעות ספירה), "
+            "typing_error (טעות הקלדה), samples (דוגמאות), other (אחר, needs note)"
+        ),
+    ],
+    unit: UnitRef = None,
+    note: str | None = None,
 ) -> dict[str, Any]:
-    """מתאים את מלאי הפריט ביחידת הבסיס: delta חיובי מוסיף ושלילי מוריד. דורש אישור."""
-    validate_delta(delta)
+    """Adjust stock of ONE item (התאמת מלאי): add/remove a quantity or set the counted total.
+    Convert nothing yourself: pass the user's quantity and unit as spoken. Needs approval."""
     client = client_from_request()
     try:
-        lines = await _build_lines(client, [LineArg(item_id=item_id, qty=delta)])
+        plan = await _resolver(client).plan_adjustment(
+            item_sku, action, quantity, unit, reason_code, note
+        )
     except BackendError as exc:
         return _failed(exc)
-    body: dict[str, Any] = {"reason_code": reason_code, "lines": lines}
+    if (changed := _plan_changed(client, plan.fingerprint())) is not None:
+        return changed
+    body: dict[str, Any] = {
+        "reason_code": plan.reason["code"],
+        "lines": [
+            {
+                "item_id": str(plan.item["id"]),
+                "qty": dec_str(plan.delta_base),
+                "uom_code": plan.base_unit,
+            }
+        ],
+    }
     if note is not None:
         body["notes"] = note
-    return await _create_and_maybe_post(
+    out = await _create_and_maybe_post(
         client,
         "/api/v1/adjustments",
         body,
         post=True,
         posted_invalidates=["stock", "documents", "items"],
+    )
+    out["applied"] = _adjust_summary(plan)
+    return out
+
+
+def _adjust_summary(plan: AdjustPlan) -> str:
+    return (
+        f"{plan.item['sku']}: {dec_str(plan.on_hand)} -> {dec_str(plan.after)} {plan.base_unit} "
+        f"(change {dec_str(plan.delta_base)})"
     )
 
 
@@ -266,18 +388,29 @@ async def adjust_stock(
     meta={"label_he": "יצירת קבלה", "invalidates": ["stock", "documents"]},
 )
 async def create_receipt(
-    supplier_id: UUID, lines: list[LineArg], post: bool = False
+    supplier_id: PartnerRef,
+    lines: Lines,
+    post: Annotated[bool, Field(description="true = also add to stock")] = False,
 ) -> dict[str, Any]:
-    """יוצר קבלת סחורה מספק; עם post=True גם מעדכן את המלאי. דורש אישור."""
-    validate_lines(lines)
+    """Create a goods receipt from a supplier (קבלת סחורה). post=false saves a draft (user said open/prepare), post=true also adds to stock (user said record/register/תרשום). Needs approval."""
     client = client_from_request()
     try:
-        body = {"supplier_id": str(supplier_id), "lines": await _build_lines(client, lines)}
+        r = _resolver(client)
+        partner = await r.partner("supplier", supplier_id)
+        planned = await r.plan_lines(lines)
+        body = {"supplier_id": str(partner["id"]), "lines": _doc_lines(planned)}
     except BackendError as exc:
         return _failed(exc)
-    return await _create_and_maybe_post(
+    if changed := _plan_changed(
+        client,
+        fingerprint(tool="receipt", who=[str(partner["id"])], lines=lines_fingerprint(planned)),
+    ):
+        return changed
+    out = await _create_and_maybe_post(
         client, "/api/v1/receipts", body, post=post, posted_invalidates=["stock", "documents"]
     )
+    out["applied"] = _applied_lines(planned)
+    return out
 
 
 @mcp.tool(
@@ -285,18 +418,29 @@ async def create_receipt(
     meta={"label_he": "יצירת משלוח", "invalidates": ["stock", "documents"]},
 )
 async def create_shipment(
-    customer_id: UUID, lines: list[LineArg], post: bool = False
+    customer_id: PartnerRef,
+    lines: Lines,
+    post: Annotated[bool, Field(description="true = also deduct from stock")] = False,
 ) -> dict[str, Any]:
-    """יוצר משלוח ללקוח; עם post=True גם מוריד מהמלאי. דורש אישור."""
-    validate_lines(lines)
+    """Create a shipment to a customer (משלוח). post=false saves a draft (user said open/prepare), post=true also deducts from stock (user said record/register/תרשום). Needs approval."""
     client = client_from_request()
     try:
-        body = {"customer_id": str(customer_id), "lines": await _build_lines(client, lines)}
+        r = _resolver(client)
+        partner = await r.partner("customer", customer_id)
+        planned = await r.plan_lines(lines)
+        body = {"customer_id": str(partner["id"]), "lines": _doc_lines(planned)}
     except BackendError as exc:
         return _failed(exc)
-    return await _create_and_maybe_post(
+    if changed := _plan_changed(
+        client,
+        fingerprint(tool="shipment", who=[str(partner["id"])], lines=lines_fingerprint(planned)),
+    ):
+        return changed
+    out = await _create_and_maybe_post(
         client, "/api/v1/shipments", body, post=post, posted_invalidates=["stock", "documents"]
     )
+    out["applied"] = _applied_lines(planned)
+    return out
 
 
 @mcp.tool(
@@ -304,24 +448,44 @@ async def create_shipment(
     meta={"label_he": "יצירת העברה", "invalidates": ["stock", "documents"]},
 )
 async def create_transfer(
-    from_location_id: UUID, to_location_id: UUID, lines: list[LineArg], post: bool = False
+    from_location: Annotated[
+        str, Field(description="Source location name or code from list_locations")
+    ],
+    to_location: Annotated[
+        str, Field(description="Target location name or code from list_locations")
+    ],
+    lines: Lines,
+    post: bool = False,
 ) -> dict[str, Any]:
-    """יוצר העברה בין שני מיקומים (אותם מיקומים לכל השורות); עם post=True גם מבצע. דורש אישור."""
-    validate_lines(lines)
+    """Move stock between two locations (העברה בין מיקומים), same locations for all lines. Needs approval."""
     client = client_from_request()
     try:
+        r = _resolver(client)
+        source = await r.location(from_location)
+        target = await r.location(to_location)
+        planned = await r.plan_lines(lines)
         body = {
-            "lines": await _build_lines(
-                client,
-                lines,
-                {"location_from_id": str(from_location_id), "location_to_id": str(to_location_id)},
+            "lines": _doc_lines(
+                planned,
+                {"location_from_id": str(source["id"]), "location_to_id": str(target["id"])},
             )
         }
     except BackendError as exc:
         return _failed(exc)
-    return await _create_and_maybe_post(
+    if changed := _plan_changed(
+        client,
+        fingerprint(
+            tool="transfer",
+            who=[str(source["id"]), str(target["id"])],
+            lines=lines_fingerprint(planned),
+        ),
+    ):
+        return changed
+    out = await _create_and_maybe_post(
         client, "/api/v1/transfers", body, post=post, posted_invalidates=["stock", "documents"]
     )
+    out["applied"] = _applied_lines(planned)
+    return out
 
 
 async def _document_command(document_id: UUID, command: str, *, versioned: bool) -> dict[str, Any]:
@@ -343,7 +507,7 @@ async def _document_command(document_id: UUID, command: str, *, versioned: bool)
     meta={"label_he": "אישור מסמך", "invalidates": ["stock", "documents"]},
 )
 async def approve_document(document_id: UUID) -> dict[str, Any]:
-    """מאשר מסמך טיוטה. דורש אישור."""
+    """Approve a draft document (אישור מסמך). Needs approval."""
     return await _document_command(document_id, "approve", versioned=True)
 
 
@@ -352,7 +516,7 @@ async def approve_document(document_id: UUID) -> dict[str, Any]:
     meta={"label_he": "רישום מסמך", "invalidates": ["stock", "documents"]},
 )
 async def post_document(document_id: UUID) -> dict[str, Any]:
-    """רושם מסמך ומעדכן את המלאי. דורש אישור."""
+    """Post a document and update stock (רישום מסמך). Needs approval."""
     return await _document_command(document_id, "post", versioned=True)
 
 
@@ -361,7 +525,7 @@ async def post_document(document_id: UUID) -> dict[str, Any]:
     meta={"label_he": "ביטול מסמך", "invalidates": ["stock", "documents"]},
 )
 async def cancel_document(document_id: UUID) -> dict[str, Any]:
-    """מבטל מסמך שטרם נרשם. דורש אישור."""
+    """Cancel a document that is not posted yet (ביטול מסמך). Needs approval."""
     return await _document_command(document_id, "cancel", versioned=True)
 
 
@@ -370,7 +534,7 @@ async def cancel_document(document_id: UUID) -> dict[str, Any]:
     meta={"label_he": "היפוך מסמך", "invalidates": ["stock", "documents"]},
 )
 async def reverse_document(document_id: UUID) -> dict[str, Any]:
-    """הופך מסמך שנרשם באמצעות מסמך מתקן. דורש אישור."""
+    """Reverse a posted document with a correcting document (היפוך מסמך). Needs approval."""
     return await _document_command(document_id, "reverse", versioned=False)
 
 
@@ -394,13 +558,24 @@ def _contacts(
 @mcp.tool(annotations=_WRITE, meta={"label_he": "יצירת לקוח", "invalidates": ["partners"]})
 async def create_customer(
     name: str,
-    kind: CustomerKind,
+    kind: Annotated[CustomerKind, Field(description="Customer sector")],
     tax_id: str | None = None,
     contact_name: str | None = None,
     phone: str | None = None,
     email: str | None = None,
+    allow_similar: Annotated[
+        bool,
+        Field(
+            description="true only after the user confirmed a new customer despite a similar one"
+        ),
+    ] = False,
 ) -> dict[str, Any]:
-    """יוצר לקוח חדש; טלפון או אימייל נשמרים כאיש קשר ראשי. דורש אישור."""
+    """Create a NEW customer (יצירת לקוח). ONLY when the user asked to add a new one: first search_partners; if it exists use it. Needs approval."""
+    client = client_from_request()
+    try:
+        await _resolver(client).ensure_not_duplicate("customer", name, allow_similar=allow_similar)
+    except BackendError as exc:
+        return _failed(exc)
     body: dict[str, Any] = {"name": name, "kind": kind}
     if tax_id is not None:
         body["tax_id"] = tax_id
@@ -408,7 +583,7 @@ async def create_customer(
     if contacts:
         body["contacts"] = contacts
     try:
-        customer = await client_from_request().post("/api/v1/customers", body, step=0)
+        customer = await client.post("/api/v1/customers", body, step=0)
     except BackendError as exc:
         return _failed(exc)
     return _result(["partners"], customer)
@@ -420,27 +595,46 @@ async def create_supplier(
     contact_name: str | None = None,
     phone: str | None = None,
     email: str | None = None,
+    allow_similar: Annotated[
+        bool,
+        Field(
+            description="true only after the user confirmed a new supplier despite a similar one"
+        ),
+    ] = False,
 ) -> dict[str, Any]:
-    """יוצר ספק חדש; טלפון או אימייל נשמרים כאיש קשר ראשי. דורש אישור."""
+    """Create a NEW supplier (יצירת ספק). ONLY when the user asked to add a new one: first search_partners; if it exists use it. Needs approval."""
+    client = client_from_request()
+    try:
+        await _resolver(client).ensure_not_duplicate("supplier", name, allow_similar=allow_similar)
+    except BackendError as exc:
+        return _failed(exc)
     body: dict[str, Any] = {"name": name}
     contacts = _contacts(name, contact_name, phone, email)
     if contacts:
         body["contacts"] = contacts
     try:
-        supplier = await client_from_request().post("/api/v1/suppliers", body, step=0)
+        supplier = await client.post("/api/v1/suppliers", body, step=0)
     except BackendError as exc:
         return _failed(exc)
     return _result(["partners"], supplier)
 
 
 @mcp.tool(annotations=_WRITE, meta={"label_he": "הוספת הערה", "invalidates": ["partners"]})
-async def add_partner_note(kind: PartnerKind, partner_id: UUID, body: str) -> dict[str, Any]:
-    """מוסיף הערה (עד 2000 תווים) ללקוח או לספק. דורש אישור."""
+async def add_partner_note(
+    kind: PartnerKind,
+    partner_id: PartnerRef,
+    body: Annotated[str, Field(description="Note text, up to 2000 chars")],
+) -> dict[str, Any]:
+    """Add a note to an existing customer or supplier (הוספת הערה). Needs approval."""
     validate_note_body(body)
+    client = client_from_request()
     try:
-        note = await client_from_request().post(
-            f"/api/v1/{kind}s/{partner_id}/notes", {"body": body}, step=0
-        )
+        found = await _resolver(client).partner(kind, partner_id)
+        if changed := _plan_changed(
+            client, fingerprint(tool="note", kind=kind, partner=str(found["id"]))
+        ):
+            return changed
+        note = await client.post(f"/api/v1/{kind}s/{found['id']}/notes", {"body": body}, step=0)
     except BackendError as exc:
         return _failed(exc)
     return _result(["partners"], note)

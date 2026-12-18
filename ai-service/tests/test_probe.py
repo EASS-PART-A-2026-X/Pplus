@@ -132,7 +132,9 @@ async def test_pin_recovers_after_the_model_is_restored() -> None:
 
 
 def real_settings(**kw: Any) -> Settings:
-    return make_settings(ai_mode="real", ollama_url="http://ollama:11434", **kw)
+    return make_settings(
+        ai_mode="real", chat_model="qwen3:14b", ollama_url="http://ollama:11434", **kw
+    )
 
 
 async def test_health_is_degraded_and_chat_refused_on_digest_mismatch() -> None:

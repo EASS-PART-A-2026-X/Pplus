@@ -15,11 +15,13 @@ def make(**kw: object) -> Settings:
 def test_defaults() -> None:
     s = make()
     assert s.ai_mode == "test"
-    assert s.chat_model == "qwen3:14b"
-    assert s.chat_think is True
+    assert s.chat_model == "pplus-qwen3-14b"
+    assert s.chat_think is False
     assert s.turn_timeout_seconds == 80
-    assert s.max_tool_calls == 8
-    assert s.prompt_version == "assistant.v1"
+    assert s.max_tool_calls == 12
+    assert s.max_write_proposals == 5
+    assert s.chat_temperature == 0.3
+    assert s.prompt_version == "assistant.v2"
     assert s.ai_service_secret.get_secret_value() == "s"
 
 
@@ -43,7 +45,7 @@ def test_unknown_prompt_version_refuses_to_start() -> None:
 
 
 def test_blank_prompt_version_means_the_default() -> None:
-    assert make(prompt_version="  ").prompt_version == "assistant.v1"
+    assert make(prompt_version="  ").prompt_version == "assistant.v2"
 
 
 @pytest.mark.parametrize("digest", ["abc", "zz" * 8])

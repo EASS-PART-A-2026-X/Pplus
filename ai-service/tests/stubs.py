@@ -20,6 +20,7 @@ from app.settings import Settings
 
 def make_settings(**kw: Any) -> Settings:
     kw.setdefault("ai_mode", "test")
+    kw.setdefault("progress_event", False)  # most tests count events exactly
     return Settings(preview_secret="psec", ai_service_secret="s3cret", **kw)
 
 
@@ -91,6 +92,14 @@ def preview_transport(seen: list[httpx2.Request] | None = None) -> httpx2.MockTr
         if "bad" in (args.get("item"), args.get("name")):
             return httpx2.Response(
                 422, json={"code": "assistant.preview_failed", "message_he": "פריט לא קיים"}
+            )
+        if "ghost" in (args.get("item"), args.get("name")):
+            return httpx2.Response(
+                422,
+                json={
+                    "code": "reference.search_first",
+                    "message_he": "'ghost' is not a sku or an id",
+                },
             )
         return httpx2.Response(200, json=PREVIEW_OK)
 
