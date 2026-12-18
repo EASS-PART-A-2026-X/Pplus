@@ -7,6 +7,7 @@ Idempotent: nothing is created when the first item's SKU already exists.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -75,12 +76,28 @@ class _Rest:
         r.raise_for_status()
         return r.json()
 
+    def patch(self, path: str, body: dict[str, Any]) -> Any:
+        r = self.client.patch(f"{self.base}{path}", json=body, headers={"Idempotency-Key": uuid7()})
+        if r.status_code >= 400:  # noqa: PLR2004
+            msg = f"eval seed: PATCH {path} -> {r.status_code}: {r.text[:300]}"
+            raise RuntimeError(msg)
+        return r.json()
+
     def post(self, path: str, body: dict[str, Any] | None) -> Any:
         r = self.client.post(f"{self.base}{path}", json=body, headers={"Idempotency-Key": uuid7()})
         if r.status_code >= 400:  # noqa: PLR2004
             msg = f"eval seed: POST {path} -> {r.status_code}: {r.text[:300]}"
             raise RuntimeError(msg)
         return r.json()
+
+
+def enable_capabilities(base: str, client: httpx.Client, capabilities: Sequence[str]) -> None:
+    """Switch tenant capabilities on for one case (a reseed puts the product seed back).
+
+    The product seed is the `business` profile, which has no `locations` or `lots`: the tools that
+    read stock per location or lots answer `capability.off` there, so a case about them says so.
+    """
+    _Rest(base, client).patch("/tenant/capabilities", {"on": capabilities})
 
 
 def apply_eval_seed(base: str, client: httpx.Client, seed: EvalSeed) -> bool:

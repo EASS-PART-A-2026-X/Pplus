@@ -370,6 +370,7 @@
      "type": "string"
     },
     "name_he": {
+     "description": "Display name as the user said it; never translate it into another language",
      "type": "string"
     },
     "name_en": {
@@ -381,7 +382,8 @@
        "type": "null"
       }
      ],
-     "default": null
+     "default": null,
+     "description": "English name, only when the user gave one"
     },
     "sort": {
      "anyOf": [
@@ -1074,6 +1076,7 @@
      "type": "string"
     },
     "name_he": {
+     "description": "Display name as the user said it; never translate it into another language",
      "type": "string"
     },
     "name_en": {
@@ -1085,7 +1088,8 @@
        "type": "null"
       }
      ],
-     "default": null
+     "default": null,
+     "description": "English name, only when the user gave one"
     },
     "precision": {
      "default": 0,
@@ -1119,14 +1123,14 @@
  },
  {
   "name": "create_vehicle",
-  "description": "Add a NEW vehicle to the fleet (הוספת רכב, משאית). Ask the user for every missing dimension; never guess. Needs approval.",
+  "description": "Add a NEW vehicle to the fleet (הוספת רכב, משאית). Name, plate, kind, payload and the three cargo sizes are required: ask the user for each one they did not give, never invent or guess one. Needs approval.",
   "inputSchema": {
    "properties": {
     "name": {
      "type": "string"
     },
     "plate": {
-     "description": "Licence plate like 12-345-67",
+     "description": "Licence plate exactly as the user said it",
      "type": "string"
     },
     "kind": {
@@ -1813,7 +1817,7 @@
  },
  {
   "name": "list_vehicles",
-  "description": "Fleet vehicles (רכבים, משאיות, צי): plate, kind, payload and cargo size. Use before shipping questions.",
+  "description": "Fleet vehicles (רכבים, משאיות, צי): id, name, plate, kind, payload and cargo size. Use it to find a vehicle's id; the whole fleet is small, so leave limit alone. Use before shipping questions.",
   "inputSchema": {
    "properties": {
     "is_active": {
@@ -1827,6 +1831,18 @@
      ],
      "default": null,
      "description": "true = only active vehicles"
+    },
+    "query": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Only vehicles whose name, plate or driver contains this"
     },
     "limit": {
      "default": 50,
@@ -2223,7 +2239,7 @@
  },
  {
   "name": "today_summary",
-  "description": "Quick summary (סיכום להיום): items below reorder point, open drafts, last 5 posted documents.",
+  "description": "Counts only (סיכום להיום): how many items are below reorder point, how many drafts are open, the last 5 posted documents. To list or read documents (open drafts, what is in them) use search_documents and get_document.",
   "inputSchema": {
    "properties": {},
    "type": "object"
@@ -2348,7 +2364,7 @@
   "inputSchema": {
    "properties": {
     "category": {
-     "description": "Category slug or name from list_categories",
+     "description": "Category slug or name (Hebrew or English) from list_categories",
      "type": "string"
     },
     "slug": {
@@ -2533,6 +2549,30 @@
      ],
      "default": null,
      "description": "Adjustments only: new reason code"
+    },
+    "customer_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Same as partner_id, for a shipment's customer"
+    },
+    "supplier_id": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "description": "Same as partner_id, for a receipt's supplier"
     }
    },
    "required": [

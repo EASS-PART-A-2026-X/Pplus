@@ -239,9 +239,11 @@
      {
       "type": "null"
      }
-    ]
+    ],
+    "description": "English name, only when the user gave one"
    },
    "name_he": {
+    "description": "Display name as the user said it; never translate it into another language",
     "type": "string"
    },
    "slug": {
@@ -787,9 +789,11 @@
      {
       "type": "null"
      }
-    ]
+    ],
+    "description": "English name, only when the user gave one"
    },
    "name_he": {
+    "description": "Display name as the user said it; never translate it into another language",
     "type": "string"
    },
    "precision": {
@@ -872,7 +876,7 @@
     "description": "Maximum load in kg"
    },
    "plate": {
-    "description": "Licence plate like 12-345-67",
+    "description": "Licence plate exactly as the user said it",
     "type": "string"
    }
   },
@@ -1224,6 +1228,17 @@
     "maximum": 200,
     "minimum": 1,
     "type": "integer"
+   },
+   "query": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Only vehicles whose name, plate or driver contains this"
    }
   },
   "type": "object"
@@ -1548,7 +1563,7 @@
  "update_category": {
   "properties": {
    "category": {
-    "description": "Category slug or name from list_categories",
+    "description": "Category slug or name (Hebrew or English) from list_categories",
     "type": "string"
    },
    "name_en": {
@@ -1599,6 +1614,17 @@
  },
  "update_draft_document": {
   "properties": {
+   "customer_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Same as partner_id, for a shipment's customer"
+   },
    "document_id": {
     "format": "uuid",
     "type": "string"
@@ -1705,6 +1731,17 @@
      }
     ],
     "description": "Adjustments only: new reason code"
+   },
+   "supplier_id": {
+    "anyOf": [
+     {
+      "type": "string"
+     },
+     {
+      "type": "null"
+     }
+    ],
+    "description": "Same as partner_id, for a receipt's supplier"
    }
   },
   "required": [

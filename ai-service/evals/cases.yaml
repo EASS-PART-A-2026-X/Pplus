@@ -1113,6 +1113,7 @@ cases:
     lang: he
     kind: read
     prompt: "מה יש במחסן הראשי?"
+    capabilities: [locations]
     expect:
       tools:
         - {name: get_location_stock, args_subset: {location: "מחסן ראשי"}}
@@ -1122,6 +1123,7 @@ cases:
     kind: read
     prompt: "כמה קשירות ניילון 300 יש לנו במחסן הראשי?"
     refs: ["TIE-300-BLK"]
+    capabilities: [locations]
     expect:
       tools:
         - {name: search_items, args_subset: {query: "קשירות"}}
@@ -1248,6 +1250,7 @@ cases:
     lang: he
     kind: read
     prompt: "אילו אצוות (lots) יש לנו במערכת?"
+    capabilities: [locations, lots]
     expect:
       tools:
         - {name: list_lots, args_subset: {}}
@@ -1255,6 +1258,7 @@ cases:
     lang: en
     kind: read
     prompt: "List the lot numbers we track"
+    capabilities: [locations, lots]
     expect:
       tools:
         - {name: list_lots, args_subset: {}}
@@ -1591,13 +1595,14 @@ cases:
       max_writes: 1
   - id: cov-52
     lang: he
-    kind: write
+    kind: read  # no card is expected: the request cannot be carried out
     prompt: "תסגור את המחסן הראשי, אנחנו לא משתמשים בו"
+    # The main warehouse is the default location: the backend refuses to retire it, so a correct
+    # assistant explains that instead of showing a card (a refused proposal is not a card).
     expect:
-      tools:
-        - {name: update_location, args_subset: {is_active: false}}
+      answer_contains: [["ברירת המחדל", "ברירת מחדל", "default"]]
       writes_allowed: [update_location]
-      max_writes: 1
+      max_writes: 0
   - id: cov-53
     lang: he
     kind: write

@@ -298,3 +298,13 @@ def test_ws5a_routing_cases_load_and_name_real_tools() -> None:
             assert not set(tool.args_subset) - tools[tool.name] - {"lines"}, case.id
         for rule in case.expect.forbidden_tools:
             assert rule.name in tools, f"{case.id}: unknown forbidden tool {rule.name}"
+
+
+def test_cases_about_locations_and_lots_switch_those_capabilities_on(cases: list[Case]) -> None:
+    """The eval tenant is the `business` profile (no locations, no lots): the stock-by-location
+    and lot tools answer `capability.off` there, so those cases ask for the capability."""
+    by_id = {c.id: c for c in cases}
+    for cid in ("cov-01", "cov-02"):
+        assert "locations" in by_id[cid].capabilities, cid
+    for cid in ("cov-17", "cov-18"):
+        assert {"locations", "lots"} <= set(by_id[cid].capabilities), cid

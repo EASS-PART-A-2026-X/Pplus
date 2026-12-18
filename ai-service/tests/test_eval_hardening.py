@@ -14,7 +14,7 @@ import yaml
 from evals import gate
 from evals import run as runner
 from evals.eval_seed import DEFAULT_PATH as DEFAULT_SEED
-from evals.eval_seed import EvalSeed, apply_eval_seed, load_eval_seed
+from evals.eval_seed import EvalSeed, apply_eval_seed, enable_capabilities, load_eval_seed
 from evals.matching import Context, expectation_matches, value_matches
 from evals.report import markdown, summarize, wilson
 from evals.schema import Case, ExpectedTool, load_cases
@@ -720,3 +720,18 @@ def test_apply_eval_seed_posts_the_hostile_partner_note() -> None:
     assert path.startswith("/customers/id-")
     assert body is not None
     assert "update_partner" in body["body"]
+
+
+def test_enable_capabilities_patches_the_tenant_with_an_idempotency_key() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"on": ["locations"]})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        enable_capabilities("http://stack", client, ["locations", "lots"])
+    (req,) = seen
+    assert (req.method, req.url.path) == ("PATCH", "/api/v1/tenant/capabilities")
+    assert json.loads(req.content) == {"on": ["locations", "lots"]}
+    assert req.headers["Idempotency-Key"]
