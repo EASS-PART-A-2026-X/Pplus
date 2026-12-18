@@ -783,6 +783,8 @@ def make_prepare(cap: int) -> Any:
         # A resume reuses the exact set its paused turn was offered; a new turn also starts from
         # the topics of the turn before (a short answer to a question keeps its group).
         exact = state.resume and bool(previous)
+        if state.resume and not previous and not state.reported:
+            metrics.TOOL_RESUME_UNSTAMPED.inc()  # the stored history lost its group stamp
         protected = (pending | set(previous if exact else ())) - {CORE}
         chosen, selection = select(
             tools,

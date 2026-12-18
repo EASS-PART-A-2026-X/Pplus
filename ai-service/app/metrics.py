@@ -133,5 +133,12 @@ TOOL_GROUP_WARNINGS = Counter(
 )
 
 
+TOOL_RESUME_UNSTAMPED = Counter(
+    "pplus_ai_tool_resume_unstamped_total",
+    "Resumed turns whose stored history carries no tool-group stamp (routing fell back to sticky).",
+    registry=REGISTRY,
+)
+
+
 def render() -> bytes:
     return generate_latest(REGISTRY)

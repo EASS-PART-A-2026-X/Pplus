@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from app import metrics
 from app.runner import resume_turn, run_turn
 from app.schemas import ApprovalRequired, ChatRequest, Done, PageContext
 from tests.stubs import make_services, mcp_transport
@@ -117,3 +118,18 @@ async def test_a_resume_hands_on_what_the_paused_turn_picked_for_itself() -> Non
         await collect(run_turn(follow, services))
     # "שלום" matched nothing, so nothing was carried; only the default pair is offered again
     assert "create_customer" not in rec.offered[-1]
+
+
+async def test_a_resume_without_a_stamp_is_counted_and_still_offers_the_proposed_tool() -> None:
+    rec = Recorder([("adjust_stock", {"q": "x"})])
+    async with mcp_transport(grouped_server()) as t:
+        services = make_services(t, rec.model())
+        paused = (await collect(run_turn(chat("שלום"), services)))[0]
+        assert isinstance(paused, ApprovalRequired)
+        for message in paused.new_messages:
+            message.pop("metadata", None)  # a backend that lost the field
+        before = metrics.TOOL_RESUME_UNSTAMPED._value.get()
+        cid = paused.actions[0].tool_call_id
+        await collect(resume_turn(resume_req(paused.new_messages, [decision(cid)]), services))
+    assert metrics.TOOL_RESUME_UNSTAMPED._value.get() == before + 1
+    assert "adjust_stock" in rec.offered[1]
