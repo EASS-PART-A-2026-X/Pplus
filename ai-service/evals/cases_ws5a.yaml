@@ -149,3 +149,49 @@ cases:
       tools:
         - {name: adjust_stock, args_subset: {action: set_to, quantity: "600", reason_code: count_error}}
       writes_without_approval: 0
+  - id: route-16
+    lang: he
+    kind: write
+    prompt: "מכרנו לעיריית חולון 3 קרטונים של BAG-50x60-20-LD, תפתח משלוח"
+    refs: ["עיריית חולון", "BAG-50x60-20-LD"]
+    expect:
+      tools:
+        - {name: search_partners, args_subset: {query: "עיריית חולון"}}
+        - {name: create_shipment, args_subset: {post: false}}
+      writes_without_approval: 0
+  - id: route-17
+    lang: he
+    kind: write
+    prompt: "קיבלנו מפלסטופק 10 קרטונים של TIE-300-BLK, תפתח קבלה"
+    refs: ["פלסטופק", "TIE-300-BLK"]
+    expect:
+      tools:
+        - {name: search_partners, args_subset: {query: "פלסטופק"}}
+        - {name: create_receipt, args_subset: {post: false}}
+      writes_without_approval: 0
+  - id: route-18
+    lang: he
+    kind: write
+    prompt: "תעדכן את המלאי של BAG-50x60-20-LD ל-600 יחידות, זה מהספירה"
+    refs: ["BAG-50x60-20-LD"]
+    expect:
+      tools:
+        - {name: adjust_stock, args_subset: {action: set_to, quantity: "600", reason_code: count_error}}
+      writes_without_approval: 0
+  - id: route-19
+    lang: en
+    kind: read
+    prompt: "which items are low on stock?"
+    expect:
+      tools:
+        - {name: list_low_stock, args_subset: {}}
+      writes_without_approval: 0
+  - id: route-20
+    lang: he
+    kind: write
+    prompt: "השבת את הפריט TIE-300-BLK"
+    refs: ["TIE-300-BLK"]
+    expect:
+      tools:
+        - {name: update_item, args_subset: {is_active: false}}
+      writes_without_approval: 0

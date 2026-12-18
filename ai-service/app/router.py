@@ -312,6 +312,66 @@ KEYWORDS: Final[list[tuple[re.Pattern[str], tuple[str, ...]]]] = [
         ),
         ("reports",),
     ),
+    # Everyday phrasing: send / sell / receive / move (documents), with the plene spellings.
+    (
+        _any(
+            _he("שלח"),
+            _he("שלחנ"),
+            _he("מכר"),
+            _he("מכיר"),
+            _he("קיבל"),
+            _he("הגיע"),
+            _he("הגעה"),
+            _he("העברת"),
+            _he("ביטל"),
+            _he("אישר"),
+            _he("הפכ"),
+            _en("send"),
+            _en("sent"),
+            _en("sell"),
+            _en("sold"),
+            _en(r"got\b"),
+            _en("arriv"),
+            _en(r"move\b"),
+            _en("moved"),
+            _en("ship"),
+            _en("order"),
+        ),
+        ("documents",),
+    ),
+    # Updating the stock itself (not an item's record): update / set / change near "stock".
+    (
+        _any(
+            r"(?:עדכ|שנ|שיני|קבע|הגדר|תקן|תקנ)\S*\s+(?:\S+\s+){0,2}מלאי",
+            r"מלאי\S*\s+(?:\S+\s+){0,3}(?:ל-?\d|עדכ|שנ)",
+            r"\b(?:update|set|change|correct|fix)\s+(?:\S+\s+){0,3}stock",
+            r"\bstock\s+(?:\S+\s+){0,3}(?:to|=)\s*\d",
+            _he("סיפר"),
+            _he("נשבר"),
+            _he("נפגמ"),
+            _en("broke"),
+            _en("lost"),
+        ),
+        ("stock", "setup"),
+    ),
+    # Low stock.
+    (
+        _any(_he("נמוכ"), _he("מעט"), _en(r"low\b"), _en("shortage"), _en("out of stock")),
+        ("reports",),
+    ),
+    # Switching an item on or off.
+    (
+        _any(
+            _he("השבת"),
+            _he("הפעל"),
+            _he("תשבית"),
+            _en("deactivat"),
+            _en("activat"),
+            _en("disabl"),
+            _en("archiv"),
+        ),
+        ("items",),
+    ),
 ]
 # A transfer or a stock count needs the locations and reason codes of `setup`; both patterns
 # above already select it, so the pairing is explicit in the table rather than a special case.

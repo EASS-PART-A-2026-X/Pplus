@@ -478,3 +478,48 @@ def test_estimate_weighs_hebrew_heavier_than_latin() -> None:
     latin = ToolDefinition(name="t", description="a" * 100)
     hebrew = ToolDefinition(name="t", description="א" * 100)
     assert rt.estimate_tokens([hebrew]) > rt.estimate_tokens([latin])
+
+
+# Review I3: everyday phrasing that used to match nothing, or only a partner or item word.
+EVERYDAY = [
+    ("documents", "שלח 10 שקיות ללקוח כהן"),
+    ("documents", "תשלח ללקוח 3 קרטונים"),
+    ("documents", "מכרתי 3 קרטונים ללקוח"),
+    ("documents", "שלחנו משלוח אתמול"),
+    ("documents", "קיבלנו 20 קרטונים מהספק"),
+    ("documents", "we got 20 cartons from the supplier"),
+    ("documents", "the delivery arrived"),
+    ("documents", "send 5 bags to the customer"),
+    ("documents", "we sold 3 cartons"),
+    ("documents", "we received 20 cartons"),
+    ("documents", "move 5 bags to shelf B"),
+    ("documents", "ביטלתי את זה ואישרתי את ההוא"),
+    ("setup", "move 5 bags to shelf B"),
+    ("stock", "תעדכן את המלאי של השקיות ל-30"),
+    ("stock", "שנה את המלאי ל-30"),
+    ("stock", "update the stock of BAG to 30"),
+    ("stock", "set the stock to 30"),
+    ("stock", "סיפרתי 30 במדף"),
+    ("stock", "נשברו 4 יחידות"),
+    ("setup", "תעדכן את המלאי של השקיות ל-30"),
+    ("reports", "מה המלאי הנמוך"),
+    ("reports", "which items are low"),
+    ("reports", "show low stock"),
+    ("items", "השבת את הפריט"),
+    ("items", "deactivate the item"),
+]
+
+
+@pytest.mark.parametrize(("group", "message"), EVERYDAY)
+def test_everyday_phrasing_selects_the_group(group: str, message: str) -> None:
+    assert group in rt.keyword_groups(message)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [m for g, m in EVERYDAY if g in {"documents", "stock"}],
+)
+def test_everyday_phrasing_is_offered_the_tool_it_needs(message: str) -> None:
+    names, _ = pick(message)
+    wanted = {"create_shipment", "create_receipt", "create_transfer", "adjust_stock"}
+    assert wanted & set(names)
