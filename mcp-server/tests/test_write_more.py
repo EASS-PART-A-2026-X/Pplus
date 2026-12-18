@@ -1198,3 +1198,94 @@ async def test_the_new_cards_only_issue_gets(card: Call, recorded: list[httpx.Re
         assert resp.status_code == 200, (tool, resp.text)
     assert recorded
     assert {r.method for r in recorded} == {"GET"}
+
+
+# --- update_draft_document keeps every line field it was not asked to change --------------
+
+
+def _rich_shipment() -> dict[str, Any]:
+    doc = document("shipment")
+    doc["lines"] = [
+        {
+            "line_no": 1, "item_id": BAG28, "qty": "5", "uom_code": "carton", "vehicle_id": VEH,
+            "weight_kg": "12.5", "note": "שביר", "expected_qty_base": "1250", "uom_factor_snapshot": "250",
+            "location_from_id": None, "location_to_id": None,
+        },
+        {
+            "line_no": 2, "item_id": ROLL, "qty": "2", "uom_code": "roll", "vehicle_id": None,
+            "weight_kg": None, "note": None, "expected_qty_base": None, "uom_factor_snapshot": "1",
+            "location_from_id": None, "location_to_id": None,
+        },
+    ]  # fmt: skip
+    return doc
+
+
+async def test_editing_one_line_sends_the_others_verbatim_and_merges_the_edited_one(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    await call(
+        "update_draft_document",
+        {
+            "document_id": DOC,
+            "lines": [
+                {"item_sku": BAG28, "quantity": "6", "unit": "carton"},
+                {"item_sku": ROLL, "quantity": "2", "unit": "roll"},
+            ],
+        },
+        {DOC_URL: _rich_shipment(), ("PATCH", f"/api/v1/documents/{DOC}"): {"id": DOC}},
+    )
+    sent = body(writes(recorded)[-1])["lines"]
+    assert sent[0] == {
+        "item_id": BAG28, "qty": "6", "uom_code": "carton", "vehicle_id": VEH,
+        "weight_kg": "12.5", "note": "שביר", "expected_qty": "5",
+    }  # fmt: skip
+    assert sent[1] == {"item_id": ROLL, "qty": "2", "uom_code": "roll"}  # unchanged: as it was
+
+
+async def test_a_transfer_keeps_each_lines_own_locations(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    transfer = document("transfer")
+    transfer["lines"] = [
+        {"line_no": 1, "item_id": BAG28, "qty": "1", "uom_code": "unit", "location_from_id": LOC_A, "location_to_id": LOC_B},
+        {"line_no": 2, "item_id": ROLL, "qty": "1", "uom_code": "roll", "location_from_id": LOC_B, "location_to_id": LOC_A},
+    ]  # fmt: skip
+    await call(
+        "update_draft_document",
+        {
+            "document_id": DOC,
+            "lines": [
+                {"item_sku": BAG28, "quantity": "1"},
+                {"item_sku": ROLL, "quantity": "4"},
+                {"item_sku": BAG40, "quantity": "2"},
+            ],
+        },
+        {DOC_URL: transfer, ("PATCH", f"/api/v1/documents/{DOC}"): {"id": DOC}},
+    )
+    sent = body(writes(recorded)[-1])["lines"]
+    assert (sent[0]["location_from_id"], sent[0]["location_to_id"]) == (LOC_A, LOC_B)
+    assert (sent[1]["location_from_id"], sent[1]["location_to_id"]) == (LOC_B, LOC_A)
+    assert (sent[2]["location_from_id"], sent[2]["location_to_id"]) == (LOC_A, LOC_B)  # new line
+
+
+async def test_the_digest_covers_the_full_resulting_lines(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    args = {"document_id": DOC, "lines": [{"item_sku": BAG28, "quantity": "6", "unit": "carton"}]}
+    first = _rich_shipment()
+    card = await build_preview(
+        "update_draft_document",
+        args,
+        BackendClient(
+            httpx.AsyncClient(
+                transport=backend_mock(world({DOC_URL: first})), base_url="http://api"
+            ),
+            "t",
+            None,
+        ),
+    )
+    moved = _rich_shipment()
+    moved["lines"][0]["vehicle_id"] = None  # someone un-assigned the truck after the card
+    out = await call("update_draft_document", args, {DOC_URL: moved}, bound=card.bound_versions)
+    assert out["error"]["code"] == "version.conflict"
+    assert writes(recorded) == []

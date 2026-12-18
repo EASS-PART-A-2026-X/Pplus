@@ -16,7 +16,7 @@ from typing import Any, Final, Literal
 
 from fastmcp.exceptions import ToolError
 
-from app.resolve import AdjustPlan, Resolver, fingerprint, lines_fingerprint, norm
+from app.resolve import AdjustPlan, PlannedLine, Resolver, fingerprint, lines_fingerprint, norm
 from app.validation import (
     AdjustLineArg,
     LineArg,
@@ -261,6 +261,43 @@ def _qty_text(qty: Any, uom: Any) -> str:
     return f"{dec_str(Decimal(str(qty)))} {uom}"
 
 
+_KEPT_FIELDS = ("note", "vehicle_id", "weight_kg", "location_from_id", "location_to_id")
+
+
+def _merged_line(
+    p: PlannedLine, unused: list[dict[str, Any]], default_locs: dict[str, str]
+) -> dict[str, Any]:
+    """The line to send: the old line verbatim when nothing changed, else only qty/unit replaced.
+
+    ``expected_qty`` is stored in base units; it is converted back to the line's unit.
+    """
+    item_id = str(p.item["id"])
+    old = next((x for x in unused if str(x["item_id"]) == item_id), None)
+    if old is None:
+        return {
+            "item_id": item_id,
+            "qty": dec_str(p.qty),
+            "uom_code": p.unit.code,
+            **default_locs,
+        }
+    unused.remove(old)
+    same = Decimal(str(old["qty"])) == p.qty and old["uom_code"] == p.unit.code
+    out: dict[str, Any] = {
+        "item_id": item_id,
+        "qty": str(old["qty"]) if same else dec_str(p.qty),
+        "uom_code": old["uom_code"] if same else p.unit.code,
+    }
+    for key in _KEPT_FIELDS:
+        if old.get(key) is not None:
+            out[key] = str(old[key])
+    if old.get("expected_qty_base") is not None:
+        factor = p.unit.factor_to_base
+        out["expected_qty"] = dec_str(Decimal(str(old["expected_qty_base"])) / factor)
+    for key, value in default_locs.items():
+        out.setdefault(key, value)
+    return out
+
+
 async def _lines_change(
     r: Resolver, doc: dict[str, Any], lines: list[LineArg]
 ) -> tuple[list[dict[str, Any]], dict[str, Any], list[Line]]:
@@ -272,19 +309,18 @@ async def _lines_change(
         )
     validate_lines(lines)
     planned = await r.plan_lines(lines)
-    extra: dict[str, str] = {}
+    old_lines = list(doc.get("lines") or [])
+    default_locs: dict[str, str] = {}
     if kind == "transfer":
-        first = (doc.get("lines") or [{}])[0]
+        first = (old_lines or [{}])[0]
         if not first.get("location_from_id") or not first.get("location_to_id"):
             raise fail("בהעברה חסרים מיקומים", "the transfer has no locations to keep")
-        extra = {
+        default_locs = {
             "location_from_id": str(first["location_from_id"]),
             "location_to_id": str(first["location_to_id"]),
         }
-    new_lines = [
-        {"item_id": str(p.item["id"]), "qty": dec_str(p.qty), "uom_code": p.unit.code, **extra}
-        for p in planned
-    ]
+    unused = list(old_lines)
+    new_lines = [_merged_line(p, unused, default_locs) for p in planned]
     old = {str(x["item_id"]): _qty_text(x["qty"], x["uom_code"]) for x in doc.get("lines", [])}
     card: list[Line] = []
     for p in planned:
@@ -295,7 +331,8 @@ async def _lines_change(
     for item_id, text in old.items():
         if item_id not in kept:
             card.append(Line(str((await r.item(item_id))["name_he"]), text, "הוסר"))
-    return new_lines, {"lines": lines_fingerprint(planned), "locs": extra}, card
+    parts = {"lines": lines_fingerprint(planned), "full_lines": new_lines}
+    return new_lines, parts, card
 
 
 async def _partner_change(r: Resolver, kind: str, partner_id: str) -> tuple[str, Line]:
