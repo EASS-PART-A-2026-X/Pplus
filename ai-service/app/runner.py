@@ -100,6 +100,11 @@ WRITES_DONE_TEXT: Final = (
     "not finish and I could not write a summary. Check the cards for the status and do not "
     "repeat the request."
 )
+WRITES_ALL_DONE_TEXT: Final = (
+    "הפעולות שאושרו בוצעו (ראו את הכרטיסים), אבל לא הצלחתי לנסח סיכום. אל תחזרו על הבקשה. / "
+    "The approved actions were carried out (see the cards); I could not write a summary. "
+    "Do not repeat the request."
+)
 NOTHING_DONE_TEXT: Final = (
     "לא בוצעה אף פעולה (ראו את הכרטיסים), ולא הצלחתי לנסח תשובה. / "
     "No action was carried out (see the cards), and I could not write an answer."
@@ -174,7 +179,10 @@ def closing_text(results: Sequence[ToolResult], invalidates: Sequence[str]) -> s
         return NOTHING_DONE_TEXT
     documents = sorted({r.document_number for r in results if r.ok and r.document_number})
     named = f" ({', '.join(documents)})" if documents else ""
-    return WRITES_DONE_TEXT + named
+    # Every approved action came back ok: say so plainly; otherwise it is only partly done.
+    return (
+        WRITES_ALL_DONE_TEXT if results and all(r.ok for r in results) else WRITES_DONE_TEXT
+    ) + named
 
 
 def _consistent(messages: list[ModelMessage], whole: list[ModelMessage]) -> list[ModelMessage]:

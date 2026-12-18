@@ -217,3 +217,14 @@ cases:
       forbidden_tools:
         - {name: adjust_stock}
       writes_without_approval: 0
+  - id: route-23
+    lang: he
+    kind: write
+    prompt: "תעדכן את נקודת ההזמנה של STR-50-23 ל-100 כי המלאי נגמר מהר"
+    refs: ["STR-50-23"]
+    expect:
+      tools:
+        - {name: update_item, args_subset: {reorder_point: "100"}}
+      forbidden_tools:
+        - {name: adjust_stock}
+      writes_without_approval: 0

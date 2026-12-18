@@ -28,6 +28,7 @@ from app.runner import (
     FIXED_FAILURE_TEXT,
     NO_ANSWER_TEXT,
     NOTHING_DONE_TEXT,
+    WRITES_ALL_DONE_TEXT,
     WRITES_DONE_TEXT,
     Event,
     Services,
@@ -855,7 +856,9 @@ async def test_a_resume_whose_model_goes_silent_ends_with_the_writes_reported() 
         )
     done = events[-1]
     assert isinstance(done, Done)
-    assert done.text.startswith(WRITES_DONE_TEXT)  # never "please rephrase"; names the document
+    assert done.text.startswith(
+        WRITES_ALL_DONE_TEXT
+    )  # every approved write ran; names the document
     assert "ADJ-7" in done.text
     assert [(r.tool_call_id, r.ok) for r in done.results] == [(cid, True)]
     assert len(calls) == 1  # the approved write ran exactly once
@@ -977,7 +980,10 @@ def test_the_closing_text_follows_results_and_names_the_documents() -> None:
     assert closing_text([], []) == NOTHING_DONE_TEXT
     assert closing_text([failed], ["documents"]).startswith(WRITES_DONE_TEXT)
     named = closing_text([ok, failed], [])
-    assert named.startswith(WRITES_DONE_TEXT) and "RCP-7" in named
+    assert named.startswith(WRITES_DONE_TEXT) and "RCP-7" in named  # only partly done
+    everything = closing_text([ok], [])
+    assert everything.startswith(WRITES_ALL_DONE_TEXT) and "RCP-7" in everything
+    assert not everything.startswith(WRITES_DONE_TEXT)
 
 
 async def test_an_approval_then_a_refusal_then_silence_keeps_the_earlier_write_returns() -> None:
@@ -997,7 +1003,7 @@ async def test_an_approval_then_a_refusal_then_silence_keeps_the_earlier_write_r
         )
     done = events[-1]
     assert isinstance(done, Done)
-    assert done.text.startswith(WRITES_DONE_TEXT)
+    assert done.text.startswith(WRITES_ALL_DONE_TEXT)
     assert [(r.tool_call_id, r.ok) for r in done.results] == [(cid, True)]
     returns = [
         p["tool_call_id"]

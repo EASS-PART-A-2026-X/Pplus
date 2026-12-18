@@ -989,3 +989,11 @@ def test_items_and_stock_together_fit_the_budget_with_core() -> None:
 def test_the_remaining_item_edit_phrasings_select_items(message: str) -> None:
     groups = rt.keyword_groups(message)
     assert groups and groups[0] == "items", (message, groups)
+
+
+def test_a_suppliers_lead_time_edit_does_not_load_items() -> None:
+    """Review r5 minor: "זמן אספקה" is a partner field too; with the supplier named it is not an item edit."""
+    groups = rt.keyword_groups("תעדכן את זמן האספקה של הספק פלסטופק ל-5 ימים")
+    assert "items" not in groups
+    assert "partners" in groups
+    assert "items" in rt.keyword_groups("תעדכן את זמן האספקה של הפריט STR-50")

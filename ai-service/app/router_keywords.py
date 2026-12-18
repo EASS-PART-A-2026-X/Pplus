@@ -79,7 +79,10 @@ _EDIT = (
 _STOCK_OPEN = r"(?:(?!\S*(?:מלאי|stock|\d|קרטונ|גליל|משטח|יחיד))\S+\s+)"
 _UPDATE_EN = r"(?:update|edit|rename|change|set|raise|lower|increase|decrease)"
 # the noun may carry the article or a one-letter prefix: הפריט, לפריט, המוצר, הברקוד
-_ITEM_NOUN_HE = r"(?:[והבלמש]{0,2}(?:פריט|מוצר|ברקוד|מקט|מק.ט)|נקודת|זמן ה?אספקה|מלאי ה?ביטחון)"
+_ITEM_NOUN_HE = (
+    r"(?:[והבלמש]{0,2}(?:פריט|מוצר|ברקוד|מקט|מק.ט)|נקודת"
+    r"|זמן ה?אספקה(?!\s+של\s+\S{0,2}(?:ספק|לקוח))|מלאי ה?ביטחון)"
+)
 
 KEYWORDS: Final[list[Rule]] = [
     # --- items -----------------------------------------------------------------------------
