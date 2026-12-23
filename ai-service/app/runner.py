@@ -363,6 +363,7 @@ class _Turn:
     input_tokens: int = 0
     output_tokens: int = 0
     preview_retried: bool = False
+    check_objected: bool = False  # the write check already had its one question this turn
     # Answer text was streamed and nothing has separated it from what comes next.
     open_text: bool = False
     results: list[ToolResult] = field(default_factory=list)
@@ -631,6 +632,7 @@ class _Turn:
             calls = list(output.approvals)
             limit = self.services.settings.max_write_proposals
             previews: Sequence[Preview | PreviewFailure | None]
+            objected: PreviewFailure | None = None
             glitched = {
                 c.tool_call_id: stray_chars(c.args_as_dict(), messages)
                 for c in calls
@@ -692,7 +694,11 @@ class _Turn:
                 )
                 for c, p in zip(calls, previews, strict=True)
             }
-            if self.preview_retried:
+            # The check's first objection is a question for the user, so the model gets one more
+            # step to ask it even when an earlier write of this turn was refused.
+            first_objection = objected is not None and not self.check_objected
+            self.check_objected = self.check_objected or objected is not None
+            if self.preview_retried and not first_objection:
                 # Second broken write: deny everything and end without another model call.
                 returns = ModelRequest(
                     parts=[
