@@ -31,12 +31,11 @@ from app import metrics
 
 LOG = logging.getLogger(__name__)
 PROMPT: Final = """You check write actions proposed by an inventory assistant before the user sees
-them. You get the user's request, the data the assistant looked up, the PROPOSED actions and, when
-the looked-up data does not show what an action refers to, a RESOLVED line with what it will
-really do (the tools resolve names, units and quantities themselves: quantity 20 with unit
-carton means 20 cartons, and a raw name the tool resolved to the right item is fine).
-RESOLVED shows the effect only: it does not say that the user asked for it, so still
-check every value (item, quantity, unit, direction, reason, partner) against
+them. You get the user's request, the data the assistant looked up, the PROPOSED actions and, as
+RESOLVED lines, what each action will really do (the tools resolve names, units and quantities
+themselves: quantity 20 with unit carton means 20 cartons, and a raw name the tool resolved to
+the right item is fine). RESOLVED shows the effect only: it does not say that the user asked
+for it, so still check every value (item, quantity, unit, direction, reason, partner) against
 the user's own words, and answer MISSING when the user never gave one of them. A resolved
 base-unit number equals the user's number times the unit factor in the looked-up data (20
 cartons of 100 units show as 2000 units): that is correct, not WRONG_VALUE.
@@ -90,52 +89,25 @@ def _clip(value: Any, limit: int = 1500) -> str:
     return text if len(text) <= limit else text[:limit] + "..."
 
 
-def _references(value: Any) -> list[str]:
-    """Every sku and id a proposed call names, at any depth."""
-    if isinstance(value, dict):
-        own = [
-            str(v)
-            for k, v in value.items()
-            if (k == "item_sku" or k.endswith("_id")) and isinstance(v, str | int)
-        ]
-        return own + [ref for v in value.values() for ref in _references(v)]
-    if isinstance(value, list):
-        return [ref for v in value for ref in _references(v)]
-    return []
-
-
-def _shown_in(call: ToolCallPart, data: list[str]) -> bool:
-    """Whether the lookups of this turn already show everything the call refers to."""
-    refs = _references(call.args_as_dict())
-    return bool(refs) and all(any(ref in text for text in data) for ref in refs)
-
-
 def transcript(
     messages: list[ModelMessage],
     proposed: list[ToolCallPart],
     cards: list[str] | None = None,
 ) -> str:
-    """The latest user request onward: lookups and results, then the proposed writes.
-
-    A card names the one item the assistant picked, and the model takes that as proof the user
-    meant it (it approved guesses it rejects without the card). So a card is added only for a
-    call that refers to something this turn's lookups do not show.
-    """
+    """The latest user request onward: lookups and results, then the proposed writes."""
     start = 0
     for i, m in enumerate(messages):
         if isinstance(m, ModelRequest) and any(isinstance(p, UserPromptPart) for p in m.parts):
             start = i
     proposed_ids = {c.tool_call_id for c in proposed}
     lines: list[str] = []
-    data: list[str] = []
     for m in messages[start:]:
         if isinstance(m, ModelRequest):
             for p in m.parts:
                 if isinstance(p, UserPromptPart):
                     lines.append(f"USER: {_clip(p.content)}")
                 elif isinstance(p, ToolReturnPart):
-                    data.append(_fence(p.content))
-                    lines.append(f"DATA from {p.tool_name}: {data[-1]}")
+                    lines.append(f"DATA from {p.tool_name}: {_fence(p.content)}")
         elif isinstance(m, ModelResponse):
             for q in m.parts:
                 if isinstance(q, ToolCallPart) and q.tool_call_id not in proposed_ids:
@@ -143,11 +115,7 @@ def transcript(
                 elif isinstance(q, TextPart) and q.content.strip():
                     lines.append(f"ASSISTANT: {_clip(q.content, 400)}")
     lines.extend(f"PROPOSED {c.tool_name}({_clip(c.args_as_dict(), 600)})" for c in proposed)
-    lines.extend(
-        f"RESOLVED: {_fence(card, 600)}"
-        for call, card in zip(proposed, cards or [], strict=False)
-        if not _shown_in(call, data)
-    )
+    lines.extend(f"RESOLVED: {_fence(card, 600)}" for card in cards or [])
     return "\n".join(lines)
 
 

@@ -193,8 +193,7 @@ def test_data_in_the_transcript_is_fenced_and_json_encoded() -> None:
             parts=[ToolReturnPart("search_partners", {"name": hostile}, tool_call_id="a")]
         ),
     ]
-    note = ToolCallPart("add_partner_note", {"body": "x"}, tool_call_id="b")
-    text = transcript(history, [note], ["Add a note | x"])
+    text = transcript(history, [], ["Add a note | x"])
     data_line = next(line for line in text.splitlines() if line.startswith("DATA"))
     assert data_line.startswith("DATA from search_partners: <data>")
     assert data_line.endswith("</data>")
@@ -213,39 +212,6 @@ async def test_an_unparsed_verifier_answer_is_treated_as_ok_and_counted(
     events, _ = await _run("The action is AMBIGUOUS in my opinion")
     assert [e.type for e in events] == ["approval_required"]
     assert metrics.VERIFY_FAILURES.labels("unparsed")._value.get() == before + 1
-
-
-def _looked_up(result: Any) -> list[ModelMessage]:
-    from pydantic_ai.messages import ModelRequest, ToolReturnPart, UserPromptPart  # noqa: PLC0415
-
-    return [
-        ModelRequest(parts=[UserPromptPart("תוסיף 10 קרטונים משקיות לצואת כלבים")]),
-        ModelRequest(parts=[ToolReturnPart("search_items", result, tool_call_id="a")]),
-    ]
-
-
-def test_the_card_is_left_out_when_the_lookups_already_show_what_was_picked() -> None:
-    """ambig-03: a card naming the one item the assistant picked made the check approve a guess."""
-    history = _looked_up({"items": [{"sku": "DOG-1"}, {"sku": "DOG-2"}]})
-    lines = [{"item_sku": "DOG-1", "quantity": 10}]
-    call = ToolCallPart("adjust_stock_multi", {"lines": lines}, tool_call_id="b")
-    text = transcript(history, [call], ["Adjust stock | the first dog bag"])
-    assert "RESOLVED" not in text
-    assert text.splitlines()[-1].startswith("PROPOSED adjust_stock_multi")
-
-
-def test_the_card_stays_when_a_reference_is_not_in_this_turns_lookups() -> None:
-    history = _looked_up({"items": [{"sku": "DOG-1"}]})
-    args = {"supplier_id": "from-an-earlier-turn", "lines": [{"item_sku": "DOG-1"}]}
-    receipt = ToolCallPart("create_receipt", args, tool_call_id="b")
-    text = transcript(history, [receipt], ["New receipt | Plastopak"])
-    assert text.splitlines()[-1] == 'RESOLVED: <data>"New receipt | Plastopak"</data>'
-
-
-def test_the_card_stays_when_the_reference_was_cut_from_the_shown_data() -> None:
-    history = _looked_up({"pad": "x" * 3000, "items": [{"sku": "DOG-1"}]})
-    call = ToolCallPart("publish_item", {"item_sku": "DOG-1"}, tool_call_id="b")
-    assert "RESOLVED" in transcript(history, [call], ["Publish | dog bag"])
 
 
 def _broken_then_guess(*later: ModelResponse) -> Any:
@@ -297,3 +263,15 @@ async def test_a_guess_after_the_checks_question_ends_the_turn() -> None:
     events = await _turn(_broken_then_guess(again))
     assert [e.type for e in events] == ["done"]
     assert events[0].text == FIXED_FAILURE_TEXT
+
+
+async def test_a_proven_guess_is_stopped_without_asking_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import runner  # noqa: PLC0415
+
+    monkeypatch.setattr(runner, "proven_guess", lambda *_: "AMBIGUOUS")
+    events, seen = await _run("OK")
+    assert [e.type for e in events] == ["done"]
+    assert events[0].text == "איזה פריט?"
+    assert seen == []

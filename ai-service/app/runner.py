@@ -62,6 +62,7 @@ from app.admission import (
 from app.agent import RunDeps, build_agent, build_mcp, load_prompt
 from app.context import TOKEN, ExecHeaders
 from app.guard import LEAK_WORDS, leaks_instructions, retry_hint, stray_chars
+from app.guesses import proven_guess
 from app.irreversible import IRREVERSIBLE_CODE, IRREVERSIBLE_TEXT, changes_stock_for_good
 from app.schemas import (
     ApprovalRequired,
@@ -545,6 +546,9 @@ class _Turn:
         s = self.services.settings
         if not (s.verify_writes and s.ai_mode == "real"):
             return None
+        if guess := proven_guess(messages, calls):
+            LOG.warning("write check: %s (proven)", guess)
+            return self._objection(guess)
         # Never longer than its own limit, and always inside what the turn has left, so the turn's
         # deadline (which would end it as `turn_limit`) cannot be the one that stops the check.
         left = s.turn_timeout_seconds - (time.monotonic() - self.started) - VERIFY_RESERVE_SECONDS
@@ -569,8 +573,10 @@ class _Turn:
             LOG.warning("write check failed, continuing: %s", type(exc).__name__)
             metrics.VERIFY_FAILURES.labels("error").inc()
             return None
-        if question is None:
-            return None
+        return None if question is None else self._objection(question)
+
+    @staticmethod
+    def _objection(question: str) -> PreviewFailure:
         he, en = QUESTIONS[question]
         return PreviewFailure(
             VERIFY_DENIED_TEXT.format(question=f"{he} / {en}"), f"verifier_{question.lower()}"
