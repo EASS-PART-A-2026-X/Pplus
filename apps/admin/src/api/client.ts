@@ -104,6 +104,12 @@ function csrfFromCookie(): string | null {
   return hit ? decodeURIComponent(hit.slice('pplus_csrf='.length)) : null;
 }
 
+/** The CSRF header of the current session, for mutating calls that use `fetch` directly; empty without one. */
+export function csrfHeaders(): Record<string, string> {
+  const token = csrfToken ?? csrfFromCookie();
+  return token ? { 'X-CSRF-Token': token } : {};
+}
+
 /** Double-submit CSRF (design §9): every mutating request carries the session's token when there is one. */
 const csrf: Middleware = {
   onRequest({ request }) {

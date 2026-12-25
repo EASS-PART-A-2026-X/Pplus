@@ -1,4 +1,4 @@
-import type { Problem } from '../../api/client';
+import { csrfHeaders, type Problem } from '../../api/client';
 import type { PendingAction } from './types';
 
 export type AssistantEvent =
@@ -60,6 +60,7 @@ export async function* postStream(
       Accept: 'text/event-stream',
       'Content-Type': 'application/json',
       'Idempotency-Key': idempotencyKey,
+      ...csrfHeaders(),
     },
     body: JSON.stringify(body),
     signal,
