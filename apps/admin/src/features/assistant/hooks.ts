@@ -62,6 +62,17 @@ export function useConversation(id: string | undefined, active = true) {
   });
 }
 
+/**
+ * Reads the conversation again after a turn event. A fetch already in flight (the first read of a new conversation
+ * often is) started before the event and would answer without its result; with no data yet, `invalidateQueries`
+ * would only join that fetch. So it is cancelled first and the read starts over.
+ */
+async function refreshConversation(qc: QueryClient, conversationId: string) {
+  const queryKey = [...conversationKey(conversationId)];
+  await qc.cancelQueries({ queryKey });
+  await qc.invalidateQueries({ queryKey });
+}
+
 function applyInvalidation(qc: QueryClient, tags: readonly string[]) {
   const seen = new Set<string>();
   for (const tag of tags) {
@@ -192,19 +203,19 @@ function useTurnStream(conversationId: string) {
           setLiveText('');
           applyInvalidation(qc, e.invalidates ?? []); // writes a decision run executed before it asked again
           setPending(e.actions);
-          void qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
+          void refreshConversation(qc, conversationId);
           break;
         case 'cancelled':
           terminal.current = true; // the user stopped the turn: the stored prompt and its seal replace the live state
           setLiveText('');
-          void qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
+          void refreshConversation(qc, conversationId);
           void qc.invalidateQueries({ queryKey: [...conversationsKey] });
           break;
         case 'done':
           terminal.current = true;
           setLiveText(e.text); // exactly what is stored, so the hand-over to the stored message does not jump
           applyInvalidation(qc, e.invalidates);
-          void qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
+          void refreshConversation(qc, conversationId);
           void qc.invalidateQueries({ queryKey: [...conversationsKey] });
           break;
         case 'error':
@@ -214,7 +225,7 @@ function useTurnStream(conversationId: string) {
           setError(e.code);
           setErrorMessage(e.message_he);
           // The server settled what it knew (a failed card, a released turn): show it now, not on the next poll.
-          void qc.invalidateQueries({ queryKey: [...conversationKey(conversationId)] });
+          void refreshConversation(qc, conversationId);
           break;
       }
     },
