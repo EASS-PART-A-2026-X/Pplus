@@ -23,6 +23,7 @@ dev = [
     "pytest-cov",
     "jsonschema",
     "types-jsonschema",
+    "pip-audit",
 ]
 
 [tool.uv]
