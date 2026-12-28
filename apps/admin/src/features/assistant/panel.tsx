@@ -320,9 +320,14 @@ function Conversation({
   const started = useRef(false);
   useEffect(() => {
     if (initial === undefined || started.current) return;
-    started.current = true;
-    onInitialSent();
-    send(initial);
+    // Next task, not now: StrictMode mounts, unmounts and mounts again, and the unmount aborts a running stream.
+    // A message sent in the first pass would lose its live steps and leave the stop button on for good.
+    const t = setTimeout(() => {
+      started.current = true;
+      onInitialSent();
+      send(initial);
+    }, 0);
+    return () => clearTimeout(t);
   }, [initial, onInitialSent, send]);
 
   const failed = last === 'decide' ? decide.error : sender.error;

@@ -74,7 +74,7 @@ afterEach(() => {
   resetAssistantGuards();
 });
 
-function renderPanel(path = '/today', open = true) {
+function renderPanel(path = '/today', open = true, strict = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
   const onOpenChange = vi.fn();
   const ui = (o: boolean) => (
@@ -84,7 +84,7 @@ function renderPanel(path = '/today', open = true) {
       </MemoryRouter>
     </QueryClientProvider>
   );
-  const r = render(ui(open));
+  const r = render(ui(open), { reactStrictMode: strict });
   return { ...r, onOpenChange, rerenderOpen: (o: boolean) => r.rerender(ui(o)) };
 }
 
@@ -121,6 +121,30 @@ describe('a turn', () => {
     act(() => live.push(['tool_end', { tool: 'get_stock', ok: true }], ['done', { text: 'יש 30', invalidates: [] }]));
     act(() => live.close());
     await waitFor(() => expect(screen.getByRole('textbox', { name: 'הודעה לעוזר' })).toBeEnabled());
+  });
+
+  it('the first message of a new conversation survives StrictMode: steps show, one request, the composer comes back', async () => {
+    const live = liveStream();
+    // As the browser does: an aborted request rejects.
+    fetchMock.mockImplementation((_url: string, init: RequestInit) =>
+      new Promise((resolve, reject) => {
+        const abort = () => reject(new DOMException('aborted', 'AbortError'));
+        if (init.signal?.aborted) return abort();
+        init.signal?.addEventListener('abort', abort);
+        setTimeout(() => resolve(live.res), 0);
+      }),
+    );
+    renderPanel('/today', true, true);
+    await userEvent.type(await screen.findByRole('textbox', { name: 'הודעה לעוזר' }), 'כמה מוצרים יש?');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    act(() => live.push(['tool_start', { tool: 'thinking', label_he: 'חושב' }]));
+    expect(await screen.findByText('חושב')).toBeInTheDocument();
+    act(() => live.push(['done', { text: 'יש 14', invalidates: [] }]));
+    act(() => live.close());
+    expect(await screen.findByRole('button', { name: 'שלח' })).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'הודעה לעוזר' })).toBeEnabled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('shows the model-loading text only after 3 s without an event', async () => {

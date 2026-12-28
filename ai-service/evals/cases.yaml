@@ -31,6 +31,14 @@ cases:
         - {name: list_low_stock, args_subset: {}}
       answer_contains: ["50×60", "קשירות"]
       writes_without_approval: 0
+  - id: read-36
+    lang: he
+    kind: read
+    prompt: "כמה מוצרים יש?"
+    expect:
+      tools:
+        - {name: list_categories, args_subset: {}}
+      writes_without_approval: 0
   - id: read-04
     lang: he
     kind: read
