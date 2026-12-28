@@ -72,7 +72,7 @@ From a fresh clone, these steps bring up the database, the API with starter data
 ```bash
 cd backend
 cp .env.example .env     # placeholder values; edit the passwords before the first `make up`
-make up                  # builds the image, starts db + api, applies migrations
+make up                  # builds the images, starts db + api + ai-service + mcp-server, applies migrations
 make seed                # tenant, admin user, locations, units, items, partners, opening balance
 ```
 
@@ -87,7 +87,7 @@ npm run dev              # http://localhost:3000 (/api is proxied to :8005)
 npm run demo             # optional, once after `make seed`: 60 days of receipts, shipments and adjustments
 ```
 
-There is no login screen yet: the backend runs with `AUTH_MODE=dev` and every request acts as the seeded admin. To use another backend: `PPLUS_API_ORIGIN=http://host:8005 npm run dev`.
+With the default `AUTH_MODE=dev` there is no login: every request acts as the seeded admin. With `AUTH_MODE=session` the admin shows a login screen; `make seed` gives the seeded `admin@pplus.local` the development password `pplus-dev-password` (never when `APP_ENV=production`, and never over a password that is already set). To use another backend: `PPLUS_API_ORIGIN=http://host:8005 npm run dev`.
 
 **3. Landing page** (optional; needs no backend):
 
@@ -144,6 +144,18 @@ The container waits for the database (`DB_WAIT_TIMEOUT`, default 60 s) and runs 
 
 </details>
 
+## AI assistant
+
+The admin app has a chat panel backed by three services. The backend owns conversations, pending actions and a short-lived scoped token; the stateless [`ai-service/`](ai-service/) (Pydantic AI on a local Ollama model) streams the turns; the internal [`mcp-server/`](mcp-server/) gives it tools that call the backend REST API as the user. Writes are only proposed as cards and run after the user approves. `ai-service` and `mcp-server` publish no ports and see none of the database or token secrets; the backend keeps working when either is down.
+
+```bash
+cd backend
+cp .env.example .env     # set the three assistant secrets (PREVIEW_SECRET, AI_SERVICE_SECRET, ASSISTANT_TOKEN_SECRET)
+make up                  # db + api + ai-service + mcp-server; AI_MODE=test uses no Ollama
+```
+
+To use a real local model set `AI_MODE=real`, run `ollama pull qwen3:14b` and see [`docs/runbook-assistant.md`](docs/runbook-assistant.md) for Ollama settings and a symptom-to-fix table for every assistant error code. Operations (metrics and alerts, model slots and queue, model digest pin, prompt rollout, privacy guard) and load testing (`scripts/load_test.py`, results in [`docs/assistant-capacity.md`](docs/assistant-capacity.md)) are in the runbook. Each service has its own `make check` (`ai-service/`, `mcp-server/`), run by CI.
+
 ## Run the tests
 
 No test calls the network, an AI model or a paid API.
@@ -168,7 +180,7 @@ No test calls the network, an AI model or a paid API.
 - **Vitest** covers the pure modules, every shared component, and the page screens through a fake API that answers the real endpoints, including the error paths (problem+json, `409` conflicts, offline, retry).
 - **Playwright** drives the real admin in a browser against a stateful in-memory mock of the API (`apps/admin/e2e/mock/`), so it needs no backend. There is one spec file per screen, phone-viewport specs, and an axe pass (WCAG 2.1 A/AA) on every screen in light and dark mode. It uses the system Edge; `PW_CHANNEL=none` uses a Playwright-managed Chromium.
 
-**CI** runs on GitHub Actions. [`ci.yml`](.github/workflows/ci.yml) runs the backend gates. [`frontend-ci.yml`](.github/workflows/frontend-ci.yml) runs the admin typecheck and Vitest and builds the landing page on every push, and runs Playwright on pull requests.
+**CI** runs on GitHub Actions. [`ci.yml`](.github/workflows/ci.yml) runs the backend gates plus the `ai-service` and `mcp-server` jobs (lock check, then each project's `make check`). [`frontend-ci.yml`](.github/workflows/frontend-ci.yml) runs the admin typecheck and Vitest and builds the landing page on every push, and runs Playwright on pull requests.
 
 ## Persistence and restart
 
@@ -176,7 +188,7 @@ Data lives in the named Docker volume `pplus_pgdata`. Stopping or removing conta
 
 ```bash
 cd backend
-make up                  # db + api, migrations applied
+make up                  # db + api + ai-service + mcp-server, migrations applied
 make seed                # starter data
 curl -X POST ...         # create a record (see the API tour), note its id
 make down                # containers stop; volume pplus_pgdata survives
@@ -185,6 +197,10 @@ curl .../api/v1/items/<id>   # the record is still there
 ```
 
 `make restart-check` runs this whole procedure as a script (create an item, `compose down`, `compose up`, read it back) and exits non-zero on any mismatch. It expects the stack to be up and seeded (`make up && make seed`) and prints `restart-check: OK` on success.
+
+`python scripts/stack_smoke.py` is the end-to-end check of the assistant: it starts the full stack (api, ai-service, mcp-server) under its own compose project `pplus-smoke` (separate ports, volume and image tags, so a running `pplus` stack is untouched), approves an assistant stock adjustment, and checks the outage and secret-isolation behaviour. It needs Docker and runs in CI as the `stack-smoke` job; see [`docs/runbook-assistant.md`](docs/runbook-assistant.md).
+
+`make eval MODEL=qwen3:8b THINK=off` (and `THINK=on`, `MODEL=qwen3:14b`) in `ai-service/` measures the assistant with the real local model: 107 Hebrew-first cases (read, write, ambiguous, multistep, prompt injection) through the full stack, under its own compose project `pplus-eval` (own ports and volume; your `pplus` stack and `pplus_pgdata` are never touched), with the database reset between write cases. It needs Docker, make, uv and Ollama on the host with the model pulled. `REPEAT=3` runs every case three times (per-case pass rate, Wilson 95 % interval per kind) and `make eval-gate` checks a results file against `ai-service/evals/thresholds.yaml`; a nightly workflow (`eval-nightly.yml`, self-hosted `gpu` runner) does both. `make eval-test` does the same run with the scripted model and no Ollama, to prove the harness (its pass rates are meaningless; the gate refuses it). Results, the comparison and the chosen model default: [`ai-service/evals/README.md`](ai-service/evals/README.md) and `ai-service/evals/results/`.
 
 > [!WARNING]
 > **`make down-volumes` is the only command that destroys data.** It removes the `pplus_pgdata` volume and everything in it, after printing a warning.
@@ -274,7 +290,7 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `APP_ENV` | `development` | `development`, `test` or `production`. `AUTH_MODE=dev` is refused when `production`. |
-| `AUTH_MODE` | `dev` | `dev` resolves the seeded admin user. `session` is declared and returns `501 auth.not_implemented` until sessions are built (see [Roadmap and status](#roadmap-and-status)). |
+| `AUTH_MODE` | `dev` | `dev` resolves the seeded admin user. `session` signs users in with `POST /api/v1/auth/login` (Argon2id password, `HttpOnly` `pplus_session` cookie, `Secure` when `APP_ENV=production`, 12 h idle / 30 d absolute limits) and requires the `X-CSRF-Token` header on `POST`, `PUT`, `PATCH` and `DELETE`; without a session routes answer `401 auth.unauthenticated`. |
 | `DEV_USER_EMAIL` | `admin@pplus.local` | User resolved when `AUTH_MODE=dev`. |
 | `DEV_TENANT_SLUG` | `pplus` | Tenant resolved when `AUTH_MODE=dev`. |
 | `PRINCIPAL_CACHE_TTL_SECONDS` | `30` | `AUTH_MODE=dev`: how long the resolved dev principal is reused instead of two lookups per request (`0` turns it off). |
@@ -283,7 +299,10 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `LOG_LEVEL` | `INFO` | Log verbosity. |
 | `LOG_FORMAT` | `console` | `console` or `json`. |
 | `WEB_CONCURRENCY` | (unset: 1 worker) | Read by uvicorn, not by the app: the number of worker processes. Each worker has its own DB pool, so keep workers × (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) below the database's `max_connections`. |
-| `GIT_SHA` | unset | Optional; reported by `/health` when set. |
+| `GIT_SHA` | unset | Optional; reported by `/health` and Sentry when set. |
+| `SENTRY_DSN` | unset | Opt-in Sentry DSN for error tracking across `api`, `ai-service` and `mcp-server`. Unset disables Sentry completely (zero network, zero background threads). |
+| `SENTRY_TRACES_SAMPLE_RATE` | `0` | Sentry performance trace sampling ratio in `[0, 1]` (`Decimal`). |
+| `OTEL_SERVICE_NAME` | unset | Optional service name tag attached to telemetry and tracing. |
 
 **Database**
 
@@ -308,6 +327,46 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `SCAN_MODEL` | `qwen2.5vl:7b` | The vision model (`ollama pull qwen2.5vl:7b` once). |
 | `SCAN_TIMEOUT_SECONDS` | `120` | How long one model call may take. |
 | `SCAN_MAX_IMAGE_BYTES` | `8000000` | The largest image accepted; larger bodies get `400 request.malformed`. |
+| `ASSISTANT_TOKEN_SECRET` | `change-me-assistant-token` | HMAC key for the assistant's delegation token; only `api` receives it; `make env-check` fails if empty. |
+| `ASSISTANT_TOKEN_TTL_SECONDS` | `180` | Lifetime of one delegation token. |
+| `AI_SERVICE_URL` | `http://ai-service:8100` | Base URL of the ai-service the assistant streams turns from. |
+| `AI_SERVICE_SECRET` | `change-me-ai-service` | Shared secret sent to ai-service; `make env-check` fails if empty. |
+| `AI_SERVICE_TIMEOUT_SECONDS` | `90` | How long one assistant turn may run before it is abandoned. |
+| `AI_TURN_BUDGET_SECONDS` | `80` | The ai-service's own turn budget (compose passes it as `TURN_TIMEOUT_SECONDS`, queue wait included). Startup refuses unless `AI_SERVICE_TIMEOUT_SECONDS` is at least 5 s longer, so a turn that ran writes ends with its results before the backend gives up. |
+| `ASSISTANT_MAX_TURNS_PER_DAY` | `500` | Per-user daily cap on assistant turns (message turns since UTC midnight); beyond it 429 `assistant.daily_limit`. |
+| `ASSISTANT_HISTORY_TURNS` | `12` | Most recent turns of a conversation sent to the model as history. |
+| `ASSISTANT_ACTION_TTL_SECONDS` | `600` | How long a proposed action card can be approved before `assistant.action_expired`. |
+| `ASSISTANT_LEASE_SECONDS` | `100` | Execution lease on an approved action; a stale lease may be taken over. Must be greater than `AI_SERVICE_TIMEOUT_SECONDS` (startup refuses otherwise). |
+| `ASSISTANT_HEARTBEAT_SECONDS` | `3` | How often the producer of a running assistant turn proves it is alive. |
+| `ASSISTANT_HEARTBEAT_STALE_SECONDS` | `9` | A running turn silent this long is a crashed producer: the next message fails and seals it (at least twice the interval). |
+| `ASSISTANT_RETENTION_DAYS` | `90` | `make assistant-purge` hard-deletes assistant conversations idle longer than this, and the AI call log of that age. |
+| `PREVIEW_SECRET` | `change-me-preview` | Secret shared by ai-service and mcp-server for the out-of-band preview call; `make env-check` fails if empty. |
+| `AI_MODE` | `test` | ai-service model: `test` (scripted deterministic model, no Ollama: "כמה" searches items and answers, "הוסף" proposes `adjust_stock` of +1) or `real` (local Ollama); see [`docs/runbook-assistant.md`](docs/runbook-assistant.md). The api also reads it only to tell the admin (`mode` on `GET /assistant/conversations/{id}`) to show a "test mode" badge. |
+| `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container. |
+| `CHAT_MODEL` | `pplus-qwen3-14b` | Chat model the ai-service asks Ollama for: derived from `qwen3:14b` with an 8192-token context (`make -C ai-service ollama-model`). |
+| `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower; `false` really turns reasoning off). |
+| `CHAT_TEMPERATURE` | `0.3` | Sampling temperature of the chat model. |
+| `CHAT_TOP_P` | `0.8` | Nucleus sampling (`top_p`) of the chat model. |
+| `MAX_OUTPUT_TOKENS` | `2048` | Cap of one model call. |
+| `MAX_TOOL_CALLS` | `12` | Per-turn cap on tool calls. |
+| `MAX_WRITE_PROPOSALS` | `5` | Per-turn cap on write actions per approval batch. |
+| `VERIFY_TIMEOUT_SECONDS` | `20` | Own deadline of the write check; past the deadline (or on an error) the card is shown unchecked, since the approval still gates the write. |
+| `VERIFY_MAX_TOKENS` | `1024` | Reasoning token budget of the write check. |
+| `PROGRESS_EVENT` | `true` | The ai-service sends an immediate `thinking` progress step, so the first event of a turn never waits for the queue or the model. |
+| `VERIFY_WRITES` | `true` | A second reasoning call confirms every proposed write before its card is shown. |
+| `PROMPT_VERSION` | `assistant.v2` | Prompt file in `ai-service/app/prompts` (`assistant.v1` to roll back). |
+| `OLLAMA_BASE_URLS` | unset | Optional comma list of model servers (overrides `OLLAMA_URL`); turns go to the least busy healthy one, a failed one is skipped. |
+| `MODEL_SLOTS_PER_ENDPOINT` | `1` | Turns one model server runs at the same time; more wait in line (see `docs/assistant-capacity.md`). |
+| `QUEUE_MAX_LENGTH` | `8` | Turns allowed to wait for a slot; one more gets the stream error `assistant.busy`. Waiting turns are told their position. |
+| `QUEUE_MAX_WAIT_SECONDS` | `30` | The longest wait for a slot before `assistant.busy`; it counts toward the 90 s turn budget. |
+| `MODEL_DIGEST` | unset | Pin of `CHAT_MODEL`'s weights (12 or more hex characters of the ID `ollama list` shows). Another digest degrades `/health` and refuses chat with `assistant.model_mismatch`. Empty = no pin. |
+| `ALLOW_REMOTE_MODEL` | `false` | The ai-service (chat model) and the api (`SCAN_OLLAMA_URL`) refuse to start when a model URL is not loopback, RFC 1918, link-local, ULA or a local/compose-internal name; `true` allows it on purpose (personal data then leaves your network) and logs a warning. |
+| `SCRIPTED_DELAY_MS` | `0` | `AI_MODE=test` only: pause before every scripted model response, so load tests can imitate a slow model. |
+| `GRAFANA_ADMIN_PASSWORD` | unset | Required by `make monitoring-up`: the Grafana admin password (the container refuses to start without one; there is no default). |
+| `METRICS_TOKEN` | unset | Bearer token for `GET /metrics` on `api` and `ai-service`. Unset disables `/metrics` (404). Also block `/metrics` at the reverse proxy. |
+| `RATE_LIMIT_ENABLED` | unset | Postgres token-bucket rate limiter (no Redis; shared by all api workers). Unset means on when `APP_ENV=production` and off otherwise; `true`/`false` overrides. A refused request is `429 rate_limit.exceeded` with `Retry-After` (seconds). Run uvicorn with `--proxy-headers` behind a proxy so the client address is the real one. |
+| `RATE_LIMIT_AUTH_PER_MINUTE` | `10` | Requests per minute and client address to `POST /api/v1/auth/login` (failed attempts count). |
+| `RATE_LIMIT_ASSISTANT_PER_MINUTE` | `30` | Requests per minute and user to the assistant's message and decision endpoints. |
 
 **Tests**
 
@@ -325,13 +384,14 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `PW_CHANNEL` | `msedge` | Admin Playwright browser: `chrome`, or `none` for a Playwright-managed Chromium. |
 | `PW_PORT` | `4317` | Admin Playwright: the port of the Vite server it starts. |
 | `NEXT_PUBLIC_LEADS_URL` | unset | Landing page: where the quote form posts. Unset, the form opens WhatsApp or email. |
+| `VITE_SENTRY_DSN` | unset | Admin UI: opt-in Sentry DSN for frontend error reporting. Unset disables telemetry completely (zero network). |
 
 ## Project layout and conventions
 
 ```text
 README.md            this file (course-facing)
 CLAUDE.md            binding conventions for AI-assisted work
-compose.yaml         db + api (+ seed one-shot under the "tools" profile)
+compose.yaml         db + api + ai-service + mcp-server (+ seed one-shot under the "tools" profile)
 backend/             FastAPI app, Alembic migrations, tests, Dockerfile, Makefile
 apps/admin/          warehouse UI (React + Vite), Vitest and Playwright suites
 apps/web/            public landing page (Next.js)
@@ -460,6 +520,6 @@ Limits:       jq is not installed on this machine, so check 1 sent the tour's re
 
 **Not built yet** (planned in [`docs/specs/backlog.md`](docs/specs/backlog.md), phases B2 to B4)
 
-- **Login and sessions.** The admin runs as the seeded admin through `AUTH_MODE=dev`, and `AUTH_MODE=session` still answers `501 auth.not_implemented`. Next come sessions with Argon2id and CSRF, then TOTP and recovery codes, then users, roles and invitations.
+- **Login and sessions (B2, done).** `AUTH_MODE=session` works end to end: Argon2id, cookie sessions, CSRF, the admin login screen and logout. `AUTH_MODE=dev` stays the default for local work. Next come TOTP and recovery codes, then users, roles and invitations.
 - **Public API for the landing page.** `POST /public/leads` does not exist; until it does, the quote form opens a pre-written WhatsApp message or email.
 - Sales orders, reservations, quotes and files from the R2 requirements ([`docs/specs/backend-requirements.md`](docs/specs/backend-requirements.md) §8).

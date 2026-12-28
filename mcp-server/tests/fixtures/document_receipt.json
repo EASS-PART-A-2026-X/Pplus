@@ -1,0 +1,21 @@
+{
+  "cancelled_at": "2026-12-10T08:30:00Z",
+  "created_at": "2026-12-10T08:30:00Z",
+  "display_number": null,
+  "external_ref": null,
+  "id": "018f0000-0000-7000-8000-000000000050",
+  "kind": "receipt",
+  "lines": [],
+  "notes": null,
+  "number": 1,
+  "occurred_at": "2026-12-10T08:30:00Z",
+  "posted_at": "2026-12-10T08:30:00Z",
+  "posted_by": "018f0000-0000-7000-8000-002922828116",
+  "ref_document_id": "018f0000-0000-7000-8000-000959873211",
+  "reversed_by_document_id": "018f0000-0000-7000-8000-001668742914",
+  "source": "x",
+  "status": "draft",
+  "supplier_id": "018f0000-0000-7000-8000-000000000030",
+  "updated_at": "2026-12-10T08:30:00Z",
+  "version": 1
+}

@@ -153,9 +153,117 @@ MESSAGES: dict[str, tuple[str, str]] = {
         "אין במשאית מקום לכל המשטחים",
         "The vehicle has no room for all the pallets.",
     ),
-    "auth.not_implemented": (
-        "מצב האימות המבוקש עדיין אינו נתמך",
-        "The requested authentication mode is not implemented yet.",
+    "auth.invalid_credentials": (
+        "האימייל או הסיסמה שגויים",
+        "The email or password is wrong.",
+    ),
+    "auth.unauthenticated": (
+        "יש להתחבר כדי להמשיך",
+        "Sign in to continue.",
+    ),
+    "auth.csrf_invalid": (
+        "אסימון האבטחה של הבקשה חסר או שגוי, רעננו את הדף ונסו שוב",
+        "The CSRF token is missing or wrong; reload the page and try again.",
+    ),
+    "auth.mfa_required": (
+        "יש להשלים אימות דו-שלבי כדי להמשיך",
+        "Two-step verification is required to continue.",
+    ),
+    "auth.mfa_invalid": (
+        "קוד האימות שגוי",
+        "The verification code is wrong.",
+    ),
+    "auth.forbidden": (
+        "אין לך הרשאה לבצע פעולה זו",
+        "You are not allowed to do this.",
+    ),
+    "auth.last_admin": (
+        "אי אפשר להסיר או להשבית את המנהל הפעיל האחרון",
+        "The last active admin cannot be demoted or deactivated.",
+    ),
+    "auth.totp_already_enabled": (
+        "אימות דו-שלבי כבר פעיל",
+        "Two-step verification is already on.",
+    ),
+    "auth.totp_not_enrolled": (
+        "יש להתחיל הרשמה לאימות דו-שלבי תחילה",
+        "Start two-step enrolment first.",
+    ),
+    "auth.reset_invalid": (
+        "קישור האיפוס אינו תקף או שפג תוקפו",
+        "The reset link is invalid, used or expired.",
+    ),
+    "invitation.invalid": (
+        "ההזמנה אינה תקפה, נוצלה או שפג תוקפה",
+        "The invitation is invalid, used or expired.",
+    ),
+    "user.email_taken": (
+        "כבר קיים משתמש עם כתובת האימייל הזו",
+        "A user with this email already exists.",
+    ),
+    "assistant.token_invalid": (
+        "אסימון העוזר אינו תקף או שפג תוקפו",
+        "The assistant token is invalid or has expired.",
+    ),
+    "assistant.scope_denied": (
+        "העוזר אינו מורשה לבצע פעולה זו",
+        "The assistant is not allowed to perform this action.",
+    ),
+    "assistant.unavailable": (
+        "העוזר אינו זמין כרגע, נסו שוב בעוד רגע",
+        "The assistant is unavailable right now; try again shortly.",
+    ),
+    "assistant.model_unavailable": (
+        "מודל השפה אינו זמין כרגע",
+        "The language model is unavailable right now.",
+    ),
+    "assistant.busy": (
+        "העוזר עסוק כרגע בבקשות אחרות, נסו שוב בעוד רגע",
+        "The assistant is busy with other requests; try again in a moment.",
+    ),
+    "assistant.model_mismatch": (
+        "מודל השפה אינו הגרסה המאושרת, והעוזר מושבת",
+        "The language model is not the approved version; the assistant is disabled.",
+    ),
+    "assistant.action_expired": (
+        "תוקף הפעולה שהוצעה פג, בקשו מהעוזר להציע אותה שוב",
+        "The proposed action has expired; ask the assistant to propose it again.",
+    ),
+    "assistant.action_not_pending": (
+        "הפעולה כבר טופלה ואינה ממתינה לאישור",
+        "The action has already been handled and is no longer pending.",
+    ),
+    "assistant.batch_incomplete": (
+        "יש להחליט על כל הפעולות הממתינות יחד",
+        "Every pending action in the batch must be decided together.",
+    ),
+    "assistant.turn_in_progress": (
+        "העוזר עדיין עונה להודעה הקודמת",
+        "The assistant is still answering the previous message.",
+    ),
+    "assistant.turn_limit": (
+        "העוזר הגיע למגבלת הפעולות בתשובה אחת",
+        "The assistant reached its limit of steps for one answer.",
+    ),
+    "rate_limit.exceeded": (
+        "יותר מדי בקשות, נסו שוב בעוד רגע",
+        "Too many requests; try again shortly.",
+    ),
+    "assistant.daily_limit": (
+        "הושגה מגבלת ההודעות היומית לעוזר",
+        "The daily assistant message limit has been reached.",
+    ),
+    "assistant.conversation_not_found": (
+        "השיחה לא נמצאה",
+        "The conversation was not found.",
+    ),
+    "assistant.cancel_not_allowed": (
+        "לא ניתן לעצור פעולה שאושרה וכבר מתבצעת",
+        "An approved action that is already executing cannot be stopped.",
+    ),
+    "assistant.message_not_found": (
+        "התשובה לא נמצאה",
+        "The answer was not found.",
     ),
     "duplicate": ("הערך כבר קיים", "This value already exists."),
     "unknown": ("הערך אינו מוכר", "This value is not known."),
@@ -166,6 +274,14 @@ MESSAGES: dict[str, tuple[str, str]] = {
 # Sub-codes that appear only as `errors[].code`, never as a top-level problem `code` (D15).
 ERROR_ITEM_CODES: frozenset[str] = frozenset({"duplicate", "unknown"})
 
+
+# Stored in conversation history (ai-service contract); must equal ai-service/app/schemas.py.
+ASSISTANT_SUPERSEDED_TEXT = "הפעולה בוטלה: נשלחה הודעה חדשה"
+ASSISTANT_UNKNOWN_TEXT = "הסטטוס לא ידוע: ייתכן שהפעולה בוצעה. בדקו בכלי קריאה לפני שחוזרים עליה."
+ASSISTANT_SEAL_TEXT = "לא הצלחתי לענות הפעם."
+# Backend-only history texts (the ai-service treats stored history as opaque).
+ASSISTANT_CANCELLED_TEXT = "המשתמש עצר את התשובה."
+ASSISTANT_DENIED_TEXT = "המשתמש דחה את הפעולה"
 
 DEFAULT_TERMINOLOGY: dict[str, str] = {
     "item": "מוצר",

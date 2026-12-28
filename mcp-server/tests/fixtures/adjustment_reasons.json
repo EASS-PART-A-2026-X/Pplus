@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "code": "damage",
+      "is_active": true,
+      "name_en": "x",
+      "name_he": "פגום",
+      "requires_note": true,
+      "sort": 1
+    }
+  ],
+  "next_cursor": null
+}

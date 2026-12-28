@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 from unittest.mock import ANY
@@ -48,6 +49,34 @@ def assert_problem(r: httpx.Response, status: int, code: str) -> dict[str, Any]:
     body: dict[str, Any] = r.json()
     assert body["status"] == status, body
     return assert_problem_raw(body, code)
+
+
+def parse_sse(body: str) -> list[dict[str, Any]]:
+    """Parse an SSE body into `{"event": ..., "data": <decoded JSON>}` dicts, in order."""
+    events: list[dict[str, Any]] = []
+    for block in body.replace("\r\n", "\n").split("\n\n"):
+        name, data = "message", []
+        for line in block.split("\n"):
+            if line.startswith("event:"):
+                name = line[6:].strip()
+            elif line.startswith("data:"):
+                data.append(line[5:].lstrip())
+        if data:
+            events.append({"event": name, "data": json.loads("\n".join(data))})
+    return events
+
+
+def assert_stream_error(events: list[dict[str, Any]], code: str) -> dict[str, Any]:
+    """Assert `events` holds an SSE `error` event for `code` with its Hebrew/English text."""
+    errors = [e["data"] for e in events if e["event"] == "error"]
+    assert errors, events
+    data: dict[str, Any] = errors[-1]
+    assert data["code"] == code, data
+    he, en = MESSAGES[code]
+    assert data["message_he"] == he, data
+    assert HEBREW.search(data["message_he"]), data
+    assert data["message_en"] == en, data
+    return data
 
 
 async def fetch(engine: AsyncEngine, sql: str, **params: object) -> list[dict[str, Any]]:

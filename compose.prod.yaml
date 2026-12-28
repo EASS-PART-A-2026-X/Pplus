@@ -1,0 +1,262 @@
+# Production stack (single VPS). Standalone: do NOT combine with compose.yaml.
+#   docker compose --env-file ops/prod/.env.prod -f compose.prod.yaml up -d
+# Only `caddy` publishes host ports (80, 443). Everything else is reachable on the internal network only;
+# Prometheus and Grafana (profile "monitoring") are bound to 127.0.0.1 for SSH tunnelling.
+# Migrations are a separate step: docker compose ... --profile release run --rm migrate
+# See docs/ops/deploy.md. Own project name and volumes, so it never collides with the dev stack `pplus`.
+name: pplus-prod
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  caddy:
+    image: ${BASE_REGISTRY:-}caddy:2.8-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      ADMIN_DOMAIN: ${ADMIN_DOMAIN:?set in ops/prod/.env.prod}
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?set in ops/prod/.env.prod}
+      CADDY_TLS_MODE: ${CADDY_TLS_MODE:-acme}
+    volumes:
+      - ./ops/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+      admin:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    logging: *default-logging
+    restart: unless-stopped
+
+  db:
+    image: ${BASE_REGISTRY:-}postgres:16-alpine
+    environment:
+      POSTGRES_USER: pplus_migrator
+      POSTGRES_DB: pplus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in ops/prod/.env.prod}
+    volumes:
+      - pplus_prod_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pplus_migrator -d pplus"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    logging: *default-logging
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ./backend
+      args:
+        BASE_REGISTRY: "${BASE_REGISTRY:-}"
+        GIT_SHA: "${GIT_SHA:-}"
+    image: pplus-api:${IMAGE_TAG:-prod}
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ${PROD_ENV_FILE:-./ops/prod/.env.prod}
+    environment:
+      APP_ENV: production
+      LOG_FORMAT: json
+      RUN_MIGRATIONS: "false"
+      AI_SERVICE_URL: http://ai-service:8100
+    logging: *default-logging
+    restart: unless-stopped
+
+  # One-shot release step: `docker compose ... --profile release run --rm migrate` before rolling out api.
+  migrate:
+    image: pplus-api:${IMAGE_TAG:-prod}
+    profiles: ["release"]
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ${PROD_ENV_FILE:-./ops/prod/.env.prod}
+    environment:
+      APP_ENV: production
+      LOG_FORMAT: json
+      RUN_MIGRATIONS: "false"
+    command: ["alembic", "upgrade", "head"]
+    logging: *default-logging
+    restart: "no"
+
+  ai-service:
+    build:
+      context: ./ai-service
+      args:
+        BASE_REGISTRY: "${BASE_REGISTRY:-}"
+    image: pplus-ai-service:${IMAGE_TAG:-prod}
+    environment:
+      AI_SERVICE_SECRET: ${AI_SERVICE_SECRET:?set in ops/prod/.env.prod}
+      PREVIEW_SECRET: ${PREVIEW_SECRET:?set in ops/prod/.env.prod}
+      AI_MODE: ${AI_MODE:-real}
+      OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      CHAT_MODEL: ${CHAT_MODEL:-pplus-qwen3-14b}
+      CHAT_THINK: ${CHAT_THINK:-false}
+      CHAT_TEMPERATURE: ${CHAT_TEMPERATURE:-0.3}
+      CHAT_TOP_P: ${CHAT_TOP_P:-0.8}
+      MAX_OUTPUT_TOKENS: ${MAX_OUTPUT_TOKENS:-2048}
+      MAX_TOOL_CALLS: ${MAX_TOOL_CALLS:-12}
+      MAX_WRITE_PROPOSALS: ${MAX_WRITE_PROPOSALS:-5}
+      VERIFY_WRITES: ${VERIFY_WRITES:-true}
+      PROGRESS_EVENT: ${PROGRESS_EVENT:-true}
+      OLLAMA_BASE_URLS: ${OLLAMA_BASE_URLS:-}
+      TURN_TIMEOUT_SECONDS: ${AI_TURN_BUDGET_SECONDS:-80}
+      MODEL_SLOTS_PER_ENDPOINT: ${MODEL_SLOTS_PER_ENDPOINT:-1}
+      QUEUE_MAX_LENGTH: ${QUEUE_MAX_LENGTH:-8}
+      QUEUE_MAX_WAIT_SECONDS: ${QUEUE_MAX_WAIT_SECONDS:-30}
+      MODEL_DIGEST: ${MODEL_DIGEST:?pin the model weights in ops/prod/.env.prod}
+      ALLOW_REMOTE_MODEL: ${ALLOW_REMOTE_MODEL:-false}
+      PROMPT_VERSION: ${PROMPT_VERSION:-}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      MCP_URL: http://mcp-server:8200/mcp
+      MCP_PREVIEW_URL: http://mcp-server:8200/internal/preview
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8100/health').status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    logging: *default-logging
+    restart: unless-stopped
+
+  mcp-server:
+    build:
+      context: ./mcp-server
+      args:
+        BASE_REGISTRY: "${BASE_REGISTRY:-}"
+    image: pplus-mcp-server:${IMAGE_TAG:-prod}
+    environment:
+      PREVIEW_SECRET: ${PREVIEW_SECRET:?set in ops/prod/.env.prod}
+      BACKEND_URL: http://api:8000
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8200/health').status==200 else 1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+      start_period: 10s
+    logging: *default-logging
+    restart: unless-stopped
+
+  admin:
+    build:
+      context: ./apps/admin
+      args:
+        BASE_REGISTRY: "${BASE_REGISTRY:-}"
+    image: pplus-admin:${IMAGE_TAG:-prod}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    logging: *default-logging
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./apps/web
+      args:
+        BASE_REGISTRY: "${BASE_REGISTRY:-}"
+        NEXT_PUBLIC_SITE_URL: "https://${PUBLIC_DOMAIN:?set in ops/prod/.env.prod}"
+        NEXT_PUBLIC_LEADS_URL: "${NEXT_PUBLIC_LEADS_URL:-}"
+    image: pplus-web:${IMAGE_TAG:-prod}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1:3000/ || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 15s
+    logging: *default-logging
+    restart: unless-stopped
+
+  # Optional monitoring: --profile monitoring. Loopback only (reach it through an SSH tunnel).
+  # ops/prometheus/metrics_token must hold METRICS_TOKEN (see docs/ops/deploy.md).
+  prometheus:
+    image: ${BASE_REGISTRY:-}prom/prometheus:v2.55.1
+    profiles: ["monitoring"]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.retention.time=15d
+    volumes:
+      - ./ops/prometheus/prometheus.prod.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ./ops/prometheus/alerts-prod.yml:/etc/prometheus/alerts-prod.yml:ro
+      - ./ops/prometheus/metrics_token:/etc/prometheus/metrics_token:ro
+      - prometheus_data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+    logging: *default-logging
+    restart: unless-stopped
+
+  alertmanager:
+    image: ${BASE_REGISTRY:-}prom/alertmanager:v0.27.0
+    profiles: ["monitoring"]
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+    volumes:
+      - ./ops/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    ports:
+      - "127.0.0.1:${ALERTMANAGER_PORT:-9093}:9093"
+    logging: *default-logging
+    restart: unless-stopped
+
+  grafana:
+    image: ${BASE_REGISTRY:-}grafana/grafana:11.3.1
+    profiles: ["monitoring"]
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set in ops/prod/.env.prod}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./ops/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./ops/grafana/assistant-dashboard.json:/var/lib/grafana/dashboards/assistant-dashboard.json:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    logging: *default-logging
+    restart: unless-stopped
+
+  # Scheduled encrypted off-host backups & maintenance: --profile backups (see docs/ops/backup-restore.md).
+  backups:
+    build:
+      context: ./ops/backups
+      args:
+        BASE_REGISTRY: "${BASE_REGISTRY:-}"
+    image: pplus-backups:${IMAGE_TAG:-prod}
+    profiles: ["backups"]
+    depends_on:
+      db:
+        condition: service_healthy
+    env_file:
+      - ${PROD_ENV_FILE:-./ops/prod/.env.prod}
+    environment:
+      APP_ENV: production
+      API_BASE_URL: http://api:8000
+    logging: *default-logging
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
+  prometheus_data:
+  alertmanager_data:
+  grafana_data:
+  pplus_prod_pgdata:

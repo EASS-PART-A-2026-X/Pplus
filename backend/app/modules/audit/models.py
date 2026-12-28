@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import DateTime, ForeignKey, ForeignKeyConstraint, Index, Text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, ForeignKeyConstraint, Index, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -17,6 +17,7 @@ class AuditLog(Base, IdMixin):
 
     __tablename__ = "audit_log"
     __table_args__ = (
+        CheckConstraint("via IN ('user', 'assistant')", name="via"),
         ForeignKeyConstraint(
             ["tenant_id", "user_id"],
             ["user.tenant_id", "user.id"],
@@ -33,6 +34,8 @@ class AuditLog(Base, IdMixin):
     diff: Mapped[dict[str, Any]] = mapped_column(JSONB)
     user_id: Mapped[UUID | None] = mapped_column()
     request_id: Mapped[str | None] = mapped_column(Text)
+    via: Mapped[str | None] = mapped_column(Text)
+    conversation_id: Mapped[UUID | None] = mapped_column()
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

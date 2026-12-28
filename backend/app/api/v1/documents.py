@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request, Response
 
-from app.ai_client.receipt_scan import ScannedReceipt
+from app.ai_client.receipt_scan import ScannedReceipt, sanitize_image
 from app.api.deps import (
     ActorDep,
     Idempotency,
@@ -140,16 +141,6 @@ async def create_receipt(
     return await _created(uow, idem, await DocumentService.create(uow, actor, "receipt", body))
 
 
-JPEG_MAGIC = b"\xff\xd8\xff"
-PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
-
-
-def _looks_like_image(data: bytes) -> bool:
-    if data.startswith(b"RIFF"):
-        return data[8:12] == b"WEBP"
-    return data.startswith((JPEG_MAGIC, PNG_MAGIC))
-
-
 @router.post(
     "/receipts/scan",
     status_code=200,
@@ -192,9 +183,9 @@ async def scan_receipt(
             raise BadRequest(detail=f"The image is larger than {limit} bytes.")
         chunks.append(chunk)
     image = b"".join(chunks)
-    if not _looks_like_image(image):
-        raise BadRequest(detail="The body is not a JPEG, PNG or WebP image.")
-    return await scanner.scan(image)
+    # Decoding is CPU-bound; keep it off the event loop. The model only ever sees the clean copy.
+    clean = await asyncio.to_thread(sanitize_image, image)
+    return await scanner.scan(clean)
 
 
 @router.post(

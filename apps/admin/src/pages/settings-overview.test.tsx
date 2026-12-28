@@ -59,14 +59,14 @@ describe('settings overview', () => {
     expect(screen.getByText(/נדרשת עבור: אצוות ותוקף/)).toBeInTheDocument();
   });
 
-  it("the nav shows each section's current value and leaves out the users placeholder", async () => {
+  it("the nav shows each section's current value and lists users and permissions", async () => {
     mount('/settings/profile');
     expect(await screen.findByText('מע״מ 18%, רישום ישיר')).toBeInTheDocument();
     expect(await screen.findByText(/2 פערים/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: /משתמשים והרשאות/ })).toBeNull();
+    expect(screen.getByRole('link', { name: /משתמשים והרשאות/ })).toBeInTheDocument();
   });
 
-  it('the users section still opens by its link and shows in the nav while open', async () => {
+  it('the users section opens by its link', async () => {
     mount('/settings/users');
     expect(await screen.findByRole('link', { name: /משתמשים והרשאות/ })).toBeInTheDocument();
   });

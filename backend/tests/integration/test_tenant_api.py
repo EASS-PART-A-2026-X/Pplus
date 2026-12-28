@@ -86,11 +86,11 @@ async def test_second_user_is_the_actor(
     assert [row[1] for row in rows] == ["second@pplus.local"]
 
 
-async def test_session_auth_mode_returns_501(
+async def test_session_auth_mode_without_cookie_is_401(
     client_factory: Callable[..., httpx.AsyncClient],
 ) -> None:
     r = await client_factory(auth_mode="session").get("/api/v1/tenant/shape")
-    assert_problem(r, 501, "auth.not_implemented")
+    assert_problem(r, 401, "auth.unauthenticated")
 
 
 async def test_patch_rules_partial_and_audited(

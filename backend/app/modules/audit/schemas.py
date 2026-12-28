@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
@@ -16,6 +16,9 @@ class AuditEntity(StrEnum):
     supplier = "supplier"
     category = "category"
     uom = "uom"
+    conversation = "conversation"
+    user = "user"
+    invitation = "invitation"
 
 
 class AuditAction(StrEnum):
@@ -27,6 +30,13 @@ class AuditAction(StrEnum):
     reverse = "reverse"
     capabilities = "capabilities"
     rules = "rules"
+    totp_enabled = "totp_enabled"
+    totp_reset = "totp_reset"
+    recovery_used = "recovery_used"
+    invited = "invited"
+    accepted = "accepted"
+    reset_link = "reset_link"
+    password_reset = "password_reset"  # noqa: S105  # an audit action name, not a password
 
 
 class AuditFilters(BaseModel):
@@ -46,4 +56,6 @@ class AuditOut(BaseModel):
     diff: dict[str, Any]
     user_id: UUID | None
     request_id: str | None
+    via: Literal["user", "assistant"] | None
+    conversation_id: UUID | None
     at: datetime

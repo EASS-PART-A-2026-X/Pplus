@@ -19,6 +19,7 @@ vi.mock('@/api/hooks', () => ({
   useUoms: () => ({ data: [] }),
 }));
 // The one-time import of pre-B1 business details talks to the API; the shell's layout does not depend on it.
+vi.mock('@/lib/auth', () => ({ useAuth: () => ({ data: undefined }), useLogout: () => ({ mutate: () => {}, isPending: false }) }));
 vi.mock('@/lib/business', () => ({ useImportLocalBusiness: () => {} }));
 vi.mock('@/features/guide/guide', () => ({
   GuideButton: () => <button type="button">מדריך</button>,
@@ -37,7 +38,8 @@ vi.mock('@/lib/recent', async (importOriginal) => {
   return { ...actual, pushRecent: mocks.pushRecent };
 });
 
-import { Logo, Shell } from './shell';
+import { Logo } from './logo';
+import { Shell } from './shell';
 
 function setup(path = '/today') {
   const router = createMemoryRouter(

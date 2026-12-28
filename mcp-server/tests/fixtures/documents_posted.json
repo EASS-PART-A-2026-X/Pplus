@@ -1,0 +1,17 @@
+{
+  "items": [
+    {
+      "display_number": "SH-17",
+      "external_ref": "x",
+      "id": "018f0000-0000-7000-8000-000000000051",
+      "kind": "shipment",
+      "line_count": 1,
+      "number": 17,
+      "occurred_at": "2026-12-09T10:00:00Z",
+      "partner_id": "018f0000-0000-7000-8000-000000000031",
+      "status": "posted",
+      "version": 1
+    }
+  ],
+  "next_cursor": null
+}
