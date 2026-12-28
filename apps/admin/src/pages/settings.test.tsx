@@ -49,12 +49,12 @@ function mount(path: string) {
 }
 
 describe('SettingsPage', () => {
-  it('has the page title and a navigation of every working settings tab', () => {
+  it('has the page title and a navigation of every settings tab', () => {
     mount('/settings/profile');
     expect(screen.getByRole('heading', { level: 1, name: 'הגדרות' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'הגדרות' });
     expect(nav).toBeInTheDocument();
-    expect(nav.querySelectorAll('a').length).toBe(7);
+    expect(nav.querySelectorAll('a').length).toBe(8);
   });
 
   it('the profile tab lists the capabilities of the business', async () => {

@@ -1,0 +1,65 @@
+# Edge proxy: automatic HTTPS (Let's Encrypt), security headers, SSE-safe API proxying.
+# Required env (compose.prod.yaml passes them): ADMIN_DOMAIN, PUBLIC_DOMAIN.
+#
+# Local HTTPS test without public DNS: set in the env file
+#   ADMIN_DOMAIN=admin.localhost   PUBLIC_DOMAIN=site.localhost   CADDY_TLS_MODE=internal
+# `tls internal` makes Caddy issue certificates from its own local CA instead of Let's Encrypt
+# (curl -k, or trust the CA from the caddy_data volume). In production leave CADDY_TLS_MODE unset
+# (default `acme`).
+(tls_acme) {
+	# Production default: Caddy's automatic HTTPS (Let's Encrypt). Nothing to configure.
+	log
+}
+
+(tls_internal) {
+	tls internal
+}
+
+(security_headers) {
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		X-Frame-Options "DENY"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		-Server
+	}
+}
+
+{$ADMIN_DOMAIN} {
+	import tls_{$CADDY_TLS_MODE:acme}
+	import security_headers
+	encode zstd gzip
+
+	# Vite SPA + Three.js: no inline scripts; styles may be inline (React style props, Three canvas);
+	# blob:/data: for textures, workers and generated images; API is same-origin.
+	header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
+	handle /api/* {
+		request_body {
+			max_size 10MB
+		}
+		# flush_interval -1: stream every write immediately (assistant SSE must never be buffered).
+		reverse_proxy api:8000 {
+			flush_interval -1
+			transport http {
+				read_timeout 120s
+			}
+		}
+	}
+
+	handle {
+		reverse_proxy admin:8080
+	}
+}
+
+{$PUBLIC_DOMAIN} {
+	import tls_{$CADDY_TLS_MODE:acme}
+	import security_headers
+	encode zstd gzip
+
+	# Next.js emits inline bootstrap scripts, so script-src needs 'unsafe-inline' here.
+	header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+
+	reverse_proxy web:3000
+}

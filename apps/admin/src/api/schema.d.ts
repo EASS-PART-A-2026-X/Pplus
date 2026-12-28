@@ -284,6 +284,206 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in
+         * @description Checks the email and password (Argon2id) and starts a session: sets the `HttpOnly` `pplus_session` cookie and the readable `pplus_csrf` cookie, and returns the user and the CSRF token to send as `X-CSRF-Token` on every later `POST`, `PUT`, `PATCH` and `DELETE`. An unknown email, a wrong password and a deactivated user all answer the same `401 auth.invalid_credentials`. A session ends after 12 hours without use or 30 days after login. For a user with two-step verification the session is created pending (`mfa_required: true`) and only `POST /auth/totp`, `POST /auth/recovery`, `POST /auth/logout` and `GET /auth/me` accept it. Rate-limited per client address (`429 rate_limit.exceeded` with `Retry-After`).
+         */
+        post: operations["login_api_v1_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign out
+         * @description Revokes the current session and clears both cookies. Needs the `X-CSRF-Token` header like any other mutating request; without a live session it is `401`.
+         */
+        post: operations["logout_api_v1_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Current session
+         * @description The calling user and the CSRF token of their session: the one call the admin makes on start. With `AUTH_MODE=dev` it succeeds as the seed user and `csrf_token` is null. `mfa_required: true` means the session still owes its second factor.
+         */
+        get: operations["auth_me_api_v1_auth_me_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/recovery": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer the second factor with a recovery code
+         * @description Like `POST /auth/totp` but with one of the 10 single-use recovery codes; the code is spent. Counts toward the same five-miss limit.
+         */
+        post: operations["recovery_verify_api_v1_auth_recovery_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/reset-password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set a new password with a reset link
+         * @description Unauthenticated. Consumes the single-use `<tenant id>.<secret>` token an admin issued with `POST /users/{id}/reset-link`, sets the new Argon2id password (12 characters or more) and revokes every session of the user. `404 auth.reset_invalid` for an unknown, used or expired token.
+         */
+        post: operations["reset_password_api_v1_auth_reset_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * My active sessions
+         * @description The calling user's live sessions, newest first; `current` marks this one.
+         */
+        get: operations["list_sessions_api_v1_auth_sessions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/sessions/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Sign one of my sessions out
+         * @description Revokes a session of the calling user (404 for anyone else's). Safe to repeat, so it takes no `Idempotency-Key`.
+         */
+        delete: operations["revoke_session_api_v1_auth_sessions__session_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/totp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer the second factor with a TOTP code
+         * @description For a session created pending by `POST /auth/login`: checks the 6-digit code, marks the session verified and returns the user. A code works once. `422 auth.mfa_invalid` for a wrong code; the fifth wrong code revokes the session.
+         */
+        post: operations["totp_verify_api_v1_auth_totp_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/totp/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm two-step enrolment
+         * @description Checks a 6-digit code against the pending secret, turns TOTP on and returns 10 single-use recovery codes, shown only this once. `422 auth.mfa_invalid` for a wrong code; `409 auth.totp_not_enrolled` without a pending secret.
+         */
+        post: operations["totp_confirm_api_v1_auth_totp_confirm_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/totp/enroll": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start two-step enrolment
+         * @description Makes a new base32 secret and the `otpauth://` URI for an authenticator app. The secret is pending until `POST /auth/totp/confirm`; calling this again replaces it. `409 auth.totp_already_enabled` when TOTP is already on.
+         */
+        post: operations["totp_enroll_api_v1_auth_totp_enroll_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/categories": {
         parameters: {
             query?: never;
@@ -644,6 +844,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Invite a user
+         * @description Admin only. Makes a single-use invitation valid for 24 hours and returns its `invite_token` once, for the admin to share. An earlier pending invitation for the same email is revoked. `409 user.email_taken` when the email already has a user. Requires `Idempotency-Key`.
+         */
+        post: operations["create_invitation_api_v1_invitations_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/invitations/{token}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept an invitation
+         * @description Unauthenticated (no session, no CSRF). `token` is the `<tenant id>.<secret>` value from the invitation, or a bare secret together with `tenant_slug`. Creates the active user with the chosen Argon2id password (12 characters or more); the invitation can not be used again. `404 invitation.invalid` for an unknown, used, revoked or expired token; `409 user.email_taken` if the email got a user in the meantime.
+         */
+        post: operations["accept_invitation_api_v1_invitations__token__accept_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items": {
         parameters: {
             query?: never;
@@ -920,6 +1160,26 @@ export interface paths {
          * @description Cursor-paginated ledger entries, newest first. Filters: item, document, document kind, user, location (from or to) and an `occurred_at` range. Quantities are shown as posted (`uom_code`, `qty_display`, `uom_factor_snapshot`).
          */
         get: operations["list_moves_api_v1_moves_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ready": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Readiness probe (detailed)
+         * @description Like /readyz, but reports every check: 200 only when the database answers SELECT 1 and the schema is at the bundled migration head; otherwise 503 `not_ready` naming the failing check. A degraded or disabled ai-service still returns 200.
+         */
+        get: operations["ready_api_v1_ready_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1288,6 +1548,66 @@ export interface paths {
         patch: operations["patch_uom_api_v1_uoms__code__patch"];
         trace?: never;
     };
+    "/api/v1/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List users
+         * @description Every user of the business, oldest first. Admin only (`403 auth.forbidden`).
+         */
+        get: operations["list_users_api_v1_users_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a user's role or active flag
+         * @description Admin only. Demoting or deactivating the last active admin is `409 auth.last_admin`. Deactivating a user ends all their sessions. Audited. Requires `Idempotency-Key`.
+         */
+        patch: operations["patch_user_api_v1_users__user_id__patch"];
+        trace?: never;
+    };
+    "/api/v1/users/{user_id}/reset-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Issue a password-reset link
+         * @description Admin only. Makes a single-use 24-hour reset token for the user (returned once, for `POST /auth/reset-password`) and ends all the user's sessions now. With `reset_totp: true` it also turns the user's two-step verification off. Audited. Requires `Idempotency-Key`.
+         */
+        post: operations["create_reset_link_api_v1_users__user_id__reset_link_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/vehicles": {
         parameters: {
             query?: never;
@@ -1574,12 +1894,12 @@ export interface components {
          * AuditAction
          * @enum {string}
          */
-        AuditAction: "create" | "update" | "delete" | "post" | "cancel" | "reverse" | "capabilities" | "rules";
+        AuditAction: "create" | "update" | "delete" | "post" | "cancel" | "reverse" | "capabilities" | "rules" | "totp_enabled" | "totp_reset" | "recovery_used" | "invited" | "accepted" | "reset_link" | "password_reset";
         /**
          * AuditEntity
          * @enum {string}
          */
-        AuditEntity: "item" | "document" | "tenant" | "customer" | "supplier" | "category" | "uom" | "conversation";
+        AuditEntity: "item" | "document" | "tenant" | "customer" | "supplier" | "category" | "uom" | "conversation" | "user" | "invitation";
         /** AuditOut */
         AuditOut: {
             action: components["schemas"]["AuditAction"];
@@ -1611,6 +1931,65 @@ export interface components {
             user_id: string | null;
             /** Via */
             via: ("user" | "assistant") | null;
+        };
+        /**
+         * AuthOut
+         * @description `POST /auth/login` and `GET /auth/me`: the user and the session's CSRF token.
+         *
+         *     `csrf_token` goes into the `X-CSRF-Token` header of every mutating request made with the
+         *     session cookie. It is null with `AUTH_MODE=dev`, which has no session and no CSRF check.
+         * @example {
+         *       "csrf_token": "q3Zk0nXw1v8m2c1Jt9bYhQ5uY2m1wVd7sB4e6nH8aLk",
+         *       "user": {
+         *         "display_name": "Admin",
+         *         "email": "admin@pplus.local",
+         *         "id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b",
+         *         "role": "owner",
+         *         "tenant": {
+         *           "id": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c",
+         *           "name_he": "Pplus",
+         *           "slug": "pplus"
+         *         }
+         *       }
+         *     }
+         */
+        AuthOut: {
+            /** Csrf Token */
+            csrf_token: string | null;
+            /**
+             * Mfa Required
+             * @description True while the session still owes the second factor: only `POST /auth/totp`, `POST /auth/recovery`, `POST /auth/logout` and `GET /auth/me` accept it; every other route answers `401 auth.mfa_required`.
+             * @default false
+             */
+            mfa_required: boolean;
+            user: components["schemas"]["AuthUser"];
+        };
+        /**
+         * AuthUser
+         * @description The user as `/auth/login` and `/auth/me` show them: `GET /me` plus the TOTP flag.
+         */
+        AuthUser: {
+            /** Display Name */
+            display_name: string;
+            /** Email */
+            email: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "owner" | "admin";
+            tenant: components["schemas"]["MeTenant"];
+            /**
+             * Totp Enabled
+             * @description Whether the user has two-step verification turned on.
+             * @default false
+             */
+            totp_enabled: boolean;
         };
         /** AvailabilityOut */
         AvailabilityOut: {
@@ -2302,6 +2681,70 @@ export interface components {
             version: string;
         };
         /**
+         * InvitationAcceptIn
+         * @description `POST /invitations/{token}/accept`.
+         * @example {
+         *       "full_name": "Dana Levi",
+         *       "password": "correct horse battery staple"
+         *     }
+         */
+        InvitationAcceptIn: {
+            /** Full Name */
+            full_name: string;
+            /** Password */
+            password: string;
+            /**
+             * Tenant Slug
+             * @description Only for a token without the `<tenant id>.` prefix.
+             */
+            tenant_slug?: string | null;
+        };
+        /**
+         * InvitationIn
+         * @description `POST /invitations`.
+         * @example {
+         *       "email": "dana@pplus.local",
+         *       "role": "owner"
+         *     }
+         */
+        InvitationIn: {
+            /** Email */
+            email: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "owner" | "admin";
+        };
+        /**
+         * InvitationOut
+         * @description A created invitation; `invite_token` is shown only here.
+         */
+        InvitationOut: {
+            /** Email */
+            email: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Invite Token
+             * @description `<tenant id>.<secret>`: send it to the invitee, who gives it to `POST /invitations/{token}/accept`. Returned once.
+             */
+            invite_token: string;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "owner" | "admin";
+        };
+        /**
          * ItemIn
          * @description `POST /items`. `units` is the unit hierarchy; required when display != base.
          * @example {
@@ -2916,6 +3359,30 @@ export interface components {
             /** On Hand Display */
             on_hand_display: string;
         };
+        /**
+         * LoginIn
+         * @description `POST /auth/login` body (B2).
+         * @example {
+         *       "email": "admin@pplus.local",
+         *       "password": "correct horse battery staple"
+         *     }
+         * @example {
+         *       "email": "admin@pplus.local",
+         *       "password": "correct horse battery staple",
+         *       "tenant_slug": "pplus"
+         *     }
+         */
+        LoginIn: {
+            /** Email */
+            email: string;
+            /** Password */
+            password: string;
+            /**
+             * Tenant Slug
+             * @description The business to sign in to; omitted: the deployment's default tenant.
+             */
+            tenant_slug?: string | null;
+        };
         /** LotOut */
         LotOut: {
             /** Lot No */
@@ -3396,6 +3863,21 @@ export interface components {
             /** Zone Id */
             zone_id?: string | null;
         };
+        /** ReadyDetailResponse */
+        ReadyDetailResponse: {
+            /**
+             * Checks
+             * @description `database` is always `ok` on a 200. `ai_service` is `disabled` when no AI_SERVICE_SECRET is configured, `degraded` when GET /health does not answer within 1.5 s, otherwise `ok`; it never fails readiness.
+             */
+            checks: {
+                [key: string]: "ok" | "degraded" | "disabled";
+            };
+            /**
+             * Status
+             * @description Always 'ready' on a 200.
+             */
+            status: string;
+        };
         /** ReadyResponse */
         ReadyResponse: {
             /**
@@ -3506,6 +3988,67 @@ export interface components {
             updated_at: string;
             /** Version */
             version: number;
+        };
+        /**
+         * RecoveryCodeIn
+         * @description `POST /auth/recovery`: one of the 10 single-use recovery codes.
+         * @example {
+         *       "code": "ABCDE-FGH23"
+         *     }
+         */
+        RecoveryCodeIn: {
+            /** Code */
+            code: string;
+        };
+        /**
+         * ResetLinkIn
+         * @description `POST /users/{id}/reset-link`.
+         * @example {
+         *       "reset_totp": false
+         *     }
+         */
+        ResetLinkIn: {
+            /**
+             * Reset Totp
+             * @description Also turn two-step verification off and drop its codes.
+             * @default false
+             */
+            reset_totp: boolean;
+        };
+        /**
+         * ResetLinkOut
+         * @description An issued reset link; `reset_token` is shown only here.
+         */
+        ResetLinkOut: {
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Reset Token
+             * @description `<tenant id>.<secret>`, for `POST /auth/reset-password`. Returned once.
+             */
+            reset_token: string;
+            /**
+             * User Id
+             * Format: uuid
+             */
+            user_id: string;
+        };
+        /**
+         * ResetPasswordIn
+         * @description `POST /auth/reset-password`.
+         * @example {
+         *       "password": "xxxxxxxxxxxx",
+         *       "token": "0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5c.q3Zk"
+         *     }
+         */
+        ResetPasswordIn: {
+            /** Password */
+            password: string;
+            /** Token */
+            token: string;
         };
         /**
          * Rounding
@@ -3636,6 +4179,41 @@ export interface components {
             model: string;
             /** Supplier Name */
             supplier_name?: string | null;
+        };
+        /**
+         * SessionOut
+         * @description One active login session of the calling user.
+         */
+        SessionOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Current
+             * @description True for the session making this request.
+             */
+            current: boolean;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Ip Address */
+            ip_address: string | null;
+            /**
+             * Last Seen At
+             * Format: date-time
+             */
+            last_seen_at: string;
+            /** User Agent */
+            user_agent: string | null;
         };
         /**
          * ShipmentIn
@@ -3903,6 +4481,44 @@ export interface components {
             };
         };
         /**
+         * TotpCodeIn
+         * @description `POST /auth/totp` and `POST /auth/totp/confirm`: the 6-digit code of the app.
+         * @example {
+         *       "code": "123456"
+         *     }
+         */
+        TotpCodeIn: {
+            /** Code */
+            code: string;
+        };
+        /**
+         * TotpConfirmOut
+         * @description `POST /auth/totp/confirm`: the recovery codes, shown this once.
+         */
+        TotpConfirmOut: {
+            /**
+             * Recovery Codes
+             * @description 10 single-use codes; never shown again.
+             */
+            recovery_codes: string[];
+        };
+        /**
+         * TotpEnrollOut
+         * @description `POST /auth/totp/enroll`: the pending secret and the URI an authenticator app scans.
+         */
+        TotpEnrollOut: {
+            /**
+             * Otpauth Uri
+             * @description `otpauth://totp/...` provisioning URI (QR payload).
+             */
+            otpauth_uri: string;
+            /**
+             * Secret
+             * @description Base32 secret, for manual entry.
+             */
+            secret: string;
+        };
+        /**
          * TransferIn
          * @example {
          *       "lines": [
@@ -4132,6 +4748,51 @@ export interface components {
             name_he?: string | null;
             /** Precision */
             precision?: number | null;
+        };
+        /**
+         * UserOut
+         * @description A user of the tenant, as the Settings screen lists them.
+         */
+        UserOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Email */
+            email: string;
+            /** Full Name */
+            full_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Is Active */
+            is_active: boolean;
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "owner" | "admin";
+            /** Totp Enabled */
+            totp_enabled: boolean;
+        };
+        /**
+         * UserPatch
+         * @description `PATCH /users/{id}`: an omitted field is unchanged.
+         * @example {
+         *       "role": "admin"
+         *     }
+         * @example {
+         *       "is_active": false
+         *     }
+         */
+        UserPatch: {
+            /** Is Active */
+            is_active?: boolean | null;
+            /** Role */
+            role?: ("owner" | "admin") | null;
         };
         /** ValidationError */
         ValidationError: {
@@ -5090,6 +5751,15 @@ export interface operations {
                     "application/problem+json": components["schemas"]["ProblemOut"];
                 };
             };
+            /** @description Too many requests (`rate_limit.exceeded`); wait `Retry-After` seconds. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
         };
     };
     cancel_turn_api_v1_assistant_conversations__conversation_id__cancel_post: {
@@ -5209,6 +5879,15 @@ export interface operations {
             };
             /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Too many requests (`rate_limit.exceeded`); wait `Retry-After` seconds. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -5369,6 +6048,465 @@ export interface operations {
             };
             /** @description Validation failed (`validation.failed` or a domain rule code). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    login_api_v1_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthOut"];
+                };
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Too many requests (`rate_limit.exceeded`); wait `Retry-After` seconds. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    logout_api_v1_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    auth_me_api_v1_auth_me_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthOut"];
+                };
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    recovery_verify_api_v1_auth_recovery_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecoveryCodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthOut"];
+                };
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    reset_password_api_v1_auth_reset_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetPasswordIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    list_sessions_api_v1_auth_sessions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SessionOut"][];
+                };
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    revoke_session_api_v1_auth_sessions__session_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    totp_verify_api_v1_auth_totp_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpCodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuthOut"];
+                };
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    totp_confirm_api_v1_auth_totp_confirm_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TotpCodeIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpConfirmOut"];
+                };
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    totp_enroll_api_v1_auth_totp_enroll_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TotpEnrollOut"];
+                };
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6653,6 +7791,131 @@ export interface operations {
             };
         };
     };
+    create_invitation_api_v1_invitations_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationOut"];
+                };
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    accept_invitation_api_v1_invitations__token__accept_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationAcceptIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
     list_items_api_v1_items_get: {
         parameters: {
             query?: {
@@ -7544,6 +8807,35 @@ export interface operations {
             };
         };
     };
+    ready_api_v1_ready_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReadyDetailResponse"];
+                };
+            };
+            /** @description Not ready (`not_ready`). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
     readyz_api_v1_readyz_get: {
         parameters: {
             query?: never;
@@ -8217,6 +9509,24 @@ export interface operations {
                     "application/json": components["schemas"]["CapabilitiesOut"];
                 };
             };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
             /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
             409: {
                 headers: {
@@ -8300,6 +9610,24 @@ export interface operations {
                     "application/json": components["schemas"]["TenantProfileOut"];
                 };
             };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
             /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
             409: {
                 headers: {
@@ -8381,6 +9709,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Rules"];
+                };
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
                 };
             };
             /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
@@ -8699,6 +10045,210 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UomOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    list_users_api_v1_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"][];
+                };
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    patch_user_api_v1_users__user_id__patch: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserPatch"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Conflict (state, version or an in-flight `Idempotency-Key`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    create_reset_link_api_v1_users__user_id__reset_link_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Required UUID that makes the request safely retryable: a retry with the same key and body replays the stored response (`Idempotency-Replayed: true`). Missing or malformed: 428 `idempotency.required`. */
+                "Idempotency-Key"?: string | null;
+            };
+            path: {
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResetLinkIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResetLinkOut"];
+                };
+            };
+            /** @description Not signed in or wrong credentials (`auth.unauthenticated`, `auth.invalid_credentials`). */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+            /** @description Forbidden (`auth.csrf_invalid`: the `X-CSRF-Token` header is missing or wrong). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
                 };
             };
             /** @description Not found (`*.not_found`, or `capability.off` when the capability is disabled). */

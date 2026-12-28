@@ -30,6 +30,7 @@ from app.ai_client.schemas import (
     ResumeRequest,
 )
 from app.platform.errors import ServiceUnavailable
+from app.platform.telemetry import TRACEPARENT_HEADER, get_traceparent
 
 log = structlog.get_logger()
 
@@ -152,7 +153,11 @@ class AiServiceClient:
 
     async def _once(self, path: str, req: BaseModel) -> AsyncGenerator[AiEvent]:
         body = req.model_dump(mode="json")
-        async with self._http.stream("POST", path, json=body, headers=self._headers) as response:
+        headers = dict(self._headers)
+        traceparent = get_traceparent()
+        if traceparent:
+            headers[TRACEPARENT_HEADER] = traceparent
+        async with self._http.stream("POST", path, json=body, headers=headers) as response:
             if response.status_code >= httpx.codes.INTERNAL_SERVER_ERROR:
                 msg = f"ai-service answered {response.status_code}"
                 raise _ProtocolError(msg)

@@ -12,6 +12,7 @@ import httpx
 from fastmcp.server.dependencies import get_http_headers
 
 from app.settings import get_settings
+from app.telemetry import TRACEPARENT_HEADER, get_traceparent, parse_traceparent
 
 ASSISTANT_NS: Final = UUID("6f1c2a9e-3b4d-4e5f-8a7b-9c0d1e2f3a4b")
 _TIMEOUT_SECONDS: Final = 30.0
@@ -53,10 +54,18 @@ def _error_from(response: httpx.Response) -> BackendError:
 
 
 class BackendClient:
-    def __init__(self, http: httpx.AsyncClient, token: str, ctx: ExecContext | None) -> None:
+    def __init__(
+        self,
+        http: httpx.AsyncClient,
+        token: str,
+        ctx: ExecContext | None,
+        *,
+        traceparent: str | None = None,
+    ) -> None:
         self.http = http
         self.token = token
         self.ctx = ctx
+        self.traceparent = traceparent
 
     async def _send(
         self,
@@ -68,6 +77,9 @@ class BackendClient:
         step: int | None = None,
     ) -> Any:
         headers = {"Authorization": f"Bearer {self.token}"}
+        traceparent = self.traceparent or get_traceparent()
+        if traceparent:
+            headers[TRACEPARENT_HEADER] = traceparent
         if step is not None:
             if self.ctx is None:
                 msg = "a mutating backend call needs an execution context"
@@ -117,4 +129,6 @@ def client_from_request() -> BackendClient:
     if scheme.lower() != "bearer" or not token:
         msg = "missing bearer token"
         raise PermissionError(msg)
-    return BackendClient(_shared_http(), token, _parse_context(headers))
+    parsed = parse_traceparent(headers.get(TRACEPARENT_HEADER))
+    traceparent = parsed.traceparent if parsed is not None else get_traceparent()
+    return BackendClient(_shared_http(), token, _parse_context(headers), traceparent=traceparent)

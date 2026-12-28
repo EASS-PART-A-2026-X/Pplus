@@ -1,8 +1,15 @@
 from __future__ import annotations
 
+from typing import Any
+
 from fastmcp import FastMCP
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+
+from app.telemetry import TraceContextMiddleware, init_telemetry_from_env
+
+init_telemetry_from_env()
 
 mcp = FastMCP("pplus")
 
@@ -16,5 +23,14 @@ from app import preview, tools_read, tools_write  # noqa: E402,F401  (import reg
 
 mcp.custom_route("/internal/preview", methods=["POST"])(preview.preview_route)
 
+
 # Stateless: no MCP session state is shared between requests or tenants.
-app = mcp.http_app(path="/mcp", stateless_http=True)
+def build_app() -> Any:
+    return mcp.http_app(
+        path="/mcp",
+        stateless_http=True,
+        middleware=[Middleware(TraceContextMiddleware)],
+    )
+
+
+app = build_app()

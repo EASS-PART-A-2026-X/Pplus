@@ -57,7 +57,7 @@ Counts, purchase orders, sales orders, quotes, reservations/scheduled demand, cu
 
 | Design | EX1 | Why |
 | --- | --- | --- |
-| Auth: Argon2id + TOTP + sessions | `AUTH_MODE=dev` resolves the seeded admin; `AUTH_MODE=session` is declared and raises `501 auth.not_implemented` | EX1 is graded by cloning and exercising the API; auth lands with the frontend in EX2. The `Principal` seam is in place so no route changes later. |
+| Auth: Argon2id + TOTP + sessions | `AUTH_MODE=dev` resolves the seeded admin; `AUTH_MODE=session` was declared and raised `501` in EX1; phase B2 replaced that with cookie sessions, Argon2id and CSRF (TOTP is B3) | EX1 is graded by cloning and exercising the API; auth lands with the frontend in EX2. The `Principal` seam is in place so no route changes later. |
 | Public API (`/public/*`) | Not shipped | Belongs to the landing page (EX2). |
 | Worker process | Not shipped; outbox rows are written and tested | Keeps the transactional guarantee honest now; the relay is a separate process in EX3. |
 | Object store | Not shipped | No file flows in EX1. |
@@ -249,7 +249,7 @@ Unique partial index (duplicate delivery-note guard): `(tenant_id, partner_id, l
 
 **`idempotency`** — `tenant_id`, `user_id`, `key uuid`, `request_hash bytea NN` (sha256 of method + path + canonical JSON body), `response_status smallint`, `response_body jsonb`, `created_at NN`, `completed_at`; PK `(tenant_id, user_id, key)`. A row with `completed_at IS NULL` means in-flight → concurrent duplicate gets `409 idempotency.in_progress`.
 
-**`audit_log`** — `id`, `tenant_id`, `entity NN` (`item|document|tenant|customer|supplier|category|uom`), `entity_id NN`, `action NN` (`create|update|delete|post|cancel|reverse|capabilities|rules`), `diff jsonb NN` (`{field: {from, to}}`), `user_id`, `request_id`, `at NN`. Written by services via `AuditService.record(...)` in the same transaction. Index `(tenant_id, entity, entity_id, at desc)`.
+**`audit_log`** — `id`, `tenant_id`, `entity NN` (`item|document|tenant|customer|supplier|category|uom|conversation|user|invitation`), `entity_id NN`, `action NN` (`create|update|delete|post|cancel|reverse|capabilities|rules|totp_enabled|totp_reset|recovery_used|invited|accepted|reset_link|password_reset`), `diff jsonb NN` (`{field: {from, to}}`), `user_id`, `request_id`, `at NN`. Written by services via `AuditService.record(...)` in the same transaction. Index `(tenant_id, entity, entity_id, at desc)`.
 
 **`outbox`** — `id`, `tenant_id`, `event_type NN`, `schema_version smallint NN default 1`, `payload jsonb NN`, `created_at NN`, `published_at`, `attempts int NN default 0`, `last_error`. Events in EX1: `document.posted`, `document.reversed`, `item.low_stock`, `item.updated`, `balance.drift`. Payloads are Pydantic models in `modules/outbox/events.py`.
 
@@ -332,7 +332,7 @@ All paths below are under `/api/v1`. `🔑` = `Idempotency-Key` required. `v` = 
 
 ### 6.7 Principal & tenant resolution
 
-- `get_principal()` → `Principal {user_id, tenant_id, role}`. `AUTH_MODE=dev`: resolves `settings.dev_user_email` within `settings.dev_tenant_slug` (both default to the seed values) — **refused at startup if `APP_ENV=production`**. `AUTH_MODE=session`: every protected route returns `501 auth.not_implemented` (EX2 replaces this).
+- `get_principal()` → `Principal {user_id, tenant_id, role}`. `AUTH_MODE=dev`: resolves `settings.dev_user_email` within `settings.dev_tenant_slug` (both default to the seed values) — **refused at startup if `APP_ENV=production`**. `AUTH_MODE=session` (B2): the principal comes from the `pplus_session` cookie (`<tenant id>.<token>`; only the token's SHA-256 is stored in `session`); no or a dead session is `401 auth.unauthenticated`; mutating requests need a matching `X-CSRF-Token` (`403 auth.csrf_invalid`). A session of a user with TOTP starts pending (`session.mfa_verified_at IS NULL`) and is `401 auth.mfa_required` everywhere but the four MFA routes (B3). `require_role("admin")` (B4) guards tenant settings, `/admin/*`, users and invitations with `403 auth.forbidden`; it holds assistant delegation-token principals to their user's live role, and `AUTH_MODE=dev` bypasses it.
 - `get_tenant_ctx()` → `TenantContext {tenant_id, capabilities: frozenset[Capability], rules: Rules, terminology}` loaded once per request (cached per request, not globally).
 - `get_uow()` yields a `UnitOfWork` bound to the principal's tenant; the transaction is opened lazily on first use and committed on handler success, rolled back on any exception.
 
@@ -687,6 +687,16 @@ import-linter contracts: `layers` (`app.api` → `app.modules` → `app.platform
 | 422 | `document.no_lines` · `document.item_inactive` · `document.partner_mismatch` · `adjustment.reason_note_required` · `adjustment.reason_unknown` · `document.approval_required` | posting guards |
 | 422 | `capability.dependency_missing` · `capability.unknown` | tenant capabilities |
 | 422 | `idempotency.mismatch` | same key, different body |
+| 401 | `auth.invalid_credentials` | `POST /auth/login` with an unknown tenant or email, a wrong password or a deactivated user (one uniform answer) |
+| 401 | `auth.unauthenticated` | `AUTH_MODE=session`: no session cookie, or the session is unknown, revoked, idle for 12 h or older than 30 days |
+| 403 | `auth.csrf_invalid` | `AUTH_MODE=session`: a `POST`/`PUT`/`PATCH`/`DELETE` made with the session cookie whose `X-CSRF-Token` header is missing or differs from the session's token (delegation-token requests and `POST /auth/login` are exempt) |
+| 401 | `auth.mfa_required` | `AUTH_MODE=session`: the session was made by a login of a user with two-step verification and has not yet answered it; only `POST /auth/totp`, `POST /auth/recovery`, `POST /auth/logout` and `GET /auth/me` accept it |
+| 422 | `auth.mfa_invalid` | a wrong TOTP or recovery code (`POST /auth/totp`, `/auth/recovery`, `/auth/totp/confirm`); the fifth miss on a pending session revokes it |
+| 403 | `auth.forbidden` | the caller's role is not allowed on the route (tenant settings, `/admin/*`, users and invitations need `admin`; also for an assistant delegation token of an `owner`); `AUTH_MODE=dev` acts as every role |
+| 409 | `auth.last_admin` | `PATCH /users/{id}` would demote or deactivate the last active admin |
+| 409 | `auth.totp_already_enabled` · `auth.totp_not_enrolled` | `POST /auth/totp/enroll` or `/confirm` when TOTP is already on; `/confirm` without a pending enrolment |
+| 404 | `auth.reset_invalid` · `invitation.invalid` | a reset token or an invitation token that is unknown, used, revoked or older than 24 h |
+| 409 | `user.email_taken` | an invitation for, or its acceptance by, an email that already has a user |
 | 401 | `assistant.token_invalid` | a `Bearer pda1.…` delegation token that is malformed, badly signed, expired, or names no active user of its tenant |
 | 403 | `assistant.scope_denied` | a delegation token used on a route outside the assistant allow-list (admin, tenant settings, deletes, `/assistant/*`) |
 | 404 | `assistant.conversation_not_found` | the conversation does not exist, or belongs to another user |
@@ -695,9 +705,9 @@ import-linter contracts: `layers` (`app.api` → `app.modules` → `app.platform
 | 409 | `assistant.action_expired` · `assistant.action_not_pending` · `assistant.turn_in_progress` | a proposed action older than its TTL; an action already decided or executed; a message or decision batch sent while the previous turn still streams, or while an action is leased for execution; also `DELETE` of a conversation in that state |
 | 422 | `assistant.batch_incomplete` | a decision request that does not cover every pending action of the turn |
 | 429 | `assistant.daily_limit` | `ASSISTANT_MAX_TURNS_PER_DAY` reached for the calling user |
+| 429 | `rate_limit.exceeded` | the Postgres token bucket of the caller is empty (`RATE_LIMIT_AUTH_PER_MINUTE` per address on login, `RATE_LIMIT_ASSISTANT_PER_MINUTE` per user on assistant turns); carries `Retry-After` (whole seconds, at least 1) and `X-RateLimit-Limit` / `X-RateLimit-Remaining: 0` |
 | 503 | `assistant.unavailable` | `ASSISTANT_TOKEN_SECRET` is not configured, so no turn can start. When the ai-service is down or its circuit breaker is open the response is already a 200 stream and the code arrives as a stream `error` event |
 | 428 | `idempotency.required` | missing/invalid `Idempotency-Key` |
-| 501 | `auth.not_implemented` | `AUTH_MODE=session` in EX1 |
 | 503 | `not_ready` | `/readyz` failure, with the failing check named |
 | 500 | `internal` | unexpected; `detail` is the request id only, never the exception |
 

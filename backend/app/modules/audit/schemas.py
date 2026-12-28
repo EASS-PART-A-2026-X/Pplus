@@ -17,6 +17,8 @@ class AuditEntity(StrEnum):
     category = "category"
     uom = "uom"
     conversation = "conversation"
+    user = "user"
+    invitation = "invitation"
 
 
 class AuditAction(StrEnum):
@@ -28,6 +30,13 @@ class AuditAction(StrEnum):
     reverse = "reverse"
     capabilities = "capabilities"
     rules = "rules"
+    totp_enabled = "totp_enabled"
+    totp_reset = "totp_reset"
+    recovery_used = "recovery_used"
+    invited = "invited"
+    accepted = "accepted"
+    reset_link = "reset_link"
+    password_reset = "password_reset"  # noqa: S105  # an audit action name, not a password
 
 
 class AuditFilters(BaseModel):

@@ -4,13 +4,14 @@ test.describe('settings', () => {
   test('/settings opens the profile tab; the side nav switches tabs', async ({ app, page }) => {
     await app.goto('/settings');
     const nav = page.getByRole('navigation', { name: 'הגדרות' });
-    // Each link carries its section's current value after the name; "users and permissions" is left out until it does something.
+    // Each link carries its section's current value after the name.
     await expect(nav.getByRole('link')).toHaveText([
       /^פרופיל ויכולות/,
       /^פרטי העסק/,
       /^כללים/,
       /^קטגוריות ויחידות/,
       /^סיבות התאמה/,
+      /^משתמשים והרשאות/,
       /^בדיקת יתרות/,
       /^מדריך/,
     ]);
@@ -422,14 +423,15 @@ test.describe('settings', () => {
     });
   });
 
-  test('users and permissions is an honest placeholder, reached by its link only', async ({ app, page }) => {
+  test('users and permissions is a real tab: users, invitations and my two-step verification', async ({ app, page }) => {
     await app.goto('/settings');
-    await expect(page.getByRole('navigation', { name: 'הגדרות' }).getByRole('link', { name: /משתמשים והרשאות/ })).toHaveCount(0);
+    await expect(page.getByRole('navigation', { name: 'הגדרות' }).getByRole('link', { name: /משתמשים והרשאות/ })).toHaveCount(1);
     await app.goto('/settings/users');
     const s = page.locator('#users');
-    await expect(s).toContainText('בקרוב');
-    await expect(s).toContainText('הזמנת משתמש');
-    await expect(s.getByRole('button')).toHaveCount(0);
+    await expect(s.getByRole('table', { name: 'משתמשים' })).toBeVisible();
+    await expect(s.getByRole('button', { name: 'הזמן משתמש' })).toBeVisible();
+    await expect(s.getByRole('heading', { name: 'אימות דו-שלבי (TOTP)' })).toBeVisible();
+    await expect(s).not.toContainText('בקרוב');
   });
 
   test.describe('search (SET-3)', () => {
@@ -476,7 +478,7 @@ test.describe('settings', () => {
       await expect(page.getByRole('navigation', { name: 'הגדרות' }).getByRole('link')).toHaveCount(0);
       await box.press('Escape');
       await expect(box).toHaveValue('');
-      await expect(page.getByRole('navigation', { name: 'הגדרות' }).getByRole('link')).toHaveCount(7);
+      await expect(page.getByRole('navigation', { name: 'הגדרות' }).getByRole('link')).toHaveCount(8);
     });
   });
 });

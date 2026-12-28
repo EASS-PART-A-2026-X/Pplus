@@ -1,4 +1,4 @@
-import { ApiError, type Item, type Problem, type Schemas, type Supplier } from '@/api/client';
+import { ApiError, csrfHeaders, type Item, type Problem, type Schemas, type Supplier } from '@/api/client';
 import { incQty, isPositiveQty } from './logic';
 
 /** What the local vision model read off a delivery note (`POST /api/v1/receipts/scan`). */
@@ -136,7 +136,7 @@ export async function scanReceiptImage(file: Blob, signal?: AbortSignal): Promis
   const body = await prepareImage(file);
   const res = await fetch(`${import.meta.env.VITE_API_ORIGIN ?? ''}/api/v1/receipts/scan`, {
     method: 'POST',
-    headers: { 'Content-Type': body.type || 'image/jpeg' },
+    headers: { 'Content-Type': body.type || 'image/jpeg', ...csrfHeaders() },
     body,
     ...(signal ? { signal } : {}),
   });

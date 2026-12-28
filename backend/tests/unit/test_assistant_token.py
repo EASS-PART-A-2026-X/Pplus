@@ -112,10 +112,11 @@ def test_validly_signed_bad_field_types_are_rejected() -> None:
 
 def test_production_requires_a_token_secret() -> None:
     base = {
-        "database_url": "postgresql+asyncpg://u:p@h/d",
-        "migration_database_url": "postgresql+asyncpg://u:p@h/d",
+        "database_url": "postgresql+asyncpg://u:Zx9-long-random@h/d",
+        "migration_database_url": "postgresql+asyncpg://u:Qw7-long-random@h/d",
         "auth_mode": "session",
         "app_env": "production",
+        "cors_origins": ["https://app.example.com"],
     }
     with pytest.raises(ValueError, match="ASSISTANT_TOKEN_SECRET"):
         Settings(_env_file=None, **base)  # type: ignore[arg-type]

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 from functools import lru_cache
 from typing import Literal, Self
+from urllib.parse import urlsplit
 
 from pydantic import SecretStr, ValidationError, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -11,6 +13,22 @@ from pydantic_settings.exceptions import SettingsError
 from app.platform.privacy import is_local_url
 
 _AI_BUDGET_MARGIN_S = 5
+_MIN_SECRET_LENGTH = 32
+_PLACEHOLDER_PASSWORDS = frozenset({"app", "change-me-migrator", "change-me-app", "postgres"})
+_PLACEHOLDER_MARKERS = ("change-me", "changeme", "placeholder", "replace-me", "your-secret")
+_LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "[::1]", "::1", "0.0.0.0"})  # noqa: S104
+
+
+def _is_placeholder(value: str) -> bool:
+    low = value.lower()
+    return any(marker in low for marker in _PLACEHOLDER_MARKERS)
+
+
+def _url_password(url: str) -> str | None:
+    try:
+        return urlsplit(url).password
+    except ValueError:
+        return None
 
 
 class Settings(BaseSettings):
@@ -58,8 +76,48 @@ class Settings(BaseSettings):
     assistant_retention_days: int = 90
     # Which model the ai-service runs (the same AI_MODE it reads); only reported to the admin app.
     ai_mode: Literal["real", "test"] = "test"
+    # Used by ai-service/mcp-server; the backend only checks its strength when it is present.
+    preview_secret: SecretStr = SecretStr("")
     # Bearer token for GET /metrics; empty disables the endpoint (404).
     metrics_token: SecretStr = SecretStr("")
+    # Optional release SHA reported to Sentry (falls back to package version when unset).
+    git_sha: str = ""
+    # Opt-in Sentry DSN; empty disables Sentry completely (zero network / background threads).
+    sentry_dsn: SecretStr = SecretStr("")
+    # Sentry performance trace sampling ratio in [0, 1] (Decimal to respect the no-float rule).
+    sentry_traces_sample_rate: Decimal = Decimal("0")
+    # Optional service name tag for telemetry / tracing.
+    otel_service_name: str = ""
+    # Postgres token-bucket limiter. Unset: on in production, off elsewhere (tests, dev).
+    rate_limit_enabled: bool = False
+    rate_limit_auth_per_minute: int = 10
+    rate_limit_assistant_per_minute: int = 30
+
+    @model_validator(mode="before")
+    @classmethod
+    def _rate_limit_on_in_production(cls, data: object) -> object:
+        if isinstance(data, dict) and data.get("rate_limit_enabled") is None:
+            data = dict(data)
+            data.pop("rate_limit_enabled", None)
+            if data.get("app_env") == "production":
+                data["rate_limit_enabled"] = True
+        return data
+
+    @model_validator(mode="after")
+    def _valid_sentry_sample_rate(self) -> Self:
+        if not (Decimal("0") <= self.sentry_traces_sample_rate <= Decimal("1")):
+            msg = "SENTRY_TRACES_SAMPLE_RATE must be between 0 and 1"
+            raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _rate_limits_positive(self) -> Self:
+        if self.rate_limit_auth_per_minute < 1 or self.rate_limit_assistant_per_minute < 1:
+            msg = (
+                "RATE_LIMIT_AUTH_PER_MINUTE and RATE_LIMIT_ASSISTANT_PER_MINUTE must be at least 1"
+            )
+            raise ValueError(msg)
+        return self
 
     @model_validator(mode="after")
     def _refuse_dev_auth_in_production(self) -> Self:
@@ -118,6 +176,44 @@ class Settings(BaseSettings):
         if self.app_env == "production" and not self.ai_service_secret.get_secret_value():
             msg = "AI_SERVICE_SECRET must be set when APP_ENV=production"
             raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _refuse_weak_secrets_in_production(self) -> Self:
+        if self.app_env != "production":
+            return self
+        for name, secret in (
+            ("ASSISTANT_TOKEN_SECRET", self.assistant_token_secret),
+            ("AI_SERVICE_SECRET", self.ai_service_secret),
+            ("PREVIEW_SECRET", self.preview_secret),
+        ):
+            value = secret.get_secret_value()
+            # Empty is reported by the dedicated "must be set" validators above.
+            if value and (len(value) < _MIN_SECRET_LENGTH or _is_placeholder(value)):
+                msg = (
+                    f"{name} must be at least {_MIN_SECRET_LENGTH} characters and not a "
+                    "placeholder when APP_ENV=production"
+                )
+                raise ValueError(msg)
+        for name, url in (
+            ("DATABASE_URL", self.database_url),
+            ("MIGRATION_DATABASE_URL", self.migration_database_url),
+        ):
+            password = _url_password(url.get_secret_value())
+            if password is None or password in _PLACEHOLDER_PASSWORDS or _is_placeholder(password):
+                msg = f"{name} must carry a non-default password when APP_ENV=production"
+                raise ValueError(msg)
+        return self
+
+    @model_validator(mode="after")
+    def _refuse_open_cors_in_production(self) -> Self:
+        if self.app_env != "production":
+            return self
+        for origin in self.cors_origins:
+            host = (urlsplit(origin).hostname or "").lower()
+            if "*" in origin or host in _LOCAL_HOSTS:
+                msg = "CORS_ORIGINS must not contain wildcards or localhost when APP_ENV=production"
+                raise ValueError(msg)
         return self
 
 

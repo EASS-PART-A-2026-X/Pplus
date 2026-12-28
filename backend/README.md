@@ -70,7 +70,7 @@ make dev            # uvicorn --reload on http://localhost:8005
 make db-down        # stop the db service
 ```
 
-Interactive docs: <http://localhost:8005/api/v1/docs>. Health: `/api/v1/health` (liveness), `/api/v1/readyz` (database and migrations ready).
+Interactive docs: <http://localhost:8005/api/v1/docs>. Health: `/api/v1/health` (liveness), `/api/v1/readyz` (database and migrations ready), `/api/v1/ready` (same, plus a per-check report).
 
 Without make: `uv run uvicorn app.main:app --reload --port 8005`, `docker compose -f ../compose.yaml --env-file .env up -d --build --wait api ai-service mcp-server`.
 

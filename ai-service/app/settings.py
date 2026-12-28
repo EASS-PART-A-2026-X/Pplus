@@ -68,6 +68,11 @@ class Settings(BaseSettings):
     scripted_delay_ms: int = Field(default=0, ge=0)
     # Bearer token for GET /metrics; empty disables the endpoint (404).
     metrics_token: SecretStr = SecretStr("")
+    # Telemetry (all opt-in; empty SENTRY_DSN disables Sentry completely).
+    app_env: str = "development"
+    git_sha: str = ""
+    sentry_dsn: SecretStr = SecretStr("")
+    sentry_traces_sample_rate: float = Field(default=0.0, ge=0.0, le=1.0)
 
     @field_validator("provider", mode="before")
     @classmethod

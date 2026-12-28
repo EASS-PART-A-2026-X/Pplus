@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import UTC, date, datetime, time
 from typing import Annotated, Any, Literal
 from uuid import UUID
@@ -29,6 +30,7 @@ from app.resolve import MAX_FETCH, Resolver
 
 _TZ = ZoneInfo("Asia/Jerusalem")
 _READ_ONLY = {"readOnlyHint": True}
+MAX_COUNT_PAGES = 10  # 2,000 items; a larger catalog is reported as "at least"
 
 DocKind = Literal["receipt", "shipment", "adjustment", "transfer"]
 DocStatus = Literal["draft", "approved", "posted", "cancelled"]
@@ -93,9 +95,26 @@ async def _unit_factors(resolver: Resolver, raw: dict[str, Any]) -> list[str]:
 
 @mcp.tool(annotations=_READ_ONLY, meta={"label_he": "רשימת קטגוריות"})
 async def list_categories() -> dict[str, Any]:
-    """List item categories (קטגוריות): id, slug, name."""
+    """Item categories (קטגוריות): id, slug, name, product_count; and product_count, the number of
+    different products in the catalog (כמה מוצרים / פריטים יש). Not stock quantities."""
     page = await _get("/api/v1/categories")
-    return _data({"categories": [compact_category(c) for c in page["items"]]})
+    counts: Counter[str | None] = Counter()
+    cursor: str | None = None
+    for _ in range(MAX_COUNT_PAGES):
+        items = await _get("/api/v1/items", {"limit": MAX_FETCH, "cursor": cursor})
+        counts.update(i["category_id"] for i in items["items"])
+        cursor = items.get("next_cursor")
+        if cursor is None:
+            break
+    out: dict[str, Any] = {
+        "product_count": counts.total(),
+        "categories": [
+            {**compact_category(c), "product_count": counts[c["id"]]} for c in page["items"]
+        ],
+    }
+    if cursor is not None:
+        out["truncated"] = "the catalog is larger: every count is a lower bound; say 'at least'"
+    return _data(out)
 
 
 @mcp.tool(annotations=_READ_ONLY, meta={"label_he": "חיפוש פריטים"})

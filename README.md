@@ -87,7 +87,7 @@ npm run dev              # http://localhost:3000 (/api is proxied to :8005)
 npm run demo             # optional, once after `make seed`: 60 days of receipts, shipments and adjustments
 ```
 
-There is no login screen yet: the backend runs with `AUTH_MODE=dev` and every request acts as the seeded admin. To use another backend: `PPLUS_API_ORIGIN=http://host:8005 npm run dev`.
+With the default `AUTH_MODE=dev` there is no login: every request acts as the seeded admin. With `AUTH_MODE=session` the admin shows a login screen; `make seed` gives the seeded `admin@pplus.local` the development password `pplus-dev-password` (never when `APP_ENV=production`, and never over a password that is already set). To use another backend: `PPLUS_API_ORIGIN=http://host:8005 npm run dev`.
 
 **3. Landing page** (optional; needs no backend):
 
@@ -290,7 +290,7 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `APP_ENV` | `development` | `development`, `test` or `production`. `AUTH_MODE=dev` is refused when `production`. |
-| `AUTH_MODE` | `dev` | `dev` resolves the seeded admin user. `session` is declared and returns `501 auth.not_implemented` until sessions are built (see [Roadmap and status](#roadmap-and-status)). |
+| `AUTH_MODE` | `dev` | `dev` resolves the seeded admin user. `session` signs users in with `POST /api/v1/auth/login` (Argon2id password, `HttpOnly` `pplus_session` cookie, `Secure` when `APP_ENV=production`, 12 h idle / 30 d absolute limits) and requires the `X-CSRF-Token` header on `POST`, `PUT`, `PATCH` and `DELETE`; without a session routes answer `401 auth.unauthenticated`. |
 | `DEV_USER_EMAIL` | `admin@pplus.local` | User resolved when `AUTH_MODE=dev`. |
 | `DEV_TENANT_SLUG` | `pplus` | Tenant resolved when `AUTH_MODE=dev`. |
 | `PRINCIPAL_CACHE_TTL_SECONDS` | `30` | `AUTH_MODE=dev`: how long the resolved dev principal is reused instead of two lookups per request (`0` turns it off). |
@@ -299,7 +299,10 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `LOG_LEVEL` | `INFO` | Log verbosity. |
 | `LOG_FORMAT` | `console` | `console` or `json`. |
 | `WEB_CONCURRENCY` | (unset: 1 worker) | Read by uvicorn, not by the app: the number of worker processes. Each worker has its own DB pool, so keep workers × (`DB_POOL_SIZE` + `DB_MAX_OVERFLOW`) below the database's `max_connections`. |
-| `GIT_SHA` | unset | Optional; reported by `/health` when set. |
+| `GIT_SHA` | unset | Optional; reported by `/health` and Sentry when set. |
+| `SENTRY_DSN` | unset | Opt-in Sentry DSN for error tracking across `api`, `ai-service` and `mcp-server`. Unset disables Sentry completely (zero network, zero background threads). |
+| `SENTRY_TRACES_SAMPLE_RATE` | `0` | Sentry performance trace sampling ratio in `[0, 1]` (`Decimal`). |
+| `OTEL_SERVICE_NAME` | unset | Optional service name tag attached to telemetry and tracing. |
 
 **Database**
 
@@ -342,10 +345,13 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | Ollama address as seen from the ai-service container. |
 | `CHAT_MODEL` | `pplus-qwen3-14b` | Chat model the ai-service asks Ollama for: derived from `qwen3:14b` with an 8192-token context (`make -C ai-service ollama-model`). |
 | `CHAT_THINK` | `false` | Whether the model may emit reasoning tokens (slower; `false` really turns reasoning off). |
-| `CHAT_TEMPERATURE` / `CHAT_TOP_P` | `0.3` / `0.8` | Sampling of the chat model. |
+| `CHAT_TEMPERATURE` | `0.3` | Sampling temperature of the chat model. |
+| `CHAT_TOP_P` | `0.8` | Nucleus sampling (`top_p`) of the chat model. |
 | `MAX_OUTPUT_TOKENS` | `2048` | Cap of one model call. |
-| `MAX_TOOL_CALLS` / `MAX_WRITE_PROPOSALS` | `12` / `5` | Per-turn caps: tool calls, and write actions per approval batch. |
-| `VERIFY_TIMEOUT_SECONDS` / `VERIFY_MAX_TOKENS` | `20` / `1024` | Own deadline and reasoning budget of the write check; past the deadline (or on an error) the card is shown unchecked, since the approval still gates the write. |
+| `MAX_TOOL_CALLS` | `12` | Per-turn cap on tool calls. |
+| `MAX_WRITE_PROPOSALS` | `5` | Per-turn cap on write actions per approval batch. |
+| `VERIFY_TIMEOUT_SECONDS` | `20` | Own deadline of the write check; past the deadline (or on an error) the card is shown unchecked, since the approval still gates the write. |
+| `VERIFY_MAX_TOKENS` | `1024` | Reasoning token budget of the write check. |
 | `PROGRESS_EVENT` | `true` | The ai-service sends an immediate `thinking` progress step, so the first event of a turn never waits for the queue or the model. |
 | `VERIFY_WRITES` | `true` | A second reasoning call confirms every proposed write before its card is shown. |
 | `PROMPT_VERSION` | `assistant.v2` | Prompt file in `ai-service/app/prompts` (`assistant.v1` to roll back). |
@@ -358,6 +364,9 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `SCRIPTED_DELAY_MS` | `0` | `AI_MODE=test` only: pause before every scripted model response, so load tests can imitate a slow model. |
 | `GRAFANA_ADMIN_PASSWORD` | unset | Required by `make monitoring-up`: the Grafana admin password (the container refuses to start without one; there is no default). |
 | `METRICS_TOKEN` | unset | Bearer token for `GET /metrics` on `api` and `ai-service`. Unset disables `/metrics` (404). Also block `/metrics` at the reverse proxy. |
+| `RATE_LIMIT_ENABLED` | unset | Postgres token-bucket rate limiter (no Redis; shared by all api workers). Unset means on when `APP_ENV=production` and off otherwise; `true`/`false` overrides. A refused request is `429 rate_limit.exceeded` with `Retry-After` (seconds). Run uvicorn with `--proxy-headers` behind a proxy so the client address is the real one. |
+| `RATE_LIMIT_AUTH_PER_MINUTE` | `10` | Requests per minute and client address to `POST /api/v1/auth/login` (failed attempts count). |
+| `RATE_LIMIT_ASSISTANT_PER_MINUTE` | `30` | Requests per minute and user to the assistant's message and decision endpoints. |
 
 **Tests**
 
@@ -375,6 +384,7 @@ The backend reads `backend/.env`. Copy it from `backend/.env.example`; `.env` is
 | `PW_CHANNEL` | `msedge` | Admin Playwright browser: `chrome`, or `none` for a Playwright-managed Chromium. |
 | `PW_PORT` | `4317` | Admin Playwright: the port of the Vite server it starts. |
 | `NEXT_PUBLIC_LEADS_URL` | unset | Landing page: where the quote form posts. Unset, the form opens WhatsApp or email. |
+| `VITE_SENTRY_DSN` | unset | Admin UI: opt-in Sentry DSN for frontend error reporting. Unset disables telemetry completely (zero network). |
 
 ## Project layout and conventions
 
@@ -510,6 +520,6 @@ Limits:       jq is not installed on this machine, so check 1 sent the tour's re
 
 **Not built yet** (planned in [`docs/specs/backlog.md`](docs/specs/backlog.md), phases B2 to B4)
 
-- **Login and sessions.** The admin runs as the seeded admin through `AUTH_MODE=dev`, and `AUTH_MODE=session` still answers `501 auth.not_implemented`. Next come sessions with Argon2id and CSRF, then TOTP and recovery codes, then users, roles and invitations.
+- **Login and sessions (B2, done).** `AUTH_MODE=session` works end to end: Argon2id, cookie sessions, CSRF, the admin login screen and logout. `AUTH_MODE=dev` stays the default for local work. Next come TOTP and recovery codes, then users, roles and invitations.
 - **Public API for the landing page.** `POST /public/leads` does not exist; until it does, the quote form opens a pre-written WhatsApp message or email.
 - Sales orders, reservations, quotes and files from the R2 requirements ([`docs/specs/backend-requirements.md`](docs/specs/backend-requirements.md) §8).

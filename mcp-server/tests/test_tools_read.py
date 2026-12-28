@@ -128,11 +128,23 @@ def paths(recorded: list[httpx.Request]) -> list[str]:
     return [r.url.path for r in recorded]
 
 
-async def test_list_categories(call: Any) -> None:
-    out = await call("list_categories", {}, {("GET", "/api/v1/categories"): fx("categories")})
+async def test_list_categories_counts_the_products(call: Any) -> None:
+    """ "How many products are there?" has a tool that returns the number."""
+    bags, rolls = (c["id"] for c in fx("categories")["items"])
+    row = fx("items_search")["items"][0]
+    rows = [{**row, "category_id": c} for c in (bags, bags, None)]
+    out = await call(
+        "list_categories",
+        {},
+        {
+            ("GET", "/api/v1/categories"): fx("categories"),
+            ("GET", "/api/v1/items"): {"items": rows, "next_cursor": None},
+        },
+    )
+    assert out["product_count"] == 3
     assert out["categories"] == [
-        {"id": "018f0000-0000-7000-8000-000000000100", "slug": "bags", "name_he": "שקיות"},
-        {"id": "018f0000-0000-7000-8000-000000000101", "slug": "rolls", "name_he": "גלילים"},
+        {"id": bags, "slug": "bags", "name_he": "שקיות", "product_count": 2},
+        {"id": rolls, "slug": "rolls", "name_he": "גלילים", "product_count": 0},
     ]
 
 
