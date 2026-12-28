@@ -1041,12 +1041,12 @@ async def test_no_tool_deletes_or_touches_users_tenant_settings_or_secrets() -> 
         "rules_update",
         "update_business",
     )
-    for name in await mcp.get_tools():
+    for name in {t.name: t for t in await mcp.list_tools()}:
         assert not any(word in name for word in forbidden), name
 
 
 async def test_every_new_write_tool_has_a_card_builder_and_a_group() -> None:
-    tools = await mcp.get_tools()
+    tools = {t.name: t for t in await mcp.list_tools()}
     for name in (
         "update_partner",
         "update_draft_document",
@@ -1587,7 +1587,7 @@ async def test_update_draft_accepts_customer_id_and_supplier_id_as_the_partner(
 
 
 async def test_the_tools_that_invented_values_now_say_not_to() -> None:
-    tools = await mcp.get_tools()
+    tools = {t.name: t for t in await mcp.list_tools()}
     assert "never invent" in (tools["create_vehicle"].description or "")
     plate = tools["create_vehicle"].parameters["properties"]["plate"]["description"]
     assert "12-345-67" not in plate  # an example plate got copied into real calls

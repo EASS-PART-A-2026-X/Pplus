@@ -77,11 +77,11 @@ def params(request: httpx.Request) -> dict[str, str]:
 
 
 async def test_the_new_read_tools_are_read_only_grouped_and_labelled() -> None:
-    tools = await mcp.get_tools()
+    tools = {t.name: t for t in await mcp.list_tools()}
     for name in NEW_READ_TOOLS:
         tool = tools[name]
         assert tool.annotations is not None
-        assert tool.annotations.readOnlyHint is True, name
+        assert tool.annotations.read_only_hint is True, name
         assert (tool.meta or {})["label_he"], name
         assert tool.description
 

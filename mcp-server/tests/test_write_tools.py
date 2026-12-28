@@ -132,23 +132,23 @@ RULE_ON = {("GET", "/api/v1/tenant/rules"): {"require_approval_before_post": Tru
 
 
 async def test_exactly_fifteen_write_tools_not_read_only_with_invalidates() -> None:
-    all_tools = await mcp.get_tools()
+    all_tools = {t.name: t for t in await mcp.list_tools()}
     tools = {n: t for n, t in all_tools.items() if n in EXPECTED_TOOLS}
     assert set(tools) == EXPECTED_TOOLS  # the original fifteen are all still there
     for tool in tools.values():
         assert tool.annotations is not None
-        assert tool.annotations.readOnlyHint is False
+        assert tool.annotations.read_only_hint is False
         assert tool.meta is not None
         assert tool.meta["label_he"]
         assert tool.meta["invalidates"]
         assert tool.description
-    writes = {n for n, t in all_tools.items() if t.annotations and not t.annotations.readOnlyHint}
+    writes = {n for n, t in all_tools.items() if t.annotations and not t.annotations.read_only_hint}
     assert writes == EXPECTED_TOOLS | NEW_WRITE_TOOLS
 
 
 async def test_tool_descriptions_do_not_leak_real_skus() -> None:
     """A concrete SKU in a schema example gets copied by the model instead of searched."""
-    for tool in (await mcp.get_tools()).values():
+    for tool in ({t.name: t for t in await mcp.list_tools()}).values():
         text = json.dumps(tool.parameters) + (tool.description or "")
         assert "BAG-" not in text
 
@@ -1062,7 +1062,7 @@ async def test_every_write_tool_binds_something_the_tool_then_checks() -> None:
     Adding a write tool fails this test until it is classified here.
     """
     async with Client(mcp) as client:
-        tools = {t.name for t in await client.list_tools() if not t.annotations.readOnlyHint}
+        tools = {t.name for t in await client.list_tools() if not t.annotations.read_only_hint}
     assert tools == EXPECTED_TOOLS | NEW_WRITE_TOOLS
     checks = ("_plan_changed(", "_bound_version(")
     helpers: dict[str, Any] = {
@@ -1075,5 +1075,5 @@ async def test_every_write_tool_binds_something_the_tool_then_checks() -> None:
     for tool in sorted(tools):
         module = tools_write_more if tool in NEW_WRITE_TOOLS else tools_write
         registered: Any = getattr(module, tool)
-        source = inspect.getsource(registered.fn)
+        source = inspect.getsource(registered)
         assert any(c in source for c in (*checks, *helpers)), f"{tool} binds nothing"

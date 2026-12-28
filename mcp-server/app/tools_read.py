@@ -29,7 +29,7 @@ from app.main import mcp
 from app.resolve import MAX_FETCH, Resolver
 
 _TZ = ZoneInfo("Asia/Jerusalem")
-_READ_ONLY = {"readOnlyHint": True}
+_READ_ONLY = {"read_only_hint": True}
 MAX_COUNT_PAGES = 10  # 2,000 items; a larger catalog is reported as "at least"
 
 DocKind = Literal["receipt", "shipment", "adjustment", "transfer"]
