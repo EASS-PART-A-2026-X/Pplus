@@ -87,7 +87,7 @@ async def test_chat_then_resume_over_http() -> None:
                 (
                     await c.post(
                         "/v1/chat",
-                        json={"history": [], "message": "עדכן", "token": "tok"},
+                        json={"history": [], "message": "התאמה", "token": "tok"},
                         headers=HEADERS,
                     )
                 ).text

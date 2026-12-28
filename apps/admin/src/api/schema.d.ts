@@ -3672,6 +3672,11 @@ export interface components {
         PreviewOut: {
             /** Confirm Label He */
             confirm_label_he: string;
+            /**
+             * Danger
+             * @default false
+             */
+            danger: boolean;
             /** Lines */
             lines: components["schemas"]["PreviewLine"][];
             /** Title En */

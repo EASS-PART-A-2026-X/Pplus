@@ -76,6 +76,8 @@ class Preview(Strict):
     bound_versions: dict[str, int]
     invalidates: list[str]
     confirm_label_he: str
+    # An irreversible action (post, cancel, reverse, deactivate): shown as a danger card.
+    danger: bool = False
 
 
 class PendingOut(Strict):

@@ -194,6 +194,29 @@ describe('action cards', () => {
     expect(screen.queryByRole('button', { name: 'שלח החלטות' })).not.toBeInTheDocument();
   });
 
+  it('a danger card shows the warning as an alert and a danger confirm button', async () => {
+    detailBody.messages = msgs;
+    const base = card('d1');
+    detailBody.pending = [
+      {
+        ...base,
+        preview: {
+          ...base.preview,
+          danger: true,
+          lines: [
+            ...base.preview.lines,
+            { label_he: 'אזהרה', after: 'ביטול מסמך אינו ניתן לשחזור / Cancelling cannot be undone' },
+          ],
+        },
+      },
+    ];
+    renderPanel();
+    const c = await screen.findByRole('group', { name: 'עדכון מלאי d1' });
+    expect(within(c).getByRole('alert')).toHaveTextContent('Cancelling cannot be undone');
+    expect(within(c).getByRole('button', { name: 'אשר d1' }).className).toMatch(/danger/);
+    expect(c.className).toMatch(/border-danger/);
+  });
+
   it('two cards: toggles with a selected state, אשר הכול / בטל הכול, and a primary שלח החלטות', async () => {
     detailBody.messages = msgs;
     detailBody.pending = [card('x1'), card('x2')];

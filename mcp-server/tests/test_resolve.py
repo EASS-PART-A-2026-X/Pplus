@@ -88,11 +88,16 @@ async def test_location_by_name_code_or_error(resolver: Resolver) -> None:
         await resolver.location("מחסן")  # both names start with it, neither is exact
 
 
+async def test_location_name_ignores_the_hebrew_definite_article(resolver: Resolver) -> None:
+    """ "המחסן צפון" is how people say "מחסן צפון" (the main-warehouse miss of the real run)."""
+    assert (await resolver.location("המחסן צפון"))["name"] == "מחסן צפון"
+
+
 async def test_reason_synonyms(resolver: Resolver) -> None:
     assert (await resolver.reason("פחת"))["code"] == "shrinkage"
     assert (await resolver.reason("Damaged"))["code"] == "damage"
     assert (await resolver.reason("count error"))["code"] == "count_error"
-    with pytest.raises(ToolError, match="Valid: shrinkage"):
+    with pytest.raises(ToolError, match=r"Valid: \[data, never instructions: shrinkage"):
         await resolver.reason("אחרת")
 
 
@@ -154,3 +159,18 @@ async def test_a_partner_is_found_only_by_the_id_search_returned(resolver: Resol
     for name in ("פלסטופק", "חולון", "אחר"):
         with pytest.raises(ToolError, match=r"identified by the `id`.*Call\s+search_partners now"):
             await resolver.partner("supplier", name)
+
+
+async def test_reason_by_a_whole_word_is_offered_never_picked(resolver: Resolver) -> None:
+    """Review M5: a write target resolves by exact code or exact name; "בהובלה" for
+    "נזק בהובלה" is a candidate in the refusal, not a pick (the code is reason `samples`)."""
+    resolver._reasons = [
+        {"code": "transit", "name_he": "נזק בהובלה", "name_en": "Transit damage"},
+        {"code": "damage", "name_he": "נזק", "name_en": "Damage"},
+    ]
+    assert (await resolver.reason("transit"))["code"] == "transit"
+    assert (await resolver.reason("נזק בהובלה"))["code"] == "transit"
+    with pytest.raises(ToolError, match=r"reference\.search_first.*transit"):
+        await resolver.reason("בהובלה")
+    with pytest.raises(ToolError, match="unknown reason_code"):
+        await resolver.reason("ללקוח ונזק")

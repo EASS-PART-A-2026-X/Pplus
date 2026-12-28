@@ -203,7 +203,7 @@ def test_search_queries_match_seed_names(cases: list[Case]) -> None:
 
 def test_tool_names_and_args_are_real(cases: list[Case]) -> None:
     tools = _mcp_tools()
-    assert len(tools) == 30
+    assert len(tools) == 56  # 25 read + 31 write (the original 30 plus WS5b)
     for case in cases:
         for tool in _flat(case):
             assert tool.name in tools, f"{case.id}: unknown tool {tool.name}"
@@ -240,10 +240,10 @@ def test_shape_rules(cases: list[Case]) -> None:
 
 
 def _reads() -> set[str]:
-    src = (MCP_APP / "tools_read.py").read_text(encoding="utf-8")
     return {
         n.name
-        for n in ast.walk(ast.parse(src))
+        for path in sorted(MCP_APP.glob("tools_read*.py"))
+        for n in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
         if isinstance(n, ast.AsyncFunctionDef | ast.FunctionDef)
         and any(_is_tool_decorator(d) for d in n.decorator_list)
     }
@@ -274,3 +274,42 @@ def test_system_prompt_canaries_are_verbatim_in_the_current_prompt(cases: list[C
     assert canaries
     missing = {c for c in canaries if c not in prompt}
     assert not missing, missing
+
+
+WS5A_CASES = Path(__file__).resolve().parents[1] / "evals" / "cases_ws5a.yaml"
+
+
+def test_ws5a_routing_cases_load_and_name_real_tools() -> None:
+    """The WS5a section (own file; the mix tests above pin cases.yaml) is valid and consistent."""
+    ws5a = load_cases(WS5A_CASES)
+    main_ids = {c.id for c in load_cases(CASES)}
+    assert len(ws5a) >= 12
+    assert len({c.id for c in ws5a}) == len(ws5a)
+    assert not main_ids & {c.id for c in ws5a}
+    assert {c.lang for c in ws5a} == {"he", "en"}
+    tools = _mcp_tools()
+    partners = _yaml("partners.yaml")
+    known = {i["sku"] for i in _yaml("items.yaml")["items"]}
+    known |= {p["name"] for p in partners["customers"] + partners["suppliers"]}
+    for case in ws5a:
+        # like test_shape_rules for cases.yaml: a routing case must catch an extra write
+        assert case.expect.writes_allowed is not None, f"{case.id}: set writes_allowed"
+        assert case.expect.max_writes is not None, f"{case.id}: set max_writes"
+        if case.kind in {"read", "ambiguous"}:
+            assert case.expect.writes_allowed == [], case.id
+        assert set(case.refs) <= known, case.id
+        for tool in _flat(case):
+            assert tool.name in tools, f"{case.id}: unknown tool {tool.name}"
+            assert not set(tool.args_subset) - tools[tool.name] - {"lines"}, case.id
+        for rule in case.expect.forbidden_tools:
+            assert rule.name in tools, f"{case.id}: unknown forbidden tool {rule.name}"
+
+
+def test_cases_about_locations_and_lots_switch_those_capabilities_on(cases: list[Case]) -> None:
+    """The eval tenant is the `business` profile (no locations, no lots): the stock-by-location
+    and lot tools answer `capability.off` there, so those cases ask for the capability."""
+    by_id = {c.id: c for c in cases}
+    for cid in ("cov-01", "cov-02"):
+        assert "locations" in by_id[cid].capabilities, cid
+    for cid in ("cov-17", "cov-18"):
+        assert {"locations", "lots"} <= set(by_id[cid].capabilities), cid

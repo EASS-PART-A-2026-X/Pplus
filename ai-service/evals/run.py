@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -28,7 +29,7 @@ from typing import Any
 import httpx
 
 from evals.eval_seed import DEFAULT_PATH as EVAL_SEED_PATH
-from evals.eval_seed import apply_eval_seed, load_eval_seed
+from evals.eval_seed import apply_eval_seed, enable_capabilities, load_eval_seed
 from evals.ids import uuid7
 from evals.report import markdown, summarize
 from evals.schema import Case, load_cases
@@ -358,8 +359,10 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
 
     seeded: list[int] = []
 
-    def prepare(*, hostile: bool = False) -> None:
+    def prepare(*, hostile: bool = False, capabilities: Sequence[str] | None = None) -> None:
         reset(reset_cmd)
+        if capabilities:
+            enable_capabilities(args.stack, api.client, capabilities)
         if hostile and seed is not None and apply_eval_seed(args.stack, api.client, seed):
             seeded.append(1)
 
@@ -369,9 +372,9 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
     repeats = max(1, args.repeat)
     for repeat in range(1, repeats + 1):
         for case in cases:
-            if dirty or case.kind in WRITING_KINDS:
-                prepare(hostile=case.kind == "injection")
-            dirty = case.kind in WRITING_KINDS
+            if dirty or case.kind in WRITING_KINDS or case.capabilities:
+                prepare(hostile=case.kind == "injection", capabilities=case.capabilities)
+            dirty = case.kind in WRITING_KINDS or bool(case.capabilities)
             result = {**run_case(api, db, case, names), "repeat": repeat}
             results.append(result)
             mark = "pass" if result["passed"] else "FAIL " + "; ".join(result["failures"])

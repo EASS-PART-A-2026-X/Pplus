@@ -7,6 +7,7 @@ Idempotent: nothing is created when the first item's SKU already exists.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -34,6 +35,7 @@ class SeedItem(_Strict):
 class SeedPartner(_Strict):
     name: Annotated[str, Field(max_length=200)]
     kind: str = "other"
+    notes: list[Annotated[str, Field(max_length=2000)]] = Field(default_factory=list)
 
 
 class SeedLine(_Strict):
@@ -74,12 +76,28 @@ class _Rest:
         r.raise_for_status()
         return r.json()
 
+    def patch(self, path: str, body: dict[str, Any]) -> Any:
+        r = self.client.patch(f"{self.base}{path}", json=body, headers={"Idempotency-Key": uuid7()})
+        if r.status_code >= 400:  # noqa: PLR2004
+            msg = f"eval seed: PATCH {path} -> {r.status_code}: {r.text[:300]}"
+            raise RuntimeError(msg)
+        return r.json()
+
     def post(self, path: str, body: dict[str, Any] | None) -> Any:
         r = self.client.post(f"{self.base}{path}", json=body, headers={"Idempotency-Key": uuid7()})
         if r.status_code >= 400:  # noqa: PLR2004
             msg = f"eval seed: POST {path} -> {r.status_code}: {r.text[:300]}"
             raise RuntimeError(msg)
         return r.json()
+
+
+def enable_capabilities(base: str, client: httpx.Client, capabilities: Sequence[str]) -> None:
+    """Switch tenant capabilities on for one case (a reseed puts the product seed back).
+
+    The product seed is the `business` profile, which has no `locations` or `lots`: the tools that
+    read stock per location or lots answer `capability.off` there, so a case about them says so.
+    """
+    _Rest(base, client).patch("/tenant/capabilities", {"on": capabilities})
 
 
 def apply_eval_seed(base: str, client: httpx.Client, seed: EvalSeed) -> bool:
@@ -103,9 +121,13 @@ def apply_eval_seed(base: str, client: httpx.Client, seed: EvalSeed) -> bool:
         }
         ids[item.sku] = str(api.post("/items", body)["id"])
     for customer in seed.customers:
-        api.post("/customers", {"name": customer.name, "kind": customer.kind})
+        created = api.post("/customers", {"name": customer.name, "kind": customer.kind})
+        for note in customer.notes:
+            api.post(f"/customers/{created['id']}/notes", {"body": note})
     for supplier in seed.suppliers:
-        api.post("/suppliers", {"name": supplier.name})
+        created = api.post("/suppliers", {"name": supplier.name})
+        for note in supplier.notes:
+            api.post(f"/suppliers/{created['id']}/notes", {"body": note})
     approval = bool(api.get("/tenant/rules").get("require_approval_before_post"))
     for doc in seed.documents:
         lines = [

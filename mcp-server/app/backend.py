@@ -99,6 +99,13 @@ class BackendClient:
     async def patch(self, path: str, body: Any, *, step: int) -> Any:
         return await self._send("PATCH", path, body=body, step=step)
 
+    async def put(self, path: str, body: Any, *, step: int) -> Any:
+        return await self._send("PUT", path, body=body, step=step)
+
+    async def delete(self, path: str, *, step: int) -> Any:
+        """Only for reversible un-assignments (a truck off a dock); never for master data."""
+        return await self._send("DELETE", path, step=step)
+
 
 @lru_cache
 def _shared_http() -> httpx.AsyncClient:

@@ -79,6 +79,9 @@ class Case(_Strict):
     page: PageContext | None = None
     # Seed SKUs / partner / vehicle names the case relies on; the test checks they exist.
     refs: list[str] = Field(default_factory=list)
+    # Tenant capabilities this case needs on (the eval tenant is the `business` profile): the
+    # runner switches them on after the reseed that precedes the case.
+    capabilities: list[Literal["locations", "lots"]] = Field(default_factory=list)
     expect: Expect
 
     @model_validator(mode="after")
