@@ -28,6 +28,7 @@ dev = [
     "pytest-cov",
     "pyyaml",
     "types-pyyaml",
+    "pip-audit",
 ]
 
 [tool.uv]
