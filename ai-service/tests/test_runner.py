@@ -13,20 +13,27 @@ from pydantic_ai.exceptions import ModelAPIError
 from pydantic_ai.messages import (
     ModelMessage,
     ModelMessagesTypeAdapter,
+    ModelRequest,
     ModelResponse,
     TextPart,
     ThinkingPart,
     ToolCallPart,
+    ToolReturnPart,
 )
-from pydantic_ai.models.function import AgentInfo
+from pydantic_ai.models.function import AgentInfo, DeltaThinkingPart, FunctionModel
 
 from app.agent import build_mcp, build_ollama_model
 from app.runner import (
     BATCH_CANCELLED_TEXT,
     FIXED_FAILURE_TEXT,
     NO_ANSWER_TEXT,
+    NOTHING_DONE_TEXT,
+    WRITES_ALL_DONE_TEXT,
+    WRITES_DONE_TEXT,
     Event,
     Services,
+    _consistent,
+    closing_text,
     resume_turn,
     run_turn,
 )
@@ -39,6 +46,7 @@ from app.schemas import (
     ResumeRequest,
     TextDelta,
     ToolEnd,
+    ToolResult,
     ToolStart,
     superseded_return,
 )
@@ -139,8 +147,8 @@ async def test_mixed_batch_denies_both_and_none_execute() -> None:
     server, calls = build_server()
     model = scripted(
         [
-            ("adjust_stock", {"item": "ok", "qty": "1"}),
-            ("adjust_stock", {"item": "bad", "qty": "1"}),
+            ("create_item", {"name": "ok"}),
+            ("create_category", {"name": "bad"}),
         ],
         "לא בוצע",
     )
@@ -374,12 +382,10 @@ async def test_resume_executes_approved_write_and_reports_invalidates_and_result
 
 async def test_resume_invalidates_is_union_across_writes() -> None:
     server, _ = build_server()
-    model = scripted(
-        [("adjust_stock", {"item": "i1", "qty": "5"}), ("create_item", {"name": "n"})], "בוצע"
-    )
+    model = scripted([("create_category", {"name": "c"}), ("create_item", {"name": "n"})], "בוצע")
     async with mcp_transport(server) as t:
         services = make_services(t, model)
-        paused = (await collect(run_turn(chat(), services)))[0]
+        paused = (await collect(run_turn(chat("התאם מלאי וצור פריט חדש"), services)))[0]
         assert isinstance(paused, ApprovalRequired)
         decisions = [decision(a.tool_call_id) for a in paused.actions]
         events = await collect(resume_turn(resume_req(paused.new_messages, decisions), services))
@@ -502,7 +508,7 @@ async def test_resume_that_proposes_more_writes_reports_the_executed_results() -
     )
     async with mcp_transport(server) as t:
         services = make_services(t, model)
-        paused = (await collect(run_turn(chat(), services)))[0]
+        paused = (await collect(run_turn(chat("התאם מלאי וצור פריט חדש"), services)))[0]
         assert isinstance(paused, ApprovalRequired)
         assert paused.results == []
         cid = paused.actions[0].tool_call_id
@@ -567,7 +573,7 @@ async def test_too_many_write_proposals_are_denied_and_the_model_explains() -> N
 
 async def test_proposals_within_the_cap_are_offered() -> None:
     server, _ = build_server()
-    writes = [("adjust_stock", {"item": f"good{i}", "qty": "1"}) for i in range(2)]
+    writes = [("create_item", {"name": "good0"}), ("create_category", {"name": "good1"})]
     async with mcp_transport(server) as t:
         events = await collect(
             run_turn(
@@ -764,3 +770,246 @@ async def test_a_garbled_reference_is_refused_as_stray_script_and_kept_on_record
     stored = json.dumps(events[-1].new_messages, ensure_ascii=False)  # type: ignore[union-attr]
     assert "플스토" in stored
     assert "[stray_script] " in stored
+
+
+async def test_an_irreversible_write_is_never_batched_with_another_write() -> None:
+    server, calls = build_server()
+    writes = [
+        ("post_document", {"document_id": "d1"}),
+        ("adjust_stock", {"item": "good", "qty": "1"}),
+    ]
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, scripted(writes, "אחד בכל פעם"))))
+    assert types(events) == ["done"]
+    done = events[0]
+    assert isinstance(done, Done)
+    assert "[irreversible_batched]" in json.dumps(done.new_messages, ensure_ascii=False)
+    assert calls == []  # nothing executed, no preview fetched
+
+
+async def test_an_irreversible_write_alone_is_offered_as_a_card() -> None:
+    server, _ = build_server()
+    async with mcp_transport(server) as t:
+        events = await collect(
+            run_turn(chat(), make_services(t, scripted([("post_document", {"document_id": "d1"})])))
+        )
+    assert types(events) == ["approval_required"]
+
+
+@pytest.mark.parametrize(
+    "posting",
+    [
+        ("adjust_stock", {"item": "i", "qty": "1"}),
+        ("create_receipt", {"post": True}),
+        ("create_shipment", {"post": "true"}),
+        ("update_item", {"is_active": "false"}),
+    ],
+)
+async def test_any_posting_or_deactivating_write_is_refused_in_a_batch(
+    posting: tuple[str, dict[str, Any]],
+) -> None:
+    server, calls = build_server()
+    writes: list[tuple[str, dict[str, Any]]] = [posting, ("create_category", {"name": "c"})]
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, scripted(writes, "אחד בכל פעם"))))
+    done = events[0]
+    assert isinstance(done, Done)
+    assert "[irreversible_batched]" in json.dumps(done.new_messages, ensure_ascii=False)
+    assert calls == []
+
+
+async def test_a_draft_receipt_may_share_a_batch_with_another_write() -> None:
+    server, _ = build_server()
+    writes: list[tuple[str, dict[str, Any]]] = [
+        ("create_receipt", {"post": False}),
+        ("create_category", {"name": "c"}),
+    ]
+    async with mcp_transport(server) as t:
+        events = await collect(run_turn(chat(), make_services(t, scripted(writes))))
+    assert types(events) == ["approval_required"]
+
+
+async def test_a_resume_whose_model_goes_silent_ends_with_the_writes_reported() -> None:
+    """Real run: after the approved write ran, the model answered with nothing three times. The
+    turn ends with a plain sentence and the write's result, not `assistant.unavailable`."""
+    server, calls = build_server()
+
+    first = scripted([("adjust_stock", {"item": "i1", "qty": "5"})])
+
+    async def silent_stream(messages: list[ModelMessage], info: AgentInfo) -> Any:
+        if not any(isinstance(m, ModelResponse) for m in messages):
+            async for chunk in first.stream_function(messages, info):  # type: ignore[misc]
+                yield chunk
+            return
+        yield {0: DeltaThinkingPart(content="")}  # an answer with no text and no tool call
+
+    def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        raise AssertionError("streaming only")
+
+    async with mcp_transport(server) as t:
+        services = make_services(t, FunctionModel(fn, stream_function=silent_stream))
+        paused = (await collect(run_turn(chat("התאם מלאי"), services)))[0]
+        assert isinstance(paused, ApprovalRequired)
+        cid = paused.actions[0].tool_call_id
+        events = await collect(
+            resume_turn(resume_req(paused.new_messages, [decision(cid)]), services)
+        )
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert done.text.startswith(
+        WRITES_ALL_DONE_TEXT
+    )  # every approved write ran; names the document
+    assert "ADJ-7" in done.text
+    assert [(r.tool_call_id, r.ok) for r in done.results] == [(cid, True)]
+    assert len(calls) == 1  # the approved write ran exactly once
+    kinds = [m["kind"] for m in done.new_messages]
+    assert kinds[0] == "request" and kinds[-1] == "response"  # valid history: returns, then text
+    parts = [p["part_kind"] for m in done.new_messages for p in m["parts"]]
+    assert "tool-return" in parts
+    assert "retry-prompt" not in parts
+
+
+def test_a_failed_runs_tool_call_without_a_return_is_dropped_from_the_stored_turn() -> None:
+    answered = ModelResponse(parts=[ToolCallPart("adjust_stock", {}, tool_call_id="a")])
+    orphan = ModelResponse(parts=[TextPart("x"), ToolCallPart("create_item", {}, tool_call_id="b")])
+    returns = ModelRequest(parts=[ToolReturnPart("adjust_stock", "ok", tool_call_id="a")])
+    kept = _consistent([answered, returns, orphan], [answered, returns, orphan])
+    calls = [
+        p.tool_call_id
+        for m in kept
+        if isinstance(m, ModelResponse)
+        for p in m.parts
+        if isinstance(p, ToolCallPart)
+    ]
+    assert calls == ["a"]
+    assert any(
+        isinstance(p, TextPart) for m in kept if isinstance(m, ModelResponse) for p in m.parts
+    )
+
+
+def test_a_return_without_its_call_is_dropped_but_one_with_a_call_in_the_history_stays() -> None:
+    call = ModelResponse(parts=[ToolCallPart("adjust_stock", {}, tool_call_id="old")])
+    kept_return = ModelRequest(parts=[ToolReturnPart("adjust_stock", "ok", tool_call_id="old")])
+    stray = ModelRequest(parts=[ToolReturnPart("create_item", "denied", tool_call_id="ghost")])
+    out = _consistent([kept_return, stray], [call, kept_return, stray])
+    ids = [p.tool_call_id for m in out for p in m.parts if isinstance(p, ToolReturnPart)]
+    assert ids == ["old"]
+
+
+def _model_that_goes_silent_after(*steps: tuple[str, dict[str, Any]]) -> FunctionModel:
+    """Calls the given tools one response each, then answers with nothing at all."""
+    scripted_model = scripted(*[[s] for s in steps])
+
+    async def stream(messages: list[ModelMessage], info: AgentInfo) -> Any:
+        if sum(1 for m in messages if isinstance(m, ModelResponse)) < len(steps):
+            async for chunk in scripted_model.stream_function(messages, info):  # type: ignore[misc]
+                yield chunk
+            return
+        yield {0: DeltaThinkingPart(content="")}
+
+    def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        raise AssertionError("streaming only")
+
+    return FunctionModel(fn, stream_function=stream)
+
+
+def _stored(done: Done) -> list[tuple[str, str]]:
+    return [(m["kind"], p["part_kind"]) for m in done.new_messages for p in m["parts"]]
+
+
+async def test_a_refused_proposal_then_a_silent_model_does_not_claim_anything_ran() -> None:
+    """Review R3-I1 (a): a fresh turn, nothing approved, the model proposes a write that is
+    refused and then says nothing: the user must not be told that actions were carried out."""
+    server, _ = build_server()
+    model = _model_that_goes_silent_after(("adjust_stock", {"item": "bad", "qty": "5"}))
+    async with mcp_transport(server) as t:
+        services = make_services(t, model)
+        events = await collect(run_turn(chat("התאם מלאי"), services))
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert done.text == NO_ANSWER_TEXT
+    assert _stored(done)[0] == ("request", "user-prompt")  # the user's own message is kept
+    assert not done.results
+
+
+async def test_all_cards_denied_then_a_silent_model_says_nothing_was_done() -> None:
+    server, calls = build_server()
+    model = _model_that_goes_silent_after(("adjust_stock", {"item": "i1", "qty": "5"}))
+    async with mcp_transport(server) as t:
+        services = make_services(t, model)
+        paused = (await collect(run_turn(chat("התאם מלאי"), services)))[0]
+        assert isinstance(paused, ApprovalRequired)
+        cid = paused.actions[0].tool_call_id
+        events = await collect(
+            resume_turn(resume_req(paused.new_messages, [decision(cid, approved=False)]), services)
+        )
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert done.text == NOTHING_DONE_TEXT
+    assert calls == []  # nothing ran
+    kinds = _stored(done)
+    assert ("request", "tool-return") in kinds and kinds[-1] == ("response", "text")
+
+
+async def test_approved_writes_that_failed_after_a_partial_effect_are_not_denied() -> None:
+    """Review R4-M1: the write returned ok=false but changed data (the stub reports a partial
+    effect in `invalidates`): "no action was carried out" would be false."""
+    server, calls = build_server()
+    model = _model_that_goes_silent_after(("failing_write", {"name": "x"}))
+    async with mcp_transport(server) as t:
+        services = make_services(t, model)
+        paused = (await collect(run_turn(chat("התאם מלאי"), services)))[0]
+        assert isinstance(paused, ApprovalRequired)
+        cid = paused.actions[0].tool_call_id
+        events = await collect(
+            resume_turn(resume_req(paused.new_messages, [decision(cid)]), services)
+        )
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert [r.ok for r in done.results] == [False]
+    assert done.invalidates  # data changed
+    assert done.text.startswith(WRITES_DONE_TEXT)
+    assert NOTHING_DONE_TEXT not in done.text
+    assert len(calls) == 1
+
+
+def test_the_closing_text_follows_results_and_names_the_documents() -> None:
+    ok = ToolResult(tool_call_id="a", ok=True, document_number="RCP-7")
+    failed = ToolResult(tool_call_id="b", ok=False, error_code="stock.negative")
+    assert closing_text([failed], []) == NOTHING_DONE_TEXT
+    assert closing_text([], []) == NOTHING_DONE_TEXT
+    assert closing_text([failed], ["documents"]).startswith(WRITES_DONE_TEXT)
+    named = closing_text([ok, failed], [])
+    assert named.startswith(WRITES_DONE_TEXT) and "RCP-7" in named  # only partly done
+    everything = closing_text([ok], [])
+    assert everything.startswith(WRITES_ALL_DONE_TEXT) and "RCP-7" in everything
+    assert not everything.startswith(WRITES_DONE_TEXT)
+
+
+async def test_an_approval_then_a_refusal_then_silence_keeps_the_earlier_write_returns() -> None:
+    """Review R3-I1 (b): the first write ran; the model's next proposal is refused; the denial
+    resume gets nothing. The stored turn still holds the write's call and its return."""
+    server, calls = build_server()
+    model = _model_that_goes_silent_after(
+        ("adjust_stock", {"item": "i1", "qty": "5"}), ("create_item", {"name": "bad"})
+    )
+    async with mcp_transport(server) as t:
+        services = make_services(t, model)
+        paused = (await collect(run_turn(chat("התאם מלאי"), services)))[0]
+        assert isinstance(paused, ApprovalRequired)
+        cid = paused.actions[0].tool_call_id
+        events = await collect(
+            resume_turn(resume_req(paused.new_messages, [decision(cid)]), services)
+        )
+    done = events[-1]
+    assert isinstance(done, Done)
+    assert done.text.startswith(WRITES_ALL_DONE_TEXT)
+    assert [(r.tool_call_id, r.ok) for r in done.results] == [(cid, True)]
+    returns = [
+        p["tool_call_id"]
+        for m in done.new_messages
+        for p in m["parts"]
+        if p["part_kind"] == "tool-return"
+    ]
+    assert cid in returns  # the write that ran is in the stored turn
+    assert len(calls) == 1

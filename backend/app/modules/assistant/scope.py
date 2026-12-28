@@ -15,13 +15,16 @@ from typing import Final
 from starlette.routing import compile_path
 
 # (method, route path template relative to /api/v1). `/admin/*`, `/assistant/*` and `/audit`
-# are deliberately absent, as is every DELETE and PUT and every tenant-settings PATCH.
+# (except the read-only audit history and ledger check) are deliberately absent, as is every
+# DELETE (but a truck's dock) and every tenant-settings PATCH.
 ASSISTANT_ALLOWED: Final[frozenset[tuple[str, str]]] = frozenset(
     {
         *{
             ("GET", path)
             for path in (
                 "/adjustment-reasons",
+                "/admin/ledger/checks",
+                "/audit",
                 "/categories",
                 "/categories/{category_id}",
                 "/customers",
@@ -77,6 +80,24 @@ ASSISTANT_ALLOWED: Final[frozenset[tuple[str, str]]] = frozenset(
         ("POST", "/suppliers"),
         ("POST", "/customers/{customer_id}/notes"),
         ("POST", "/suppliers/{supplier_id}/notes"),
+        # WS5b: the rest of the admin app. Still no DELETE of master data or documents, no
+        # tenant settings, no user management: only the reversible dock un-assignment below.
+        ("PATCH", "/customers/{customer_id}"),
+        ("PATCH", "/suppliers/{supplier_id}"),
+        ("PATCH", "/documents/{document_id}"),
+        ("PATCH", "/vehicles/{vehicle_id}"),
+        ("PATCH", "/locations/{location_id}"),
+        ("PATCH", "/categories/{category_id}"),
+        ("PATCH", "/uoms/{code}"),
+        ("PATCH", "/adjustment-reasons/{code}"),
+        ("POST", "/vehicles"),
+        ("POST", "/locations"),
+        ("POST", "/categories"),
+        ("POST", "/uoms"),
+        ("POST", "/adjustment-reasons"),
+        ("PUT", "/items/{item_id}/units"),
+        ("PUT", "/documents/{document_id}/trucks/{vehicle_id}/dock"),
+        ("DELETE", "/documents/{document_id}/trucks/{vehicle_id}/dock"),
     }
 )
 

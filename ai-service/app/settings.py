@@ -64,6 +64,11 @@ class Settings(BaseSettings):
     # Pin of the model weights: the digest `/api/tags` reports for `chat_model` (a prefix of at
     # least 12 hex characters, with or without `sha256:`). Empty = no pin.
     model_digest: str = ""
+    # Tool router: send `core` plus only the tool groups the request needs (app/router.py), with
+    # slimmed schemas. `tool_schema_max_tokens` is the hard cap (estimated tokens) on the tool
+    # schemas of one model call; past it the least certain groups are dropped first.
+    tool_routing: bool = True
+    tool_schema_max_tokens: int = Field(default=3300, ge=500)
     # Test mode only: artificial delay of every scripted model response (load tests).
     scripted_delay_ms: int = Field(default=0, ge=0)
     # Bearer token for GET /metrics; empty disables the endpoint (404).

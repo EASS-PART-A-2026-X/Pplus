@@ -41,7 +41,8 @@ VERIFY_FAILURES = Counter(
 REFUSED_PROPOSALS = Counter(
     "pplus_ai_refused_proposals_total",
     "Write proposals refused before any card, by reason code (reference.search_first, "
-    "preview_failed, stray_script, too_many_writes, verifier_<code>, batch_cancelled).",
+    "preview_failed, stray_script, too_many_writes, irreversible_batched, verifier_<code>, "
+    "batch_cancelled).",
     ["code"],
     registry=REGISTRY,
 )
@@ -100,6 +101,42 @@ DIGEST_MISMATCH = Gauge(
 REMOTE_MODEL_ALLOWED = Gauge(
     "pplus_ai_remote_model_allowed",
     "1 when ALLOW_REMOTE_MODEL is set (prompts may leave the private network).",
+    registry=REGISTRY,
+)
+
+
+TOOL_SCHEMA_TOKENS = Histogram(
+    "pplus_ai_tool_schema_tokens",
+    "Estimated tokens of the tool schemas of one model run (first step; routed, compacted).",
+    buckets=(250, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 5000),
+    registry=REGISTRY,
+)
+TOOL_GROUP_LOADS = Counter(
+    "pplus_ai_tool_group_loads_total",
+    "Tool groups sent to the model, by group and why (sticky, keyword, page, default, fallback).",
+    ["group", "source"],
+    registry=REGISTRY,
+)
+TOOL_GROUPS_DROPPED = Counter(
+    "pplus_ai_tool_groups_dropped_total",
+    "Tool groups left out because the tool schemas would exceed TOOL_SCHEMA_MAX_TOKENS.",
+    ["group"],
+    registry=REGISTRY,
+)
+
+
+TOOL_GROUP_WARNINGS = Counter(
+    "pplus_ai_tool_group_warnings_total",
+    "Tools seen per run without a declared meta.group (undeclared) or in a group the router "
+    "does not know (unknown_group): a routing setup problem.",
+    ["kind"],
+    registry=REGISTRY,
+)
+
+
+TOOL_RESUME_UNSTAMPED = Counter(
+    "pplus_ai_tool_resume_unstamped_total",
+    "Resumed turns whose stored history carries no tool-group stamp (routing fell back to sticky).",
     registry=REGISTRY,
 )
 

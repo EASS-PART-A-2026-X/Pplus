@@ -366,7 +366,8 @@ async def test_a_pinned_endpoint_whose_digest_is_unknown_is_not_usable() -> None
 
 async def test_a_waiter_gets_the_endpoint_when_its_cooldown_ends() -> None:
     a, b = endpoint("ep0"), endpoint("ep1")
-    adm = Admission([a, b], queue_max=2, max_wait=5)
+    now = [0.0]  # the cooldown is read from this clock, so the test does not depend on sleeping
+    adm = Admission([a, b], queue_max=2, max_wait=5, clock=lambda: now[0])
     adm.mark_down(a, 0.05, "model call failed", passive=True)
     release = asyncio.Event()
 
@@ -383,7 +384,8 @@ async def test_a_waiter_gets_the_endpoint_when_its_cooldown_ends() -> None:
     w = asyncio.create_task(waiter())
     await asyncio.sleep(0)
     assert not w.done()
-    assert await asyncio.wait_for(w, 1) == "ep0"  # served when ep0 recovers, ep1 still busy
+    now[0] = 1.0  # the cooldown is over; the timer armed by mark_down wakes the waiter
+    assert await asyncio.wait_for(w, 10) == "ep0"  # served when ep0 recovers, ep1 still busy
     release.set()
     await h
 

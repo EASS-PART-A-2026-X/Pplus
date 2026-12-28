@@ -400,8 +400,12 @@ async def test_concurrent_same_key_creates_one_conversation_and_the_rest_get_409
         *(client.post("/api/v1/assistant/conversations", headers=headers) for _ in range(12))
     )
     codes = sorted(r.status_code for r in responses)
-    assert codes.count(201) == 1
-    assert set(codes) <= {201, 409}  # a late duplicate may also replay the committed 201
+    assert set(codes) <= {201, 409}
+    # A duplicate that arrives after the commit replays the stored 201, so only the 201s that
+    # are not replays count as creations.
+    created = [r for r in responses if r.status_code == 201]
+    assert len([r for r in created if "Idempotency-Replayed" not in r.headers]) == 1
+    assert len({r.json()["id"] for r in created}) == 1
     rows = await migrator_engine.connect()
     try:
         count = (

@@ -135,7 +135,10 @@ def _title_from(text: str) -> str:
 
 def _preview_out(preview: dict[str, Any]) -> PreviewOut:
     return PreviewOut.model_validate(
-        {k: preview[k] for k in ("title_he", "title_en", "lines", "confirm_label_he")}
+        {
+            **{k: preview[k] for k in ("title_he", "title_en", "lines", "confirm_label_he")},
+            "danger": bool(preview.get("danger", False)),  # cards stored before it existed
+        }
     )
 
 
