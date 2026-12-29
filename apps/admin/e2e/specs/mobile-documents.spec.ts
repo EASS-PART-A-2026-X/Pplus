@@ -92,4 +92,15 @@ test.describe('lines as stacked cards (ADM-P0-2)', () => {
     expect(await row.locator('td[data-label="כמות"]').evaluate((e) => getComputedStyle(e, '::before').content)).toContain('כמות');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
   });
+
+  test('the line quantity box shows 99,999.999 unclipped on a phone', async ({ app, page }) => {
+    await app.goto('/receipts/new');
+    const q = page.getByLabel('כמות בשורה 1', { exact: true });
+    // Disabled until an item is picked; the box's size is what is under test, not the item flow.
+    await q.evaluate((el: HTMLInputElement) => el.removeAttribute('disabled'));
+    await q.fill('99999.999');
+    const m = await q.evaluate((el: HTMLInputElement) => ({ sw: el.scrollWidth, cw: el.clientWidth, w: el.getBoundingClientRect().width }));
+    expect(m.sw).toBeLessThanOrEqual(m.cw);
+    expect(m.w).toBeGreaterThanOrEqual(96);
+  });
 });
