@@ -29,7 +29,7 @@ from app.main import mcp
 from app.resolve import MAX_FETCH, Resolver
 from app.tools_read import Limit, PartnerKind, _data, _get, _slice
 
-_READ_ONLY = {"readOnlyHint": True}
+_READ_ONLY = {"read_only_hint": True}
 AuditEntityName = Literal["item", "document", "customer", "supplier", "category"]
 MAX_TOP_DOCS = 5
 MAX_LOTS = 100

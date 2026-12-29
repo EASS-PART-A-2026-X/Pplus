@@ -394,14 +394,14 @@ async def test_missing_headers(make_http: Factory) -> None:
 
 
 async def test_no_preview_tool_is_exposed_over_mcp() -> None:
-    assert not [n for n in await mcp.get_tools() if n.startswith("preview")]
+    assert not [n for n in {t.name: t for t in await mcp.list_tools()} if n.startswith("preview")]
 
 
 async def test_every_write_tool_has_a_preview_builder() -> None:
     write = {
         n
-        for n, t in (await mcp.get_tools()).items()
-        if t.annotations and not t.annotations.readOnlyHint
+        for n, t in ({t.name: t for t in await mcp.list_tools()}).items()
+        if t.annotations and not t.annotations.read_only_hint
     }
     assert write == set(PREVIEW_BUILDERS)
 

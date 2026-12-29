@@ -1,5 +1,8 @@
 import { expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * Cell multi-select on the map (src/features/warehouse/labs/cells.ts): Ctrl+click on cells of the
  * 3D map adds them to the same set the side panel's front view shows, and the two stay in step.

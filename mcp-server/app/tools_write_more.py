@@ -48,7 +48,7 @@ from app.plans import (
 from app.settings import get_settings
 from app.validation import AdjustLineArg, LineArg
 
-_WRITE = {"readOnlyHint": False}
+_WRITE = {"read_only_hint": False}
 PartnerKind = Literal["customer", "supplier"]
 VehicleRef = Annotated[
     str, Field(description="The vehicle `id` from list_vehicles (not the plate)")

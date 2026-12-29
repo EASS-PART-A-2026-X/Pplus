@@ -727,9 +727,10 @@
   padding: 0;
   color: var(--color-ink-2);
 }
-/* Two rows of chips: leave room for both tap areas (6 px each side) between them. */
+/* Two rows of chips: leave room for both tap areas (6 px each side) between them, plus 1 px so
+   they never meet on one line (sub-pixel rounding would hand that line to the lower row). */
 .wh-m-chips.wh-m-edit {
-  margin-bottom: -3px;
+  margin-bottom: -2px;
 }
 .wh-chip.is-primary {
   border-color: var(--color-ink);

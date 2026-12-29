@@ -101,6 +101,32 @@ describe('empty state', () => {
 });
 
 describe('a turn', () => {
+  it('a card that arrives while the first read of the conversation is still in flight is shown', async () => {
+    // The first read starts before the message and answers without its card, after the stream asked for approval.
+    let answerFirstRead!: () => void;
+    let detailReads = 0;
+    get.mockImplementation((path: string) => {
+      if (path.endsWith('/conversations')) return Promise.resolve(ok(conversations));
+      detailReads += 1;
+      const snapshot = structuredClone(detailBody);
+      if (detailReads > 1) return Promise.resolve(ok(snapshot));
+      return new Promise((resolve) => void (answerFirstRead = () => resolve(ok(snapshot))));
+    });
+    const live = liveStream();
+    fetchMock.mockResolvedValue(live.res);
+    renderPanel();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'הודעה לעוזר' }), 'הורד 5');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await waitFor(() => expect(detailReads).toBe(1));
+    detailBody = { ...detailBody, pending: [card('x1')] };
+    act(() => live.push(['approval_required', { actions: [card('x1')] }]));
+    act(() => live.close());
+    await act(async () => answerFirstRead());
+    expect(await screen.findByRole('button', { name: 'אשר x1' })).toBeInTheDocument();
+    expect(detailReads).toBe(2);
+  });
+
   it('creates the conversation, sends with the page context, and renders steps live', async () => {
     const live = liveStream();
     fetchMock.mockResolvedValue(live.res);

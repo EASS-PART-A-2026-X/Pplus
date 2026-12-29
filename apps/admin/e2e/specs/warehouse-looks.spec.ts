@@ -1,5 +1,8 @@
 import { ID, expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * How a product looks on the warehouse map (colour, packaging), kept on this device.
  * Seed (mock/db.ts) with no saved plan: A-01-1-01/02 hold BAG-50x60 (display unit roll → default

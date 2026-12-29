@@ -211,6 +211,7 @@ const routes: [string, RegExp, Handler][] = [
   ...catalogRefRoutes(),
   ['GET', /^\/locations$/, (db) => ok({ items: db.locations })],
   ...warehouseRoutes(),
+  ...authRoutes(),
   ['GET', /^\/adjustment-reasons$/, (db) => ok({ items: [...db.reasons].sort((a, b) => a.sort - b.sort) })],
   [
     'POST',
@@ -821,6 +822,126 @@ function warehouseRoutes(): [string, RegExp, Handler][] {
         if (body?.name) l.name = body.name;
         if (body?.is_active === false) l.is_active = false;
         return ok(locOut(l));
+      },
+    ],
+  ];
+}
+
+/* ── auth, users and invitations (B3/B4) ─────────────────────────────── */
+
+type MUser = { id: string; email: string; full_name: string; role: 'owner' | 'admin'; is_active: boolean; totp_enabled: boolean; created_at: string };
+type AuthState = { users: MUser[]; signedIn: boolean; pendingTotp: string | null };
+/** Users and the session per mock Db (kept off the Db class so the seed stays as it was). */
+const authOf = new WeakMap<Db, AuthState>();
+export function authState(db: Db) {
+  let s = authOf.get(db);
+  if (!s) {
+    const seedUser: MUser = { id: db.me.id, email: db.me.email, full_name: db.me.display_name, role: db.me.role, is_active: true, totp_enabled: false, created_at: daysAgo(90) };
+    const owner: MUser = { id: 'user-owner', email: 'owner@pplus.local', full_name: 'יוסי בעלים', role: 'owner', is_active: true, totp_enabled: false, created_at: daysAgo(30) };
+    authOf.set(db, (s = { users: [seedUser, owner], signedIn: true, pendingTotp: null }));
+  }
+  return s;
+}
+
+function authRoutes(): [string, RegExp, Handler][] {
+  const expires = () => new Date(Date.now() + 24 * 3600_000).toISOString();
+  // AUTH_MODE=dev answers: always the seed user, no CSRF token, no second factor pending.
+  const session = (db: Db) => {
+    const me = authState(db).users.find((u) => u.id === db.me.id)!;
+    return {
+      csrf_token: null,
+      mfa_required: false,
+      user: { ...db.me, totp_enabled: me.totp_enabled, tenant: { id: 'tenant-seed', slug: 'pplus', name_he: db.tenantProfile.name_he } },
+    };
+  };
+  const signedOut = () => fail(401, 'auth.unauthenticated', 'יש להתחבר');
+  const user = (db: Db, id: string) => authState(db).users.find((u) => u.id === id);
+  return [
+    ['GET', /^\/auth\/me$/, (db) => (authState(db).signedIn ? ok(session(db)) : signedOut())],
+    [
+      'POST',
+      /^\/auth\/login$/,
+      (db, { body }) => {
+        if (!body?.email || !body?.password) return fail(401, 'auth.invalid_credentials', 'אימייל או סיסמה שגויים');
+        authState(db).signedIn = true;
+        return ok(session(db));
+      },
+    ],
+    [
+      'POST',
+      /^\/auth\/(totp|recovery)$/,
+      (db, { body }) => (body?.code ? ok(session(db)) : fail(422, 'auth.mfa_invalid', 'הקוד שגוי')),
+    ],
+    [
+      'POST',
+      /^\/auth\/logout$/,
+      (db) => {
+        authState(db).signedIn = false;
+        return { status: 204 };
+      },
+    ],
+    [
+      'POST',
+      /^\/auth\/totp\/enroll$/,
+      (db) => {
+        const me = user(db, db.me.id)!;
+        if (me.totp_enabled) return fail(409, 'auth.totp_already_enabled', 'האימות הדו-שלבי כבר פעיל');
+        const secret = 'JBSWY3DPEHPK3PXP';
+        authState(db).pendingTotp = secret;
+        return ok({ secret, otpauth_uri: `otpauth://totp/Pplus:${encodeURIComponent(me.email)}?secret=${secret}&issuer=Pplus` });
+      },
+    ],
+    [
+      'POST',
+      /^\/auth\/totp\/confirm$/,
+      (db, { body }) => {
+        const st = authState(db);
+        if (!st.pendingTotp) return fail(409, 'auth.totp_not_enrolled', 'לא התחלת הרשמה לאימות דו-שלבי');
+        if (!/^\d{6}$/.test(body?.code ?? '')) return fail(422, 'auth.mfa_invalid', 'הקוד שגוי');
+        st.pendingTotp = null;
+        user(db, db.me.id)!.totp_enabled = true;
+        return ok({ recovery_codes: Array.from({ length: 10 }, (_, i) => `rc${String(i).padStart(2, '0')}-mock`) });
+      },
+    ],
+    ['POST', /^\/auth\/reset-password$/, (_db, { body }) => (body?.token && body?.password ? { status: 204 } : fail(404, 'auth.reset_invalid', 'הקישור אינו תקף'))],
+    ['GET', /^\/users$/, (db) => (db.me.role === 'admin' ? ok(authState(db).users) : fail(403, 'auth.forbidden', 'אין הרשאה'))],
+    [
+      'PATCH',
+      /^\/users\/([^/]+)$/,
+      (db, { params, body }) => {
+        const u = user(db, params[0]!);
+        if (!u) return notFound('user');
+        if (body?.role) u.role = body.role;
+        if (typeof body?.is_active === 'boolean') u.is_active = body.is_active;
+        return ok(u);
+      },
+    ],
+    [
+      'POST',
+      /^\/users\/([^/]+)\/reset-link$/,
+      (db, { params, body }) => {
+        const u = user(db, params[0]!);
+        if (!u) return notFound('user');
+        if (body?.reset_totp) u.totp_enabled = false;
+        return created({ user_id: u.id, reset_token: `tenant-seed.${db.nextId('reset')}`, expires_at: expires() });
+      },
+    ],
+    [
+      'POST',
+      /^\/invitations$/,
+      (db, { body }) => {
+        if (authState(db).users.some((u) => u.email === body?.email)) return fail(409, 'user.email_taken', 'לאימייל הזה כבר יש משתמש');
+        return created({ id: db.nextId('inv'), email: body.email, role: body.role, invite_token: `tenant-seed.${db.nextId('invite')}`, expires_at: expires() });
+      },
+    ],
+    [
+      'POST',
+      /^\/invitations\/([^/]+)\/accept$/,
+      (db, { body }) => {
+        if (!body?.password) return fail(404, 'invitation.invalid', 'ההזמנה אינה תקפה');
+        const u: MUser = { id: db.nextId('user'), email: 'new@pplus.local', full_name: body.full_name ?? 'משתמש חדש', role: 'owner', is_active: true, totp_enabled: false, created_at: new Date().toISOString() };
+        authState(db).users.push(u);
+        return created(u);
       },
     ],
   ];

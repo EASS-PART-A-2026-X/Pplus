@@ -38,7 +38,7 @@ from app.validation import (
     validate_reorder_point,
 )
 
-_WRITE = {"readOnlyHint": False}
+_WRITE = {"read_only_hint": False}
 
 CustomerKind = Literal["municipality", "healthcare", "landscaping", "institution", "other"]
 PartnerKind = Literal["customer", "supplier"]

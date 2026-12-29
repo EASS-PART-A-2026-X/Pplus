@@ -20,6 +20,7 @@ from typing import Any, get_type_hints
 
 import httpx
 from fastmcp.exceptions import ToolError
+from fastmcp.tools import FunctionTool
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from starlette.requests import Request
 from starlette.responses import JSONResponse
@@ -683,11 +684,11 @@ async def build_preview(tool: str, args: dict[str, Any], backend: BackendClient)
     from app.main import mcp  # noqa: PLC0415  (main imports this module to mount the route)
 
     builder = PREVIEW_BUILDERS.get(tool)
-    registered = (await mcp.get_tools()).get(tool)
-    if builder is None or registered is None:
+    registered = await mcp.get_tool(tool)
+    if builder is None or not isinstance(registered, FunctionTool):
         raise _invalid(f"כלי לא מוכר: {tool}")
     try:
-        parsed = _arg_model(tool, registered.fn).model_validate(args)  # type: ignore[attr-defined]
+        parsed = _arg_model(tool, registered.fn).model_validate(args)
     except ValidationError as exc:
         fields = ", ".join(
             sorted({".".join(str(p) for p in e["loc"]) or "args" for e in exc.errors()})
