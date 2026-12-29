@@ -2,6 +2,9 @@ import AxeBuilder from '@axe-core/playwright';
 import type { CDPSession, Locator, Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * The warehouse map's phone layout, like a map app: the map is the whole screen; a slim bar with the
  * menu and search, a row of chips, round buttons and a bottom sheet (peek / half / full) float over

@@ -2,6 +2,9 @@ import type { Locator, Page } from '@playwright/test';
 import { defaultLayout } from '@/features/warehouse/template';
 import { expect, test, type App } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * Build module "brush" (src/features/warehouse/build/brush.tsx): paint products into slots,
  * erase them, paint the suggested slots, and drag a product from the side list onto the map.

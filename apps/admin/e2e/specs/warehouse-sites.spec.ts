@@ -1,5 +1,8 @@
 import { expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * Several warehouses: add, switch, rename, delete, the combined view, and finding an item that
  * lives in another warehouse. The first warehouse is the proposal built from the template

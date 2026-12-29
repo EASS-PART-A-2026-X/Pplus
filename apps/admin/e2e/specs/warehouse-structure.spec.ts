@@ -1,5 +1,8 @@
 import { expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * Editing the building (floor size, zones, docks) and keeping shelves for a product that may have
  * no stock. Template: 48 × 30 m, zones שקיות ושקים / גלילים וניילון / אחסון רצפה / קבלה ומשלוח,

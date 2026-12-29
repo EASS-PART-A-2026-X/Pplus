@@ -2,6 +2,9 @@ import AxeBuilder from '@axe-core/playwright';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * The warehouse map's map-app layout in the other modes: a phone turned to landscape, a touch tablet
  * (both orientations), and building on a phone. Runs on the touch (Pixel 7) project, so the browser

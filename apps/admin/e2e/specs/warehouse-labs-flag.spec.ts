@@ -1,5 +1,8 @@
 import { expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /* WH-2: the map's experimental features ("ניסיוני") are hidden from customers behind a flag. */
 test.describe('warehouse labs flag', () => {
   test('hidden by default', async ({ app, page }) => {

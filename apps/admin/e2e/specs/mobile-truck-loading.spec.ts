@@ -1,5 +1,8 @@
 import { expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /* The loading flow on a phone: the same world, with the panel as a bottom sheet. */
 test('pick a shipment on a phone: the loading sheet opens and a pallet goes on the truck', async ({ app, api, page }) => {
   api.db.vehicles.push({

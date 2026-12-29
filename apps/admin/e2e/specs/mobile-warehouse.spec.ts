@@ -1,6 +1,9 @@
 import type { CDPSession, Locator, Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * The warehouse map on a phone (Pixel 7, touch). Touch is driven through the browser's own touch
  * emulation (CDP Input.dispatchTouchEvent), so multi-finger gestures arrive as real pointer events.

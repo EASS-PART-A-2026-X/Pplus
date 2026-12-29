@@ -1,5 +1,8 @@
 import { expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 // Labs are hidden behind a flag (WH-2); these specs exercise them.
 test.use({ labs: true });
 
