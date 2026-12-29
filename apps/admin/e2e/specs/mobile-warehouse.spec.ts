@@ -161,11 +161,9 @@ test.describe('warehouse map on a phone', () => {
     const { cdp, mid } = await open(page, app);
     const span = async () => dist(await settled(page, 'A-02'), await settled(page, 'B-02'));
     const s0 = await span();
-    for (let i = 0; i < 2; i++) {
-      await touch(cdp, 'touchStart', [mid]);
-      await touch(cdp, 'touchEnd', []);
-      await page.waitForTimeout(80);
-    }
+    // Both taps are sent at once, not each after the last was handled: on a slow machine (a GPU-less CI
+    // runner drawing the map on the CPU) waiting for each one would stretch them past a double tap's 320 ms.
+    await Promise.all([touch(cdp, 'touchStart', [mid]), touch(cdp, 'touchEnd', []), touch(cdp, 'touchStart', [mid]), touch(cdp, 'touchEnd', [])]);
     const s1 = await span();
     expect(s1).toBeGreaterThan(s0 * 1.5);
     await touch(cdp, 'touchStart', [{ x: mid.x - 40, y: mid.y }, { x: mid.x + 40, y: mid.y }]);

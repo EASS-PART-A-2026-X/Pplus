@@ -136,12 +136,16 @@ test.describe('building on a phone', () => {
       const chip = strip.getByRole('button', { name, exact: true });
       await expect(chip).toBeVisible();
       if (!(await chip.isEnabled())) continue; // a disabled button takes no taps; its size is checked below
+      // Just above and below the chip a tap still reaches it; otherwise this names what it lands on.
       const reach = await chip.evaluate((el) => {
         const b = el.getBoundingClientRect();
         const x = b.left + b.width / 2;
-        return [b.top - 5.5, b.bottom + 5.5].every((y) => document.elementFromPoint(x, y)?.closest('button') === el);
+        return [b.top - 5.5, b.bottom + 5.5].map((y) => {
+          const hit = document.elementFromPoint(x, y);
+          return hit?.closest('button') === el ? 'chip' : `${hit?.tagName ?? 'nothing'}.${hit?.className ?? ''} at y=${y} (chip ${b.top}–${b.bottom})`;
+        });
       });
-      expect(reach, name).toBe(true);
+      expect(reach, name).toEqual(['chip', 'chip']);
     }
     await expect(strip.getByRole('button', { name: 'בטל פעולה' })).toBeDisabled();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);

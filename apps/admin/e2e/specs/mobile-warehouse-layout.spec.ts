@@ -30,6 +30,15 @@ async function drag(cdp: CDPSession, from: Pt, to: Pt, steps = 10) {
   await touch(cdp, 'touchEnd', []);
 }
 
+/**
+ * A quick flick: every touch event is sent at once rather than each after the last was handled, so the
+ * gesture keeps a finger's speed on a slow machine (a GPU-less CI runner drawing the map on the CPU).
+ */
+async function flick(cdp: CDPSession, from: Pt, to: Pt, steps = 3) {
+  const moves = Array.from({ length: steps }, (_, i) => ({ x: from.x + ((to.x - from.x) * (i + 1)) / steps, y: from.y + ((to.y - from.y) * (i + 1)) / steps }));
+  await Promise.all([touch(cdp, 'touchStart', [from]), ...moves.map((p) => touch(cdp, 'touchMove', [p])), touch(cdp, 'touchEnd', [])]);
+}
+
 async function centre(l: Locator): Promise<Pt> {
   const b = (await l.boundingBox())!;
   return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
@@ -189,7 +198,7 @@ for (const size of SIZES) {
       await touch(cdp, 'touchEnd', []);
       expect((await sheetVisible(page)) / size.height).toBeCloseTo(0.5, 1);
       const h3 = await centre(page.getByRole('button', { name: 'מזער את לוח הפרטים' }));
-      await drag(cdp, h3, { x: h3.x, y: h3.y + 90 }, 3);
+      await flick(cdp, h3, { x: h3.x, y: h3.y + 90 });
       expect(await sheetVisible(page)).toBeLessThan(90);
     });
 
@@ -217,6 +226,11 @@ for (const size of SIZES) {
 
 test('412×915: the floor fills the space between the chips and the sheet; round buttons are named; the peek shows the utilisation', async ({ app, page }) => {
   const { errors } = await open(page, app, { width: 412, height: 915 });
+  // Every round button has an accessible name, and the first run prints it beside the button
+  // for six seconds: checked first, before the waits below can outlast it on a slow machine.
+  const fab = page.getByRole('toolbar', { name: 'כלי המפה' });
+  for (const b of await fab.getByRole('button').all()) expect(await b.getAttribute('aria-label')).toBeTruthy();
+  expect(await fab.getByRole('button', { name: 'הצג את כל המחסן' }).evaluate((el) => getComputedStyle(el, '::after').content)).toContain('הצג את כל המחסן');
   await page.waitForTimeout(1200); // the camera's framing flight
   const peek = await sheetVisible(page);
   const sheetTop = 915 - peek;
@@ -232,10 +246,6 @@ test('412×915: the floor fills the space between the chips and the sheet; round
   // loading yard with its docks is framed too and the turned floor is limited by the phone's width, so the
   // racks reach ~45% (the unturned map reached about 30%); never clip the floor or the docks to push it higher.
   expect((maxY - minY) / free).toBeGreaterThanOrEqual(0.4);
-  // Every round button has an accessible name, and the first run prints it beside the button.
-  const fab = page.getByRole('toolbar', { name: 'כלי המפה' });
-  for (const b of await fab.getByRole('button').all()) expect(await b.getAttribute('aria-label')).toBeTruthy();
-  expect(await fab.getByRole('button', { name: 'הצג את כל המחסן' }).evaluate((el) => getComputedStyle(el, '::after').content)).toContain('הצג את כל המחסן');
   await fab.getByRole('button', { name: 'הצג את כל המחסן' }).click();
   await expect(fab).not.toHaveClass(/is-hint/);
   // The folded sheet already shows the warehouse's name and its utilisation.
