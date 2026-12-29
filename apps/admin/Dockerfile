@@ -14,7 +14,7 @@ RUN npm run build
 FROM ${BASE_REGISTRY}nginxinc/nginx-unprivileged:1.27-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=builder /app/dist /usr/share/nginx/html
-# The base image already runs as nginx (uid 101); saying so lets scanners see the image is not root.
+# The base image already runs as uid 101 (nginx); state it so config scanners see a non-root USER.
 USER 101
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \

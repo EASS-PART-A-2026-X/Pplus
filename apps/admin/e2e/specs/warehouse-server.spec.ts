@@ -1,6 +1,9 @@
 import { expect, problem, test, LOC } from '../fixtures';
 import { warehouseLayouts } from '../mock/server';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * Server-kept floor plans (roadmap WH-3, docs/specs/warehouse-map-api.md): with the `locations`
  * capability on, the map reads `GET /warehouses` + `GET /warehouses/{id}/layout` and saves with

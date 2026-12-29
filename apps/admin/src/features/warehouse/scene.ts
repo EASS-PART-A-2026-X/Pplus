@@ -5,6 +5,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { getTheme, onThemeChange, type Theme } from '@/lib/theme';
 import type { Pack } from './looks';
+import { isSoftwareRenderer, mapPixelRatio } from './render-quality';
 import {
   BAY_W,
   LEVEL_H,
@@ -325,8 +326,10 @@ export class WarehouseScene {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     // Render a little above the screen's own density (1.5× on a 1× display, never past 2×): thin rack
     // edges and pallet seams stay crisp, at under half the fill cost of the old 2-3× supersampling.
-    this.renderer.setPixelRatio(Math.min(Math.max(window.devicePixelRatio || 1, 1.5), 2));
-    this.renderer.shadowMap.enabled = true;
+    // Without a GPU (software WebGL) the map drops to the screen's density and no shadows (render-quality.ts).
+    const lite = isSoftwareRenderer(this.renderer.getContext());
+    this.renderer.setPixelRatio(mapPixelRatio(window.devicePixelRatio, lite));
+    this.renderer.shadowMap.enabled = !lite;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;

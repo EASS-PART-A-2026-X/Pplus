@@ -110,7 +110,13 @@ describe('NotFound', () => {
   it('a typo makes the suggestion the main way out: going home is then a secondary action', () => {
     at('/reciepts', <NotFound />);
     expect(screen.getByRole('link', { name: /התכוונת למסך קבלות/ })).toHaveAttribute('href', '/receipts');
-    expect(screen.getByRole('link', { name: 'חזרה להיום' }).className).not.toMatch(/bg-bag/);
+    expect(screen.getByRole('link', { name: 'חזרה להיום' }).className).not.toMatch(/bg-bag(?![\w-])/);
+  });
+
+  it('going home is the primary action (solid bag) when there is nothing better to suggest', () => {
+    at('/zz-nothing-like-this', <NotFound />);
+    // the control for the `not.toMatch(/bg-bag/)` above: the same pattern does match here
+    expect(screen.getByRole('link', { name: 'חזרה להיום' }).className).toMatch(/bg-bag(?![\w-])/);
   });
 
   it('a mistyped screen address suggests the screen it most likely meant, keeping the rest of the path', () => {

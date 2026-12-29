@@ -14,7 +14,7 @@ import os
 import re
 import time
 from collections.abc import AsyncIterator, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Final, Literal, cast
 
 import httpx2
@@ -42,6 +42,7 @@ from pydantic_ai.messages import (
     ModelResponse,
     PartDeltaEvent,
     PartStartEvent,
+    RetryPromptPart,
     TextPart,
     TextPartDelta,
     ToolCallPart,
@@ -50,7 +51,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import Model
 
-from app import metrics
+from app import metrics, router
 from app.admission import (
     Admission,
     AdmissionError,
@@ -61,6 +62,8 @@ from app.admission import (
 from app.agent import RunDeps, build_agent, build_mcp, load_prompt
 from app.context import TOKEN, ExecHeaders
 from app.guard import LEAK_WORDS, leaks_instructions, retry_hint, stray_chars
+from app.guesses import proven_guess
+from app.irreversible import IRREVERSIBLE_CODE, IRREVERSIBLE_TEXT, changes_stock_for_good
 from app.schemas import (
     ApprovalRequired,
     CallMeta,
@@ -91,6 +94,22 @@ THINKING_TOOL: Final = "thinking"
 THINKING_LABEL: Final = "חושב"
 NO_ANSWER_TEXT: Final = (
     "לא הצלחתי לענות על הבקשה הזו. נסו לנסח אותה מחדש. / I could not answer that; please rephrase."
+)
+# A resumed turn whose model then says nothing: the text follows what really happened.
+WRITES_DONE_TEXT: Final = (
+    "חלק מהפעולות שאושרו בוצעו, אבל הבקשה לא הושלמה ולא הצלחתי לנסח סיכום. בדקו את הסטטוס "
+    "בכרטיסים ואל תחזרו על הבקשה. / Some approved actions were carried out, but the request did "
+    "not finish and I could not write a summary. Check the cards for the status and do not "
+    "repeat the request."
+)
+WRITES_ALL_DONE_TEXT: Final = (
+    "הפעולות שאושרו בוצעו (ראו את הכרטיסים), אבל לא הצלחתי לנסח סיכום. אל תחזרו על הבקשה. / "
+    "The approved actions were carried out (see the cards); I could not write a summary. "
+    "Do not repeat the request."
+)
+NOTHING_DONE_TEXT: Final = (
+    "לא בוצעה אף פעולה (ראו את הכרטיסים), ולא הצלחתי לנסח תשובה. / "
+    "No action was carried out (see the cards), and I could not write an answer."
 )
 _SERVER_ERROR: Final = 500
 FIXED_FAILURE_TEXT: Final = "לא הצלחתי להכין את הפעולה. נסו לנסח מחדש."
@@ -153,6 +172,75 @@ class PreviewFailure:
     def denial(self) -> str:
         """What the model is told; the stored tool return starts with the code in brackets."""
         return f"[{self.code}] {self.message_he}"
+
+
+def closing_text(results: Sequence[ToolResult], invalidates: Sequence[str]) -> str:
+    """What to tell the user when the model went silent after approved writes: never that nothing
+    happened when a write returned ok or changed data, and the documents a write returned."""
+    if not (any(r.ok for r in results) or invalidates):
+        return NOTHING_DONE_TEXT
+    documents = sorted({r.document_number for r in results if r.ok and r.document_number})
+    named = f" ({', '.join(documents)})" if documents else ""
+    # Every approved action came back ok: say so plainly; otherwise it is only partly done.
+    return (
+        WRITES_ALL_DONE_TEXT if results and all(r.ok for r in results) else WRITES_DONE_TEXT
+    ) + named
+
+
+def _consistent(messages: list[ModelMessage], whole: list[ModelMessage]) -> list[ModelMessage]:
+    """The turn's messages of a failed run, usable as stored history.
+
+    Empty answers and retry prompts go; a tool call without a return goes; a tool return whose
+    call is nowhere in `whole` (the run's complete history) goes. What stays is valid model input.
+    """
+    cleaned = _without_empty(messages)
+    returned = {
+        p.tool_call_id
+        for m in cleaned
+        if isinstance(m, ModelRequest)
+        for p in m.parts
+        if isinstance(p, ToolReturnPart)
+    }
+    called = {
+        p.tool_call_id
+        for m in whole
+        if isinstance(m, ModelResponse)
+        for p in m.parts
+        if isinstance(p, ToolCallPart)
+    }
+    out: list[ModelMessage] = []
+    for message in cleaned:
+        if isinstance(message, ModelResponse):
+            answered = [
+                p
+                for p in message.parts
+                if not isinstance(p, ToolCallPart) or p.tool_call_id in returned
+            ]
+            if answered:
+                out.append(replace(message, parts=answered))
+        elif isinstance(message, ModelRequest):
+            kept_parts = [
+                p
+                for p in message.parts
+                if not isinstance(p, ToolReturnPart) or p.tool_call_id in called
+            ]
+            if kept_parts:
+                out.append(replace(message, parts=kept_parts))
+    return out
+
+
+def _without_empty(messages: list[ModelMessage]) -> list[ModelMessage]:
+    """Messages of a failed run without the empty answers and the retry prompts they caused."""
+    out: list[ModelMessage] = []
+    for message in messages:
+        if isinstance(message, ModelResponse):
+            if any(isinstance(p, TextPart | ToolCallPart) for p in message.parts):
+                out.append(message)
+        elif isinstance(message, ModelRequest):
+            parts = [p for p in message.parts if not isinstance(p, RetryPromptPart)]
+            if parts:
+                out.append(replace(message, parts=parts))
+    return out
 
 
 def _dump(messages: list[ModelMessage]) -> list[dict[str, Any]]:
@@ -281,12 +369,15 @@ class _Turn:
     input_tokens: int = 0
     output_tokens: int = 0
     preview_retried: bool = False
+    check_objected: bool = False  # the write check already had its one question this turn
     # Answer text was streamed and nothing has separated it from what comes next.
     open_text: bool = False
     results: list[ToolResult] = field(default_factory=list)
     invalidates: list[str] = field(default_factory=list)
     endpoint: ModelEndpoint | None = None  # the model server this turn was admitted to
     thinking_open: bool = False  # the immediate progress step is still showing
+    partial: list[ModelMessage] = field(default_factory=list)  # messages of a run that failed
+    route: router.RouterState = field(default_factory=router.RouterState)  # tool groups of the run
 
     def meta(self) -> CallMeta:
         s = self.services.settings
@@ -330,7 +421,12 @@ class _Turn:
             model = self.services.model if self.endpoint is None else self.endpoint.model
             agent = build_agent(s, mcp, model=model)
             TOKEN.set(self.token)
-            run_deps = RunDeps(exec_by_call=exec_by_call, page=self.page)
+            run_deps = RunDeps(
+                exec_by_call=exec_by_call,
+                page=self.page,
+                route=router.RouterState(resume=approvals is not None),
+            )
+            self.route = run_deps.route
             async with agent.iter(
                 prompt,
                 deps=run_deps,
@@ -338,11 +434,15 @@ class _Turn:
                 deferred_tool_results=approvals,
                 usage_limits=UsageLimits(tool_calls_limit=s.max_tool_calls),
             ) as run:
-                async for node in run:
-                    if Agent.is_model_request_node(node):
-                        await self._stream_text(node, run)
-                    elif Agent.is_call_tools_node(node):
-                        await self._stream_tools(node, run, exec_by_call)
+                try:
+                    async for node in run:
+                        if Agent.is_model_request_node(node):
+                            await self._stream_text(node, run)
+                        elif Agent.is_call_tools_node(node):
+                            await self._stream_tools(node, run, exec_by_call)
+                except UnexpectedModelBehavior:
+                    self.partial = list(run.ctx.state.message_history)  # what ran so far
+                    raise
                 usage = run.usage
                 self.input_tokens += usage.input_tokens
                 self.output_tokens += usage.output_tokens
@@ -424,6 +524,26 @@ class _Turn:
             if tag not in self.invalidates:
                 self.invalidates.append(str(tag))
 
+    def _resume_without_answer(self, turn_base: int) -> Done | None:
+        """A resumed turn whose model kept answering with nothing.
+
+        `turn_base` is where the turn began (the history the resume request carried), not where
+        a later retry started. The stored turn keeps every call with its return; the closing text
+        says what really happened: the approved writes ran (some `results` are ok) or not.
+        """
+        ran = _consistent(self.partial[turn_base:], self.partial)
+        if not ran:
+            return None
+        text = closing_text(self.results, self.invalidates)
+        sealed = [*ran, ModelResponse(parts=[TextPart(text)])]
+        return Done(
+            new_messages=_dump(sealed),
+            text=text,
+            invalidates=self.invalidates,
+            results=self.results,
+            meta=self.meta(),
+        )
+
     async def verify(
         self, messages: list[ModelMessage], calls: list[ToolCallPart], cards: list[str]
     ) -> PreviewFailure | None:
@@ -431,6 +551,9 @@ class _Turn:
         s = self.services.settings
         if not (s.verify_writes and s.ai_mode == "real"):
             return None
+        if guess := proven_guess(messages, calls):
+            LOG.warning("write check: %s (proven)", guess)
+            return self._objection(guess)
         # Never longer than its own limit, and always inside what the turn has left, so the turn's
         # deadline (which would end it as `turn_limit`) cannot be the one that stops the check.
         left = s.turn_timeout_seconds - (time.monotonic() - self.started) - VERIFY_RESERVE_SECONDS
@@ -455,8 +578,10 @@ class _Turn:
             LOG.warning("write check failed, continuing: %s", type(exc).__name__)
             metrics.VERIFY_FAILURES.labels("error").inc()
             return None
-        if question is None:
-            return None
+        return None if question is None else self._objection(question)
+
+    @staticmethod
+    def _objection(question: str) -> PreviewFailure:
         he, en = QUESTIONS[question]
         return PreviewFailure(
             VERIFY_DENIED_TEXT.format(question=f"{he} / {en}"), f"verifier_{question.lower()}"
@@ -467,7 +592,7 @@ class _Turn:
             await asyncio.gather(*(fetch_preview(self.services, self.token, c) for c in calls))
         )
 
-    async def drive(
+    async def drive(  # noqa: PLR0912
         self,
         prompt: str | None,
         history: list[ModelMessage],
@@ -475,17 +600,22 @@ class _Turn:
         exec_by_call: dict[str, ExecHeaders],
     ) -> None:
         base = len(history)
+        turn_base, turn_prompt = base, prompt
         while True:
             try:
                 output, messages = await self.agent_run(prompt, history, approvals, exec_by_call)
             except UnexpectedModelBehavior as exc:
-                if prompt is None:
-                    raise
+                if turn_prompt is None:
+                    done = self._resume_without_answer(turn_base)
+                    if done is None:
+                        raise
+                    self.emit(done)
+                    return
                 # The model kept answering with nothing usable: end the turn with a plain
                 # refusal instead of an error, keeping the user's message in the history.
                 LOG.warning("no usable answer: %s", type(exc).__name__)
                 fallback: list[ModelMessage] = [
-                    ModelRequest(parts=[UserPromptPart(prompt)]),
+                    ModelRequest(parts=[UserPromptPart(turn_prompt)]),
                     ModelResponse(parts=[TextPart(NO_ANSWER_TEXT)]),
                 ]
                 self.emit(
@@ -498,6 +628,7 @@ class _Turn:
                     )
                 )
                 return
+            router.stamp_groups(messages, self.route)
             if isinstance(output, str):
                 self.emit(
                     Done(
@@ -512,6 +643,7 @@ class _Turn:
             calls = list(output.approvals)
             limit = self.services.settings.max_write_proposals
             previews: Sequence[Preview | PreviewFailure | None]
+            objected: PreviewFailure | None = None
             glitched = {
                 c.tool_call_id: stray_chars(c.args_as_dict(), messages)
                 for c in calls
@@ -521,6 +653,10 @@ class _Turn:
                 previews = [
                     PreviewFailure(TOO_MANY_WRITES_TEXT.format(limit=limit), "too_many_writes")
                 ] * len(calls)
+            elif len(calls) > 1 and any(
+                changes_stock_for_good(c.tool_name, c.args_as_dict()) for c in calls
+            ):
+                previews = [PreviewFailure(IRREVERSIBLE_TEXT, IRREVERSIBLE_CODE)] * len(calls)
             elif glitched:
                 previews = [
                     PreviewFailure(retry_hint(glitched[c.tool_call_id], messages), "stray_script")
@@ -569,7 +705,11 @@ class _Turn:
                 )
                 for c, p in zip(calls, previews, strict=True)
             }
-            if self.preview_retried:
+            # The check's first objection is a question for the user, so the model gets one more
+            # step to ask it even when an earlier write of this turn was refused.
+            first_objection = objected is not None and not self.check_objected
+            self.check_objected = self.check_objected or objected is not None
+            if self.preview_retried and not first_objection:
                 # Second broken write: deny everything and end without another model call.
                 returns = ModelRequest(
                     parts=[
@@ -686,7 +826,9 @@ async def _produce(turn: _Turn, coro_args: tuple[Any, ...]) -> None:
         )
     except Exception as exc:
         code = classify_error(exc, turn_expired=deadline.expired())
-        LOG.warning("turn failed: %s (%s)", code, type(exc).__name__)
+        # The model's own failure message names a tool or a retry count, never user data.
+        detail = str(exc)[:200] if isinstance(exc, UnexpectedModelBehavior) else ""
+        LOG.warning("turn failed: %s (%s) %s", code, type(exc).__name__, detail)
         turn.emit(ErrorEvent(code=code, meta=turn.meta(), results=turn.results))
     finally:
         turn.queue.put_nowait(None)

@@ -35,17 +35,19 @@ jobs:
   admin-e2e:
     # Browser e2e is slower and heavier; run it on pull requests only.
     # ~1,000 tests: one 2-vCPU runner needs well over 30 minutes, so the suite is split into
-    # eight shards that run side by side. Each shard runs one browser at a time (CI workers: 1 in
+    # fourteen shards that run side by side. Each shard runs one browser at a time (CI workers: 1 in
     # playwright.config.ts): the runner has no GPU, so two browsers rendering the 3D map in software
     # starve each other until clicks take 10 s+ and 4 s toasts expire before a test can press them.
+    # Shards split by test count and the 3D-map specs sort last, so the last shards are the slowest:
+    # those specs are marked test.slow() and a shard may take up to 30 minutes.
     if: github.event_name == 'pull_request'
-    name: admin-e2e (${{ matrix.shard }}/8)
+    name: admin-e2e (${{ matrix.shard }}/14)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
     defaults:
       run:
         working-directory: apps/admin
@@ -61,7 +63,7 @@ jobs:
           cache-dependency-path: apps/admin/package-lock.json
       - run: npm ci
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/8
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/14
       - uses: actions/upload-artifact@v4
         if: failure()
         with:

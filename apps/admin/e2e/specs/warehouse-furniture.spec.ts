@@ -3,6 +3,9 @@ import type { Fixture } from '@/features/warehouse/model';
 import { defaultLayout } from '@/features/warehouse/template';
 import { expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * Furniture on the warehouse map (build/furniture.tsx): drawn in 3D with labels, picked by a
  * click on the canvas or from the side-panel list, moved / rotated / removed in edit mode.

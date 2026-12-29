@@ -5392,6 +5392,11 @@
             "title": "Confirm Label He",
             "type": "string"
           },
+          "danger": {
+            "default": false,
+            "title": "Danger",
+            "type": "boolean"
+          },
           "lines": {
             "items": {
               "$ref": "#/components/schemas/PreviewLine"

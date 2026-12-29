@@ -34,7 +34,9 @@ jobs:
           python-version: "3.12"
       - run: uv sync --frozen
       - run: uv export --frozen --no-dev --no-hashes --format requirements-txt -o requirements.txt
-      - run: uv run pip-audit -r requirements.txt --strict
+      # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9): crash in Pillow's ImageMath divide/modulo, which the
+      # app does not use. No fixed release yet (13.0.0 is the latest); remove this skip once one ships.
+      - run: uv run pip-audit -r requirements.txt --strict --ignore-vuln CVE-2026-137940
 
   npm-audit:
     runs-on: ubuntu-latest

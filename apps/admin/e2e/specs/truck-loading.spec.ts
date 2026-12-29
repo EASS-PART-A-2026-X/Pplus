@@ -2,6 +2,9 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import type { MockApi } from '../mock/server';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * Loading a truck from the warehouse map: pick an open shipment (or tap its ramp), the camera flies
  * into the truck, the panel lists the products, and a pallet added is on the shipment at once

@@ -739,3 +739,44 @@ async def test_the_conversation_reports_the_ai_mode(client: httpx.AsyncClient) -
     cid = await new_conversation(client)
     r = await client.get(f"{BASE}/{cid}")
     assert r.json()["mode"] == app_of(client).state.settings.ai_mode
+
+
+# --- the ai-service's own metadata on a stored response ----------------------------------
+
+STAMP = {"tool_groups": ["stock", "documents"], "tool_groups_carried": ["stock"]}
+
+
+async def test_response_metadata_survives_the_store_and_comes_back_in_the_history(
+    client: httpx.AsyncClient, migrator_engine: AsyncEngine
+) -> None:
+    """The ai-service stamps the tool groups it offered on the response (`metadata`): a resume
+    reuses them and the next turn starts from them, so the backend must hand them back unchanged
+    (review R5; a silent loss would only degrade routing)."""
+
+    async def script(req: ChatRequest) -> AsyncGenerator[AiEvent]:
+        event = approval(req, ("adjust_stock", "c1")) if req.message == "הצע" else done(req)
+        event.new_messages[-1]["metadata"] = STAMP
+        yield event
+
+    async def resume(req: ResumeRequest) -> AsyncGenerator[AiEvent]:
+        event = resume_done(req)
+        event.new_messages[-1]["metadata"] = STAMP
+        yield event
+
+    cid = await new_conversation(client)
+    fake = FakeAi(script, resume)
+    app_of(client).state.ai_client = fake
+    assert names(await send(client, cid, "הצע"))[-1] == "approval_required"
+    await decide(client, cid, 1, {"c1": True})
+    await send(client, cid, "המשך")
+
+    (resume_request,) = fake.resumes
+    assert [m["metadata"] for m in resume_request.history if m["kind"] == "response"] == [STAMP]
+    next_history = fake.chats[-1].history
+    assert [m.get("metadata") for m in next_history if m["kind"] == "response"] == [STAMP, STAMP]
+    stored = await _messages(migrator_engine, cid)
+    assert [m["content"]["metadata"] for m in stored if m["content"]["kind"] == "response"] == [
+        STAMP,
+        STAMP,
+        STAMP,
+    ]

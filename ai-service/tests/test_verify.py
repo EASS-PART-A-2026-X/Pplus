@@ -212,3 +212,66 @@ async def test_an_unparsed_verifier_answer_is_treated_as_ok_and_counted(
     events, _ = await _run("The action is AMBIGUOUS in my opinion")
     assert [e.type for e in events] == ["approval_required"]
     assert metrics.VERIFY_FAILURES.labels("unparsed")._value.get() == before + 1
+
+
+def _broken_then_guess(*later: ModelResponse) -> Any:
+    """First a write the preview refuses, then a guess the check stops, then `later`."""
+    answers = [
+        ModelResponse(
+            parts=[ToolCallPart("adjust_stock", {"item": "bad", "qty": "1"}, tool_call_id="w1")]
+        ),
+        ModelResponse(
+            parts=[ToolCallPart("adjust_stock", {"item": "good", "qty": "1"}, tool_call_id="w2")]
+        ),
+        *later,
+    ]
+
+    def fn(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        if info.instructions and PROMPT[:30] in info.instructions:
+            return ModelResponse(parts=[TextPart("AMBIGUOUS")])
+        return answers.pop(0)
+
+    return function_model(fn)
+
+
+async def _turn(model: Any) -> list[Any]:
+    server, _ = build_server()
+    async with mcp_transport(server) as t:
+        return [
+            e
+            async for e in run_turn(
+                ChatRequest(history=[], message="תוסיף", token="tok"),
+                make_services(t, model, settings=make_settings(ai_mode="real")),
+            )
+            if e.type != "text_delta"
+        ]
+
+
+async def test_the_checks_question_is_asked_even_after_an_earlier_refused_write() -> None:
+    """ambig-03: the question was replaced by "could not prepare the action, rephrase"."""
+    events = await _turn(_broken_then_guess(ModelResponse(parts=[TextPart("איזה פריט?")])))
+    assert [e.type for e in events] == ["done"]
+    assert events[0].text == "איזה פריט?"
+
+
+async def test_a_guess_after_the_checks_question_ends_the_turn() -> None:
+    from app.runner import FIXED_FAILURE_TEXT  # noqa: PLC0415
+
+    again = ModelResponse(
+        parts=[ToolCallPart("adjust_stock", {"item": "good", "qty": "2"}, tool_call_id="w3")]
+    )
+    events = await _turn(_broken_then_guess(again))
+    assert [e.type for e in events] == ["done"]
+    assert events[0].text == FIXED_FAILURE_TEXT
+
+
+async def test_a_proven_guess_is_stopped_without_asking_the_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app import runner  # noqa: PLC0415
+
+    monkeypatch.setattr(runner, "proven_guess", lambda *_: "AMBIGUOUS")
+    events, seen = await _run("OK")
+    assert [e.type for e in events] == ["done"]
+    assert events[0].text == "איזה פריט?"
+    assert seen == []

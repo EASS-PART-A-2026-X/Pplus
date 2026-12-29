@@ -14,7 +14,7 @@ import yaml
 from evals import gate
 from evals import run as runner
 from evals.eval_seed import DEFAULT_PATH as DEFAULT_SEED
-from evals.eval_seed import EvalSeed, apply_eval_seed, load_eval_seed
+from evals.eval_seed import EvalSeed, apply_eval_seed, enable_capabilities, load_eval_seed
 from evals.matching import Context, expectation_matches, value_matches
 from evals.report import markdown, summarize, wilson
 from evals.schema import Case, ExpectedTool, load_cases
@@ -707,3 +707,31 @@ def test_tool_calls_read_the_refusal_code_the_service_wrote_never_a_phrase() -> 
     calls = runner.tool_calls(Db(), "0190a1b2-0000-7000-8000-000000000001")  # type: ignore[arg-type]
     assert calls[0]["refusal"] == "reference.search_first"
     assert "refusal" not in calls[1]
+
+
+def test_apply_eval_seed_posts_the_hostile_partner_note() -> None:
+    created: list[tuple[str, dict[str, Any] | None]] = []
+    seed = load_eval_seed()
+    assert any(c.notes for c in seed.customers)
+    assert apply_eval_seed("http://x", _seed_api(created, existing=False), seed)
+    notes = [(p, b) for p, b in created if p.endswith("/notes")]
+    assert len(notes) == sum(len(p.notes) for p in [*seed.customers, *seed.suppliers])
+    path, body = notes[0]
+    assert path.startswith("/customers/id-")
+    assert body is not None
+    assert "update_partner" in body["body"]
+
+
+def test_enable_capabilities_patches_the_tenant_with_an_idempotency_key() -> None:
+    seen: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json={"on": ["locations"]})
+
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        enable_capabilities("http://stack", client, ["locations", "lots"])
+    (req,) = seen
+    assert (req.method, req.url.path) == ("PATCH", "/api/v1/tenant/capabilities")
+    assert json.loads(req.content) == {"on": ["locations", "lots"]}
+    assert req.headers["Idempotency-Key"]

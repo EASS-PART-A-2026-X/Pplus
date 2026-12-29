@@ -1,6 +1,7 @@
 # ruff: noqa: RUF001
 from __future__ import annotations
 
+import inspect
 import json
 from collections.abc import Callable
 from decimal import Decimal
@@ -12,10 +13,11 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from app import tools_write, validation
+from app import tools_write, tools_write_more, validation
 from app.backend import BackendClient, ExecContext, idem_key
 from app.main import mcp
 from app.preview import build_preview
+from app.resolve import PLAN_KEY
 from tests.conftest import Responses, backend_mock
 from tests.world import BAG28, BAG40, CAT, CUS, DOC, ITEMS, LOC_A, LOC_B, ROLL, SUP, world
 
@@ -39,6 +41,25 @@ EXPECTED_TOOLS = {
     "create_customer",
     "create_supplier",
     "add_partner_note",
+}
+
+NEW_WRITE_TOOLS = {
+    "update_partner",
+    "update_draft_document",
+    "adjust_stock_multi",
+    "create_vehicle",
+    "update_vehicle",
+    "set_truck_dock",
+    "clear_truck_dock",
+    "update_item_units",
+    "create_location",
+    "update_location",
+    "create_category",
+    "update_category",
+    "create_uom",
+    "update_uom",
+    "create_adjustment_reason",
+    "update_adjustment_reason",
 }
 
 Factory = Callable[[Responses], httpx.AsyncClient]
@@ -70,11 +91,10 @@ def call(make_http: Factory, monkeypatch: pytest.MonkeyPatch) -> Callable[..., A
                 break
             else:
                 bound = {}
-        monkeypatch.setattr(
-            tools_write,
-            "client_from_request",
-            lambda: BackendClient(http, "t", ctx_of(bound)),
-        )
+        for module in (tools_write, tools_write_more):
+            monkeypatch.setattr(
+                module, "client_from_request", lambda: BackendClient(http, "t", ctx_of(bound))
+            )
         async with Client(mcp) as client:
             result = await client.call_tool(name, args)
         return result.structured_content
@@ -112,23 +132,23 @@ RULE_ON = {("GET", "/api/v1/tenant/rules"): {"require_approval_before_post": Tru
 
 
 async def test_exactly_fifteen_write_tools_not_read_only_with_invalidates() -> None:
-    all_tools = await mcp.get_tools()
+    all_tools = {t.name: t for t in await mcp.list_tools()}
     tools = {n: t for n, t in all_tools.items() if n in EXPECTED_TOOLS}
-    assert set(tools) == EXPECTED_TOOLS
+    assert set(tools) == EXPECTED_TOOLS  # the original fifteen are all still there
     for tool in tools.values():
         assert tool.annotations is not None
-        assert tool.annotations.readOnlyHint is False
+        assert tool.annotations.read_only_hint is False
         assert tool.meta is not None
         assert tool.meta["label_he"]
         assert tool.meta["invalidates"]
         assert tool.description
-    writes = {n for n, t in all_tools.items() if t.annotations and not t.annotations.readOnlyHint}
-    assert writes == EXPECTED_TOOLS
+    writes = {n for n, t in all_tools.items() if t.annotations and not t.annotations.read_only_hint}
+    assert writes == EXPECTED_TOOLS | NEW_WRITE_TOOLS
 
 
 async def test_tool_descriptions_do_not_leak_real_skus() -> None:
     """A concrete SKU in a schema example gets copied by the model instead of searched."""
-    for tool in (await mcp.get_tools()).values():
+    for tool in ({t.name: t for t in await mcp.list_tools()}).values():
         text = json.dumps(tool.parameters) + (tool.description or "")
         assert "BAG-" not in text
 
@@ -473,10 +493,9 @@ async def test_update_item_converts_reorder_point_and_sends_bound_version(
             "name_he": HEAVY_BAG,
         },
         {("PATCH", f"/api/v1/items/{BAG28}"): {"id": BAG28, "version": 5}},
-        bound={BAG28: 4},
     )
     sent = posts(recorded)[0]
-    assert body(sent) == {"name_he": HEAVY_BAG, "reorder_point": "5000", "version": 4}
+    assert body(sent) == {"name_he": HEAVY_BAG, "reorder_point": "5000", "version": 3}
     assert key(sent) == str(idem_key(ctx_of(), 0))
     assert out["ok"] is True
     assert out["invalidates"] == ["items"]
@@ -492,7 +511,6 @@ async def test_update_item_version_conflict_surfaces_code(call: Any) -> None:
         "update_item",
         {"item_sku": BAG28, "name_en": "x"},
         {("PATCH", f"/api/v1/items/{BAG28}"): problem(409, "version.conflict")},
-        bound={BAG28: 1},
     )
     assert out["ok"] is False
     assert out["error"]["code"] == "version.conflict"
@@ -764,6 +782,8 @@ STALE = {"plan": 1}
             {},
         ),
         ("add_partner_note", {"kind": "supplier", "partner_id": SUP, "body": "x"}, {}),
+        ("create_customer", {"name": "לקוח חדש", "kind": "other"}, {}),
+        ("create_supplier", {"name": "ספק חדש", "phone": "03-1"}, {}),
         ("publish_item", {"item_sku": BAG28}, {}),
         ("unpublish_item", {"item_sku": BAG28}, {}),
     ],
@@ -817,3 +837,243 @@ async def test_the_card_binds_the_same_digest_the_tool_checks(call: Any) -> None
         {("POST", f"/api/v1/items/{BAG28}/publish"): {"id": BAG28, "version": 3}},
     )
     assert out["ok"] is True  # the auto-bound card digest matches a fresh resolution
+
+
+# --- G6: notes, the paper's own number and the date on documents -------------------------
+
+
+async def test_receipt_carries_notes_external_ref_and_the_date(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    out = await call(
+        "create_receipt",
+        {
+            "supplier_id": SUP,
+            "lines": [{"item_sku": BAG40, "quantity": "1", "unit": "carton"}],
+            "notes": "נמסר בבוקר",
+            "external_ref": " 4471 ",
+            "occurred_on": "2026-12-15",
+        },
+        {("POST", "/api/v1/receipts"): doc_json(1, "RCP-0001")},
+    )
+    sent = body(posts(recorded)[0])
+    assert sent["notes"] == "נמסר בבוקר"
+    assert sent["external_ref"] == "4471"
+    assert sent["occurred_at"] == "2026-12-15T10:00:00Z"  # local noon, so the date cannot shift
+    assert out["ok"] is True
+
+
+async def test_shipment_and_transfer_take_notes_and_the_date(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    await call(
+        "create_shipment",
+        {
+            "customer_id": CUS,
+            "lines": [{"item_sku": ROLL, "quantity": "1"}],
+            "external_ref": "PO-9",
+        },
+        {("POST", "/api/v1/shipments"): doc_json(1, "SHP-0001")},
+    )
+    assert body(posts(recorded)[-1])["external_ref"] == "PO-9"
+    await call(
+        "create_transfer",
+        {
+            "from_location": "WH1",
+            "to_location": "WH2",
+            "lines": [{"item_sku": ROLL, "quantity": "1"}],
+            "notes": "דחוף",
+            "occurred_on": "2026-12-16",
+        },
+        {("POST", "/api/v1/transfers"): doc_json(1, "TRF-0001")},
+    )
+    sent = body(posts(recorded)[-1])
+    assert sent["notes"] == "דחוף"
+    assert sent["occurred_at"] == "2026-12-16T10:00:00Z"
+    assert "external_ref" not in sent  # a transfer has no external reference
+
+
+async def test_a_changed_note_after_approval_refuses_with_version_conflict(call: Any) -> None:
+    args = {
+        "supplier_id": SUP,
+        "lines": [{"item_sku": BAG40, "quantity": "1"}],
+        "external_ref": "1",
+    }
+    other = {**args, "external_ref": "2"}
+    card = await build_preview(
+        "create_receipt",
+        other,
+        BackendClient(
+            httpx.AsyncClient(transport=backend_mock(world()), base_url="http://api"), "t", None
+        ),
+    )
+    out = await call(
+        "create_receipt",
+        args,
+        {("POST", "/api/v1/receipts"): doc_json(1, "RCP-0001")},
+        bound=card.bound_versions,
+    )
+    assert out["ok"] is False
+    assert out["error"]["code"] == "version.conflict"
+
+
+@pytest.mark.parametrize(
+    ("extra", "message"),
+    [
+        ({"notes": ""}, "notes must be 1-2000"),
+        ({"notes": "x" * 2001}, "notes must be 1-2000"),
+        ({"external_ref": "y" * 65}, "external_ref must be 1-64"),
+    ],
+)
+async def test_document_meta_limits_are_refused_before_writing(
+    extra: dict[str, Any], message: str, call: Any, recorded: list[httpx.Request]
+) -> None:
+    with pytest.raises(ToolError, match=message):
+        await call(
+            "create_receipt",
+            {"supplier_id": SUP, "lines": [{"item_sku": BAG28, "quantity": "1"}], **extra},
+        )
+    assert posts(recorded) == []
+
+
+# --- G23: category, barcode, safety stock, lots and tags on items ------------------------
+
+CAT2 = "018f0000-0000-7000-8000-000000000101"
+TWO_CATEGORIES = {
+    ("GET", "/api/v1/categories"): {
+        "items": [
+            {"id": CAT, "slug": "bags", "name_he": "שקיות", "name_en": "Bags"},
+            {"id": CAT2, "slug": "rolls", "name_he": "גלילים", "name_en": "Rolls"},
+        ]
+    }
+}
+
+
+async def test_create_item_carries_barcode_safety_stock_lots_and_tags(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    await call(
+        "create_item",
+        {
+            "sku": "NEW-1",
+            "name_he": "פריט חדש",
+            "category": "bags",
+            "base_unit": "unit",
+            "barcode": "7290001234567",
+            "safety_stock": "50",
+            "tracks_lots": True,
+            "sector_tags": ["municipal", " "],
+        },
+        {("POST", "/api/v1/items"): {"id": ROLL, "version": 1}},
+    )
+    sent = body(posts(recorded)[0])
+    assert sent["barcode"] == "7290001234567"
+    assert sent["safety_stock"] == "50"
+    assert sent["tracks_lots"] is True
+    assert sent["sector_tags"] == ["municipal"]
+
+
+@pytest.mark.parametrize("barcode", ["123", "12345678901234567", "abcdefgh1234"])
+async def test_create_item_refuses_a_bad_barcode(
+    barcode: str, call: Any, recorded: list[httpx.Request]
+) -> None:
+    with pytest.raises(ToolError, match="barcode must be 8 to 14 digits"):
+        await call(
+            "create_item",
+            {
+                "sku": "N",
+                "name_he": "x",
+                "category": "bags",
+                "base_unit": "unit",
+                "barcode": barcode,
+            },
+        )
+    assert posts(recorded) == []
+
+
+async def test_update_item_can_change_the_category_and_lots(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    out = await call(
+        "update_item",
+        {"item_sku": BAG28, "category": "גלילים", "tracks_lots": True, "sector_tags": ["x"]},
+        {**TWO_CATEGORIES, ("PATCH", f"/api/v1/items/{BAG28}"): ITEMS[0]},
+    )
+    assert body(posts(recorded)[0]) == {
+        "tracks_lots": True,
+        "category_id": CAT2,
+        "sector_tags": ["x"],
+        "version": 3,
+    }
+    assert out["ok"] is True
+
+
+async def test_update_item_refuses_a_bad_barcode_and_an_unknown_category(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    with pytest.raises(ToolError, match="barcode must be 8 to 14 digits"):
+        await call("update_item", {"item_sku": BAG28, "barcode": "12"})
+    with pytest.raises(ToolError, match="not found"):
+        await call("update_item", {"item_sku": BAG28, "category": "nothing"})
+    assert posts(recorded) == []
+
+
+async def test_update_item_refuses_when_the_resolved_category_changed_after_the_card(
+    call: Any, recorded: list[httpx.Request]
+) -> None:
+    args = {"item_sku": BAG28, "category": "bags"}
+    other = {
+        ("GET", "/api/v1/categories"): {
+            "items": [{"id": CAT2, "slug": "bags", "name_he": "שקיות", "name_en": "Bags"}]
+        }
+    }
+    card = await build_preview(
+        "update_item",
+        args,
+        BackendClient(
+            httpx.AsyncClient(transport=backend_mock(world()), base_url="http://api"), "t", None
+        ),
+    )
+    out = await call(
+        "update_item",
+        args,
+        {**other, ("PATCH", f"/api/v1/items/{BAG28}"): ITEMS[0]},
+        bound=card.bound_versions,
+    )
+    assert out["error"]["code"] == "version.conflict"
+    assert posts(recorded) == []
+
+
+async def test_a_new_partner_card_binds_a_digest_of_every_field_it_shows() -> None:
+    quiet = httpx.AsyncClient(transport=backend_mock(world()), base_url="http://api")
+    client = BackendClient(quiet, "t", None)
+    base = {"name": "לקוח חדש", "kind": "other"}
+    one = await build_preview("create_customer", base, client)
+    two = await build_preview("create_customer", {**base, "phone": "03-1"}, client)
+    assert PLAN_KEY in one.bound_versions
+    assert one.bound_versions[PLAN_KEY] != two.bound_versions[PLAN_KEY]
+    sup = await build_preview("create_supplier", {"name": "ספק חדש"}, client)
+    assert PLAN_KEY in sup.bound_versions
+
+
+async def test_every_write_tool_binds_something_the_tool_then_checks() -> None:
+    """A write tool's card binds a plan digest or an entity version, and the tool checks it.
+
+    Adding a write tool fails this test until it is classified here.
+    """
+    async with Client(mcp) as client:
+        tools = {t.name for t in await client.list_tools() if not t.annotations.read_only_hint}
+    assert tools == EXPECTED_TOOLS | NEW_WRITE_TOOLS
+    checks = ("_plan_changed(", "_bound_version(")
+    helpers: dict[str, Any] = {
+        "_apply(": tools_write_more._apply,
+        "_item_toggle(": tools_write._item_toggle,
+        "_document_command(": tools_write._document_command,
+    }
+    for name, fn in helpers.items():
+        assert any(c in inspect.getsource(fn) for c in checks), name
+    for tool in sorted(tools):
+        module = tools_write_more if tool in NEW_WRITE_TOOLS else tools_write
+        registered: Any = getattr(module, tool)
+        source = inspect.getsource(registered)
+        assert any(c in source for c in (*checks, *helpers)), f"{tool} binds nothing"

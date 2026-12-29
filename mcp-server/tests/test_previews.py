@@ -72,7 +72,9 @@ async def test_adjust_stock_shows_both_units_before_and_after(post: Call) -> Non
         "bound_versions",
         "invalidates",
         "confirm_label_he",
+        "danger",
     }
+    assert out["danger"] is False
     assert f'"{BAG_NAME}"' in out["title_he"]
     stock, change, reason, note = out["lines"]
     assert stock["before"] == "7500 unit"
@@ -190,7 +192,8 @@ async def test_update_item_binds_the_version_and_shows_the_base_unit_quantity(po
         {"item_sku": "BAG-75x90-28-LD", "reorder_point": "30", "unit": "carton", "name_en": "Bag"},
     )
     out = resp.json()
-    assert out["bound_versions"] == {BAG28: 3}
+    assert set(out["bound_versions"]) == {BAG28, "plan"}
+    assert out["bound_versions"][BAG28] == 3
     lines = {line["label_he"]: line for line in out["lines"]}
     assert lines["נקודת הזמנה"] == {
         "label_he": "נקודת הזמנה",
@@ -302,6 +305,12 @@ async def test_post_document_binds_document_version(post: Call) -> None:
     assert out["bound_versions"] == {DOC: 4}
     assert out["lines"][0]["before"] == "טיוטה"
     assert out["lines"][0]["after"] == "נרשם"
+    assert out["danger"] is True
+    assert out["confirm_label_he"] == "אישור פעולה בלתי הפיכה"
+    warning = out["lines"][-1]
+    assert warning["label_he"] == "אזהרה"
+    assert "אי אפשר לבטל" in warning["after"]  # Hebrew half
+    assert "cannot be undone" in warning["after"]  # English half
 
 
 async def test_reverse_document_binds_no_version(post: Call) -> None:
@@ -311,6 +320,17 @@ async def test_reverse_document_binds_no_version(post: Call) -> None:
         {("GET", f"/api/v1/documents/{DOC}"): doc_json(status="posted")},
     )
     assert resp.json()["bound_versions"] == {}
+    assert resp.json()["danger"] is True
+
+
+async def test_cancel_document_is_a_danger_card_and_approve_is_not(post: Call) -> None:
+    answers = {("GET", f"/api/v1/documents/{DOC}"): doc_json()}
+    cancel = (await post("cancel_document", {"document_id": DOC}, answers)).json()
+    assert cancel["danger"] is True
+    assert "Cancelling a document cannot be undone" in cancel["lines"][-1]["after"]
+    approve = (await post("approve_document", {"document_id": DOC}, answers)).json()
+    assert approve["danger"] is False
+    assert approve["confirm_label_he"] == "אשר"
 
 
 # --- registry, guard and failures --------------------------------------------------------
@@ -374,14 +394,14 @@ async def test_missing_headers(make_http: Factory) -> None:
 
 
 async def test_no_preview_tool_is_exposed_over_mcp() -> None:
-    assert not [n for n in await mcp.get_tools() if n.startswith("preview")]
+    assert not [n for n in {t.name: t for t in await mcp.list_tools()} if n.startswith("preview")]
 
 
 async def test_every_write_tool_has_a_preview_builder() -> None:
     write = {
         n
-        for n, t in (await mcp.get_tools()).items()
-        if t.annotations and not t.annotations.readOnlyHint
+        for n, t in ({t.name: t for t in await mcp.list_tools()}).items()
+        if t.annotations and not t.annotations.read_only_hint
     }
     assert write == set(PREVIEW_BUILDERS)
 
@@ -471,3 +491,89 @@ async def test_the_scripted_models_write_passes_the_real_preview_argument_valida
     resp = await post(fx["tool"], fx["args"])
     assert resp.status_code == 200, resp.text  # not a validation refusal: a card
     assert resp.json()["lines"][0]["after"] == "7501 unit"
+
+
+async def test_document_card_shows_notes_the_paper_number_and_the_date(post: Call) -> None:
+    resp = await post(
+        "create_receipt",
+        {
+            "supplier_id": SUP,
+            "lines": [{"item_sku": BAG28, "quantity": "1"}],
+            "notes": "נמסר בבוקר",
+            "external_ref": "4471",
+            "occurred_on": "2026-12-15",
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    lines = {line["label_he"]: line["after"] for line in resp.json()["lines"]}
+    assert lines["מספר תעודה"] == '"4471"'
+    assert lines["תאריך"] == "2026-12-15"
+    assert lines["הערות"] == '"נמסר בבוקר"'
+    plain = await post(
+        "create_receipt", {"supplier_id": SUP, "lines": [{"item_sku": BAG28, "quantity": "1"}]}
+    )
+    assert plain.json()["bound_versions"] != resp.json()["bound_versions"]
+
+
+async def test_a_shipment_card_with_a_long_note_is_refused(post: Call) -> None:
+    resp = await post(
+        "create_shipment",
+        {
+            "customer_id": CUS,
+            "lines": [{"item_sku": BAG28, "quantity": "1"}],
+            "notes": "x" * 2001,
+        },
+    )
+    assert resp.status_code == 422
+
+
+async def test_update_item_card_shows_category_names_and_lots(post: Call) -> None:
+    cats = {
+        ("GET", "/api/v1/categories"): {
+            "items": [
+                {"id": CAT, "slug": "bags", "name_he": "שקיות", "name_en": "Bags"},
+                {"id": LOC_A, "slug": "rolls", "name_he": "גלילים", "name_en": "Rolls"},
+            ]
+        }
+    }
+    out = (
+        await post(
+            "update_item", {"item_sku": BAG28, "category": "rolls", "tracks_lots": True}, cats
+        )
+    ).json()
+    lines = {line["label_he"]: line for line in out["lines"]}
+    assert (lines["קטגוריה"]["before"], lines["קטגוריה"]["after"]) == ("שקיות", "גלילים")
+    assert lines["מעקב אצוות"]["after"] == "כן"
+    assert out["danger"] is False
+
+
+async def test_deactivating_an_item_is_a_danger_card_and_activating_is_not(post: Call) -> None:
+    off = (await post("update_item", {"item_sku": BAG28, "is_active": False})).json()
+    assert off["danger"] is True
+    assert off["lines"][-1]["label_he"] == "אזהרה"
+    assert off["confirm_label_he"] == "אישור פעולה בלתי הפיכה"
+    on = (await post("update_item", {"item_sku": BAG28, "is_active": True})).json()
+    assert on["danger"] is False
+
+
+async def test_create_item_card_lists_the_new_fields(post: Call) -> None:
+    out = (
+        await post(
+            "create_item",
+            {
+                "sku": "N-1",
+                "name_he": "חדש",
+                "category": "bags",
+                "base_unit": "unit",
+                "barcode": "7290001234567",
+                "safety_stock": "50",
+                "tracks_lots": True,
+                "sector_tags": ["a", "b"],
+            },
+        )
+    ).json()
+    lines = {line["label_he"]: line["after"] for line in out["lines"]}
+    assert lines["ברקוד"] == '"7290001234567"'
+    assert lines["מלאי ביטחון"] == "50"
+    assert lines["מעקב אצוות"] == "כן"
+    assert lines["תגיות מגזר"] == "a, b"

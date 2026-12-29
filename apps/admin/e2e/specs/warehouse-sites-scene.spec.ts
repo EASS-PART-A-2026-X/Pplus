@@ -2,6 +2,9 @@ import { expect, test } from '../fixtures';
 import type { Layout } from '../../src/features/warehouse/model';
 import { defaultLayout } from '../../src/features/warehouse/template';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * The 3D scene draws a combined layout of several warehouses as separate buildings side by side
  * (`Layout.sites`). The combined layout is built by hand here — three copies of the starting plan,

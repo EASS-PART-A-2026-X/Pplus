@@ -1,5 +1,8 @@
 import { expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * The warehouse map. Seed stock (mock/db.ts): BAG-50x60 = 50 rolls, BAG-75x90 = 30 cartons,
  * VEST-1 = 990, VEST-2 = 1000, everything else 0. With no saved plan the page proposes one:

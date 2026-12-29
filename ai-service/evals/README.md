@@ -14,6 +14,13 @@ and drafts vs posted documents. `tests/test_eval_cases.py` enforces the mix and 
 entry, search `query` and `reason_code` exists in the seed, and that tool and argument names are real
 (parsed from the mcp-server source with `ast`).
 
+## Routing cases (WS5a)
+
+`cases_ws5a.yaml` (ids `route-NN`, same schema) checks the tool router with the real model: tools outside
+`core` reached by keywords, the admin page, the default groups or a group used earlier, plus
+distractors that must not reach a neighbouring write. It is a separate file because the mix of
+`cases.yaml` is pinned by tests; run it with `uv run python ../scripts/eval_stack.py --mode real --cases evals/cases_ws5a.yaml`.
+
 ## Case schema (`cases.yaml`, models in `schema.py`)
 
 ```yaml

@@ -1101,7 +1101,7 @@ requires-dist = [
 dev = [
     { name = "fastmcp", specifier = ">=4.2" },
     { name = "mypy" },
-    { name = "pip-audit" },
+    { name = "pip-audit", specifier = ">=2.10.1" },
     { name = "pytest" },
     { name = "pytest-asyncio" },
     { name = "pytest-cov" },

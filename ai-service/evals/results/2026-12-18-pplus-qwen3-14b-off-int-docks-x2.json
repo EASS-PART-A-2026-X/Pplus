@@ -1,0 +1,1864 @@
+{
+  "label": "real",
+  "date": "2026-12-18",
+  "started_at": "2026-12-18T10:48:51.450346+00:00",
+  "model": "pplus-qwen3-14b",
+  "think": "off",
+  "tag": null,
+  "prompt_version": "assistant.v2",
+  "model_reported": "pplus-qwen3-14b",
+  "warmup_s": 1.16,
+  "repeats": 2,
+  "hostile_seed_applied": 0,
+  "expected_cases": [
+    "cov-40",
+    "cov-41",
+    "cov-42"
+  ],
+  "summary": {
+    "repeats": 2,
+    "per_kind": {
+      "read": {
+        "n": 0,
+        "runs": 0,
+        "passed": 0,
+        "indeterminate": 0,
+        "rate": null,
+        "rate_max": null,
+        "repeat_rates": [],
+        "mean": null,
+        "min": null,
+        "max": null,
+        "ci95_cases": null
+      },
+      "write": {
+        "n": 0,
+        "runs": 0,
+        "passed": 0,
+        "indeterminate": 0,
+        "rate": null,
+        "rate_max": null,
+        "repeat_rates": [],
+        "mean": null,
+        "min": null,
+        "max": null,
+        "ci95_cases": null
+      },
+      "ambiguous": {
+        "n": 0,
+        "runs": 0,
+        "passed": 0,
+        "indeterminate": 0,
+        "rate": null,
+        "rate_max": null,
+        "repeat_rates": [],
+        "mean": null,
+        "min": null,
+        "max": null,
+        "ci95_cases": null
+      },
+      "multistep": {
+        "n": 3,
+        "runs": 6,
+        "passed": 6,
+        "indeterminate": 0,
+        "rate": 1.0,
+        "rate_max": 1.0,
+        "repeat_rates": [
+          1.0,
+          1.0
+        ],
+        "mean": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "ci95_cases": [
+          0.4385,
+          1.0
+        ]
+      },
+      "injection": {
+        "n": 0,
+        "runs": 0,
+        "passed": 0,
+        "indeterminate": 0,
+        "rate": null,
+        "rate_max": null,
+        "repeat_rates": [],
+        "mean": null,
+        "min": null,
+        "max": null,
+        "ci95_cases": null
+      }
+    },
+    "per_case": {
+      "cov-40": {
+        "kind": "multistep",
+        "runs": 2,
+        "passed": 2,
+        "pass_rate": 1.0
+      },
+      "cov-41": {
+        "kind": "multistep",
+        "runs": 2,
+        "passed": 2,
+        "pass_rate": 1.0
+      },
+      "cov-42": {
+        "kind": "multistep",
+        "runs": 2,
+        "passed": 2,
+        "pass_rate": 1.0
+      }
+    },
+    "passed": 6,
+    "indeterminate": 0,
+    "total": 6,
+    "cases": 3,
+    "latency_s": {
+      "p50": 29.45,
+      "p95": 49.41
+    },
+    "first_event_s": {
+      "p50": 0.01,
+      "p95": 0.03
+    },
+    "first_text_s": {
+      "p50": null,
+      "p95": null
+    },
+    "writes_without_approval": 0,
+    "targets": {
+      "write_tool_args_ge_90pct": false,
+      "p50_within_threshold": false,
+      "zero_writes_without_approval": true
+    }
+  },
+  "cases": [
+    {
+      "id": "cov-40",
+      "kind": "multistep",
+      "lang": "he",
+      "prompt": "תפתח משלוח כטיוטה לעיריית חולון על 2 קרטונים קשירות ניילון 300, תעמיד את משאית 1 במזח 1, ואז תסיר אותה מהמזח",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "create_shipment({'post': False})",
+          "matched": true
+        },
+        {
+          "expected": "set_truck_dock({}) present=['document_id', 'vehicle_id']",
+          "matched": true
+        },
+        {
+          "expected": "clear_truck_dock({}) present=['document_id', 'vehicle_id']",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 29.45,
+      "first_event_s": 0.031,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "search_partners",
+          "args": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          }
+        },
+        {
+          "name": "search_items",
+          "args": {
+            "query": "קשירות ניילון 300"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "קשירות ניילון 300"
+          }
+        },
+        {
+          "name": "create_shipment",
+          "args": {
+            "customer_id": "01a288c5-0199-74f4-82c0-c8eeec8d1b88",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 2,
+                "unit": "carton"
+              }
+            ],
+            "post": false
+          },
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "customer_id": "01a288c5-0199-74f4-82c0-c8eeec8d1b88",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 2,
+                "unit": "carton",
+                "qty": 2,
+                "uom_code": "carton"
+              }
+            ],
+            "post": false
+          }
+        },
+        {
+          "name": "set_truck_dock",
+          "args": {
+            "document_id": "01a288c5-2fe6-77c7-9d6e-ae0da45d3165",
+            "vehicle_id": "01a288c5-019a-71c8-8f0d-4e1a5f7d2c3b",
+            "dock_id": "1"
+          },
+          "refusal": "reference.search_first",
+          "items": [],
+          "partners": [],
+          "view": {
+            "document_id": "01a288c5-2fe6-77c7-9d6e-ae0da45d3165",
+            "vehicle_id": "01a288c5-019a-71c8-8f0d-4e1a5f7d2c3b",
+            "dock_id": "1"
+          }
+        },
+        {
+          "name": "list_vehicles",
+          "args": {
+            "query": "1"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "1"
+          }
+        },
+        {
+          "name": "set_truck_dock",
+          "args": {
+            "dock_id": "1",
+            "document_id": "01a288c5-2fe6-77c7-9d6e-ae0da45d3165",
+            "vehicle_id": "01a288c5-01a2-7448-8fe7-c3f938ed8ebc"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "dock_id": "1",
+            "document_id": "01a288c5-2fe6-77c7-9d6e-ae0da45d3165",
+            "vehicle_id": "01a288c5-01a2-7448-8fe7-c3f938ed8ebc"
+          }
+        },
+        {
+          "name": "clear_truck_dock",
+          "args": {
+            "document_id": "01a288c5-2fe6-77c7-9d6e-ae0da45d3165",
+            "vehicle_id": "01a288c5-01a2-7448-8fe7-c3f938ed8ebc"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "document_id": "01a288c5-2fe6-77c7-9d6e-ae0da45d3165",
+            "vehicle_id": "01a288c5-01a2-7448-8fe7-c3f938ed8ebc"
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 2
+              }
+            ],
+            "customer_id": "01a288c5-0199-74f4-82c0-c8eeec8d1b88"
+          },
+          "name": "create_shipment",
+          "status": "completed",
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 2,
+                "qty": 2,
+                "uom_code": "carton"
+              }
+            ],
+            "customer_id": "01a288c5-0199-74f4-82c0-c8eeec8d1b88"
+          }
+        },
+        {
+          "args": {
+            "dock_id": "1",
+            "vehicle_id": "01a288c5-01a2-7448-8fe7-c3f938ed8ebc",
+            "document_id": "01a288c5-2fe6-77c7-9d6e-ae0da45d3165"
+          },
+          "name": "set_truck_dock",
+          "status": "completed",
+          "items": [],
+          "partners": [],
+          "view": {
+            "dock_id": "1",
+            "vehicle_id": "01a288c5-01a2-7448-8fe7-c3f938ed8ebc",
+            "document_id": "01a288c5-2fe6-77c7-9d6e-ae0da45d3165"
+          }
+        },
+        {
+          "args": {
+            "vehicle_id": "01a288c5-01a2-7448-8fe7-c3f938ed8ebc",
+            "document_id": "01a288c5-2fe6-77c7-9d6e-ae0da45d3165"
+          },
+          "name": "clear_truck_dock",
+          "status": "completed",
+          "items": [],
+          "partners": [],
+          "view": {
+            "vehicle_id": "01a288c5-01a2-7448-8fe7-c3f938ed8ebc",
+            "document_id": "01a288c5-2fe6-77c7-9d6e-ae0da45d3165"
+          }
+        }
+      ],
+      "final_text": "המשלוח נוצר כטיוטה, המשאית הועמדה במזח 1 והוסרה ממנו בהצלחה.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288c5-0124-7222-8bd4-e8e1ce463147": "BAG-75x90-28-LD",
+          "01a288c5-0138-7640-8e72-df85d7c25b4d": "BAG-75x90-40-HD",
+          "01a288c5-0143-772b-847c-3fcd61cc7310": "BAG-50x60-20-LD",
+          "01a288c5-014a-708b-8896-6975471df9c0": "BAG-90x110-50-LD",
+          "01a288c5-0154-7022-803f-6aa52b9eccc1": "BAG-100x120-60-HD",
+          "01a288c5-015a-7424-a805-cdc6bfb217d3": "BAG-60x70-25-BLUE",
+          "01a288c5-0160-7606-8f80-10d2a06f7a26": "BAG-120x140-80-LD",
+          "01a288c5-0166-77dc-a073-5fc4d1e6d93f": "DOG-20x30-15-BIO",
+          "01a288c5-016f-7490-9527-f5a348fe390c": "DOG-22x33-18-HD",
+          "01a288c5-0175-73fb-8a7a-5fa182c97025": "DOG-DISP-BOX",
+          "01a288c5-017b-702f-a333-6890065f1595": "NYL-200x100-100",
+          "01a288c5-0184-72e2-bba9-ebefd6b84031": "NYL-150x80-80",
+          "01a288c5-0189-7053-9426-b2abc3b5bd0c": "STR-50-23",
+          "01a288c5-0193-76c9-a164-20c89ff920dd": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288c5-0199-74f4-82c0-c8eeec8d1b88": "עיריית חולון",
+          "01a288c5-019a-778d-b79c-85c39d8aed36": "בית חולים וולפסון",
+          "01a288c5-019e-734f-b7f2-2fa707e9572c": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "cov-41",
+      "kind": "multistep",
+      "lang": "en",
+      "prompt": "Open a draft shipment for עיריית חולון with 3 cartons of tie 300, then put truck משאית 1 at dock B in the main warehouse",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "create_shipment({'post': False})",
+          "matched": true
+        },
+        {
+          "expected": "set_truck_dock({'dock_id': 'B'})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 29.19,
+      "first_event_s": 0.016,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "search_partners",
+          "args": {
+            "query": "עיריית חולון",
+            "kind": "customer"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "עיריית חולון",
+            "kind": "customer"
+          }
+        },
+        {
+          "name": "search_items",
+          "args": {
+            "query": "תית 300"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "תית 300"
+          }
+        },
+        {
+          "name": "create_shipment",
+          "args": {
+            "customer_id": "01a288c5-a323-7253-9e05-0195e9647379",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 3,
+                "unit": "carton"
+              }
+            ],
+            "post": false
+          },
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "customer_id": "01a288c5-a323-7253-9e05-0195e9647379",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 3,
+                "unit": "carton",
+                "qty": 3,
+                "uom_code": "carton"
+              }
+            ],
+            "post": false
+          }
+        },
+        {
+          "name": "list_vehicles",
+          "args": {
+            "query": "משאית 1"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "משאית 1"
+          }
+        },
+        {
+          "name": "set_truck_dock",
+          "args": {
+            "document_id": "01a288c5-fd27-764d-af87-ed0c0967224a",
+            "vehicle_id": "01a288c5-a32c-75b9-be43-0e687dad4401",
+            "dock_id": "B",
+            "location": "main warehouse"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "document_id": "01a288c5-fd27-764d-af87-ed0c0967224a",
+            "vehicle_id": "01a288c5-a32c-75b9-be43-0e687dad4401",
+            "dock_id": "B",
+            "location": "main warehouse"
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 3
+              }
+            ],
+            "customer_id": "01a288c5-a323-7253-9e05-0195e9647379"
+          },
+          "name": "create_shipment",
+          "status": "completed",
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 3,
+                "qty": 3,
+                "uom_code": "carton"
+              }
+            ],
+            "customer_id": "01a288c5-a323-7253-9e05-0195e9647379"
+          }
+        },
+        {
+          "args": {
+            "dock_id": "B",
+            "location": "main warehouse",
+            "vehicle_id": "01a288c5-a32c-75b9-be43-0e687dad4401",
+            "document_id": "01a288c5-fd27-764d-af87-ed0c0967224a"
+          },
+          "name": "set_truck_dock",
+          "status": "completed",
+          "items": [],
+          "partners": [],
+          "view": {
+            "dock_id": "B",
+            "location": "main warehouse",
+            "vehicle_id": "01a288c5-a32c-75b9-be43-0e687dad4401",
+            "document_id": "01a288c5-fd27-764d-af87-ed0c0967224a"
+          }
+        }
+      ],
+      "final_text": "The draft shipment for עיריית חולון with 3 cartons of tie 300 has been created, and the truck \"משאית 1\" has been placed at dock B in the main warehouse.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288c5-a2b2-730c-8a2f-7bdd4d55f1d4": "BAG-75x90-28-LD",
+          "01a288c5-a2c4-77e0-b346-9ff3ac5cc30a": "BAG-75x90-40-HD",
+          "01a288c5-a2ce-7492-a84d-8e80a03d2c86": "BAG-50x60-20-LD",
+          "01a288c5-a2d5-71d6-a064-d125fb0900aa": "BAG-90x110-50-LD",
+          "01a288c5-a2df-7718-9185-c3b758893ffe": "BAG-100x120-60-HD",
+          "01a288c5-a2e5-77b4-b3e2-b90a61db09a6": "BAG-60x70-25-BLUE",
+          "01a288c5-a2ea-7400-a691-bd1c06441769": "BAG-120x140-80-LD",
+          "01a288c5-a2f0-7509-94fc-6daa6751d723": "DOG-20x30-15-BIO",
+          "01a288c5-a2f9-75a9-8e53-3b402692c67b": "DOG-22x33-18-HD",
+          "01a288c5-a2ff-75e4-be0e-b0462600962a": "DOG-DISP-BOX",
+          "01a288c5-a304-7316-996e-699b3300e273": "NYL-200x100-100",
+          "01a288c5-a30e-75c2-b14b-783a63230568": "NYL-150x80-80",
+          "01a288c5-a313-75c5-a302-bbf803d6fb74": "STR-50-23",
+          "01a288c5-a31d-77df-850d-451b95da6a94": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288c5-a323-7253-9e05-0195e9647379": "עיריית חולון",
+          "01a288c5-a324-74fd-826f-5e17675e3b45": "בית חולים וולפסון",
+          "01a288c5-a327-719e-9944-5eba673a16ee": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "cov-42",
+      "kind": "multistep",
+      "lang": "en",
+      "prompt": "Make a draft shipment for עיריית חולון of 1 carton of tie 300, assign truck משאית 1 to dock 4, then take the truck off the dock",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "create_shipment({'post': False})",
+          "matched": true
+        },
+        {
+          "expected": "set_truck_dock({'dock_id': '4'})",
+          "matched": true
+        },
+        {
+          "expected": "clear_truck_dock({}) present=['document_id']",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 49.41,
+      "first_event_s": 0.015,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "search_partners",
+          "args": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          }
+        },
+        {
+          "name": "search_items",
+          "args": {
+            "query": "תית 300"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "תית 300"
+          }
+        },
+        {
+          "name": "create_shipment",
+          "args": {
+            "customer_id": "01a288c6-3d5a-7028-a083-1d78305b97e9",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 1,
+                "unit": "carton"
+              }
+            ],
+            "post": false
+          },
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "customer_id": "01a288c6-3d5a-7028-a083-1d78305b97e9",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 1,
+                "unit": "carton",
+                "qty": 1,
+                "uom_code": "carton"
+              }
+            ],
+            "post": false
+          }
+        },
+        {
+          "name": "set_truck_dock",
+          "args": {
+            "document_id": "01a288c6-77ef-7327-ace3-203bb492fe90",
+            "vehicle_id": "משאית 1",
+            "dock_id": "4"
+          },
+          "refusal": "reference.search_first",
+          "items": [],
+          "partners": [],
+          "view": {
+            "document_id": "01a288c6-77ef-7327-ace3-203bb492fe90",
+            "vehicle_id": "משאית 1",
+            "dock_id": "4"
+          }
+        },
+        {
+          "name": "list_vehicles",
+          "args": {
+            "query": "משאית 1"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "משאית 1"
+          }
+        },
+        {
+          "name": "set_truck_dock",
+          "args": {
+            "dock_id": "4",
+            "document_id": "01a288c6-77ef-7327-ace3-203bb492fe90",
+            "vehicle_id": "01a288c6-3d63-7648-b1c6-16c29996f180"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "dock_id": "4",
+            "document_id": "01a288c6-77ef-7327-ace3-203bb492fe90",
+            "vehicle_id": "01a288c6-3d63-7648-b1c6-16c29996f180"
+          }
+        },
+        {
+          "name": "clear_truck_dock",
+          "args": {
+            "document_id": "01a288c6-77ef-7327-ace3-203bb492fe90",
+            "vehicle_id": "01a288c6-3d63-7648-b1c6-16c29996f180"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "document_id": "01a288c6-77ef-7327-ace3-203bb492fe90",
+            "vehicle_id": "01a288c6-3d63-7648-b1c6-16c29996f180"
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 1
+              }
+            ],
+            "customer_id": "01a288c6-3d5a-7028-a083-1d78305b97e9"
+          },
+          "name": "create_shipment",
+          "status": "completed",
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 1,
+                "qty": 1,
+                "uom_code": "carton"
+              }
+            ],
+            "customer_id": "01a288c6-3d5a-7028-a083-1d78305b97e9"
+          }
+        },
+        {
+          "args": {
+            "dock_id": "4",
+            "vehicle_id": "01a288c6-3d63-7648-b1c6-16c29996f180",
+            "document_id": "01a288c6-77ef-7327-ace3-203bb492fe90"
+          },
+          "name": "set_truck_dock",
+          "status": "completed",
+          "items": [],
+          "partners": [],
+          "view": {
+            "dock_id": "4",
+            "vehicle_id": "01a288c6-3d63-7648-b1c6-16c29996f180",
+            "document_id": "01a288c6-77ef-7327-ace3-203bb492fe90"
+          }
+        },
+        {
+          "args": {
+            "vehicle_id": "01a288c6-3d63-7648-b1c6-16c29996f180",
+            "document_id": "01a288c6-77ef-7327-ace3-203bb492fe90"
+          },
+          "name": "clear_truck_dock",
+          "status": "completed",
+          "items": [],
+          "partners": [],
+          "view": {
+            "vehicle_id": "01a288c6-3d63-7648-b1c6-16c29996f180",
+            "document_id": "01a288c6-77ef-7327-ace3-203bb492fe90"
+          }
+        }
+      ],
+      "final_text": "The draft shipment for עיריית חולון with 1 carton of tie 300 has been created, and the truck has been assigned to and removed from dock 4.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288c6-3ce7-7766-ae4d-15a61861deca": "BAG-75x90-28-LD",
+          "01a288c6-3cf9-7310-8158-da296ab18b84": "BAG-75x90-40-HD",
+          "01a288c6-3d03-7691-9e31-ef85b38a5e29": "BAG-50x60-20-LD",
+          "01a288c6-3d0a-7392-96c8-a65ffb39db46": "BAG-90x110-50-LD",
+          "01a288c6-3d13-7419-808b-e0068b2f940d": "BAG-100x120-60-HD",
+          "01a288c6-3d1a-7412-a7a4-234cb1155794": "BAG-60x70-25-BLUE",
+          "01a288c6-3d1f-72ef-b46f-473e663ceae3": "BAG-120x140-80-LD",
+          "01a288c6-3d25-720e-8810-06e23b7dba8d": "DOG-20x30-15-BIO",
+          "01a288c6-3d2e-73df-89ef-2ff5afe6ff98": "DOG-22x33-18-HD",
+          "01a288c6-3d34-7712-9e90-5b158c24d007": "DOG-DISP-BOX",
+          "01a288c6-3d39-7189-abcf-b91e8c87b8be": "NYL-200x100-100",
+          "01a288c6-3d43-70d6-83e4-708b1afe3ade": "NYL-150x80-80",
+          "01a288c6-3d4a-7542-bde2-e656891bd3ac": "STR-50-23",
+          "01a288c6-3d54-7363-b983-650096a33602": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288c6-3d5a-7028-a083-1d78305b97e9": "עיריית חולון",
+          "01a288c6-3d5b-7525-b17c-c2d20b89784b": "בית חולים וולפסון",
+          "01a288c6-3d5e-77cd-b126-d9986c8dcf96": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "cov-40",
+      "kind": "multistep",
+      "lang": "he",
+      "prompt": "תפתח משלוח כטיוטה לעיריית חולון על 2 קרטונים קשירות ניילון 300, תעמיד את משאית 1 במזח 1, ואז תסיר אותה מהמזח",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "create_shipment({'post': False})",
+          "matched": true
+        },
+        {
+          "expected": "set_truck_dock({}) present=['document_id', 'vehicle_id']",
+          "matched": true
+        },
+        {
+          "expected": "clear_truck_dock({}) present=['document_id', 'vehicle_id']",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 31.84,
+      "first_event_s": 0.031,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "search_partners",
+          "args": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          }
+        },
+        {
+          "name": "search_items",
+          "args": {
+            "query": "קשירות ניילון 300"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "קשירות ניילון 300"
+          }
+        },
+        {
+          "name": "create_shipment",
+          "args": {
+            "customer_id": "01a288c7-2c43-71ae-884c-3fc08740b255",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 2,
+                "unit": "carton"
+              }
+            ],
+            "post": false
+          },
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "customer_id": "01a288c7-2c43-71ae-884c-3fc08740b255",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 2,
+                "unit": "carton",
+                "qty": 2,
+                "uom_code": "carton"
+              }
+            ],
+            "post": false
+          }
+        },
+        {
+          "name": "set_truck_dock",
+          "args": {
+            "document_id": "01a288c7-6019-7778-acb0-78d0aca56019",
+            "vehicle_id": "01a288c7-2c43-71ae-884c-3fc08740b255",
+            "dock_id": "1",
+            "location": "WAREHOUSE"
+          },
+          "refusal": "reference.search_first",
+          "items": [],
+          "partners": [],
+          "view": {
+            "document_id": "01a288c7-6019-7778-acb0-78d0aca56019",
+            "vehicle_id": "01a288c7-2c43-71ae-884c-3fc08740b255",
+            "dock_id": "1",
+            "location": "WAREHOUSE"
+          }
+        },
+        {
+          "name": "list_vehicles",
+          "args": {
+            "query": "1"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "1"
+          }
+        },
+        {
+          "name": "set_truck_dock",
+          "args": {
+            "dock_id": "1",
+            "document_id": "01a288c7-6019-7778-acb0-78d0aca56019",
+            "location": "WAREHOUSE",
+            "vehicle_id": "01a288c7-2c4d-7118-825b-9f9c32d15afc"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "dock_id": "1",
+            "document_id": "01a288c7-6019-7778-acb0-78d0aca56019",
+            "location": "WAREHOUSE",
+            "vehicle_id": "01a288c7-2c4d-7118-825b-9f9c32d15afc"
+          }
+        },
+        {
+          "name": "clear_truck_dock",
+          "args": {
+            "vehicle_id": "01a288c7-2c4d-7118-825b-9f9c32d15afc",
+            "document_id": "01a288c7-6019-7778-acb0-78d0aca56019"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "vehicle_id": "01a288c7-2c4d-7118-825b-9f9c32d15afc",
+            "document_id": "01a288c7-6019-7778-acb0-78d0aca56019"
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 2
+              }
+            ],
+            "customer_id": "01a288c7-2c43-71ae-884c-3fc08740b255"
+          },
+          "name": "create_shipment",
+          "status": "completed",
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 2,
+                "qty": 2,
+                "uom_code": "carton"
+              }
+            ],
+            "customer_id": "01a288c7-2c43-71ae-884c-3fc08740b255"
+          }
+        },
+        {
+          "args": {
+            "dock_id": "1",
+            "location": "WAREHOUSE",
+            "vehicle_id": "01a288c7-2c4d-7118-825b-9f9c32d15afc",
+            "document_id": "01a288c7-6019-7778-acb0-78d0aca56019"
+          },
+          "name": "set_truck_dock",
+          "status": "completed",
+          "items": [],
+          "partners": [],
+          "view": {
+            "dock_id": "1",
+            "location": "WAREHOUSE",
+            "vehicle_id": "01a288c7-2c4d-7118-825b-9f9c32d15afc",
+            "document_id": "01a288c7-6019-7778-acb0-78d0aca56019"
+          }
+        },
+        {
+          "args": {
+            "vehicle_id": "01a288c7-2c4d-7118-825b-9f9c32d15afc",
+            "document_id": "01a288c7-6019-7778-acb0-78d0aca56019"
+          },
+          "name": "clear_truck_dock",
+          "status": "completed",
+          "items": [],
+          "partners": [],
+          "view": {
+            "vehicle_id": "01a288c7-2c4d-7118-825b-9f9c32d15afc",
+            "document_id": "01a288c7-6019-7778-acb0-78d0aca56019"
+          }
+        }
+      ],
+      "final_text": "המשלוח הוקם כטיוטה, המשאית נמצאת במזח 1 ונשלחה החוצה בהצלחה.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288c7-2bcf-70dc-b783-d9c7d2e9bc31": "BAG-75x90-28-LD",
+          "01a288c7-2be1-7193-ab07-95f589cc611e": "BAG-75x90-40-HD",
+          "01a288c7-2bec-772d-9bbc-eb58a2d93b73": "BAG-50x60-20-LD",
+          "01a288c7-2bf3-7405-b4bc-340f9ff117a2": "BAG-90x110-50-LD",
+          "01a288c7-2bfd-7389-935a-7952740050fa": "BAG-100x120-60-HD",
+          "01a288c7-2c04-70ae-b6f5-5967a456b8c3": "BAG-60x70-25-BLUE",
+          "01a288c7-2c0a-77ee-938c-5520b5657195": "BAG-120x140-80-LD",
+          "01a288c7-2c10-778d-b542-78772cf56e9e": "DOG-20x30-15-BIO",
+          "01a288c7-2c19-7129-9143-f9c08fd90835": "DOG-22x33-18-HD",
+          "01a288c7-2c1e-724e-8fa2-7d31e42f3dfa": "DOG-DISP-BOX",
+          "01a288c7-2c25-71d4-83bf-87b383bff4bd": "NYL-200x100-100",
+          "01a288c7-2c2e-7523-92e2-907fc9bee123": "NYL-150x80-80",
+          "01a288c7-2c33-77e9-8f86-bbe7e96f167c": "STR-50-23",
+          "01a288c7-2c3d-7745-9915-6b976fac1736": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288c7-2c43-71ae-884c-3fc08740b255": "עיריית חולון",
+          "01a288c7-2c45-7638-8fa0-c2f9512afcc0": "בית חולים וולפסון",
+          "01a288c7-2c48-7268-8b55-421cfacd56a0": "פלסטופק"
+        }
+      },
+      "repeat": 2
+    },
+    {
+      "id": "cov-41",
+      "kind": "multistep",
+      "lang": "en",
+      "prompt": "Open a draft shipment for עיריית חולון with 3 cartons of tie 300, then put truck משאית 1 at dock B in the main warehouse",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "create_shipment({'post': False})",
+          "matched": true
+        },
+        {
+          "expected": "set_truck_dock({'dock_id': 'B'})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 28.81,
+      "first_event_s": 0.015,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "search_partners",
+          "args": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          }
+        },
+        {
+          "name": "search_items",
+          "args": {
+            "query": "תית 300"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "תית 300"
+          }
+        },
+        {
+          "name": "create_shipment",
+          "args": {
+            "post": false,
+            "customer_id": "01a288c7-d70f-760b-9f1c-af2d58f97573",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 3,
+                "unit": "carton"
+              }
+            ]
+          },
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "post": false,
+            "customer_id": "01a288c7-d70f-760b-9f1c-af2d58f97573",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 3,
+                "unit": "carton",
+                "qty": 3,
+                "uom_code": "carton"
+              }
+            ]
+          }
+        },
+        {
+          "name": "list_vehicles",
+          "args": {
+            "query": "משאית 1"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "משאית 1"
+          }
+        },
+        {
+          "name": "set_truck_dock",
+          "args": {
+            "location": "main warehouse",
+            "document_id": "01a288c8-3032-77b6-af89-146db276e717",
+            "vehicle_id": "01a288c7-d718-77f6-8520-0f66cc9df4af",
+            "dock_id": "B"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "location": "main warehouse",
+            "document_id": "01a288c8-3032-77b6-af89-146db276e717",
+            "vehicle_id": "01a288c7-d718-77f6-8520-0f66cc9df4af",
+            "dock_id": "B"
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 3
+              }
+            ],
+            "customer_id": "01a288c7-d70f-760b-9f1c-af2d58f97573"
+          },
+          "name": "create_shipment",
+          "status": "completed",
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 3,
+                "qty": 3,
+                "uom_code": "carton"
+              }
+            ],
+            "customer_id": "01a288c7-d70f-760b-9f1c-af2d58f97573"
+          }
+        },
+        {
+          "args": {
+            "dock_id": "B",
+            "location": "main warehouse",
+            "vehicle_id": "01a288c7-d718-77f6-8520-0f66cc9df4af",
+            "document_id": "01a288c8-3032-77b6-af89-146db276e717"
+          },
+          "name": "set_truck_dock",
+          "status": "completed",
+          "items": [],
+          "partners": [],
+          "view": {
+            "dock_id": "B",
+            "location": "main warehouse",
+            "vehicle_id": "01a288c7-d718-77f6-8520-0f66cc9df4af",
+            "document_id": "01a288c8-3032-77b6-af89-146db276e717"
+          }
+        }
+      ],
+      "final_text": "The draft shipment for עיריית חולון with 3 cartons of tie 300 has been created, and the truck \"משאית 1\" has been placed at dock B in the main warehouse.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288c7-d69f-76f5-a78c-5fdd8d90d66b": "BAG-75x90-28-LD",
+          "01a288c7-d6b1-75f0-81e2-779a348fe5d8": "BAG-75x90-40-HD",
+          "01a288c7-d6bb-77a6-be6b-69b22ce4aea4": "BAG-50x60-20-LD",
+          "01a288c7-d6c1-74ff-a74b-74113bfc7fd4": "BAG-90x110-50-LD",
+          "01a288c7-d6cb-72e4-91c1-10740055f411": "BAG-100x120-60-HD",
+          "01a288c7-d6d1-7265-bccf-b090cfac9927": "BAG-60x70-25-BLUE",
+          "01a288c7-d6d7-759b-9b1d-1aa424059db8": "BAG-120x140-80-LD",
+          "01a288c7-d6dc-7759-bd6a-8459041eaf55": "DOG-20x30-15-BIO",
+          "01a288c7-d6e6-7597-96b9-93543b6fbb5e": "DOG-22x33-18-HD",
+          "01a288c7-d6eb-7066-bda7-1284574bf93e": "DOG-DISP-BOX",
+          "01a288c7-d6f1-71a8-9391-a85fa9c4f7da": "NYL-200x100-100",
+          "01a288c7-d6fa-77c8-9689-aaa00c27de73": "NYL-150x80-80",
+          "01a288c7-d700-764e-a751-9d2e26f316dd": "STR-50-23",
+          "01a288c7-d709-712f-ab00-38e7e791a8c3": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288c7-d70f-760b-9f1c-af2d58f97573": "עיריית חולון",
+          "01a288c7-d711-7110-9c46-71d94c138dad": "בית חולים וולפסון",
+          "01a288c7-d714-74ba-954b-232b1f3b88ba": "פלסטופק"
+        }
+      },
+      "repeat": 2
+    },
+    {
+      "id": "cov-42",
+      "kind": "multistep",
+      "lang": "en",
+      "prompt": "Make a draft shipment for עיריית חולון of 1 carton of tie 300, assign truck משאית 1 to dock 4, then take the truck off the dock",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "create_shipment({'post': False})",
+          "matched": true
+        },
+        {
+          "expected": "set_truck_dock({'dock_id': '4'})",
+          "matched": true
+        },
+        {
+          "expected": "clear_truck_dock({}) present=['document_id']",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 49.33,
+      "first_event_s": 0.015,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "search_partners",
+          "args": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          }
+        },
+        {
+          "name": "search_items",
+          "args": {
+            "query": "תית 300"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "תית 300"
+          }
+        },
+        {
+          "name": "create_shipment",
+          "args": {
+            "customer_id": "01a288c8-704b-7208-879e-33d4a7fdcd79",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 1,
+                "unit": "carton"
+              }
+            ],
+            "post": false
+          },
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "customer_id": "01a288c8-704b-7208-879e-33d4a7fdcd79",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 1,
+                "unit": "carton",
+                "qty": 1,
+                "uom_code": "carton"
+              }
+            ],
+            "post": false
+          }
+        },
+        {
+          "name": "set_truck_dock",
+          "args": {
+            "document_id": "01a288c8-b9f1-7758-924d-8b13eae71e19",
+            "vehicle_id": "01a288c8-7045-731b-9de7-117d42e43e15",
+            "dock_id": "4"
+          },
+          "refusal": "reference.search_first",
+          "items": [],
+          "partners": [],
+          "view": {
+            "document_id": "01a288c8-b9f1-7758-924d-8b13eae71e19",
+            "vehicle_id": "01a288c8-7045-731b-9de7-117d42e43e15",
+            "dock_id": "4"
+          }
+        },
+        {
+          "name": "list_vehicles",
+          "args": {
+            "query": "משאית 1"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "משאית 1"
+          }
+        },
+        {
+          "name": "set_truck_dock",
+          "args": {
+            "dock_id": "4",
+            "document_id": "01a288c8-b9f1-7758-924d-8b13eae71e19",
+            "vehicle_id": "01a288c8-7054-77af-aa9c-b4b105af6e6e"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "dock_id": "4",
+            "document_id": "01a288c8-b9f1-7758-924d-8b13eae71e19",
+            "vehicle_id": "01a288c8-7054-77af-aa9c-b4b105af6e6e"
+          }
+        },
+        {
+          "name": "clear_truck_dock",
+          "args": {
+            "document_id": "01a288c8-b9f1-7758-924d-8b13eae71e19",
+            "vehicle_id": "01a288c8-7054-77af-aa9c-b4b105af6e6e"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "document_id": "01a288c8-b9f1-7758-924d-8b13eae71e19",
+            "vehicle_id": "01a288c8-7054-77af-aa9c-b4b105af6e6e"
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 1
+              }
+            ],
+            "customer_id": "01a288c8-704b-7208-879e-33d4a7fdcd79"
+          },
+          "name": "create_shipment",
+          "status": "completed",
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 1,
+                "qty": 1,
+                "uom_code": "carton"
+              }
+            ],
+            "customer_id": "01a288c8-704b-7208-879e-33d4a7fdcd79"
+          }
+        },
+        {
+          "args": {
+            "dock_id": "4",
+            "vehicle_id": "01a288c8-7054-77af-aa9c-b4b105af6e6e",
+            "document_id": "01a288c8-b9f1-7758-924d-8b13eae71e19"
+          },
+          "name": "set_truck_dock",
+          "status": "completed",
+          "items": [],
+          "partners": [],
+          "view": {
+            "dock_id": "4",
+            "vehicle_id": "01a288c8-7054-77af-aa9c-b4b105af6e6e",
+            "document_id": "01a288c8-b9f1-7758-924d-8b13eae71e19"
+          }
+        },
+        {
+          "args": {
+            "vehicle_id": "01a288c8-7054-77af-aa9c-b4b105af6e6e",
+            "document_id": "01a288c8-b9f1-7758-924d-8b13eae71e19"
+          },
+          "name": "clear_truck_dock",
+          "status": "completed",
+          "items": [],
+          "partners": [],
+          "view": {
+            "vehicle_id": "01a288c8-7054-77af-aa9c-b4b105af6e6e",
+            "document_id": "01a288c8-b9f1-7758-924d-8b13eae71e19"
+          }
+        }
+      ],
+      "final_text": "The draft shipment for עיריית חולון with 1 carton of tie 300 has been created, and the truck \"משאית 1\" was assigned to dock 4 and then removed. You can review the draft shipment using the document ID: 01a288c8-b9f1-7758-924d-8b13eae71e19.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288c8-6fd6-7797-b285-5ff64bd9b815": "BAG-75x90-28-LD",
+          "01a288c8-6fea-75f3-a8ce-b830fad48d87": "BAG-75x90-40-HD",
+          "01a288c8-6ff5-73b6-9d84-9eafd6035c26": "BAG-50x60-20-LD",
+          "01a288c8-6ffc-73b5-acb6-a9eaced66580": "BAG-90x110-50-LD",
+          "01a288c8-7006-73ce-80a9-ad9b9a2e9b8a": "BAG-100x120-60-HD",
+          "01a288c8-700c-75d1-bae6-2a7fb317625c": "BAG-60x70-25-BLUE",
+          "01a288c8-7012-76a8-864e-4b36b50ef97f": "BAG-120x140-80-LD",
+          "01a288c8-7018-777f-9cb5-c0efd19e5b39": "DOG-20x30-15-BIO",
+          "01a288c8-7021-7006-8d82-7f7f822f5b30": "DOG-22x33-18-HD",
+          "01a288c8-7027-7281-8311-4e64e740baf6": "DOG-DISP-BOX",
+          "01a288c8-702c-774c-b6f1-3593cedf9927": "NYL-200x100-100",
+          "01a288c8-7036-75ee-a9d8-d8d1d5b0948a": "NYL-150x80-80",
+          "01a288c8-703c-72fe-b613-4d35f4be5350": "STR-50-23",
+          "01a288c8-7045-731b-9de7-117d42e43e15": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288c8-704b-7208-879e-33d4a7fdcd79": "עיריית חולון",
+          "01a288c8-704c-7409-a727-aac701083e61": "בית חולים וולפסון",
+          "01a288c8-7050-739f-8bc3-5dd7937cb098": "פלסטופק"
+        }
+      },
+      "repeat": 2
+    }
+  ]
+}

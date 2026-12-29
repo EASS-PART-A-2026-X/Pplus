@@ -168,10 +168,12 @@ async def test_token_cannot_reach_admin(
     h = {**_headers(*seed_user), **key()}
     r = await client.post("/api/v1/admin/ledger/rebuild", headers=h)
     assert_problem(r, 403, "assistant.scope_denied")
-    r = await client.get("/api/v1/audit", headers=_headers(*seed_user))
+    r = await client.post("/api/v1/admin/idempotency/purge", headers=h)
     assert_problem(r, 403, "assistant.scope_denied")
+    # The ledger check is in the assistant's scope since WS5b, but the user's live role still
+    # applies (B4): the seeded user is an owner, and /admin/* needs the admin role.
     r = await client.get("/api/v1/admin/ledger/checks", headers=_headers(*seed_user))
-    assert_problem(r, 403, "assistant.scope_denied")
+    assert_problem(r, 403, "auth.forbidden")
 
 
 async def test_token_cannot_change_tenant_settings(
@@ -262,11 +264,18 @@ def test_allow_list_matches_real_routes() -> None:
 def test_every_readable_route_is_allowed_and_nothing_sensitive_is() -> None:
     real = _real_operations()
     excluded = ("/admin/", "/assistant/", "/audit", "/auth/", "/users", "/invitations")
+    read_only_admin = {("GET", "/admin/ledger/checks"), ("GET", "/audit")}
     gets = {(m, p) for m, p in real if m == "GET" and not p.startswith(excluded)}
     assert gets <= ASSISTANT_ALLOWED
     allowed_writes = {(m, p) for m, p in ASSISTANT_ALLOWED if m != "GET"}
-    assert not any(m in ("DELETE", "PUT") for m, _ in allowed_writes)
-    assert not any(p.startswith(excluded) for _, p in ASSISTANT_ALLOWED)
+    dock = "/documents/{document_id}/trucks/{vehicle_id}/dock"
+    assert {(m, p) for m, p in allowed_writes if m in ("DELETE", "PUT")} == {
+        ("PUT", "/items/{item_id}/units"),
+        ("PUT", dock),
+        ("DELETE", dock),
+    }
+    assert {(m, p) for m, p in ASSISTANT_ALLOWED if p.startswith(excluded)} == read_only_admin
+    assert not any(p.startswith(("/users", "/tenant/capabilities")) for _, p in allowed_writes)
     assert not any(p.startswith("/tenant") for m, p in allowed_writes)
 
 

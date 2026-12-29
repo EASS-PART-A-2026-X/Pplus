@@ -20,12 +20,22 @@ from typing import Any, get_type_hints
 
 import httpx
 from fastmcp.exceptions import ToolError
+from fastmcp.tools import FunctionTool
 from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from app.backend import BackendClient, BackendError, _shared_http
-from app.resolve import PLAN_KEY, PlannedLine, Resolver, fingerprint, lines_fingerprint
+from app.resolve import (
+    PLAN_KEY,
+    PlannedLine,
+    Resolver,
+    create_item_fingerprint,
+    fingerprint,
+    item_changes_fingerprint,
+    lines_fingerprint,
+    partner_fingerprint,
+)
 from app.settings import get_settings
 from app.telemetry import TRACEPARENT_HEADER, get_traceparent, parse_traceparent
 from app.validation import (
@@ -33,6 +43,9 @@ from app.validation import (
     LineArg,
     SearchFirstError,
     dec_str,
+    doc_meta,
+    item_extras,
+    validate_barcode,
     validate_lines,
     validate_note_body,
     validate_reorder_point,
@@ -40,6 +53,8 @@ from app.validation import (
 
 CONFIRM = "אשר"
 CONFIRM_POST = "אישור ורישום"
+CONFIRM_DANGER = "אישור פעולה בלתי הפיכה"
+DANGER_LABEL = "אזהרה"
 
 _KIND_HE = {
     "receipt": "קבלה",
@@ -61,6 +76,8 @@ _ITEM_FIELDS_HE = {
     "safety_stock": "מלאי ביטחון",
     "lead_time_days": "זמן אספקה (ימים)",
     "is_active": "פעיל",
+    "tracks_lots": "מעקב אצוות",
+    "sector_tags": "תגיות מגזר",
 }
 _YES_NO = {True: "כן", False: "לא"}
 _CUSTOMER_KIND_HE = {
@@ -86,6 +103,8 @@ class Preview(BaseModel):
     bound_versions: dict[str, int]
     invalidates: list[str]
     confirm_label_he: str
+    # An irreversible action: the card shows a bilingual warning line and a danger-styled confirm.
+    danger: bool = False
 
 
 class PreviewRequest(BaseModel):
@@ -177,23 +196,33 @@ def _preview(
     invalidates: list[str],
     bound: dict[str, int] | None = None,
     confirm: str = CONFIRM,
+    danger: tuple[str, str] | None = None,
 ) -> Preview:
+    """``danger`` = (Hebrew, English) sentence naming the irreversible effect (a danger card)."""
+    out = list(lines)
+    if danger is not None:
+        out.append(PreviewLine(label_he=DANGER_LABEL, after=f"{danger[0]} / {danger[1]}"))
+        confirm = CONFIRM_DANGER
     return Preview(
         title_he=title_he,
         title_en=title_en,
-        lines=lines,
+        lines=out,
         bound_versions=bound or {},
         invalidates=invalidates,
         confirm_label_he=confirm,
+        danger=danger is not None,
     )
 
 
 @_builder("create_item")
 async def _create_item(a: Any, lookup: _Lookup) -> Preview:
     validate_reorder_point(a.reorder_point)
+    validate_reorder_point(a.safety_stock, "safety_stock")
+    validate_barcode(a.barcode)
     r = Resolver(lookup.backend)
     category = await r.category(a.category)
-    base_uom = str((await r.base_uom(a.base_unit))["name_he"])
+    uom = await r.base_uom(a.base_unit)
+    base_uom = str(uom["name_he"])
     lines = [
         PreviewLine(label_he="שם", after=_quote(a.name_he)),
         PreviewLine(label_he='מק"ט', after=_quote(a.sku)),
@@ -204,11 +233,29 @@ async def _create_item(a: Any, lookup: _Lookup) -> Preview:
     ]
     if a.name_en is not None:
         lines.insert(1, PreviewLine(label_he="שם באנגלית", after=_quote(a.name_en)))
+    extras = item_extras(
+        a.barcode, a.safety_stock, tracks_lots=a.tracks_lots, sector_tags=a.sector_tags
+    )
+    for field, value in extras.items():
+        shown = _extra_item_value(field, value)
+        lines.append(PreviewLine(label_he=_ITEM_FIELDS_HE[field], after=shown))
+    body: dict[str, Any] = {
+        "sku": a.sku,
+        "name_he": a.name_he,
+        "category_id": str(category["id"]),
+        "base_uom_code": str(uom["code"]),
+        "display_uom_code": str(uom["code"]),
+        "reorder_point": dec_str(a.reorder_point),
+    }
+    if a.name_en is not None:
+        body["name_en"] = a.name_en
+    body.update(extras)
     return _preview(
         f"יצירת פריט: {_quote(a.name_he)}",
         f"Create item: {_quote(a.name_he)}",
         lines,
         invalidates=["items"],
+        bound={PLAN_KEY: create_item_fingerprint(str(category["id"]), str(uom["code"]), body)},
     )
 
 
@@ -227,12 +274,25 @@ async def _update_item(a: Any, lookup: _Lookup) -> Preview:
         a.barcode,
         a.lead_time_days,
         a.is_active,
+        category=a.category,
+        tracks_lots=a.tracks_lots,
+        sector_tags=a.sector_tags,
     )
     base = str(item["base_uom_code"])
     lines = []
+    names = await _category_names(r) if "category_id" in changes else {}
     for field, new in changes.items():
         old = item.get(field)
-        if field == "is_active":
+        if field == "category_id":
+            before = names.get(str(old), str(old)) if old is not None else None
+            after = names.get(str(new), str(new))
+        elif field == "tracks_lots":
+            before = None if old is None else _YES_NO[bool(old)]
+            after = _YES_NO[bool(new)]
+        elif field == "sector_tags":
+            before = ", ".join(old) if old else None
+            after = ", ".join(new) or "-"
+        elif field == "is_active":
             before = None if old is None else _YES_NO[bool(old)]
             after = _YES_NO[bool(new)]
         elif field in _TEXT_FIELDS:
@@ -246,13 +306,35 @@ async def _update_item(a: Any, lookup: _Lookup) -> Preview:
             after = str(new)
         lines.append(PreviewLine(label_he=_ITEM_FIELDS_HE[field], before=before, after=after))
     name = _quote(str(item["name_he"]))
+    danger = None
+    if changes.get("is_active") is False and item.get("is_active") is not False:
+        danger = (
+            "הפריט יוסתר מבחירה במסמכים חדשים; בצ׳אט זו פעולה שלא מבטלים",
+            "The item will be hidden from new documents; treat this as irreversible from chat",
+        )
     return _preview(
         f"עדכון פריט: {name}",
         f"Update item: {name}",
         lines,
         invalidates=["items"],
-        bound={str(item["id"]): _version(item)},
+        bound={str(item["id"]): _version(item), PLAN_KEY: item_changes_fingerprint(item, changes)},
+        danger=danger,
     )
+
+
+def _extra_item_value(field: str, value: Any) -> str:
+    if field == "barcode":
+        return _quote(value)
+    if field == "tracks_lots":
+        return _YES_NO[bool(value)]
+    if field == "sector_tags":
+        return ", ".join(value) or "-"
+    return str(value)
+
+
+async def _category_names(r: Resolver) -> dict[str, str]:
+    rows = (await r.backend.get("/api/v1/categories"))["items"]
+    return {str(c["id"]): str(c["name_he"]) for c in rows}
 
 
 async def _publication(a: Any, lookup: _Lookup, *, publish: bool) -> Preview:
@@ -320,6 +402,17 @@ async def _adjust_stock(a: Any, lookup: _Lookup) -> Preview:
     )
 
 
+def _meta_lines(meta: dict[str, Any]) -> list[PreviewLine]:
+    out = []
+    if "external_ref" in meta:
+        out.append(PreviewLine(label_he="מספר תעודה", after=_quote(str(meta["external_ref"]))))
+    if "occurred_at" in meta:
+        out.append(PreviewLine(label_he="תאריך", after=str(meta["occurred_at"])[:10]))
+    if "notes" in meta:
+        out.append(PreviewLine(label_he="הערות", after=_quote(str(meta["notes"]))))
+    return out
+
+
 async def _stock_document(
     lookup: _Lookup,
     *,
@@ -329,13 +422,16 @@ async def _stock_document(
     post: bool,
     identity: list[str],
     extra: list[PreviewLine] | None = None,
+    meta: dict[str, Any] | None = None,
 ) -> Preview:
     validate_lines(lines)
+    meta = meta or {}
     out: list[PreviewLine] = list(extra or [])
     if partner is not None:
         out.append(PreviewLine(label_he=_PARTNER_HE[partner[0]], after=partner[1]))
     planned = await Resolver(lookup.backend).plan_lines(lines)
     out.extend(_planned_preview(planned))
+    out.extend(_meta_lines(meta))
     out.append(
         PreviewLine(label_he="סטטוס", after="יירשם וישפיע על המלאי" if post else "יישמר כטיוטה")
     )
@@ -346,7 +442,9 @@ async def _stock_document(
         out,
         invalidates=["stock", "documents"] if post else ["documents"],
         bound={
-            PLAN_KEY: fingerprint(tool=kind, who=identity, lines=lines_fingerprint(planned)),
+            PLAN_KEY: fingerprint(
+                tool=kind, who=identity, lines=lines_fingerprint(planned), **meta
+            ),
         },
         confirm=confirm,
     )
@@ -363,6 +461,7 @@ async def _create_receipt(a: Any, lookup: _Lookup) -> Preview:
         lines=a.lines,
         post=a.post,
         identity=[str(supplier["id"])],
+        meta=doc_meta(a.notes, a.external_ref, a.occurred_on),
     )
 
 
@@ -377,6 +476,7 @@ async def _create_shipment(a: Any, lookup: _Lookup) -> Preview:
         lines=a.lines,
         post=a.post,
         identity=[str(customer["id"])],
+        meta=doc_meta(a.notes, a.external_ref, a.occurred_on),
     )
 
 
@@ -393,6 +493,7 @@ async def _create_transfer(a: Any, lookup: _Lookup) -> Preview:
         lines=a.lines,
         post=a.post,
         identity=[str(source["id"]), str(target["id"])],
+        meta=doc_meta(a.notes, None, a.occurred_on),
         extra=[
             PreviewLine(label_he="ממיקום", after=str(source["name"])),
             PreviewLine(label_he="למיקום", after=str(target["name"])),
@@ -401,7 +502,14 @@ async def _create_transfer(a: Any, lookup: _Lookup) -> Preview:
 
 
 async def _document_command(
-    a: Any, lookup: _Lookup, *, verb_he: str, verb_en: str, after: str, versioned: bool
+    a: Any,
+    lookup: _Lookup,
+    *,
+    verb_he: str,
+    verb_en: str,
+    after: str,
+    versioned: bool,
+    danger: tuple[str, str] | None = None,
 ) -> Preview:
     doc = await lookup.document(a.document_id)
     kind = str(doc["kind"])
@@ -413,6 +521,7 @@ async def _document_command(
         [PreviewLine(label_he=label, before=_STATUS_HE.get(status, status), after=after)],
         invalidates=["stock", "documents"],
         bound={str(a.document_id): _version(doc)} if versioned else None,
+        danger=danger,
     )
 
 
@@ -426,14 +535,32 @@ async def _approve_document(a: Any, lookup: _Lookup) -> Preview:
 @_builder("post_document")
 async def _post_document(a: Any, lookup: _Lookup) -> Preview:
     return await _document_command(
-        a, lookup, verb_he="רישום מסמך", verb_en="Post document", after="נרשם", versioned=True
+        a,
+        lookup,
+        verb_he="רישום מסמך",
+        verb_en="Post document",
+        after="נרשם",
+        versioned=True,
+        danger=(
+            "הרישום משנה את המלאי ואי אפשר לבטל אותו, רק להפוך אותו במסמך מתקן",
+            "Posting changes stock and cannot be undone, only reversed by a correcting document",
+        ),
     )
 
 
 @_builder("cancel_document")
 async def _cancel_document(a: Any, lookup: _Lookup) -> Preview:
     return await _document_command(
-        a, lookup, verb_he="ביטול מסמך", verb_en="Cancel document", after="בוטל", versioned=True
+        a,
+        lookup,
+        verb_he="ביטול מסמך",
+        verb_en="Cancel document",
+        after="בוטל",
+        versioned=True,
+        danger=(
+            "ביטול מסמך אינו ניתן לשחזור",
+            "Cancelling a document cannot be undone",
+        ),
     )
 
 
@@ -446,6 +573,10 @@ async def _reverse_document(a: Any, lookup: _Lookup) -> Preview:
         verb_en="Reverse document",
         after="יופק מסמך מתקן",
         versioned=False,
+        danger=(
+            "ההיפוך יוצר מסמך מתקן, משנה את המלאי ואינו ניתן לביטול",
+            "Reversing creates a correcting document, changes stock and cannot be undone",
+        ),
     )
 
 
@@ -474,6 +605,17 @@ async def _create_customer(a: Any, lookup: _Lookup) -> Preview:
         f"Create customer: {_quote(a.name)}",
         _partner_lines(a, _CUSTOMER_KIND_HE[a.kind]),
         invalidates=["partners"],
+        bound={
+            PLAN_KEY: partner_fingerprint(
+                "create_customer",
+                name=a.name,
+                kind=a.kind,
+                tax_id=a.tax_id,
+                contact_name=a.contact_name,
+                phone=a.phone,
+                email=a.email,
+            )
+        },
     )
 
 
@@ -487,6 +629,15 @@ async def _create_supplier(a: Any, lookup: _Lookup) -> Preview:
         f"Create supplier: {_quote(a.name)}",
         _partner_lines(a, None),
         invalidates=["partners"],
+        bound={
+            PLAN_KEY: partner_fingerprint(
+                "create_supplier",
+                name=a.name,
+                contact_name=a.contact_name,
+                phone=a.phone,
+                email=a.email,
+            )
+        },
     )
 
 
@@ -533,11 +684,11 @@ async def build_preview(tool: str, args: dict[str, Any], backend: BackendClient)
     from app.main import mcp  # noqa: PLC0415  (main imports this module to mount the route)
 
     builder = PREVIEW_BUILDERS.get(tool)
-    registered = (await mcp.get_tools()).get(tool)
-    if builder is None or registered is None:
+    registered = await mcp.get_tool(tool)
+    if builder is None or not isinstance(registered, FunctionTool):
         raise _invalid(f"כלי לא מוכר: {tool}")
     try:
-        parsed = _arg_model(tool, registered.fn).model_validate(args)  # type: ignore[attr-defined]
+        parsed = _arg_model(tool, registered.fn).model_validate(args)
     except ValidationError as exc:
         fields = ", ".join(
             sorted({".".join(str(p) for p in e["loc"]) or "args" for e in exc.errors()})

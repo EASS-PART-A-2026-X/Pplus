@@ -101,6 +101,32 @@ describe('empty state', () => {
 });
 
 describe('a turn', () => {
+  it('a card that arrives while the first read of the conversation is still in flight is shown', async () => {
+    // The first read starts before the message and answers without its card, after the stream asked for approval.
+    let answerFirstRead!: () => void;
+    let detailReads = 0;
+    get.mockImplementation((path: string) => {
+      if (path.endsWith('/conversations')) return Promise.resolve(ok(conversations));
+      detailReads += 1;
+      const snapshot = structuredClone(detailBody);
+      if (detailReads > 1) return Promise.resolve(ok(snapshot));
+      return new Promise((resolve) => void (answerFirstRead = () => resolve(ok(snapshot))));
+    });
+    const live = liveStream();
+    fetchMock.mockResolvedValue(live.res);
+    renderPanel();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'הודעה לעוזר' }), 'הורד 5');
+    await userEvent.click(screen.getByRole('button', { name: 'שלח' }));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    await waitFor(() => expect(detailReads).toBe(1));
+    detailBody = { ...detailBody, pending: [card('x1')] };
+    act(() => live.push(['approval_required', { actions: [card('x1')] }]));
+    act(() => live.close());
+    await act(async () => answerFirstRead());
+    expect(await screen.findByRole('button', { name: 'אשר x1' })).toBeInTheDocument();
+    expect(detailReads).toBe(2);
+  });
+
   it('creates the conversation, sends with the page context, and renders steps live', async () => {
     const live = liveStream();
     fetchMock.mockResolvedValue(live.res);
@@ -192,6 +218,29 @@ describe('action cards', () => {
     expect(within(c).getByRole('button', { name: 'בטל' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'אשר הכול' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'שלח החלטות' })).not.toBeInTheDocument();
+  });
+
+  it('a danger card shows the warning as an alert and a danger confirm button', async () => {
+    detailBody.messages = msgs;
+    const base = card('d1');
+    detailBody.pending = [
+      {
+        ...base,
+        preview: {
+          ...base.preview,
+          danger: true,
+          lines: [
+            ...base.preview.lines,
+            { label_he: 'אזהרה', after: 'ביטול מסמך אינו ניתן לשחזור / Cancelling cannot be undone' },
+          ],
+        },
+      },
+    ];
+    renderPanel();
+    const c = await screen.findByRole('group', { name: 'עדכון מלאי d1' });
+    expect(within(c).getByRole('alert')).toHaveTextContent('Cancelling cannot be undone');
+    expect(within(c).getByRole('button', { name: 'אשר d1' }).className).toMatch(/danger/);
+    expect(c.className).toMatch(/border-danger/);
   });
 
   it('two cards: toggles with a selected state, אשר הכול / בטל הכול, and a primary שלח החלטות', async () => {

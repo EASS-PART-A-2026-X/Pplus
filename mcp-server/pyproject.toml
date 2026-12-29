@@ -5,7 +5,7 @@ description = "Pplus MCP server: the backend REST API as tools for the AI assist
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "fastmcp>=2.12,<3",
+    "fastmcp>=4.2,<5",
     "httpx",
     "pydantic>=2",
     "pydantic-settings",
@@ -23,7 +23,7 @@ dev = [
     "pytest-cov",
     "jsonschema",
     "types-jsonschema",
-    "pip-audit",
+    "pip-audit>=2.10.1",
 ]
 
 [tool.uv]

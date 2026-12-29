@@ -45,7 +45,7 @@ export function ActionCard({
       data-state={superseded ? 'superseded' : failed ? 'failed' : isUnknown ? 'unknown' : leased ? 'executing' : lapsed ? 'lapsed' : choice === undefined ? 'open' : choice ? 'approved' : 'cancelled'}
       className={cx(
         'rounded-m border bg-paper p-3.5',
-        superseded ? 'border-line opacity-70' : failed ? 'border-danger/40' : 'border-line-strong shadow-[0_1px_0_var(--color-line)]',
+        superseded ? 'border-line opacity-70' : failed || preview.danger ? 'border-danger/40' : 'border-line-strong shadow-[0_1px_0_var(--color-line)]',
       )}
     >
       <h3 className="text-[14.5px] font-semibold text-ink">
@@ -54,7 +54,14 @@ export function ActionCard({
       {preview.lines.length > 0 && (
         <dl className="mt-2 divide-y divide-line text-[13.5px]">
           {preview.lines.map((l, i) => (
-            <div key={i} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5">
+            <div
+              key={i}
+              role={preview.danger && l.label_he === 'אזהרה' ? 'alert' : undefined}
+              className={cx(
+                'flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 py-1.5',
+                preview.danger && l.label_he === 'אזהרה' && 'font-semibold text-danger',
+              )}
+            >
               <dt className="text-ink-2">
                 <BidiText text={l.label_he} />
               </dt>
@@ -105,7 +112,7 @@ export function ActionCard({
           {lapsed && <p className="basis-full text-[13px] text-ink-2">{LAPSED}</p>}
           {(!lapsed || choice !== false) && (
           <Button
-            variant="primary"
+            variant={preview.danger ? 'danger' : 'primary'}
             size="s"
             disabled={disabled}
             aria-pressed={multi ? choice === true : undefined}
