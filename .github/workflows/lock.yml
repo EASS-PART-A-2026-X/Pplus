@@ -28,7 +28,7 @@ jobs:
       - name: Verify every registry source is public PyPI
         working-directory: backend
         run: uv run --no-project python scripts/check_lock.py
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: uv-lock
           path: backend/uv.lock
