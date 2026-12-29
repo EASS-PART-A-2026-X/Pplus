@@ -63,12 +63,16 @@ async function armOnD01(app: App, page: Page) {
   return { brush, centre: await settledCentre(page, page.locator('.wh-rack', { hasText: 'D-01' })) };
 }
 
-/** Press in the middle of the rack, drag to one end, then across to the other end, release. */
+/**
+ * Press in the middle of the rack, drag to one end, then across to the other end, release. Steps of
+ * 40 px: the brush paints every slot between two pointer events, and each event waits for the page,
+ * which a GPU-less CI runner drawing the map on the CPU makes slow.
+ */
 async function sweep(page: Page, c: { x: number; y: number }, half = 200) {
   await page.mouse.move(c.x, c.y);
   await page.mouse.down();
-  for (let dx = 0; dx >= -half; dx -= 10) await page.mouse.move(c.x + dx, c.y);
-  for (let dx = -half; dx <= half; dx += 10) await page.mouse.move(c.x + dx, c.y);
+  for (let dx = 0; dx >= -half; dx -= 40) await page.mouse.move(c.x + dx, c.y);
+  for (let dx = -half; dx <= half; dx += 40) await page.mouse.move(c.x + dx, c.y);
   await page.mouse.up();
 }
 
