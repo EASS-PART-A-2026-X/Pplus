@@ -192,9 +192,12 @@ export const ID = {
 } as const;
 
 const DAY = 86_400_000;
+const israelDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }); // YYYY-MM-DD
 export const daysAgo = (d: number, hour = 10) => {
-  const t = new Date(Date.now() - d * DAY);
-  t.setUTCHours(hour - 2, 0, 0, 0); // ~10:00 Israel time, safely inside the calendar day
+  // The calendar day in Israel, not in UTC: from 22:00 UTC (21:00 in summer) Israel is already on
+  // the next day, and a UTC day would put "today" on Israel's yesterday.
+  const day = israelDay.format(Date.now() - d * DAY);
+  const t = new Date(`${day}T${String(hour - 2).padStart(2, '0')}:00:00Z`); // ~10:00 Israel time, safely inside the calendar day
   // Run before 10:00 and "today 10:00" would be in the future (and "3 days ago" under 3 full days):
   // never later than exactly d days ago, on the same calendar day.
   const latest = Date.now() - d * DAY - 60_000;
