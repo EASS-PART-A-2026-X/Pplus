@@ -5914,6 +5914,8 @@ export interface operations {
                 cursor?: string | null;
                 limit?: number;
                 page?: number | null;
+                /** @description name | sku | category (names, natural order) | on_hand | reserved | available (display units) | state (out, low, ok, then available / reorder point) | days (days the available stock lasts at the last 30 days' shipments; none last). Prefix `-` for descending. Empty values go last either way; ties by id. */
+                sort?: ("name" | "-name" | "sku" | "-sku" | "category" | "-category" | "on_hand" | "-on_hand" | "reserved" | "-reserved" | "available" | "-available" | "state" | "-state" | "days" | "-days") | null;
             };
             header?: never;
             path?: never;

@@ -1,4 +1,6 @@
 import { vi } from 'vitest';
+import type { Item } from '@/api/client';
+import { facetsOf, filterAndSort, pageOf, toSearchParams, type ItemCtx } from './item-query';
 
 /*
  * An in-memory stand-in for the typed API client (`api` from src/api/client.ts). It answers the
@@ -44,6 +46,10 @@ function respond(method: string, path: string, opts: { params?: { path?: Record<
 
 // Fixtures are loosely typed on purpose: each test seeds only the shapes it needs.
 const f = (k: string): any => fake.fixtures[k];
+const fixtureCtx = (): ItemCtx => {
+  const cats = (f('categories') as { id: string; slug: string; name_he: string }[]) ?? [];
+  return { slugOf: (id) => cats.find((c) => c.id === id)?.slug, categoryName: (id) => cats.find((c) => c.id === id)?.name_he };
+};
 const page = (items: unknown[], next: string | null = null) => ({ data: { items, next_cursor: next }, total: items.length });
 
 /** A document as the API would answer after a transition: the stored copy, with the new status and one posted move per line. */
@@ -145,7 +151,16 @@ const routes: Record<string, (o: { params?: { path?: Record<string, string>; que
     const byCode = barcode ? items.filter((i) => (i as { barcode?: string | null }).barcode === barcode) : items;
     const searched = q ? byCode.filter((i) => JSON.stringify([(i as { name_he?: string }).name_he, (i as { sku?: string }).sku]).toLowerCase().includes(q)) : byCode;
     const cut = o.params?.query?.below_reorder_point ? searched.filter((i) => (i as { low?: boolean }).low) : searched;
-    return { data: { items: cut }, total: cut.length };
+    // Facets, sort and `page` as the backend applies them (IF1–IF5); without `page`, the whole list as before.
+    const query = toSearchParams(o.params?.query);
+    const rows = filterAndSort(cut as Item[], query, fixtureCtx());
+    return { data: query.has('page') ? pageOf(rows, query) : { items: rows }, total: rows.length };
+  },
+  'GET /api/v1/items/facets': (o) => {
+    const items = (f('items') as Item[]) ?? [];
+    const q = String(o.params?.query?.q ?? '').trim().toLowerCase();
+    const searched = q ? items.filter((i) => JSON.stringify([i.name_he, i.sku]).toLowerCase().includes(q)) : items;
+    return { data: facetsOf(searched, toSearchParams(o.params?.query), fixtureCtx()) };
   },
   'POST /api/v1/items': (o) => ({ data: { id: 'new-item', ...(o.body as object) }, status: 201 }),
   'GET /api/v1/items/{item_id}': (o) => {

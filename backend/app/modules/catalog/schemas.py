@@ -378,17 +378,62 @@ class ItemFilters(BaseModel):
     stock_state: list[StockState] = Field(default_factory=list, max_length=3)
 
 
+# `GET /items?sort=` keys (backlog IF5); a leading `-` sorts descending.
+ItemSortKey = Literal[
+    "name", "sku", "category", "on_hand", "reserved", "available", "state", "days"
+]
+ItemSort = Literal[
+    "name",
+    "-name",
+    "sku",
+    "-sku",
+    "category",
+    "-category",
+    "on_hand",
+    "-on_hand",
+    "reserved",
+    "-reserved",
+    "available",
+    "-available",
+    "state",
+    "-state",
+    "days",
+    "-days",
+]
+
+
 class ItemPageParams(PageParams):
-    """`GET /items` paging: the cursor, or a 1-based `page` of `limit` rows (IF1), not both."""
+    """`GET /items` paging: the cursor, or a 1-based `page` of `limit` rows (IF1), not both.
+
+    `sort` (IF5) orders the rows by a column of the admin list; it pages by `page` only
+    (no `page` means page 1), since the cursor walks ids."""
 
     page: int | None = Field(None, ge=1, le=10_000)
+    sort: ItemSort | None = Field(
+        None,
+        description=(
+            "name | sku | category (names, natural order) | on_hand | reserved | available"
+            " (display units) | state (out, low, ok, then available / reorder point) | days"
+            " (days the available stock lasts at the last 30 days' shipments; none last)."
+            " Prefix `-` for descending. Empty values go last either way; ties by id."
+        ),
+    )
 
     @model_validator(mode="after")
     def _cursor_or_page(self) -> ItemPageParams:
-        if self.page is not None and self.cursor is not None:
-            msg = "give either cursor or page, not both"
+        if self.cursor is not None and (self.page is not None or self.sort is not None):
+            msg = "give either cursor or page / sort, not both"
             raise ValueError(msg)
         return self
+
+    @property
+    def sort_key(self) -> tuple[ItemSortKey, bool] | None:
+        """`(key, descending)` of `sort`."""
+        if self.sort is None:
+            return None
+        desc = self.sort.startswith("-")
+        key: ItemSortKey = self.sort.removeprefix("-")  # type: ignore[assignment]
+        return key, desc
 
 
 class FacetSample(BaseModel):

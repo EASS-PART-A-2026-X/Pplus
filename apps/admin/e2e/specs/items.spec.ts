@@ -318,9 +318,11 @@ test.describe('items list', () => {
     await expect(page).toHaveURL(/\/items\/new$/);
   });
 
-  // The list and the palette's catalog send the same query; 6 failures cover both, with retries.
+  // The list's pages and the palette's catalog; 6 failures cover both, with retries. The
+  // "runs out soon" strip (`stock_state=ok`) and the reorder count are left to load.
+  const listLoad = (c: { query: Record<string, string> }) => !c.query.below_reorder_point && !c.query.stock_state;
   test('a failed load shows the error; "נסה שוב" reloads', async ({ app, api, page }) => {
-    api.failNext({ method: 'GET', path: '/items', status: 503, times: 6, when: (c) => !c.query.below_reorder_point, body: problem(503, 'server.unavailable', 'השירות לא זמין') });
+    api.failNext({ method: 'GET', path: '/items', status: 503, times: 6, when: listLoad, body: problem(503, 'server.unavailable', 'השירות לא זמין') });
     await app.goto('/items');
     await expect(page.getByRole('alert')).toContainText('השירות לא זמין', { timeout: 15_000 });
     await page.getByRole('button', { name: 'נסה שוב' }).click();
@@ -328,7 +330,7 @@ test.describe('items list', () => {
   });
 
   test('offline: says the server is unreachable', async ({ app, api, page }) => {
-    api.failNext({ method: 'GET', path: '/items', status: 0, times: 6, when: (c) => !c.query.below_reorder_point });
+    api.failNext({ method: 'GET', path: '/items', status: 0, times: 6, when: listLoad });
     await app.goto('/items');
     await expect(page.getByRole('alert')).toContainText('אין חיבור לשרת', { timeout: 15_000 });
   });

@@ -99,11 +99,11 @@ The step-by-step `curl` tour (create item, receipt, post, availability, failing 
 
 ## Items list filters and facets
 
-The admin Items list (`/items`) filters, counts and pages on the server (backlog IF1–IF4). No capability needed, no migration.
+The admin Items list (`/items`) filters, counts, sorts and pages on the server (backlog IF1–IF6). No capability needed; migration `0012` adds the `natural_he` collation the name sort uses.
 
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/v1/items` | Besides `q`, `barcode`, `category_id`, `is_active`, `is_published`, `below_reorder_point`: `size` (`75×90`, or `50` for width only and stretch film), `thickness` (`thin` ≤ 25 µm, `mid` ≤ 50, `thick`), `color` (swatch name, e.g. `שחור`, `שקוף`) and `stock_state` (`out`, `low`, `ok`). Repeat a key to match any of its values (`?stock_state=out&stock_state=low`). Page with `cursor` or with a 1-based `page` of `limit` rows (both at once is `422 validation.failed`); `X-Total-Count` has the total |
+| `GET /api/v1/items` | Besides `q`, `barcode`, `category_id`, `is_active`, `is_published`, `below_reorder_point`: `size` (`75×90`, or `50` for width only and stretch film), `thickness` (`thin` ≤ 25 µm, `mid` ≤ 50, `thick`), `color` (swatch name, e.g. `שחור`, `שקוף`) and `stock_state` (`out`, `low`, `ok`). Repeat a key to match any of its values (`?stock_state=out&stock_state=low`). Page with `cursor` or with a 1-based `page` of `limit` rows (both at once is `422 validation.failed`); `X-Total-Count` has the total. `sort` = `name`, `sku`, `category`, `on_hand`, `reserved`, `available` (display units), `state` (out, low, ok, then available ÷ reorder point) or `days` (days the stock lasts at the last 30 days' shipments); `-` first for descending, empty values last, ties by id. `sort` pages with `page` (none = page 1), not `cursor` |
 | `GET /api/v1/items/facets` | Same filters. Per facet (`category`, `size`, `thickness`, `color`, `stock_state`, `is_published`) the options that occur among the items matching `q`, `barcode`, `is_active` and `below_reorder_point`, each with the count it would leave given every *other* active facet; `category` and `size` options carry a `sample` item to draw, `size` its `area`. `total` = items matching every filter |
 
 ## Fleet endpoints

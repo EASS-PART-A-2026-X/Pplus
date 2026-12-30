@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -15,6 +16,7 @@ from sqlalchemy import (
     Text,
     Uuid,
     and_,
+    case,
     cast,
     column,
     delete,
@@ -27,13 +29,15 @@ from sqlalchemy import (
     type_coerce,
     union_all,
 )
-from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
+from sqlalchemy.dialects.postgresql import ENUM, JSONB, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.modules.catalog import facets
 from app.modules.catalog.models import Category, Item, ItemUom, Uom
 from app.modules.catalog.schemas import ItemFilters, ItemPageParams
+from app.platform.clock import utcnow
 from app.platform.pagination import apply_cursor
 
 _QTY = Numeric(18, 6)
@@ -49,8 +53,20 @@ _item_stat = table(
     column("available", _QTY),
     column("low_since", DateTime(timezone=True)),
 )
-_stock_move = table("stock_move", column("item_id", Uuid))
+_stock_move = table(
+    "stock_move",
+    column("tenant_id", Uuid),
+    column("item_id", Uuid),
+    column("document_id", Uuid),
+    column("location_from_id", Uuid),
+    column("location_to_id", Uuid),
+    column("qty_base", _QTY),
+    column("occurred_at", DateTime(timezone=True)),
+)
 _document_line = table("document_line", column("item_id", Uuid))
+_document = table("document", column("tenant_id", Uuid), column("id", Uuid), column("kind", Text))
+_location = table("location", column("tenant_id", Uuid), column("id", Uuid), column("kind", Text))
+_DOCUMENT_KIND = ENUM(name="document_kind", create_type=False)
 
 
 class CategoryRepo:
@@ -186,12 +202,94 @@ def _filtered(stmt: Select[Any], f: ItemFilters) -> Select[Any]:
     return _base_filtered(stmt, f).where(*_facet_preds(_item_facts(), f).values())
 
 
+# What `sort=days` measures (IF5): the admin list's days-left column, over the same window.
+DEMAND_WINDOW_DAYS = 30
+# `sort=state` within a state: available / reorder point, capped as the admin caps it; no
+# reorder point counts as 99 (the admin's `ratio`).
+_RATIO_CAP = Decimal(100_000)
+_NO_REORDER_RATIO = Decimal(99)
+# Names and SKUs in the admin's order (`Intl.Collator('he', {numeric: true, sensitivity:
+# 'base'})`): the ICU collation of migration 0012.
+NATURAL = "natural_he"
+
+
+def _shipped_base() -> Any:
+    """Per item, base units shipped out of internal locations over the demand window, net of
+    reversals (the admin's `coverageByItem`: shipments only, a transfer nets to 0)."""
+    loc_from = aliased(_location)
+    loc_to = aliased(_location)
+    into = and_(loc_to.c.kind == "internal", loc_from.c.kind != "internal")
+    out_of = and_(loc_from.c.kind == "internal", loc_to.c.kind != "internal")
+    m = _stock_move.c
+    signed = case((out_of, m.qty_base), (into, -m.qty_base), else_=literal(Decimal(0), _QTY))
+    return (
+        select(m.item_id.label("item_id"), func.sum(signed).label("shipped"))
+        .select_from(_stock_move)
+        .join(
+            _document, and_(_document.c.tenant_id == m.tenant_id, _document.c.id == m.document_id)
+        )
+        .join(
+            loc_from, and_(loc_from.c.tenant_id == m.tenant_id, loc_from.c.id == m.location_from_id)
+        )
+        .join(loc_to, and_(loc_to.c.tenant_id == m.tenant_id, loc_to.c.id == m.location_to_id))
+        .where(
+            _document.c.kind == cast(literal("shipment"), _DOCUMENT_KIND),
+            m.occurred_at >= utcnow() - timedelta(days=DEMAND_WINDOW_DAYS),
+        )
+        .group_by(m.item_id)
+        .subquery("shipped")
+    )
+
+
+def _sorted(stmt: Select[Any], params: ItemPageParams) -> Select[Any]:
+    """`stmt` ordered by `params.sort` (IF5): empty values last in both directions, ties by id."""
+    assert params.sort_key is not None
+    key, desc = params.sort_key
+    available = _zero(_item_stat.c.available)
+    factor = func.coalesce(ItemUom.factor_to_base, literal(Decimal(1), _QTY))
+    keys: list[Any]
+    match key:
+        case "name":
+            keys = [Item.name_he.collate(NATURAL)]
+        case "sku":
+            keys = [Item.sku.collate(NATURAL)]
+        case "category":
+            cat = aliased(Category)
+            stmt = stmt.outerjoin(cat, cat.id == Item.category_id)
+            keys = [cat.name_he.collate(NATURAL)]
+        case "on_hand" | "reserved" | "available":
+            keys = [_zero(_item_stat.c[key]) / factor]
+        case "state":
+            rank = case((available <= 0, 0), (available < Item.reorder_point, 1), else_=2)
+            ratio = case(
+                (Item.reorder_point > 0, func.least(available / Item.reorder_point, _RATIO_CAP)),
+                else_=literal(_NO_REORDER_RATIO, _QTY),
+            )
+            keys = [rank, ratio]
+        case "days":
+            shipped = _shipped_base()
+            stmt = stmt.outerjoin(shipped, shipped.c.item_id == Item.id)
+            keys = [
+                case(
+                    (
+                        shipped.c.shipped > 0,
+                        available * DEMAND_WINDOW_DAYS / shipped.c.shipped,
+                    ),
+                    else_=None,
+                )
+            ]
+    ordered = [k.desc().nulls_last() if desc else k.asc().nulls_last() for k in keys]
+    return stmt.order_by(*ordered, Item.id)
+
+
 def _paged(stmt: Select[Any], params: ItemPageParams) -> Select[Any]:
-    """The cursor page, or with `page` the `limit` rows after `(page - 1) * limit` (by id)."""
-    if params.page is None:
+    """The cursor page (by id), or the `limit` rows after `(page - 1) * limit`, by id or by
+    `sort` (IF5; `sort` without `page` is page 1)."""
+    if params.page is None and params.sort is None:
         return apply_cursor(stmt, Item.id, params)
-    offset = (params.page - 1) * params.limit
-    return stmt.order_by(Item.id).offset(offset).limit(params.limit + 1)
+    stmt = _sorted(stmt, params) if params.sort is not None else stmt.order_by(Item.id)
+    offset = ((params.page or 1) - 1) * params.limit
+    return stmt.offset(offset).limit(params.limit + 1)
 
 
 class ItemRepo:

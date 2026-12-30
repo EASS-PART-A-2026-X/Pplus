@@ -1,5 +1,6 @@
 import { keepPreviousData, useInfiniteQuery, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { factorFromStat } from '@/lib/stock';
+import type { paths } from './schema';
 import { useMemo } from 'react';
 import {
   api,
@@ -15,6 +16,7 @@ import {
   type DocSummary,
   type Explain,
   type Item,
+  type ItemFacets,
   type ItemFull,
   type Location,
   type Move,
@@ -169,6 +171,65 @@ export const useItems = (filters: ItemFilters) =>
       }
       return { items, total: first.total ?? items.length };
     },
+    placeholderData: keepPreviousData,
+  });
+
+/** `GET /items` with the list's facets (backlog IF1) as the API takes them. */
+export type ItemQuery = ItemFilters & {
+  is_active?: boolean;
+  size?: string[];
+  thickness?: ('thin' | 'mid' | 'thick')[];
+  color?: string[];
+  stock_state?: ('out' | 'low' | 'ok')[];
+};
+/** `GET /items?sort=`: a list column, `-` first for descending (IF5). */
+export type ItemSort = NonNullable<NonNullable<paths['/api/v1/items']['get']['parameters']['query']>['sort']>;
+
+/**
+ * The items list, a server page at a time (IF1, IF5): filtered, faceted and sorted by the API,
+ * `limit` rows per page; `fetchNextPage` adds the next one. `total` counts every matching row.
+ */
+export const useItemPages = (query: ItemQuery, sort: ItemSort | null, limit = 50) => {
+  const q = useInfiniteQuery({
+    queryKey: [...qk.items, 'pages', query, sort, limit],
+    initialPageParam: 1,
+    queryFn: async ({ pageParam }) => {
+      const r = await unwrapWithTotal(api.GET('/api/v1/items', { params: { query: { ...query, sort: sort ?? undefined, page: pageParam, limit } } }));
+      return { items: (r.data as Page<Item>).items, more: Boolean((r.data as Page<Item>).next_cursor), total: r.total ?? 0 };
+    },
+    getNextPageParam: (last, pages) => (last.more ? pages.length + 1 : undefined),
+    placeholderData: keepPreviousData,
+  });
+  const items = useMemo(() => q.data?.pages.flatMap((p) => p.items), [q.data]);
+  return { ...q, items, total: q.data?.pages[0]?.total };
+};
+
+/** Every row of an items query, in `sort` order (bounded, like `useItems`): exports, "select all of…". */
+export async function fetchItems(query: ItemQuery, sort: ItemSort | null = null): Promise<Item[]> {
+  const out: Item[] = [];
+  for (let page = 1; page <= 25; page++) {
+    const r = (await unwrap(api.GET('/api/v1/items', { params: { query: { ...query, sort: sort ?? undefined, page, limit: 200 } } }))) as Page<Item>;
+    out.push(...r.items);
+    if (!r.next_cursor) break;
+  }
+  return out;
+}
+
+/** One page of an items query, sorted (the list's "runs out soon" strip reads the first rows by days). */
+export const useItemsTop = (query: ItemQuery, sort: ItemSort, limit: number, enabled = true) =>
+  useQuery({
+    queryKey: [...qk.items, 'top', query, sort, limit],
+    enabled,
+    queryFn: async () =>
+      ((await unwrap(api.GET('/api/v1/items', { params: { query: { ...query, sort, page: 1, limit } } }))) as Page<Item>).items,
+    placeholderData: keepPreviousData,
+  });
+
+/** Each facet option with the products it would leave, given the other facets (IF1). */
+export const useItemFacets = (query: ItemQuery) =>
+  useQuery({
+    queryKey: [...qk.items, 'facets', query],
+    queryFn: async () => (await unwrap(api.GET('/api/v1/items/facets', { params: { query } }))) as ItemFacets,
     placeholderData: keepPreviousData,
   });
 
