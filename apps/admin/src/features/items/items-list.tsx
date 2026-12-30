@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { api, ApiError, unwrap, type Item } from '@/api/client';
-import { fetchItems, qk, useCategories, useDisplayFactors, useItemFacets, useItemPages, useItemsTop, useLookups, useRecentMoves, type ItemQuery, type ItemSort } from '@/api/hooks';
+import { fetchItems, qk, useCategories, useDisplayFactors, useItemFacets, useItemMatches, useItemPages, useLocations, useLookups, useRecentMoves, type ItemQuery, type ItemSort } from '@/api/hooks';
 import { BidiText } from '@/components/bidi';
 import { Sparkline, StockGauge } from '@/components/charts';
 import { DataTable, useTableState, type ActiveFilter, type Column, type Sort } from '@/components/data-table';
@@ -33,8 +33,6 @@ const WINDOW = 30;
 const DEFAULT_SORT: Sort = { key: 'state', dir: 'asc' };
 /** Rows per server page; "הצג עוד" loads the next one. */
 const PAGE = 50;
-/** Healthy products read for the "runs out soon" strip, nearest first (IF5 `sort=days`). */
-const RUNWAY_ROWS = 50;
 /** The columns the server sorts by (backlog IF5). */
 const SERVER_SORTS = new Set(['name', 'sku', 'category', 'on_hand', 'reserved', 'available', 'state', 'days']);
 /** "צריך להזמין": out of stock or under the reorder point (the old `filter=low`). */
@@ -57,6 +55,7 @@ export function ItemsPage() {
   const [pref, setPref] = useState(() => parsePreview(readStore(PREVIEW_KEY)));
   const [cols, setCols] = useState(() => parseColumns(readStore(COLUMNS_KEY)));
   const [views, setViews] = useState(() => parseViews(readStore(VIEWS_KEY)));
+  const [collecting, setCollecting] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const open = Boolean(selected) && !phone;
 
@@ -121,7 +120,9 @@ export function ItemsPage() {
   const catName = useMemo(() => new Map(categories.map((c) => [c.id, c.name_he])), [categories]);
   const catSlug = useMemo(() => new Map(categories.map((c) => [c.id, c.slug])), [categories]);
   const factors = useDisplayFactors(rows);
-  const moves = useRecentMoves(WINDOW).data;
+  const movesQ = useRecentMoves(WINDOW);
+  const moves = movesQ.data;
+  const locationsQ = useLocations();
   const look = useLookups();
 
   const coverage = useMemo(
@@ -132,13 +133,17 @@ export function ItemsPage() {
     () => (rows && moves && look.ready ? seriesByItem(moves, rows, look.internal, WINDOW) : null),
     [rows, moves, look],
   );
-  // "ייגמר בשבועיים": the healthy products the server puts first by days left, measured here.
-  const runwayRows = useItemsTop({ ...base, stock_state: ['ok'] }, 'days', RUNWAY_ROWS).data;
-  const soon = useMemo(() => {
-    if (!runwayRows || !moves || !look.ready) return [];
-    const cover = coverageByItem(moves, runwayRows, look.internal, WINDOW);
-    return runningOut(runwayRows.map((row) => ({ row, stock: 'ok' as const })), cover);
-  }, [runwayRows, moves, look]);
+  // "ייגמר בשבועיים": every healthy product of the search, measured here. `soonOf` is null until what
+  // it measures with (moves, locations) has loaded.
+  const healthy = useItemMatches({ ...base, stock_state: ['ok'] });
+  const soonOf = useMemo(() => {
+    if (!moves || !look.ready) return null;
+    return (list: Item[]) => runningOut(list.map((row) => ({ row, stock: 'ok' as const })), coverageByItem(moves, list, look.internal, WINDOW));
+  }, [moves, look]);
+  const soon = useMemo(() => (healthy.data && soonOf ? soonOf(healthy.data) : []), [healthy.data, soonOf]);
+  const forecastParts = [healthy, movesQ, locationsQ];
+  const forecast = forecastParts.some((p) => p.isError && !p.data) ? 'failed' : healthy.data && !healthy.isPlaceholderData && soonOf ? 'ready' : 'loading';
+  const retryForecast = () => forecastParts.forEach((p) => p.isError && void p.refetch());
 
   // The item page's prev/next (ITEM-5) walks this list in the order shown, whatever opens the item.
   const location = useLocation();
@@ -515,21 +520,34 @@ export function ItemsPage() {
   // in one strip — the "צריך להזמין" filter, the split by state and one receipt for all of it.
   const toggleReorder = () => setFacets({ ...facets, stock: isReorder(facets) ? new Set() : new Set(['out', 'low'] as const) });
   const stockCount = (k: 'out' | 'low' | 'ok') => overviewData?.stock_state.find((o) => o.value === k)?.count ?? 0;
-  const receipt = () =>
-    void fetchItems({ ...base, stock_state: ['out', 'low'] })
-      .then((need) => navigate(`/receipts/new?items=${[...need.map((n) => n.id), ...soon.map((s) => s.it.id)].join(',')}`))
-      .catch(() => toast.error('טעינת המוצרים נכשלה. בדוק את החיבור ונסה שוב.'));
+  // Both lists are read again, whole, when asked: a page that fails stops the receipt rather than shortening it.
+  const receipt = async () => {
+    if (!soonOf || collecting) return;
+    setCollecting(true);
+    try {
+      const [need, ok] = await Promise.all([fetchItems({ ...base, stock_state: ['out', 'low'] }), fetchItems({ ...base, stock_state: ['ok'] })]);
+      const ids = new Set([...need.map((n) => n.id), ...soonOf(ok).map((s) => s.it.id)]);
+      navigate(`/receipts/new?items=${[...ids].join(',')}`);
+    } catch {
+      toast.error('טעינת המוצרים נכשלה. בדוק את החיבור ונסה שוב.');
+    } finally {
+      setCollecting(false);
+    }
+  };
   const overview = overviewData ? (
     <StockStatus
       counts={{ out: stockCount('out'), low: stockCount('low'), ok: stockCount('ok') }}
       soon={soon}
+      forecast={forecast}
+      collecting={collecting}
+      onRetry={retryForecast}
       catSlug={catSlug}
       active={facets.stock}
       reorderActive={isReorder(facets)}
       onReorder={toggleReorder}
       onSelect={(k) => setFacets({ ...facets, stock: facets.stock.size === 1 && facets.stock.has(k) ? new Set() : new Set([k]) })}
       onOpen={(it) => (phone ? navigate(`/items/${it.id}`) : setSel(it.id))}
-      onReceipt={receipt}
+      onReceipt={() => void receipt()}
     />
   ) : null;
   // A bar on the row's start edge (the right, in RTL) so out / low rows stand out while scrolling.

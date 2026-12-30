@@ -204,24 +204,21 @@ export const useItemPages = (query: ItemQuery, sort: ItemSort | null, limit = 50
   return { ...q, items, total: q.data?.pages[0]?.total };
 };
 
-/** Every row of an items query, in `sort` order (bounded, like `useItems`): exports, "select all of…". */
+/** Every row of an items query, in `sort` order: exports, "select all of…", receipts. All of them, or it throws. */
 export async function fetchItems(query: ItemQuery, sort: ItemSort | null = null): Promise<Item[]> {
   const out: Item[] = [];
-  for (let page = 1; page <= 25; page++) {
+  for (let page = 1; ; page++) {
     const r = (await unwrap(api.GET('/api/v1/items', { params: { query: { ...query, sort: sort ?? undefined, page, limit: 200 } } }))) as Page<Item>;
     out.push(...r.items);
-    if (!r.next_cursor) break;
+    if (!r.next_cursor) return out;
   }
-  return out;
 }
 
-/** One page of an items query, sorted (the list's "runs out soon" strip reads the first rows by days). */
-export const useItemsTop = (query: ItemQuery, sort: ItemSort, limit: number, enabled = true) =>
+/** Every row of an items query, kept as a query (the list's "runs out soon" strip). */
+export const useItemMatches = (query: ItemQuery) =>
   useQuery({
-    queryKey: [...qk.items, 'top', query, sort, limit],
-    enabled,
-    queryFn: async () =>
-      ((await unwrap(api.GET('/api/v1/items', { params: { query: { ...query, sort, page: 1, limit } } }))) as Page<Item>).items,
+    queryKey: [...qk.items, 'matches', query],
+    queryFn: () => fetchItems(query),
     placeholderData: keepPreviousData,
   });
 

@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fake, fakeApiClient, setFixtures } from '@/test/fakeApi';
 import { renderAt } from '@/test/render';
 import { ItemsPage, NewItemPage } from '@/pages/items';
@@ -118,5 +119,78 @@ describe('items list over more than one server page (IF6)', () => {
     await user.click(await screen.findByRole('button', { name: /^עובי/ }));
     await user.click(await screen.findByRole('button', { name: 'בחר את כל המוצרים: בינוני' }));
     expect(await screen.findByRole('toolbar', { name: 'פעולות על הבחירה' })).toHaveTextContent('60');
+  });
+});
+
+describe('the receipt for everything to order', () => {
+  // More than one server page of 200: every one runs out in 5 days, beside one low and one idle product.
+  const soonIds = Array.from({ length: 230 }, (_, i) => `s${i}`);
+  const receiptIds = (search: string) => new URLSearchParams(search).get('items')?.split(',') ?? [];
+  const all = { name: `צור קבלה ל־${soonIds.length + 1} המוצרים` };
+  beforeEach(() => {
+    fake.fixtures.items = [
+      ...soonIds.map((id, i) => mk(id, `שקית ${i + 1}`, `S-${i + 1}`, '50')),
+      mk('low', 'שקית נמוכה', 'LOW', '3'),
+      mk('idle', 'שקית שלא זזה', 'IDLE', '50'),
+    ];
+    fake.fixtures.moves = soonIds.map((id) => ({
+      id: `m-${id}`,
+      item_id: id,
+      document_kind: 'shipment',
+      qty_base: '300',
+      qty_display: '300',
+      location_from_id: 'WH',
+      location_to_id: 'CUST',
+      occurred_at: new Date(Date.now() - 86_400_000).toISOString(),
+    }));
+  });
+  const ends: (() => void)[] = [];
+  afterEach(() => ends.splice(0).forEach((end) => end()));
+  /** Every matching GET answers 503 until `end()`; `hits` counts them. */
+  const outage = (down: (path: string, q?: { page?: number; stock_state?: string[] }) => boolean) => {
+    // `GET` is a mock already: keep its own implementation, since calling `GET` itself would come back here.
+    const answer = vi.mocked(fakeApiClient.GET).getMockImplementation() as unknown as (...a: unknown[]) => unknown;
+    const o = { hits: 0, end: () => void vi.mocked(fakeApiClient.GET).mockImplementation(answer as never) };
+    ends.push(o.end);
+    vi.mocked(fakeApiClient.GET).mockImplementation(((path: string, opts?: { params?: { query?: object } }) => {
+      if (!down(path, opts?.params?.query)) return answer(path, opts);
+      o.hits += 1;
+      return { data: undefined, error: { code: 'server.unavailable', title: 'x' }, response: new Response(null, { status: 503 }) };
+    }) as never);
+    return o;
+  };
+
+  it('counts and collects every product that runs out within two weeks, not only the first 50', async () => {
+    const user = userEvent.setup();
+    const { router } = renderAt('/items', <ItemsPage />);
+    const button = await screen.findByRole('button', all);
+    expect(screen.getByRole('list', { name: 'ייגמר בשבועיים הקרובים' })).toHaveTextContent('ועוד 226');
+    await user.click(button);
+    await waitFor(() => expect(router.state.location.pathname).toBe('/receipts/new'));
+    expect(receiptIds(router.state.location.search).sort()).toEqual(['low', ...soonIds].sort());
+  });
+
+  it('a failed load on the way to the receipt is reported, and no shorter receipt opens', async () => {
+    const user = userEvent.setup();
+    const error = vi.spyOn(toast, 'error').mockClear();
+    const { router } = renderAt('/items', <ItemsPage />);
+    const button = await screen.findByRole('button', all);
+    // The healthy products' second page fails: the first 200 are not enough.
+    const page2 = outage((path, q) => path === '/api/v1/items' && q?.page === 2 && Boolean(q.stock_state?.includes('ok')));
+    await user.click(button);
+    await waitFor(() => expect(error).toHaveBeenCalledWith('טעינת המוצרים נכשלה. בדוק את החיבור ונסה שוב.'));
+    expect(page2.hits).toBe(1);
+    expect(router.state.location.pathname).toBe('/items');
+  });
+
+  it.each(['/api/v1/moves', '/api/v1/locations'])('without %s the forecast says it failed and the receipt waits for a retry', async (path) => {
+    const user = userEvent.setup();
+    const down = outage((p) => p === path);
+    renderAt('/items', <ItemsPage />);
+    expect(await screen.findByText(/לא ניתן לחשב מה ייגמר בשבועיים הקרובים/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'צור קבלה' })).toBeDisabled();
+    down.end();
+    await user.click(screen.getByRole('button', { name: 'נסה שוב' }));
+    expect(await screen.findByRole('button', all)).toBeEnabled();
   });
 });

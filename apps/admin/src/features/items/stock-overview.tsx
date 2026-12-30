@@ -39,6 +39,9 @@ export function runningOut(rows: readonly StockRow[], coverage: Map<string, Cove
 export function StockStatus({
   counts,
   soon,
+  forecast,
+  collecting,
+  onRetry,
   catSlug,
   active,
   reorderActive,
@@ -49,8 +52,13 @@ export function StockStatus({
 }: {
   /** Products per state in the searched list, before the facets (`GET /items/facets`). */
   counts: Readonly<Record<StockState, number>>;
-  /** `runningOut` of the healthy products nearest to running out. */
+  /** `runningOut` of every healthy product in the searched list. */
   soon: readonly { it: Item; days: number }[];
+  /** Whether `soon` is known. Until it is, the receipt would miss products, so it cannot be made. */
+  forecast: 'loading' | 'ready' | 'failed';
+  /** The receipt's products are being fetched. */
+  collecting: boolean;
+  onRetry: () => void;
   catSlug: Map<string, string>;
   /** The stock facet as it stands. */
   active: ReadonlySet<StockState>;
@@ -116,12 +124,20 @@ export function StockStatus({
           )}
         </div>
         {order > 0 && (
-          <Button size="s" variant="quiet" icon={<ArrowDownToLine className="size-3.5" />} onClick={onReceipt}>
-            {order === 1 ? 'צור קבלה למוצר' : `צור קבלה ל־${fmtNum(order)} המוצרים`}
+          <Button size="s" variant="quiet" icon={<ArrowDownToLine className="size-3.5" />} loading={collecting || forecast === 'loading'} disabled={forecast === 'failed'} onClick={onReceipt}>
+            {forecast !== 'ready' ? 'צור קבלה' : order === 1 ? 'צור קבלה למוצר' : `צור קבלה ל־${fmtNum(order)} המוצרים`}
           </Button>
         )}
       </div>
-      {soon.length > 0 && (
+      {forecast === 'failed' && (
+        <div role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line px-3 py-1.5 text-[13px] text-danger">
+          לא ניתן לחשב מה ייגמר בשבועיים הקרובים, ולכן אי אפשר ליצור קבלה לכל המוצרים.
+          <Button size="s" variant="quiet" onClick={onRetry}>
+            נסה שוב
+          </Button>
+        </div>
+      )}
+      {forecast !== 'failed' && soon.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line px-3 py-1.5" data-runway="">
           <span className="inline-flex items-center gap-1.5 text-[13px] text-ink-2">
             <CalendarClock className="size-4 text-signal" aria-hidden />
