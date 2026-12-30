@@ -158,7 +158,7 @@ export function NotificationsBell() {
     }
   };
 
-  const label = unseen ? `התראות · ${unseen} שלא נראו` : 'התראות';
+  const label = unseen ? `התראות · ${unseen} פריטים דורשים תשומת לב` : 'התראות';
   return (
     <P.Root open={open} onOpenChange={onOpenChange}>
       <P.Trigger asChild>

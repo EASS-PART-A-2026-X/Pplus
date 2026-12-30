@@ -26,6 +26,28 @@ test.describe('items list', () => {
     await expect(page.getByRole('columnheader', { name: 'מצב' })).toBeVisible();
   });
 
+  test('"מצב" and "אתר" are left out when no shown row has a value, and return when one does', async ({ app, page }) => {
+    await app.goto('/items');
+    await expect(page.getByRole('columnheader', { name: 'אתר' })).toBeVisible();
+    await expect(page.getByRole('columnheader', { name: 'מצב' })).toBeVisible();
+    // A healthy, unpublished product: both columns would be blank.
+    await page.getByLabel('סינון מוצרים').fill('VEST-1');
+    await expect(app.rows()).toHaveCount(1);
+    await expect(page.getByRole('columnheader', { name: 'אתר' })).toHaveCount(0);
+    await expect(page.getByRole('columnheader', { name: 'מצב' })).toHaveCount(0);
+    await page.getByLabel('סינון מוצרים').fill('');
+    await expect(page.getByRole('columnheader', { name: 'מצב' })).toBeVisible();
+  });
+
+  test('columns and shortcuts share the row with the filter chips', async ({ app, page }) => {
+    await app.goto('/items');
+    const chip = (await page.locator('[data-facet-chip]').first().boundingBox())!;
+    for (const name of ['עמודות', 'קיצורים']) {
+      const box = (await page.getByRole('button', { name }).boundingBox())!;
+      expect(Math.abs(box.y - chip.y)).toBeLessThan(6);
+    }
+  });
+
   test.describe('filters', () => {
     test('search filters by spec, SKU and barcode (debounced) and keeps the query', async ({ app, api, page }) => {
       await app.goto('/items');
@@ -480,7 +502,7 @@ test.describe('items list', () => {
     test('opening an item hands the filtered, sorted list to the item page (ITEM-5)', async ({ app, page }) => {
       await app.goto('/items?filter=low');
       await expect(app.rows()).toHaveCount(2);
-      await app.rows().nth(1).dblclick();
+      await app.rows().nth(1).getByText('נמוך').dblclick();
       await expect(page).toHaveURL(new RegExp(`/items/${ID.bag5060}$`));
       const list = await page.evaluate(() => JSON.parse(sessionStorage.getItem('pplus.items.nav.v1') ?? 'null'));
       expect(list).toEqual({ ids: [ID.bag100, ID.bag5060], from: '/items?filter=low' });

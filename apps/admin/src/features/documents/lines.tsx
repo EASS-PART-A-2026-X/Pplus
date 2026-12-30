@@ -206,10 +206,11 @@ export function LineRow({
           </div>
         </td>
       )}
-      <td data-label="כמות">
+      <td data-label="כמות" className="num min-w-[96px]">
         <Input
           id={qtyId(line.key)}
           numeric
+          className="min-w-[96px]"
           inputMode="decimal"
           enterKeyHint="next"
           aria-label={`כמות בשורה ${n}`}
@@ -234,9 +235,10 @@ export function LineRow({
         </div>
       </td>
       {showExpected && (
-        <td data-label="צפוי">
+        <td data-label="צפוי" className="num min-w-[96px]">
           <Input
             numeric
+            className="min-w-[96px]"
             aria-label={`כמות צפויה בשורה ${n}`}
             value={line.expected}
             onChange={(e) => onChange({ expected: e.target.value.replace(/[^\d.]/g, '') })}

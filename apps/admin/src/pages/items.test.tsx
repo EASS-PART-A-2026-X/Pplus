@@ -85,6 +85,19 @@ describe('ItemsPage (the catalogue list)', () => {
 });
 
 describe('NewItemPage (the new-product form)', () => {
+  it('leaves the category empty until chosen and blocks submit without it', async () => {
+    const user = userEvent.setup();
+    renderAt('/items/new', <NewItemPage />);
+    await screen.findByRole('heading', { level: 1, name: 'מוצר חדש' });
+    const cat = screen.getByLabelText(/קטגוריה/) as HTMLSelectElement;
+    expect(cat.value).toBe('');
+    await user.type(screen.getByLabelText(/שם המוצר/), 'קערה');
+    await user.type(screen.getByLabelText(/מק״ט/), 'BOWL-2');
+    await user.click(screen.getByRole('button', { name: /שמור|צור מוצר/ }));
+    expect(await screen.findByText('בחר קטגוריה')).toBeInTheDocument();
+    expect(fakeApiClient.POST).not.toHaveBeenCalledWith('/api/v1/items', expect.anything());
+  });
+
   it('shows the form with its required fields', async () => {
     renderAt('/items/new', <NewItemPage />);
     expect(await screen.findByRole('heading', { level: 1, name: 'מוצר חדש' })).toBeInTheDocument();
@@ -107,6 +120,7 @@ describe('NewItemPage (the new-product form)', () => {
     await screen.findByRole('heading', { level: 1, name: 'מוצר חדש' });
     await user.type(screen.getByLabelText(/שם המוצר/), 'קערה לבנה');
     await user.type(screen.getByLabelText(/מק״ט/), 'BOWL-1');
+    await user.selectOptions(screen.getByLabelText(/קטגוריה/), 'c1');
     await user.click(screen.getByRole('button', { name: /שמור|צור מוצר/ }));
     await waitFor(() => expect(fakeApiClient.POST).toHaveBeenCalledWith('/api/v1/items', expect.anything()));
     expect(router).toBeDefined();

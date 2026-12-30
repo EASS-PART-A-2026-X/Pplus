@@ -231,6 +231,22 @@ function Calendar({ days, first, today }: { days: Day[]; first: string; today: s
           );
         })}
       </div>
+      <ul
+        aria-label="מקרא"
+        data-testid="pulse-legend"
+        className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-ink-2"
+      >
+        {KINDS.map((k) => (
+          <li key={k} className="flex items-center gap-1.5">
+            <span aria-hidden className={cx('size-1.5 shrink-0 rounded-full', DOT[k])} />
+            {DOC_KIND[k].one}
+          </li>
+        ))}
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className="size-3 shrink-0 rounded-[3px] bg-mist ring-1 ring-line" />
+          יום עם פעילות
+        </li>
+      </ul>
       <p id="pulse-calendar-help" className="sr-only">
         החצים עוברים בין הימים, Enter פותח את היום בתנועות.
       </p>

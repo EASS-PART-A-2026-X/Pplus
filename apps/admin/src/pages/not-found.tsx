@@ -108,7 +108,6 @@ function NotFoundView({ entity }: { entity: Entity | null }) {
       data-not-found
       icon={e?.icon ?? <Signpost />}
       tone={e ? 'neutral' : 'bag'}
-      eyebrow="שגיאה 404"
       title={e?.title ?? 'הדף לא נמצא'}
       lead={
         e?.text ??

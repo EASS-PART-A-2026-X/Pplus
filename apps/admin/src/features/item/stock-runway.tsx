@@ -2,7 +2,7 @@ import { ArrowDownToLine } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Button, Skeleton } from '@/components/ui';
 import { cx } from '@/lib/cx';
-import { fmtDay, fmtNum, fmtNum1 } from '@/lib/format';
+import { fmtDate, fmtNum, fmtNum1 } from '@/lib/format';
 
 const DAY_MS = 86_400_000;
 /** Past this many days the runway is "long enough"; the bar stops growing. */
@@ -99,7 +99,7 @@ export function StockRunway({
     todo = (
       <span className="inline-flex items-center gap-1.5">
         <span className="h-3 w-0.5 rounded-full bg-ink" aria-hidden />
-        הזמן מהספק עד <span className="tnum">{fmtDay(orderBy)}</span>
+        הזמן מהספק עד <span className="tnum">{fmtDate(orderBy)}</span>
       </span>
     );
 
@@ -135,7 +135,7 @@ export function StockRunway({
         {todo && <span className={TEXT[tone]}>{todo}</span>}
         {!empty && !capped && (
           <span className="text-ink-2">
-            נגמר בערך ב-<span className="tnum">{fmtDay(out)}</span>
+            נגמר בערך ב-<span className="tnum">{fmtDate(out)}</span>
           </span>
         )}
       </p>

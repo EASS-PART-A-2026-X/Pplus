@@ -1,7 +1,7 @@
 import { UnitFactorsButton } from '@/features/unit-factors';
 import { useMutation, useQueries } from '@tanstack/react-query';
 import { Check, ChevronLeft, Minus, Plus, RotateCcw, Search, X } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Link } from 'react-router';
 import { toast } from 'sonner';
 import { api, ApiError, unwrap, type Customer, type Doc, type Item, type ItemFull } from '@/api/client';
@@ -78,7 +78,8 @@ export function ShipDock({
   const pickRef = useRef<HTMLInputElement>(null);
   const [findOpen, setFindOpen] = useState(false);
 
-  const choose = (id: string | null) => {
+  // Only state setters and refs inside, so it is stable and the effect below reruns on (open, customerId) alone.
+  const choose = useCallback((id: string | null) => {
     setCid(id);
     const d = id ? readDraft(id) : null;
     setLines(d?.lines ?? []);
@@ -86,13 +87,12 @@ export function ShipDock({
     setPosted(null);
     saved.current = null;
     requestAnimationFrame(() => (id ? finderRef : pickRef).current?.focus());
-  };
+  }, []);
 
   // Every opening starts from the customer it was opened for (and that customer's kept draft).
   useEffect(() => {
     if (open) choose(customerId);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, customerId]);
+  }, [open, customerId, choose]);
 
   useEffect(() => {
     if (cid && !posted) writeDraft(cid, { lines, head });

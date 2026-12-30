@@ -170,7 +170,7 @@ describe('NotificationsBell', () => {
     mocks.docs.data = { pages: [{ items: [] }] };
     mocks.checks.data = [];
     renderBell();
-    const bell = screen.getByRole('button', { name: /התראות · 2 שלא נראו/ });
+    const bell = screen.getByRole('button', { name: /התראות · 2 פריטים דורשים תשומת לב/ });
     expect(bell).toHaveTextContent('2');
     await userEvent.click(bell);
     const panel = await screen.findByRole('dialog', { name: 'התראות' });
@@ -186,7 +186,7 @@ describe('NotificationsBell', () => {
     mocks.docs.data = { pages: [{ items: [] }] };
     mocks.checks.data = [];
     renderBell();
-    await userEvent.click(screen.getByRole('button', { name: /שלא נראו/ }));
+    await userEvent.click(screen.getByRole('button', { name: /פריטים דורשים תשומת לב/ }));
     expect(await screen.findByText('התראה אחת')).toBeInTheDocument();
   });
 
@@ -211,7 +211,7 @@ describe('NotificationsBell', () => {
     mocks.checks.data = [];
     localStorage.setItem('pplus.notifications.seen.v1', '{broken');
     renderBell();
-    expect(screen.getByRole('button', { name: /שלא נראו/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /פריטים דורשים תשומת לב/ })).toBeInTheDocument();
   });
 
   it('caps the bell badge at 99+', () => {
@@ -219,7 +219,7 @@ describe('NotificationsBell', () => {
     mocks.docs.data = { pages: [{ items: [] }] };
     mocks.checks.data = [];
     renderBell();
-    expect(screen.getByRole('button', { name: /120 שלא נראו/ })).toHaveTextContent('99+');
+    expect(screen.getByRole('button', { name: /120 פריטים דורשים תשומת לב/ })).toHaveTextContent('99+');
   });
 
   it('tells apart a notice that is new while the panel is open', async () => {
@@ -227,7 +227,7 @@ describe('NotificationsBell', () => {
     mocks.docs.data = { pages: [{ items: [] }] };
     mocks.checks.data = [];
     renderBell();
-    await userEvent.click(screen.getByRole('button', { name: /שלא נראו/ }));
+    await userEvent.click(screen.getByRole('button', { name: /פריטים דורשים תשומת לב/ }));
     const panel = await screen.findByRole('dialog', { name: 'התראות' });
     expect(panel.querySelector('[aria-label="חדש"]')).not.toBeNull();
   });
@@ -237,7 +237,7 @@ describe('NotificationsBell', () => {
     mocks.docs.data = { pages: [{ items: [] }] };
     mocks.checks.data = [];
     renderBell();
-    await userEvent.click(screen.getByRole('button', { name: /שלא נראו/ }));
+    await userEvent.click(screen.getByRole('button', { name: /פריטים דורשים תשומת לב/ }));
     const link = await screen.findByRole('link', { name: 'צור קבלה' });
     expect(link).toHaveAttribute('href', '/receipts/new?items=act');
   });
@@ -247,7 +247,7 @@ describe('NotificationsBell', () => {
     mocks.docs.data = { pages: [{ items: [] }] };
     mocks.checks.data = [];
     renderBell();
-    await userEvent.click(screen.getByRole('button', { name: /שלא נראו/ }));
+    await userEvent.click(screen.getByRole('button', { name: /פריטים דורשים תשומת לב/ }));
     const link = await screen.findByRole('link', { name: 'צור קבלה אחת ל־2 המוצרים החסרים' });
     expect(link).toHaveAttribute('href', '/receipts/new?items=a,b');
   });
@@ -257,7 +257,7 @@ describe('NotificationsBell', () => {
     mocks.docs.data = { pages: [{ items: [] }] };
     mocks.checks.data = [];
     renderBell();
-    await userEvent.click(screen.getByRole('button', { name: /שלא נראו/ }));
+    await userEvent.click(screen.getByRole('button', { name: /פריטים דורשים תשומת לב/ }));
     await screen.findByRole('link', { name: 'צור קבלה' });
     expect(screen.queryByRole('link', { name: /צור קבלה אחת/ })).toBeNull();
   });

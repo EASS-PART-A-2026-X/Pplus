@@ -11,7 +11,7 @@ const addressLine = (a: Address) => [a.street, a.city, a.zip].filter(Boolean).jo
  * A customer's delivery addresses, default first, each with a copy button so the address can be
  * pasted straight into the driver's message instead of calling the customer to ask.
  */
-export function AddressList({ addresses }: { addresses: Customer['addresses'] }) {
+export function AddressList({ addresses, onAdd }: { addresses: Customer['addresses']; onAdd?: () => void }) {
   const list = addresses.slice().sort((a, b) => Number(b.is_default) - Number(a.is_default));
   return (
     <section aria-labelledby="sec-addresses">
@@ -19,7 +19,17 @@ export function AddressList({ addresses }: { addresses: Customer['addresses'] })
         כתובות למשלוח
       </h2>
       {!list.length ? (
-        <p className="text-[14px] text-ink-2">אין כתובת שמורה. הוסף אותה כשהלקוח מוסר אותה, כדי שהנהג לא יצטרך לשאול.</p>
+        <p className="text-[14px] text-ink-2">
+          אין כתובת שמורה.
+          {onAdd && (
+            <>
+              {' '}
+              <button type="button" onClick={onAdd} className="font-medium text-bag hover:underline">
+                הוסף
+              </button>
+            </>
+          )}
+        </p>
       ) : (
         <ul className="divide-y divide-line border-y border-line text-[14px]">
           {list.map((a, i) => (

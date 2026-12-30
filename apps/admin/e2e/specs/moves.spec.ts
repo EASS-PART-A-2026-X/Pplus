@@ -88,7 +88,7 @@ test.describe('moves ledger', () => {
     await expect(qtyCell(adj)).not.toContainText('פחת או נזק');
   });
 
-  test('toolbar: one row at 1440px, export in the actions menu, no standalone switch (ADM-P1-3)', async ({ app, page }) => {
+  test('toolbar: two tidy lines at 1440px, export in the actions menu, no standalone switch (ADM-P1-3)', async ({ app, page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await app.goto('/moves');
     await expect(page.getByRole('switch')).toHaveCount(0);
@@ -98,9 +98,20 @@ test.describe('moves ledger', () => {
     const chips = await box(page.getByRole('group', { name: 'סוג מסמך' }));
     const filters = await box(page.getByRole('button', { name: 'סינון', exact: true }));
     const seg = await box(view(page));
-    // Search, product picker, kind chips, the filter panel and the view share one row.
-    for (const b of [picker, chips, filters, seg]) expect(Math.abs(b.y + b.height / 2 - (search.y + search.height / 2))).toBeLessThan(6);
+    const from = await box(page.getByLabel('מתאריך'));
+    const to = await box(page.getByLabel('עד תאריך'));
+    const mid = (b: { y: number; height: number }) => b.y + b.height / 2;
+    // Line 1: search, product picker and the date range, inline beside the picker.
+    for (const b of [picker, from, to]) expect(Math.abs(mid(b) - mid(search))).toBeLessThan(6);
     expect(Math.round(picker.width)).toBe(240);
+    const dates = await box(page.getByRole('group', { name: 'טווח תאריכים' }));
+    // RTL: the range sits right after (to the left of) the picker, one gap away.
+    expect(picker.x - (dates.x + dates.width)).toBeGreaterThanOrEqual(0);
+    expect(picker.x - (dates.x + dates.width)).toBeLessThan(16);
+    // Line 2: the kind chips, then the view switch right next to "סינון".
+    for (const b of [filters, seg]) expect(Math.abs(mid(b) - mid(chips))).toBeLessThan(6);
+    expect(mid(chips)).toBeGreaterThan(mid(search) + 20);
+    expect(Math.abs(seg.x - (filters.x + filters.width))).toBeLessThan(16);
     // Export sits in ⋯, like every list.
     await expect(page.getByRole('button', { name: 'ייצוא CSV' })).toHaveCount(0);
     await page.getByRole('button', { name: 'פעולות נוספות' }).click();
@@ -200,8 +211,10 @@ test.describe('moves ledger', () => {
 
   test('date range: presets and custom days, by Israel calendar day, surviving reload', async ({ app, page }) => {
     await app.goto('/moves?group=0');
+    await expect(page.getByLabel('מתאריך')).toBeVisible(); // inline, no panel needed
     await page.getByRole('button', { name: 'סינון', exact: true }).click();
     await page.getByRole('group', { name: 'טווח מהיר' }).getByRole('button', { name: '7 ימים' }).click();
+    await expect(page.getByLabel('מתאריך')).toHaveValue(isoDay(6));
     await expect(page).toHaveURL(new RegExp(`from=${isoDay(6)}&to=${isoDay(0)}|to=${isoDay(0)}.*from=${isoDay(6)}`));
     await expect(app.rows()).toHaveCount(4); // ADJ-1, SHP-2, RCT-2, RCT-3
     await expect(page.getByLabel('סינונים פעילים')).toContainText('תאריך: 7 ימים');

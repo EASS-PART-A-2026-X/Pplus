@@ -13,7 +13,7 @@ import { shortName } from '@/features/explain';
 import { EntityNotFound } from '@/pages/not-found';
 import { cx } from '@/lib/cx';
 import { useFocusMode } from '@/lib/focus-mode';
-import { useAutosave, useHotkeys, useUnsavedGuard } from '@/lib/forms';
+import { useHotkeys, useUnsavedGuard } from '@/lib/forms';
 import { fmtDate, fmtDateTime, linesText, movesText, num, toDateInput, unitName } from '@/lib/format';
 import { DOC_KIND } from '@/lib/labels';
 import { useMedia } from '@/lib/use-media';
@@ -24,7 +24,9 @@ import { kgText, toSpec } from '@/features/shipping/fleet-parts';
 const ShipmentWorld = lazy(() => import('./shipment-world').then((m) => ({ default: m.ShipmentWorld })));
 import { HandledError, type ShipmentDraftApi } from './use-shipment-draft';
 import { addPlannerLine, LineRow, newLine, removePlannerLine, replacePlannerLines, type PlannerLineInput, pickerId, PostedRow, qtyId, type Line, type LineEffect, type TruckOption } from './lines';
-import { divQty, incQty, isPositiveQty, ScanDetector } from './logic';
+import { divQty, incQty, isPositiveQty } from './logic';
+import { hasPartnerKind, payloadOf, useDocumentAutosave, type Head, type Payload } from './use-autosave';
+import { usePageScanner } from './use-scanner';
 import { itemByBarcode, SaveChip, StatusChip, useDocDetail } from './shared';
 import { unmatchedText, type ScanOutcome } from './receipt-scan';
 import { ReceiptScanCard } from './receipt-scan-card';
@@ -91,7 +93,9 @@ export function NewDocumentPage({ kind }: { kind: DocKind }) {
       lines: picked.length ? picked.map((it) => newLine({ item_id: it.id, uom_code: it.display_uom_code, sign })) : [newLine({ sign })],
       focusFirst: !picked.length,
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Safe: `ids`, `params` and `copyId` are all derived from `location.search`, and `allItems.data` / `copy.data`
+    // are read only once `waiting` has flipped to false. Listing the query results would re-seed (and so wipe)
+    // the form on every background refetch.
   }, [waiting, kind, location.search]);
   if (!seed) return <EditorSkeleton />;
   return <DocumentEditor key={`${kind}${location.search}`} kind={kind} seed={seed} />;
@@ -109,8 +113,6 @@ function EditorSkeleton() {
 
 /* ═══ State ═══════════════════════════════════════════════════════════ */
 
-/** `from` / `to`: a transfer's source and destination locations (applied to every line). */
-type Head = { partner: string; external_ref: string; date: string; notes: string; reason: string; from: string; to: string };
 type Seed = { head: Head; lines: Line[]; focusFirst: boolean };
 
 const emptyHead = (): Head => ({ partner: '', external_ref: '', date: toDateInput(new Date()), notes: '', reason: '', from: '', to: '' });
@@ -119,49 +121,6 @@ const emptyHead = (): Head => ({ partner: '', external_ref: '', date: toDateInpu
 function routeOf(doc: Doc): { from: string; to: string } {
   const l = doc.lines[0];
   return { from: l?.location_from_id ?? '', to: l?.location_to_id ?? '' };
-}
-
-const hasPartnerKind = (kind: DocKind) => kind === 'receipt' || kind === 'shipment';
-
-/** What autosave compares and sends: only complete lines, and the date only when it was changed. */
-type Payload = {
-  partner: string;
-  reason: string;
-  from: string;
-  to: string;
-  external_ref: string;
-  notes: string;
-  date: string | null;
-  lines: { item_id: string; qty: string; uom_code: string; note: string | null; expected: string | null; vehicle_id: string | null; from: string | null; to: string | null }[];
-};
-
-const EMPTY_PAYLOAD: Payload = { partner: '\u0000', reason: '', from: '', to: '', external_ref: '', notes: '', date: null, lines: [] };
-
-function payloadOf(kind: DocKind, head: Head, lines: Line[], baseDate: string): Payload {
-  return {
-    partner: hasPartnerKind(kind) ? head.partner : '',
-    reason: kind === 'adjustment' ? head.reason : '',
-    from: kind === 'transfer' ? head.from : '',
-    to: kind === 'transfer' ? head.to : '',
-    external_ref: hasPartnerKind(kind) ? head.external_ref.trim() : '',
-    notes: head.notes.trim(),
-    date: head.date !== baseDate ? head.date : null,
-    lines: lines
-      .filter((l) => l.item_id && l.uom_code && isPositiveQty(l.qty))
-      .map((l) => {
-        const q = incQty(l.qty, '0');
-        return {
-          item_id: l.item_id!,
-          qty: kind === 'adjustment' && l.sign < 0 ? `-${q}` : q,
-          uom_code: l.uom_code,
-          note: l.note.trim() || null,
-          expected: kind === 'receipt' && isPositiveQty(l.expected) ? incQty(l.expected, '0') : null,
-          vehicle_id: kind === 'shipment' ? l.vehicle_id : null,
-          from: kind === 'transfer' ? l.from || head.from : null,
-          to: kind === 'transfer' ? l.to || head.to : null,
-        };
-      }),
-  };
 }
 
 function headFromDoc(doc: Doc): Head {
@@ -307,7 +266,8 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
     const units = new Map<string, ItemFull>();
     for (const q of lineItems) if (q.data) units.set(q.data.id, q.data);
     return summarize(vehicles.map(toSpec), planTrucks, lines, units);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Safe: `lineItems` is a fresh array each render; `unitsKey` (the queries' dataUpdatedAt stamps) stands in
+    // for it, so the loads are recomputed exactly when an item's unit data changes.
   }, [isShipment, vehicles, planTrucks, lines, unitsKey]);
   const overloaded = truckLoads.filter((t) => t.overKg || t.overSpots);
   const mountSig = useRef(JSON.stringify([seed.head, seed.lines.map(({ key: _k, ...l }) => l)]));
@@ -347,13 +307,8 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
   );
 
   /* ── autosave (EDT-2) ── */
-  const payload = useMemo(() => payloadOf(kind, head, lines, baseDate), [kind, head, lines, baseDate]);
   const headReady =
     kind === 'adjustment' ? Boolean(head.reason) : kind === 'transfer' ? Boolean(head.from && head.to && head.from !== head.to) : Boolean(head.partner);
-  const creatable = headReady && payload.lines.length > 0;
-  // A new document's first value counts as unsaved (a copied or prefilled draft still has to be created).
-  const [armed, setArmed] = useState(Boolean(initialDoc));
-  useEffect(() => setArmed(true), []);
 
   const onError = (e: unknown) => {
     if (e instanceof ApiError) {
@@ -444,9 +399,14 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
     ) as Promise<Doc>;
   }
 
-  const auto = useAutosave<Payload>({
-    value: armed ? payload : EMPTY_PAYLOAD,
-    enabled: editable && creatable && !leaveTo,
+  const { auto, payload, creatable } = useDocumentAutosave({
+    kind,
+    head,
+    lines,
+    baseDate,
+    isSaved: Boolean(initialDoc),
+    headReady,
+    enabled: editable && !leaveTo,
     save: async (p) => {
       try {
         rememberSaved(await send(p));
@@ -794,30 +754,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
     el.dispatchEvent(new Event('input', { bubbles: true }));
   }, [changeLine]);
 
-  // Page-wide scanner: a fast burst ending in Enter, wherever the focus is (EDT-1).
-  useEffect(() => {
-    if (!editable) return;
-    const det = new ScanDetector();
-    let snap: { el: HTMLInputElement | HTMLTextAreaElement; value: string } | null = null;
-    const on = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return det.reset();
-      const t = e.target as HTMLElement | null;
-      if (t?.closest?.('[data-scanner="own"]') || document.querySelector('[role="dialog"]')) return det.reset();
-      const now = e.timeStamp || performance.now();
-      if (e.key.length === 1 && det.isBurstStart(now))
-        snap = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement ? { el: t, value: t.value } : null;
-      const code = det.key(e.key, now);
-      if (!code) return;
-      e.preventDefault();
-      e.stopPropagation();
-      // The scanner typed into a field: put the field back as it was (through state for our own fields).
-      if (snap && snap.el.value !== snap.value) restoreField(snap.el, snap.value);
-      snap = null;
-      void onScan(code);
-    };
-    window.addEventListener('keydown', on, true);
-    return () => window.removeEventListener('keydown', on, true);
-  }, [editable, onScan, restoreField]);
+  usePageScanner({ enabled: editable, onScan, restoreField });
 
   /** EDT-4: lines of the partner's last document; existing items are kept. */
   const copyFrom = (d: Doc) => {
@@ -1207,7 +1144,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
                       מוצר
                     </th>
                     {kind === 'adjustment' && <th scope="col">כיוון</th>}
-                    <th scope="col" className={cx('num', editable ? 'w-28' : 'w-40')}>
+                    <th scope="col" className={cx('num', editable ? 'w-28 min-w-[96px]' : 'w-40')}>
                       כמות
                     </th>
                     {editable && (
@@ -1221,7 +1158,7 @@ function DocumentEditor({ kind, doc: initialDoc, seed }: { kind: DocKind; doc?: 
                       </th>
                     )}
                     {editable && showExpected && (
-                      <th scope="col" className="num w-28" title="הכמות בתעודה או בהזמנה, להשוואה">
+                      <th scope="col" className="num w-28 min-w-[96px]" title="הכמות בתעודה או בהזמנה, להשוואה">
                         צפוי
                       </th>
                     )}

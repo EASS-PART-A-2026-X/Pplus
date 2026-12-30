@@ -27,6 +27,13 @@ test.describe('customers', () => {
     await expect(page.getByRole('columnheader', { name: 'משלוח אחרון' })).toHaveAttribute('aria-sort', 'descending');
   });
 
+  test('list: with few customers "לקוח חדש" is the header primary and "משלוח חדש" is secondary', async ({ app, page }) => {
+    await app.goto('/customers');
+    const actions = page.locator('main header').getByRole('button');
+    await expect(actions.last()).toHaveText('לקוח חדש');
+    await expect(actions.getByText('משלוח חדש')).toBeVisible();
+  });
+
   test('list: contact name and phone are visually separated (PRT-1)', async ({ app }) => {
     await app.goto('/customers');
     // Find the row by content: the default sort (last shipment) can reorder rows once stats load.
@@ -313,10 +320,14 @@ test.describe('customers', () => {
 
     test('notes: add, kept on reload (server), delete with undo (PRT-5)', async ({ app, api, page }) => {
       await app.goto(`/customers/${ID.holon}`);
-      await expect(page.getByText('ההערות משותפות לכל המשתמשים בעסק.')).toBeVisible();
       const composer = page.getByLabel('הערה חדשה');
       const add = page.getByRole('button', { name: 'הוסף הערה' });
+      // Collapsed to one line: no button or sharing note until the box is used.
       expect((await composer.boundingBox())!.height).toBeLessThanOrEqual(44);
+      await expect(add).toBeHidden();
+      await expect(page.getByText('ההערות משותפות לכל המשתמשים בעסק.')).toBeHidden();
+      await composer.focus();
+      await expect(page.getByText('ההערות משותפות לכל המשתמשים בעסק.')).toBeVisible();
       await expect(add).toBeDisabled();
       await composer.fill('מעדיפים משלוח בימי ראשון');
       await expect(add).toHaveClass(/bg-bag/);

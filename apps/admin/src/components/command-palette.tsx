@@ -346,6 +346,8 @@ export function CommandPalette({
         .map((r) => ({ path: r.path, l: label(r.path, s.allDocs) }))
         .filter((r): r is { path: string; l: PageLabel } => !!r.l)
         .slice(0, 5),
+    // `label` is a fresh closure each render; it reads only s.allItems / s.look (listed) and the
+    // route, so recomputing on those is sufficient.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [recent, pathname, s.allDocs, s.allItems, s.look],
   );

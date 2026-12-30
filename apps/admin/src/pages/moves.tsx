@@ -470,14 +470,15 @@ export function MovesPage() {
         }
         picker={picker}
         view={viewControl}
-        panelCount={(from || to ? 1 : 0) + (dir ? 1 : 0)}
+        dates={<DateInputs from={from} to={to} onChange={(f, tt) => t.setFilters({ from: f || null, to: tt || null })} />}
+        panelCount={(phone && (from || to) ? 1 : 0) + (dir ? 1 : 0)}
         panel={
           <>
             <PanelSection title="כיוון">
               <DirectionChips value={dir} onChange={setDir} counts={dirCounts} />
             </PanelSection>
             <PanelSection title="תאריך">
-              <DateFields from={from} to={to} presets={presets} onChange={(f, tt) => t.setFilters({ from: f || null, to: tt || null })} />
+              <DateFields from={from} to={to} presets={presets} inputs={phone} onChange={(f, tt) => t.setFilters({ from: f || null, to: tt || null })} />
             </PanelSection>
           </>
         }
@@ -755,11 +756,14 @@ function DateFields({
   from,
   to,
   presets,
+  inputs,
   onChange,
 }: {
   from: string;
   to: string;
   presets: ReturnType<typeof datePresets>;
+  /** Also show the two date inputs (a phone; wide screens have them inline in the toolbar). */
+  inputs: boolean;
   onChange: (from: string, to: string) => void;
 }) {
   return (
@@ -774,6 +778,7 @@ function DateFields({
           );
         })}
       </div>
+      {inputs && (
       <div className="grid grid-cols-2 gap-3">
         <Field label="מתאריך" htmlFor="mv-from">
           <Input id="mv-from" type="date" value={from} max={to || undefined} onChange={(e) => onChange(e.target.value, to)} />
@@ -782,6 +787,23 @@ function DateFields({
           <Input id="mv-to" type="date" value={to} min={from || undefined} onChange={(e) => onChange(from, e.target.value)} />
         </Field>
       </div>
+      )}
     </>
+  );
+}
+
+/** The date range inline in the wide toolbar, beside the product picker. */
+function DateInputs({ from, to, onChange }: { from: string; to: string; onChange: (from: string, to: string) => void }) {
+  return (
+    <div role="group" aria-label="טווח תאריכים" className="flex shrink-0 items-center gap-2">
+      <label className="flex items-center gap-1.5 text-[13px] text-ink-2">
+        מתאריך
+        <Input type="date" value={from} max={to || undefined} onChange={(e) => onChange(e.target.value, to)} className="w-[9.5rem]" />
+      </label>
+      <label className="flex items-center gap-1.5 text-[13px] text-ink-2">
+        עד תאריך
+        <Input type="date" value={to} min={from || undefined} onChange={(e) => onChange(from, e.target.value)} className="w-[9.5rem]" />
+      </label>
+    </div>
   );
 }

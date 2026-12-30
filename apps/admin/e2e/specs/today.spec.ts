@@ -10,12 +10,29 @@ test.describe('Today', () => {
     await expect(page.locator('main header')).toContainText(today);
   });
 
-  test('quick actions start a receipt, a shipment or an adjustment', async ({ app, page }) => {
+  test('new documents start from the header menu only: no duplicate quick buttons', async ({ app, page }) => {
     await app.goto('/today');
-    const actions = page.getByRole('navigation', { name: 'פעולות מהירות' });
-    await expect(actions.getByRole('link')).toHaveText(['רשום קבלה', 'רשום משלוח', 'רשום התאמה']);
-    await actions.getByRole('link', { name: 'רשום משלוח' }).click();
+    await expect(page.getByRole('navigation', { name: 'פעולות מהירות' })).toHaveCount(0);
+    await page.getByRole('button', { name: /חדש/ }).click();
+    await page.getByRole('menuitem', { name: /משלוח ללקוח/ }).click();
     await expect(page).toHaveURL(/\/shipments\/new$/);
+  });
+
+  test('the 30-day calendar has a legend', async ({ app, page }) => {
+    await app.goto('/today');
+    const legend = page.getByTestId('pulse-legend');
+    await expect(legend).toContainText('קבלה');
+    await expect(legend).toContainText('יום עם פעילות');
+  });
+
+  test('on a wide screen the side column fills the space beside the queue and the table', async ({ app, page }) => {
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    await app.goto('/today');
+    const queue = (await page.getByRole('region', { name: 'דורש טיפול' }).boundingBox())!;
+    const pulse = (await page.getByRole('region', { name: /הימים האחרונים/ }).boundingBox())!;
+    // Pulse sits beside the queue (same top), not in a third column of its own.
+    expect(Math.abs(pulse.y - queue.y)).toBeLessThan(40);
+    expect(Math.abs(pulse.x - queue.x)).toBeGreaterThan(300);
   });
 
   test.describe('queue', () => {

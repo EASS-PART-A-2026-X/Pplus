@@ -85,7 +85,8 @@ test.describe('documents lists: details', () => {
     await expect(posted).toContainText('DN-1001');
     // DOC-3: main items and the total per unit instead of a bare line count.
     await expect(posted).toContainText('שקית אשפה 75×90 ס״מ +11 נוספים');
-    await expect(posted).toContainText('40 קר׳ · 75 גל׳ · 9,200 יח׳');
+    // One chip per unit, so quantities compare across rows.
+    await expect(posted.getByTestId('qty-chips').locator('> span')).toHaveText(['40 קר׳', '75 גל׳', '9,200 יח׳']);
     await expect(posted).toContainText('נרשם');
   });
 
@@ -127,6 +128,17 @@ test.describe('documents lists: details', () => {
     await expect(guide).toHaveCount(0);
   });
 
+  test('the guide can be dismissed, stays gone after a reload, and comes back from its link', async ({ app, page }) => {
+    await app.goto('/receipts');
+    await page.getByRole('button', { name: 'הסתר את ההסבר' }).click();
+    await expect(page.getByTestId('list-guide')).toHaveCount(0);
+    await page.reload();
+    await expect(page.getByText('4 קבלות', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('list-guide')).toHaveCount(0);
+    await page.getByRole('button', { name: /הצג הסבר/ }).click();
+    await expect(page.getByTestId('list-guide')).toBeVisible();
+  });
+
   test('every list shares one header: title, subtitle, summary, the same tabs', async ({ app, page }) => {
     for (const path of ['/receipts', '/shipments', '/adjustments']) {
       await app.goto(path);
@@ -147,7 +159,7 @@ test.describe('documents lists: details', () => {
     await expect(app.rows().first().locator('td').nth(2)).toHaveText('פחת או נזק');
     // The note stays on the document; the list has no notes column for adjustments.
     await expect(app.rows().first()).not.toContainText('נקרע במחסן');
-    await expect(app.rows().first()).toContainText('−10 יח׳');
+    await expect(app.rows().first().getByTestId('qty-chips')).toHaveText('−10 יח׳');
     await expect(app.page.locator('main header')).toContainText('תיקוני יתרה עם סיבה');
   });
 

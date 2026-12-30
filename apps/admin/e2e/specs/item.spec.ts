@@ -744,4 +744,25 @@ test.describe('item page', () => {
       await expect(page).toHaveURL(new RegExp(`/items/${ID.bag7590}$`));
     });
   });
+  test.describe('UI review fixes', () => {
+    test('runway dates carry the year', async ({ app, page }) => {
+      await app.goto(`/items/${ID.bag7590}`);
+      const cover = page.getByRole('region', { name: 'כמה זמן המלאי יחזיק' });
+      await expect(cover).toContainText(/הזמן מהספק עד\s*\d{1,2}\.\d{1,2}\.\d{4}/);
+      await expect(cover).toContainText(/נגמר בערך ב-\s*\d{1,2}\.\d{1,2}\.\d{4}/);
+    });
+
+    test('phone: stock leads the header and the tab strip shows a scroll cue', async ({ app, page }) => {
+      test.skip((page.viewportSize()?.width ?? 1280) >= 768, 'phone only');
+      await app.goto(`/items/${ID.bag7590}`);
+      const head = page.locator('main header').first();
+      const stock = head.locator('[data-header-stock]');
+      await expect(stock).toContainText('זמין');
+      const sku = head.getByText('BAG-75x90-28-LD');
+      const a = await stock.boundingBox();
+      const b = await sku.boundingBox();
+      expect(a!.y).toBeLessThan(b!.y);
+      await expect(page.locator('[data-tabs-more]')).toBeVisible();
+    });
+  });
 });

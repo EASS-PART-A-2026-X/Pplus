@@ -141,6 +141,37 @@ describe('customers list', () => {
     expect(fakeApiClient.POST).not.toHaveBeenCalled();
   });
 
+  it('with few customers "new customer" leads the header and "new shipment" is the quieter action', async () => {
+    mount('/customers', [{ path: '/customers', el: <CustomersPage /> }]);
+    await screen.findByText('עיריית רמת גן');
+    const buttons = within(screen.getByRole('heading', { level: 1 }).closest('header')!).getAllByRole('button');
+    // The primary action is rendered last in the header's action group.
+    expect(buttons[buttons.length - 1]).toHaveTextContent('לקוח חדש');
+    expect(buttons.some((b) => b.textContent === 'משלוח חדש')).toBe(true);
+  });
+
+  it('with many customers "new shipment" leads the header', async () => {
+    const many = Array.from({ length: 5 }, (_, i) => ({ ...customers[1]!, id: `x${i}`, name: `לקוח ${i}` }));
+    setFixtures({ customers: [customers[0]!, ...many] });
+    mount('/customers', [{ path: '/customers', el: <CustomersPage /> }]);
+    await screen.findByText('לקוח 0');
+    const buttons = within(screen.getByRole('heading', { level: 1 }).closest('header')!).getAllByRole('button');
+    expect(buttons[buttons.length - 1]).toHaveTextContent('משלוח חדש');
+  });
+
+  it('a customer without a contact offers "add contact", which opens the edit form on the contact field', async () => {
+    const user = userEvent.setup();
+    mount('/customers', [
+      { path: '/customers', el: <CustomersPage /> },
+      { path: '/customers/:id', el: <CustomerPage /> },
+    ]);
+    await screen.findByText('גן ילדים שמש');
+    await user.click(screen.getByRole('link', { name: 'הוסף איש קשר לגן ילדים שמש' }));
+    const dialog = await screen.findByRole('dialog', { name: /עריכת גן ילדים שמש/ });
+    expect(dialog).toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement?.id).toBe('p-cn'));
+  });
+
   it('the export is offered in the page menu once there are rows', async () => {
     const user = userEvent.setup();
     mount('/customers', [{ path: '/customers', el: <CustomersPage /> }]);
@@ -172,11 +203,36 @@ describe('customer page', () => {
     await screen.findByRole('heading', { name: 'עיריית רמת גן' });
     const box = screen.getByPlaceholderText(/משלוח בימי ראשון|מעדיפים/);
     await user.type(box, 'לשאול על הזמנה לחורף');
-    await user.click(screen.getByRole('button', { name: /הוסף הערה|הוסיפו הערה|שמור הערה|הוסף/ }));
+    await user.click(screen.getByRole('button', { name: 'הוסף הערה' }));
     // The newest note is also pinned above the figures, so look for it inside the timeline.
     const timeline = await screen.findByRole('list', { name: 'ציר זמן' });
     expect(await within(timeline).findByText('לשאול על הזמנה לחורף')).toBeInTheDocument();
     expect(fake.calls.find((c) => c.method === 'POST' && c.path === '/api/v1/customers/{customer_id}/notes')?.body).toEqual({ body: 'לשאול על הזמנה לחורף' });
+  });
+
+  it('says the rhythm progress in words, without dots', async () => {
+    // One posted shipment only: no rhythm yet.
+    setFixtures({ ...fake.fixtures, documents: [shipments[0]!] });
+    mount('/customers/c2', [{ path: '/customers/:id', el: <CustomerPage /> }]);
+    expect(await screen.findByText('1 מתוך 2 משלוחים נדרשים')).toBeInTheDocument();
+    expect(screen.queryByText(/יחושב אחרי/)).toBeNull();
+  });
+
+  it('hides timeline filter chips that have nothing in them', async () => {
+    mount('/customers/c1', [{ path: '/customers/:id', el: <CustomerPage /> }]);
+    const filters = await screen.findByRole('group', { name: 'סינון ציר הזמן' });
+    expect(within(filters).getByRole('button', { name: /מסמכים/ })).toBeInTheDocument();
+    expect(within(filters).queryByRole('button', { name: /הערות/ })).toBeNull();
+    expect(within(filters).queryByRole('button', { name: /שינויי פרטים/ })).toBeNull();
+  });
+
+  it('an empty address block is one line with an add link that opens the address form', async () => {
+    const user = userEvent.setup();
+    mount('/customers/c1', [{ path: '/customers/:id', el: <CustomerPage /> }]);
+    const section = (await screen.findByRole('heading', { name: 'כתובות למשלוח' })).closest('section')!;
+    expect(section).toHaveTextContent(/^כתובות למשלוח\s*אין כתובת שמורה\.\s*הוסף$/);
+    await user.click(within(section).getByRole('button', { name: 'הוסף' }));
+    expect(await screen.findByRole('dialog', { name: /כתובת למשלוח לעיריית רמת גן/ })).toBeInTheDocument();
   });
 
   it('an unknown customer shows the not-found page for customers', async () => {

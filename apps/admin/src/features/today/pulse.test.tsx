@@ -88,4 +88,13 @@ describe('Pulse', () => {
     expect(screen.getByTestId('pulse-vs')).toHaveTextContent('עוד לא נרשמו מסמכים בתקופה');
     expect(screen.getByTestId('pulse-total-shipment')).toHaveTextContent('0');
   });
+
+  it('a one-line legend under the calendar names the dot colours and the shaded days', () => {
+    renderAt('/today', <Pulse moves={[]} />);
+    const legend = screen.getByTestId('pulse-legend');
+    expect(legend).toHaveTextContent('קבלה');
+    expect(legend).toHaveTextContent('משלוח');
+    expect(legend).toHaveTextContent('התאמה');
+    expect(legend).toHaveTextContent('יום עם פעילות');
+  });
 });

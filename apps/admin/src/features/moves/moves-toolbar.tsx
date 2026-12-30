@@ -73,6 +73,7 @@ export function MovesToolbar({
   kind,
   picker,
   view,
+  dates,
   panel,
   panelCount,
   activeFilters,
@@ -85,7 +86,9 @@ export function MovesToolbar({
   picker: ReactNode;
   /** The rows / documents control (on a phone, inside the panel). */
   view: ReactNode;
-  /** Dates and direction. */
+  /** Inline date range (wide only; on a phone the dates live in the panel). */
+  dates?: ReactNode;
+  /** Direction (and on a phone the dates). */
   panel: ReactNode;
   /** Filters set inside the panel, for the badge on its button. */
   panelCount: number;
@@ -174,13 +177,20 @@ export function MovesToolbar({
           {kind}
         </>
       ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          {search}
-          <div className="w-60 shrink-0">{picker}</div>
-          {kind}
-          {filters}
-          <div className="ms-auto">{view}</div>
-        </div>
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            {search}
+            <div className="w-60 shrink-0">{picker}</div>
+            {dates}
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {kind}
+            <div role="group" aria-label="תצוגה וסינון" className="flex items-center gap-2">
+              {view}
+              {filters}
+            </div>
+          </div>
+        </>
       )}
       {activeFilters.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
