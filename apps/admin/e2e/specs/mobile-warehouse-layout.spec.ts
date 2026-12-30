@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { CDPSession, Locator, Page } from '@playwright/test';
+import type { CDPSession, Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
+import { centre, type Pt, settled, tap, touch } from '../touch';
 
 // Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
 test.slow();
@@ -10,18 +11,10 @@ test.slow();
  * menu and search, a row of chips, round buttons and a bottom sheet (peek / half / full) float over
  * it. Checked at the two common phone sizes. Touch goes through CDP so it arrives as real pointers.
  */
-type Pt = { x: number; y: number };
 const SIZES = [
   { width: 375, height: 667 },
   { width: 390, height: 844 },
 ];
-
-async function touch(cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd', pts: Pt[]) {
-  await cdp.send('Input.dispatchTouchEvent', {
-    type,
-    touchPoints: type === 'touchEnd' ? [] : pts.map((p, id) => ({ x: p.x, y: p.y, id })),
-  });
-}
 
 async function drag(cdp: CDPSession, from: Pt, to: Pt, steps = 10) {
   await touch(cdp, 'touchStart', [from]);
@@ -37,11 +30,6 @@ async function drag(cdp: CDPSession, from: Pt, to: Pt, steps = 10) {
 async function flick(cdp: CDPSession, from: Pt, to: Pt, steps = 3) {
   const moves = Array.from({ length: steps }, (_, i) => ({ x: from.x + ((to.x - from.x) * (i + 1)) / steps, y: from.y + ((to.y - from.y) * (i + 1)) / steps }));
   await Promise.all([touch(cdp, 'touchStart', [from]), ...moves.map((p) => touch(cdp, 'touchMove', [p])), touch(cdp, 'touchEnd', [])]);
-}
-
-async function centre(l: Locator): Promise<Pt> {
-  const b = (await l.boundingBox())!;
-  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
 }
 
 /**
@@ -140,9 +128,7 @@ for (const size of SIZES) {
     test('a tap on a rack opens the sheet half way and centres the rack above it; panning folds it back', async ({ app, page }, info) => {
       const { cdp, errors } = await open(page, app, size);
       const label = page.locator('.wh-rack', { hasText: 'B-03' });
-      const at = await centre(label);
-      await touch(cdp, 'touchStart', [at]); // labels let the touch through to the rack under them
-      await touch(cdp, 'touchEnd', []);
+      await tap(cdp, await settled(page, 'B-03')); // labels let the touch through to the rack under them
       const sheet = page.getByRole('complementary', { name: 'פרטים' });
       await expect(sheet.getByRole('heading', { level: 2 }).first()).toHaveText(/B-03/);
       const half = await sheetVisible(page);
@@ -165,8 +151,7 @@ for (const size of SIZES) {
       await expect(page.locator('.wh-full')).toHaveClass(/is-away/);
       expect(await sheetVisible(page)).toBeLessThan(90);
       await page.waitForTimeout(600); // not a double tap
-      await touch(cdp, 'touchStart', [{ x: 30, y: clearTop + 30 }]);
-      await touch(cdp, 'touchEnd', []);
+      await tap(cdp, { x: 30, y: clearTop + 30 });
       await expect(page.locator('.wh-full')).not.toHaveClass(/is-away/);
       expect(errors).toEqual([]);
     });
