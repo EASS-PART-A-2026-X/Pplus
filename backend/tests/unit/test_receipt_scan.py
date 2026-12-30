@@ -1,21 +1,43 @@
 from __future__ import annotations
 
+import io
 import json
 from collections.abc import AsyncIterator, Iterator
+from typing import Any
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from PIL import Image
 
-from app.ai_client.receipt_scan import OllamaReceiptScanner, ScannedReceipt
+from app.ai_client.receipt_scan import (
+    MAX_IMAGE_SIDE,
+    OllamaReceiptScanner,
+    ScannedReceipt,
+    sanitize_image,
+)
 from app.api.deps import get_principal
 from app.main import create_app
-from app.platform.errors import ServiceUnavailable, Unprocessable
+from app.platform.errors import BadRequest, ServiceUnavailable, Unprocessable
 from tests.conftest import _settings
 
-JPEG = b"\xff\xd8\xff\xe0" + b"0" * 32
-PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 32
-WEBP = b"RIFF\x00\x00\x00\x00WEBPVP8 "
+
+def _image(fmt: str, size: tuple[int, int] = (64, 48), **save: Any) -> bytes:
+    buf = io.BytesIO()
+    Image.new("RGB", size, (200, 30, 30)).save(buf, format=fmt, **save)
+    return buf.getvalue()
+
+
+def _exif_jpeg(orientation: int = 1, size: tuple[int, int] = (64, 48)) -> bytes:
+    exif = Image.Exif()
+    exif[0x0112] = orientation
+    exif[0x010F] = "SecretCameraMaker"
+    return _image("JPEG", size, exif=exif)
+
+
+JPEG = _image("JPEG")
+PNG = _image("PNG")
+WEBP = _image("WEBP")
 
 
 class FakeScanner:
@@ -57,7 +79,8 @@ async def test_scan_returns_cleaned_fields(
     out = r.json()
     assert out["supplier_name"] == "Acme Ltd"
     assert out["lines"][0]["qty"] == "3.5"
-    assert fake.seen == [body]
+    assert len(fake.seen) == 1
+    assert fake.seen[0].startswith(b"\xff\xd8\xff")  # always re-encoded to a clean JPEG
 
 
 async def test_scan_rejects_non_image(
@@ -68,6 +91,69 @@ async def test_scan_rejects_non_image(
     assert r.status_code == 400
     assert r.json()["code"] == "request.malformed"
     assert fake.seen == []
+
+
+def _decoded(data: bytes) -> Image.Image:
+    return Image.open(io.BytesIO(data))
+
+
+def test_sanitize_strips_exif_and_trailing_payload() -> None:
+    src = _exif_jpeg() + b"<script>alert(1)</script>"
+    out = sanitize_image(src)
+    assert b"SecretCameraMaker" not in out
+    assert b"<script>" not in out
+    assert len(_decoded(out).getexif()) == 0
+
+
+def test_sanitize_applies_exif_orientation() -> None:
+    out = sanitize_image(_exif_jpeg(orientation=6, size=(80, 40)))  # rotate 90 degrees
+    assert _decoded(out).size == (40, 80)
+
+
+@pytest.mark.parametrize("fmt", ["JPEG", "PNG", "WEBP"])
+def test_sanitize_resizes_oversized_dimensions(fmt: str) -> None:
+    out = sanitize_image(_image(fmt, (4096, 1024)))
+    assert _decoded(out).size == (MAX_IMAGE_SIDE, MAX_IMAGE_SIDE // 4)
+
+
+def test_sanitize_keeps_small_images_and_flattens_alpha() -> None:
+    buf = io.BytesIO()
+    Image.new("RGBA", (30, 20), (0, 0, 0, 0)).save(buf, format="PNG")
+    img = _decoded(sanitize_image(buf.getvalue()))
+    assert img.size == (30, 20)
+    assert img.convert("RGB").getpixel((0, 0)) == (255, 255, 255)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"",
+        b"%PDF-1.7 not an image",
+        b"<html><body>hi</body></html>",
+        b'<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+        b"GIF89a" + b"0" * 32,
+        b"\xff\xd8\xff\xe0" + b"0" * 32,  # JPEG magic, garbage body
+        b"\x89PNG\r\n\x1a\n" + b"0" * 32,
+        b"RIFF\x00\x00\x00\x00WEBPVP8 ",
+        b"RIFF\x00\x00\x00\x00WAVEfmt ",
+        JPEG[:30],  # truncated
+        b"%PDF-1.7\n" + JPEG,  # polyglot prefix: magic bytes decide
+    ],
+)
+async def test_scan_rejects_fake_or_corrupt_bytes(
+    scan_app: tuple[FastAPI, FakeScanner, httpx.AsyncClient], body: bytes
+) -> None:
+    _, fake, client = scan_app
+    r = await client.post("/api/v1/receipts/scan", content=body)
+    assert r.status_code == 400
+    assert r.json()["code"] == "request.malformed"
+    assert fake.seen == []
+
+
+def test_sanitize_rejects_decompression_bomb(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("app.ai_client.receipt_scan.MAX_IMAGE_PIXELS", 1000)
+    with pytest.raises(BadRequest):
+        sanitize_image(_image("PNG", (64, 48)))
 
 
 async def test_scan_rejects_oversized_image(

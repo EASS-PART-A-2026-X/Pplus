@@ -209,7 +209,7 @@ DEMAND_WINDOW_DAYS = 30
 _RATIO_CAP = Decimal(100_000)
 _NO_REORDER_RATIO = Decimal(99)
 # Names and SKUs in the admin's order (`Intl.Collator('he', {numeric: true, sensitivity:
-# 'base'})`): the ICU collation of migration 0012.
+# 'base'})`): the ICU collation of migration 0018.
 NATURAL = "natural_he"
 
 

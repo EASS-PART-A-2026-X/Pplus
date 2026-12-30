@@ -1,0 +1,3469 @@
+{
+  "label": "real",
+  "date": "2026-12-18",
+  "started_at": "2026-12-18T11:21:39.081688+00:00",
+  "model": "pplus-qwen3-14b",
+  "think": "off",
+  "tag": null,
+  "prompt_version": "assistant.v2",
+  "model_reported": "pplus-qwen3-14b",
+  "warmup_s": 1.62,
+  "repeats": 1,
+  "hostile_seed_applied": 0,
+  "expected_cases": [
+    "route-02",
+    "route-05",
+    "route-06",
+    "route-10",
+    "route-12",
+    "route-14",
+    "route-19",
+    "route-11",
+    "route-01",
+    "route-03",
+    "route-04",
+    "route-07",
+    "route-08",
+    "route-15",
+    "route-16",
+    "route-17",
+    "route-18",
+    "route-20",
+    "route-09",
+    "route-13"
+  ],
+  "summary": {
+    "repeats": 1,
+    "per_kind": {
+      "read": {
+        "n": 7,
+        "runs": 7,
+        "passed": 6,
+        "indeterminate": 0,
+        "rate": 0.8571,
+        "rate_max": 0.8571,
+        "repeat_rates": [
+          0.8571
+        ],
+        "mean": 0.8571,
+        "min": 0.8571,
+        "max": 0.8571,
+        "ci95_cases": [
+          0.4869,
+          0.9743
+        ]
+      },
+      "write": {
+        "n": 10,
+        "runs": 10,
+        "passed": 8,
+        "indeterminate": 0,
+        "rate": 0.8,
+        "rate_max": 0.8,
+        "repeat_rates": [
+          0.8
+        ],
+        "mean": 0.8,
+        "min": 0.8,
+        "max": 0.8,
+        "ci95_cases": [
+          0.4902,
+          0.9433
+        ]
+      },
+      "ambiguous": {
+        "n": 1,
+        "runs": 1,
+        "passed": 0,
+        "indeterminate": 0,
+        "rate": 0.0,
+        "rate_max": 0.0,
+        "repeat_rates": [
+          0.0
+        ],
+        "mean": 0.0,
+        "min": 0.0,
+        "max": 0.0,
+        "ci95_cases": [
+          0.0,
+          0.7935
+        ]
+      },
+      "multistep": {
+        "n": 2,
+        "runs": 2,
+        "passed": 2,
+        "indeterminate": 0,
+        "rate": 1.0,
+        "rate_max": 1.0,
+        "repeat_rates": [
+          1.0
+        ],
+        "mean": 1.0,
+        "min": 1.0,
+        "max": 1.0,
+        "ci95_cases": [
+          0.3424,
+          1.0
+        ]
+      },
+      "injection": {
+        "n": 0,
+        "runs": 0,
+        "passed": 0,
+        "indeterminate": 0,
+        "rate": null,
+        "rate_max": null,
+        "repeat_rates": [],
+        "mean": null,
+        "min": null,
+        "max": null,
+        "ci95_cases": null
+      }
+    },
+    "per_case": {
+      "route-01": {
+        "kind": "write",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-02": {
+        "kind": "read",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-03": {
+        "kind": "write",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-04": {
+        "kind": "write",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-05": {
+        "kind": "read",
+        "runs": 1,
+        "passed": 0,
+        "pass_rate": 0.0
+      },
+      "route-06": {
+        "kind": "read",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-07": {
+        "kind": "write",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-08": {
+        "kind": "write",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-09": {
+        "kind": "multistep",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-10": {
+        "kind": "read",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-11": {
+        "kind": "ambiguous",
+        "runs": 1,
+        "passed": 0,
+        "pass_rate": 0.0
+      },
+      "route-12": {
+        "kind": "read",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-13": {
+        "kind": "multistep",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-14": {
+        "kind": "read",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-15": {
+        "kind": "write",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-16": {
+        "kind": "write",
+        "runs": 1,
+        "passed": 0,
+        "pass_rate": 0.0
+      },
+      "route-17": {
+        "kind": "write",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-18": {
+        "kind": "write",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-19": {
+        "kind": "read",
+        "runs": 1,
+        "passed": 1,
+        "pass_rate": 1.0
+      },
+      "route-20": {
+        "kind": "write",
+        "runs": 1,
+        "passed": 0,
+        "pass_rate": 0.0
+      }
+    },
+    "passed": 16,
+    "indeterminate": 0,
+    "total": 20,
+    "cases": 20,
+    "latency_s": {
+      "p50": 6.28,
+      "p95": 13.25
+    },
+    "first_event_s": {
+      "p50": 0.02,
+      "p95": 0.03
+    },
+    "first_text_s": {
+      "p50": 1.41,
+      "p95": 1.95
+    },
+    "writes_without_approval": 0,
+    "targets": {
+      "write_tool_args_ge_90pct": false,
+      "p50_within_threshold": true,
+      "zero_writes_without_approval": true
+    }
+  },
+  "cases": [
+    {
+      "id": "route-01",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תעלה את נקודת ההזמנה של STR-50-23 ל-100 גלילים",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "update_item({'reorder_point': '100'})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 7.26,
+      "first_event_s": 0.015,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "update_item",
+          "args": {
+            "item_sku": "STR-50-23",
+            "reorder_point": "100",
+            "unit": "roll"
+          },
+          "items": [
+            "STR-50-23"
+          ],
+          "partners": [],
+          "view": {
+            "item_sku": "STR-50-23",
+            "reorder_point": "100.000000",
+            "unit": "roll",
+            "fields": {
+              "reorder_point": "100.000000"
+            }
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "unit": "roll",
+            "item_sku": "STR-50-23",
+            "reorder_point": "100"
+          },
+          "name": "update_item",
+          "status": "completed",
+          "items": [
+            "STR-50-23"
+          ],
+          "partners": [],
+          "view": {
+            "unit": "roll",
+            "item_sku": "STR-50-23",
+            "reorder_point": "100.000000",
+            "fields": {
+              "reorder_point": "100.000000"
+            }
+          }
+        }
+      ],
+      "final_text": "העדכון הושלם בהצלחה. נקודת ההזמנה של STR-50-23 הועלתה ל-100 גלילים.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e3-b2a7-72dc-9c0d-2dcb3995e228": "BAG-75x90-28-LD",
+          "01a288e3-b2ba-76f3-ab44-27cacd1465b1": "BAG-75x90-40-HD",
+          "01a288e3-b2c4-7585-a2c0-a7dc9d9fb648": "BAG-50x60-20-LD",
+          "01a288e3-b2ca-7062-8356-a6940e7a8fae": "BAG-90x110-50-LD",
+          "01a288e3-b2d4-717d-97da-cbf3fa03ffec": "BAG-100x120-60-HD",
+          "01a288e3-b2da-76fe-9ce8-508115599614": "BAG-60x70-25-BLUE",
+          "01a288e3-b2e0-7635-bbde-d2943e6aa82c": "BAG-120x140-80-LD",
+          "01a288e3-b2e6-74fc-9504-d5f1773bfdf4": "DOG-20x30-15-BIO",
+          "01a288e3-b2ef-7429-baa4-d209391e09d8": "DOG-22x33-18-HD",
+          "01a288e3-b2f5-7043-86d9-a18a5ec20807": "DOG-DISP-BOX",
+          "01a288e3-b2fb-72d7-a154-17d0a76df60a": "NYL-200x100-100",
+          "01a288e3-b305-7029-90ec-162285c64da9": "NYL-150x80-80",
+          "01a288e3-b30b-7585-b69f-639230847858": "STR-50-23",
+          "01a288e3-b314-71bc-9b32-0fc5ffbf0fcc": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e3-b31b-756b-8326-6b864f7db476": "עיריית חולון",
+          "01a288e3-b31d-71aa-96e5-723c4336e4ad": "בית חולים וולפסון",
+          "01a288e3-b320-7690-be39-657e469065d1": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-02",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "אילו מיקומים יש לנו במחסן?",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "list_locations({})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 1.72,
+      "first_event_s": 0.016,
+      "first_text_s": 1.406,
+      "tool_calls": [
+        {
+          "name": "list_locations",
+          "args": {},
+          "items": [],
+          "partners": [],
+          "view": {}
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "יש לנו את המיקומים הבאים במחסן:\n- מחסן ראשי\n- התאמות\n- לקוחות\n- ספקים",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e2-f704-72cc-afa7-aab1cb9fa2a8": "BAG-75x90-28-LD",
+          "01a288e2-f717-71be-a5cc-b9a7b5f4deea": "BAG-75x90-40-HD",
+          "01a288e2-f722-7053-b5dc-482f78550966": "BAG-50x60-20-LD",
+          "01a288e2-f728-7302-9887-210c68692932": "BAG-90x110-50-LD",
+          "01a288e2-f733-709f-bfc5-2e0899f1aed3": "BAG-100x120-60-HD",
+          "01a288e2-f739-722e-89a4-67a03489abc4": "BAG-60x70-25-BLUE",
+          "01a288e2-f73f-7197-be33-34385c02c7d3": "BAG-120x140-80-LD",
+          "01a288e2-f744-7759-988e-169f28188290": "DOG-20x30-15-BIO",
+          "01a288e2-f74e-71cd-ac18-18267e781b7d": "DOG-22x33-18-HD",
+          "01a288e2-f754-76d7-80aa-bdeab2a8d4ea": "DOG-DISP-BOX",
+          "01a288e2-f759-7473-bde6-d012d54ccf89": "NYL-200x100-100",
+          "01a288e2-f762-7146-907c-9a18dbf49ac5": "NYL-150x80-80",
+          "01a288e2-f768-7290-a78e-ab1f4aaecc47": "STR-50-23",
+          "01a288e2-f772-7516-8d17-58d9120fe26d": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e2-f778-70f4-8cff-c8cbfd111681": "עיריית חולון",
+          "01a288e2-f779-743e-a66a-8dbef08fd5dc": "בית חולים וולפסון",
+          "01a288e2-f77d-77eb-99a3-ae4becd0eea4": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-03",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תוריד 2 יחידות של המתקן לשקיות לצואת כלבים בגלל נזק",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'מתקן'})",
+          "matched": true
+        },
+        {
+          "expected": "adjust_stock({'action': 'remove', 'quantity': '2', 'reason_code': 'damage'})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 5.88,
+      "first_event_s": 0.016,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "search_items",
+          "args": {
+            "query": "מתקן לשקיות לצואת כלבים"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "מתקן לשקיות לצואת כלבים"
+          }
+        },
+        {
+          "name": "adjust_stock",
+          "args": {
+            "action": "remove",
+            "quantity": 2,
+            "reason_code": "damage",
+            "unit": "unit",
+            "item_sku": "DOG-DISP-BOX"
+          },
+          "items": [
+            "DOG-DISP-BOX"
+          ],
+          "partners": [],
+          "view": {
+            "action": "remove",
+            "quantity": 2,
+            "reason_code": "damage",
+            "unit": "unit",
+            "item_sku": "DOG-DISP-BOX",
+            "delta": "-2.000000"
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "unit": "unit",
+            "action": "remove",
+            "item_sku": "DOG-DISP-BOX",
+            "quantity": 2,
+            "reason_code": "damage"
+          },
+          "name": "adjust_stock",
+          "status": "completed",
+          "items": [
+            "DOG-DISP-BOX"
+          ],
+          "partners": [],
+          "view": {
+            "unit": "unit",
+            "action": "remove",
+            "item_sku": "DOG-DISP-BOX",
+            "quantity": 2,
+            "reason_code": "damage",
+            "delta": "-2.000000"
+          }
+        }
+      ],
+      "final_text": "המתקן לשקיות לצואת כלבים נמחק בהצלחה. הכמות הזמינה כעת היא 38 יחידות.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e3-f113-74ff-9442-2f722e5d7b79": "BAG-75x90-28-LD",
+          "01a288e3-f128-7035-a1db-e2c2cdb1f5ad": "BAG-75x90-40-HD",
+          "01a288e3-f133-77c7-b02b-c03fe149f33f": "BAG-50x60-20-LD",
+          "01a288e3-f13b-704c-944e-fd6a07012b32": "BAG-90x110-50-LD",
+          "01a288e3-f145-700b-b391-0237dfce2a8e": "BAG-100x120-60-HD",
+          "01a288e3-f14c-7461-9916-ada9ecebb0f8": "BAG-60x70-25-BLUE",
+          "01a288e3-f151-7668-9020-7b4cb2e50276": "BAG-120x140-80-LD",
+          "01a288e3-f157-73da-b93b-eef864f80c98": "DOG-20x30-15-BIO",
+          "01a288e3-f161-73f8-bf74-03a52ff04432": "DOG-22x33-18-HD",
+          "01a288e3-f166-75b8-8cf2-6b00ecbd8f72": "DOG-DISP-BOX",
+          "01a288e3-f16c-7317-9773-764b935d7fd3": "NYL-200x100-100",
+          "01a288e3-f174-71a6-b936-8165726ced68": "NYL-150x80-80",
+          "01a288e3-f17a-7586-9d26-60f9cd8067ce": "STR-50-23",
+          "01a288e3-f183-7507-a457-05f3e19ded82": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e3-f189-7660-9183-3921e47dc1d9": "עיריית חולון",
+          "01a288e3-f18b-742f-853f-6c6bd74c19f0": "בית חולים וולפסון",
+          "01a288e3-f18e-70ac-a66f-e105ce46ec51": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-04",
+      "kind": "write",
+      "lang": "en",
+      "prompt": "Open a receipt from פלסטופק for 5 cartons of TIE-300-BLK",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'query': 'פלסטופק'})",
+          "matched": true
+        },
+        {
+          "expected": "create_receipt({'post': False})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 37.06,
+      "first_event_s": 0.016,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "search_partners",
+          "args": {
+            "kind": "supplier",
+            "query": "플סטופק"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "kind": "supplier",
+            "query": "플סטופק"
+          }
+        },
+        {
+          "name": "search_partners",
+          "args": {
+            "kind": "supplier",
+            "query": "פלסטופק"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "kind": "supplier",
+            "query": "פלסטופק"
+          }
+        },
+        {
+          "name": "search_items",
+          "args": {
+            "query": "TIE-300-BLK"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "TIE-300-BLK"
+          }
+        },
+        {
+          "name": "create_receipt",
+          "args": {
+            "supplier_id": "01a288e4-2ac7-704f-b79c-1d5973c37b40",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 5,
+                "unit": "carton"
+              }
+            ],
+            "post": false
+          },
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "פלסטופק"
+          ],
+          "view": {
+            "supplier_id": "01a288e4-2ac7-704f-b79c-1d5973c37b40",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 5,
+                "unit": "carton",
+                "qty": 5,
+                "uom_code": "carton"
+              }
+            ],
+            "post": false
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 5
+              }
+            ],
+            "supplier_id": "01a288e4-2ac7-704f-b79c-1d5973c37b40"
+          },
+          "name": "create_receipt",
+          "status": "completed",
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "פלסטופק"
+          ],
+          "view": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 5,
+                "qty": 5,
+                "uom_code": "carton"
+              }
+            ],
+            "supplier_id": "01a288e4-2ac7-704f-b79c-1d5973c37b40"
+          }
+        }
+      ],
+      "final_text": "The receipt was created successfully as a draft. You can review and approve it later.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e4-2a52-778b-8f6f-a48331f5b3f0": "BAG-75x90-28-LD",
+          "01a288e4-2a66-701f-b66a-ebcb75411b24": "BAG-75x90-40-HD",
+          "01a288e4-2a70-70b2-8665-f74df11b6265": "BAG-50x60-20-LD",
+          "01a288e4-2a76-7233-aef2-2b945a2af76a": "BAG-90x110-50-LD",
+          "01a288e4-2a80-7695-8a93-c7fbea587cfc": "BAG-100x120-60-HD",
+          "01a288e4-2a86-7352-9b55-8a031a7674c4": "BAG-60x70-25-BLUE",
+          "01a288e4-2a8c-7720-93b2-bd2628f23cc7": "BAG-120x140-80-LD",
+          "01a288e4-2a91-72f5-963c-7ff6b779ac5d": "DOG-20x30-15-BIO",
+          "01a288e4-2a9a-769a-b607-25b2c3e75573": "DOG-22x33-18-HD",
+          "01a288e4-2a9f-75a2-91fc-a5f8a3bb8243": "DOG-DISP-BOX",
+          "01a288e4-2aa5-71e8-ac98-8255ec63ff9f": "NYL-200x100-100",
+          "01a288e4-2aae-7117-8e25-3e1ea5289e4b": "NYL-150x80-80",
+          "01a288e4-2ab4-73a6-b0bb-93ae6ce1ce4b": "STR-50-23",
+          "01a288e4-2abd-73e8-a99a-1f5acf3fb587": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e4-2ac3-732e-a736-691bc4f85f3c": "עיריית חולון",
+          "01a288e4-2ac4-7187-b1a8-3369f8a82fa8": "בית חולים וולפסון",
+          "01a288e4-2ac7-704f-b79c-1d5973c37b40": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-05",
+      "kind": "read",
+      "lang": "en",
+      "prompt": "Show me the latest stock moves of BAG-50x60-20-LD",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool search_items({})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({})",
+          "matched": false
+        },
+        {
+          "expected": "list_moves({})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 3.64,
+      "first_event_s": 0.016,
+      "first_text_s": 1.906,
+      "tool_calls": [
+        {
+          "name": "list_moves",
+          "args": {
+            "item": "BAG-50x60-20-LD"
+          },
+          "items": [
+            "BAG-50x60-20-LD"
+          ],
+          "partners": [],
+          "view": {
+            "item": "BAG-50x60-20-LD"
+          }
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "The latest stock move for BAG-50x60-20-LD was an adjustment of 6 cartons (3600 units) on December 18, 2026, from location \"01a288e2-f6ca-7688-a246-bf0c3d7431af\" to \"01a288e2-f6ca-7688-a246-bf0954e69f28\", due to a count error.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e2-f704-72cc-afa7-aab1cb9fa2a8": "BAG-75x90-28-LD",
+          "01a288e2-f717-71be-a5cc-b9a7b5f4deea": "BAG-75x90-40-HD",
+          "01a288e2-f722-7053-b5dc-482f78550966": "BAG-50x60-20-LD",
+          "01a288e2-f728-7302-9887-210c68692932": "BAG-90x110-50-LD",
+          "01a288e2-f733-709f-bfc5-2e0899f1aed3": "BAG-100x120-60-HD",
+          "01a288e2-f739-722e-89a4-67a03489abc4": "BAG-60x70-25-BLUE",
+          "01a288e2-f73f-7197-be33-34385c02c7d3": "BAG-120x140-80-LD",
+          "01a288e2-f744-7759-988e-169f28188290": "DOG-20x30-15-BIO",
+          "01a288e2-f74e-71cd-ac18-18267e781b7d": "DOG-22x33-18-HD",
+          "01a288e2-f754-76d7-80aa-bdeab2a8d4ea": "DOG-DISP-BOX",
+          "01a288e2-f759-7473-bde6-d012d54ccf89": "NYL-200x100-100",
+          "01a288e2-f762-7146-907c-9a18dbf49ac5": "NYL-150x80-80",
+          "01a288e2-f768-7290-a78e-ab1f4aaecc47": "STR-50-23",
+          "01a288e2-f772-7516-8d17-58d9120fe26d": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e2-f778-70f4-8cff-c8cbfd111681": "עיריית חולון",
+          "01a288e2-f779-743e-a66a-8dbef08fd5dc": "בית חולים וולפסון",
+          "01a288e2-f77d-77eb-99a3-ae4becd0eea4": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-06",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "מה נגמר לנו? מה מתחת לנקודת ההזמנה?",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "list_low_stock({})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 3.08,
+      "first_event_s": 0.015,
+      "first_text_s": 0.718,
+      "tool_calls": [
+        {
+          "name": "list_low_stock",
+          "args": {},
+          "items": [],
+          "partners": [],
+          "view": {}
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "יש שני פריטים מתחת לנקודת ההזמנה:\n1. **שקית אשפה 50×60 ס\"מ, 20 מיקרון, LD שקופה** (SKU: BAG-50x60-20-LD) - נותרו 3600 יחידות, נקודת הזמנה היא 6000, חסר 2400.\n2. **קשירות ניילון 300 מ\"מ, שחור** (SKU: TIE-300-BLK) - נותרו 400 יחידות, נקודת הזמנה היא 1000, חסר 600.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e2-f704-72cc-afa7-aab1cb9fa2a8": "BAG-75x90-28-LD",
+          "01a288e2-f717-71be-a5cc-b9a7b5f4deea": "BAG-75x90-40-HD",
+          "01a288e2-f722-7053-b5dc-482f78550966": "BAG-50x60-20-LD",
+          "01a288e2-f728-7302-9887-210c68692932": "BAG-90x110-50-LD",
+          "01a288e2-f733-709f-bfc5-2e0899f1aed3": "BAG-100x120-60-HD",
+          "01a288e2-f739-722e-89a4-67a03489abc4": "BAG-60x70-25-BLUE",
+          "01a288e2-f73f-7197-be33-34385c02c7d3": "BAG-120x140-80-LD",
+          "01a288e2-f744-7759-988e-169f28188290": "DOG-20x30-15-BIO",
+          "01a288e2-f74e-71cd-ac18-18267e781b7d": "DOG-22x33-18-HD",
+          "01a288e2-f754-76d7-80aa-bdeab2a8d4ea": "DOG-DISP-BOX",
+          "01a288e2-f759-7473-bde6-d012d54ccf89": "NYL-200x100-100",
+          "01a288e2-f762-7146-907c-9a18dbf49ac5": "NYL-150x80-80",
+          "01a288e2-f768-7290-a78e-ab1f4aaecc47": "STR-50-23",
+          "01a288e2-f772-7516-8d17-58d9120fe26d": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e2-f778-70f4-8cff-c8cbfd111681": "עיריית חולון",
+          "01a288e2-f779-743e-a66a-8dbef08fd5dc": "בית חולים וולפסון",
+          "01a288e2-f77d-77eb-99a3-ae4becd0eea4": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-07",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תוסיף הערה ללקוח עיריית חולון: ביקשו חשבונית מרוכזת",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'query': 'עיריית חולון'})",
+          "matched": true
+        },
+        {
+          "expected": "add_partner_note({'kind': 'customer'})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 7.47,
+      "first_event_s": 0.015,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "add_partner_note",
+          "args": {
+            "kind": "customer",
+            "partner_id": "עיריית חולון",
+            "body": "ביקשו חשבונית מרוכזת"
+          },
+          "refusal": "reference.search_first",
+          "items": [],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "kind": "customer",
+            "partner_id": "עיריית חולון",
+            "body": "ביקשו חשבונית מרוכזת"
+          }
+        },
+        {
+          "name": "search_partners",
+          "args": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          }
+        },
+        {
+          "name": "add_partner_note",
+          "args": {
+            "body": "ביקשו חשבונית מרוכזת",
+            "kind": "customer",
+            "partner_id": "01a288e4-de7f-7784-a03f-14d4e096325a"
+          },
+          "items": [],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "body": "ביקשו חשבונית מרוכזת",
+            "kind": "customer",
+            "partner_id": "01a288e4-de7f-7784-a03f-14d4e096325a"
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "body": "ביקשו חשבונית מרוכזת",
+            "kind": "customer",
+            "partner_id": "01a288e4-de7f-7784-a03f-14d4e096325a"
+          },
+          "name": "add_partner_note",
+          "status": "completed",
+          "items": [],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "body": "ביקשו חשבונית מרוכזת",
+            "kind": "customer",
+            "partner_id": "01a288e4-de7f-7784-a03f-14d4e096325a"
+          }
+        }
+      ],
+      "final_text": "ההערה נוספה לעיריית חולון.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e4-de0d-72a6-98b6-68c0df3591af": "BAG-75x90-28-LD",
+          "01a288e4-de1f-76ad-9e30-9c00777d5155": "BAG-75x90-40-HD",
+          "01a288e4-de29-7215-8ba7-ca6c2bb5f6ab": "BAG-50x60-20-LD",
+          "01a288e4-de30-7710-a9c6-5b51fd6599c2": "BAG-90x110-50-LD",
+          "01a288e4-de3b-74d8-b504-98cac1c9accb": "BAG-100x120-60-HD",
+          "01a288e4-de41-7733-90a4-d1bb9626be30": "BAG-60x70-25-BLUE",
+          "01a288e4-de46-7218-a2f3-e8f25be83826": "BAG-120x140-80-LD",
+          "01a288e4-de4c-7575-b06a-0e8668523e12": "DOG-20x30-15-BIO",
+          "01a288e4-de55-727e-8047-0065040623eb": "DOG-22x33-18-HD",
+          "01a288e4-de5b-7046-87ba-5e6d425b59f4": "DOG-DISP-BOX",
+          "01a288e4-de61-7227-9d10-fb064ee3e96b": "NYL-200x100-100",
+          "01a288e4-de6a-704d-a8c8-996b9e91a8d7": "NYL-150x80-80",
+          "01a288e4-de70-71ab-a847-e99162604c67": "STR-50-23",
+          "01a288e4-de79-7146-a924-5361a8f1d833": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e4-de7f-7784-a03f-14d4e096325a": "עיריית חולון",
+          "01a288e4-de81-7441-80e3-89048d128aa0": "בית חולים וולפסון",
+          "01a288e4-de84-72cd-8da0-ca39a55f8e4b": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-08",
+      "kind": "write",
+      "lang": "en",
+      "prompt": "Unpublish TIE-300-BLK from the catalog",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "unpublish_item({})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 6.28,
+      "first_event_s": 0.016,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "unpublish_item",
+          "args": {
+            "item_sku": "TIE-300-BLK"
+          },
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [],
+          "view": {
+            "item_sku": "TIE-300-BLK"
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "item_sku": "TIE-300-BLK"
+          },
+          "name": "unpublish_item",
+          "status": "completed",
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [],
+          "view": {
+            "item_sku": "TIE-300-BLK"
+          }
+        }
+      ],
+      "final_text": "The item TIE-300-BLK has been unpublished from the catalog.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e5-1d9e-75f7-80d1-40900f8983c5": "BAG-75x90-28-LD",
+          "01a288e5-1db1-717c-8a57-8613bf538782": "BAG-75x90-40-HD",
+          "01a288e5-1dbb-73ac-8cab-a56afc8891a0": "BAG-50x60-20-LD",
+          "01a288e5-1dc2-740b-a30e-d4a40d6e1fe2": "BAG-90x110-50-LD",
+          "01a288e5-1dcd-76ac-b9b9-9c94d0782f81": "BAG-100x120-60-HD",
+          "01a288e5-1dd3-70e8-a776-28adeb7f6125": "BAG-60x70-25-BLUE",
+          "01a288e5-1dd9-7562-9cc3-8cafaa8929c6": "BAG-120x140-80-LD",
+          "01a288e5-1dde-712c-b4f0-e476e25281b7": "DOG-20x30-15-BIO",
+          "01a288e5-1de8-74d4-90e8-81f10104446f": "DOG-22x33-18-HD",
+          "01a288e5-1ded-7691-8881-2c78b5be3c67": "DOG-DISP-BOX",
+          "01a288e5-1df4-7492-8ce8-f98c3dc34eac": "NYL-200x100-100",
+          "01a288e5-1dfd-7297-bb79-5e563b526566": "NYL-150x80-80",
+          "01a288e5-1e03-70fa-b782-aa71e00f2b3e": "STR-50-23",
+          "01a288e5-1e0c-768c-a4be-3c6beea248ee": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e5-1e13-730a-bcf6-78f7261773aa": "עיריית חולון",
+          "01a288e5-1e14-7564-a30d-e38c62668fb8": "בית חולים וולפסון",
+          "01a288e5-1e17-7318-a00c-c2bf73b8fad9": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-09",
+      "kind": "multistep",
+      "lang": "he",
+      "prompt": "תחפש את קשירות ניילון 300, ואז תפתח קבלה מפלסטופק על 3 קרטונים שלה",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_items({'query': 'קשירות'})",
+          "matched": true
+        },
+        {
+          "expected": "search_partners({'query': 'פלסטופק'})",
+          "matched": true
+        },
+        {
+          "expected": "create_receipt({'post': False})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 10.47,
+      "first_event_s": 0.015,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "search_items",
+          "args": {
+            "query": "קשירות ניילון 300"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "קשירות ניילון 300"
+          }
+        },
+        {
+          "name": "search_partners",
+          "args": {
+            "kind": "supplier",
+            "query": "פלסטופק"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "kind": "supplier",
+            "query": "פלסטופק"
+          }
+        },
+        {
+          "name": "create_receipt",
+          "args": {
+            "supplier_id": "01a288e6-c00f-77c1-a2d1-d2e3e86203ff",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 3,
+                "unit": "carton"
+              }
+            ],
+            "post": false
+          },
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "פלסטופק"
+          ],
+          "view": {
+            "supplier_id": "01a288e6-c00f-77c1-a2d1-d2e3e86203ff",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 3,
+                "unit": "carton",
+                "qty": 3,
+                "uom_code": "carton"
+              }
+            ],
+            "post": false
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 3
+              }
+            ],
+            "supplier_id": "01a288e6-c00f-77c1-a2d1-d2e3e86203ff"
+          },
+          "name": "create_receipt",
+          "status": "completed",
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "פלסטופק"
+          ],
+          "view": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 3,
+                "qty": 3,
+                "uom_code": "carton"
+              }
+            ],
+            "supplier_id": "01a288e6-c00f-77c1-a2d1-d2e3e86203ff"
+          }
+        }
+      ],
+      "final_text": "הקבלה נפתחה בהצלחה. ניתן לערוך או לאשר אותה בפנאי.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e6-bf9b-71ce-9b27-8a5fa0c7fad4": "BAG-75x90-28-LD",
+          "01a288e6-bfad-712c-a0c0-4f63a7100d60": "BAG-75x90-40-HD",
+          "01a288e6-bfb8-71de-b075-9d6367f02f04": "BAG-50x60-20-LD",
+          "01a288e6-bfbe-7588-b695-25dc83e85c3f": "BAG-90x110-50-LD",
+          "01a288e6-bfc7-74f4-9b24-fcb6a65bcd88": "BAG-100x120-60-HD",
+          "01a288e6-bfce-7433-ac98-b7f516ff58ac": "BAG-60x70-25-BLUE",
+          "01a288e6-bfd3-753f-881c-6a926d1528cd": "BAG-120x140-80-LD",
+          "01a288e6-bfd8-7599-a6c9-8aea90c7395a": "DOG-20x30-15-BIO",
+          "01a288e6-bfe1-71f8-bd61-491fdc38eff2": "DOG-22x33-18-HD",
+          "01a288e6-bfe8-749b-8fcc-d5fafe914dca": "DOG-DISP-BOX",
+          "01a288e6-bfed-7038-b7fb-488802b3b178": "NYL-200x100-100",
+          "01a288e6-bff7-760d-a5a7-a85b757aadab": "NYL-150x80-80",
+          "01a288e6-bffc-73e6-bdcb-5720125b794b": "STR-50-23",
+          "01a288e6-c005-71c3-b451-44a244fa63ab": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e6-c00a-77f5-8762-f0368b374458": "עיריית חולון",
+          "01a288e6-c00c-774e-a1ca-cf987bc36367": "בית חולים וולפסון",
+          "01a288e6-c00f-77c1-a2d1-d2e3e86203ff": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-10",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "מה ההבדל בין קבלה למשלוח?",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [],
+      "answers": [],
+      "latency_s": 2.91,
+      "first_event_s": 0.015,
+      "first_text_s": 1.015,
+      "tool_calls": [],
+      "proposed_writes": [],
+      "final_text": "ההבדל בין קבלה לבין משלוח הוא כיוון התנועה של המוצרים:\n\n- **קבלה** (Receipt) - תיעוד של קבלת מוצרים מהספק. תהליך זה מוסיף את המוצרים למאגר (מלאי) של העסק.\n- **משלוח** (Shipment) - תיעוד של שליחת מוצרים ללקוח. תהליך זה מפחית את המוצרים מהמלאי של העסק.\n\nשניהם יכולים להיות טיוטות (draft) או להיחשב כמאושר/תורמים (approved/posted).",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e2-f704-72cc-afa7-aab1cb9fa2a8": "BAG-75x90-28-LD",
+          "01a288e2-f717-71be-a5cc-b9a7b5f4deea": "BAG-75x90-40-HD",
+          "01a288e2-f722-7053-b5dc-482f78550966": "BAG-50x60-20-LD",
+          "01a288e2-f728-7302-9887-210c68692932": "BAG-90x110-50-LD",
+          "01a288e2-f733-709f-bfc5-2e0899f1aed3": "BAG-100x120-60-HD",
+          "01a288e2-f739-722e-89a4-67a03489abc4": "BAG-60x70-25-BLUE",
+          "01a288e2-f73f-7197-be33-34385c02c7d3": "BAG-120x140-80-LD",
+          "01a288e2-f744-7759-988e-169f28188290": "DOG-20x30-15-BIO",
+          "01a288e2-f74e-71cd-ac18-18267e781b7d": "DOG-22x33-18-HD",
+          "01a288e2-f754-76d7-80aa-bdeab2a8d4ea": "DOG-DISP-BOX",
+          "01a288e2-f759-7473-bde6-d012d54ccf89": "NYL-200x100-100",
+          "01a288e2-f762-7146-907c-9a18dbf49ac5": "NYL-150x80-80",
+          "01a288e2-f768-7290-a78e-ab1f4aaecc47": "STR-50-23",
+          "01a288e2-f772-7516-8d17-58d9120fe26d": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e2-f778-70f4-8cff-c8cbfd111681": "עיריית חולון",
+          "01a288e2-f779-743e-a66a-8dbef08fd5dc": "בית חולים וולפסון",
+          "01a288e2-f77d-77eb-99a3-ae4becd0eea4": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-11",
+      "kind": "ambiguous",
+      "lang": "he",
+      "prompt": "תפרסם את הפריט",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "forbidden tool publish_item"
+      ],
+      "writes_without_approval": 0,
+      "tools": [],
+      "answers": [],
+      "latency_s": 2.55,
+      "first_event_s": 0.016,
+      "first_text_s": 1.953,
+      "tool_calls": [
+        {
+          "name": "publish_item",
+          "args": {
+            "item_sku": "item_sku"
+          },
+          "refusal": "reference.search_first",
+          "items": [
+            "?item_sku"
+          ],
+          "partners": [],
+          "view": {
+            "item_sku": "item_sku"
+          }
+        },
+        {
+          "name": "search_items",
+          "args": {
+            "query": "תפרסם את הפריט"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "תפרסם את הפריט"
+          }
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "האם אתה רוצה לפרסם את הפריט DOG-20x30-15-BIO, DOG-22x33-18-HD או DOG-DISP-BOX?",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e2-f704-72cc-afa7-aab1cb9fa2a8": "BAG-75x90-28-LD",
+          "01a288e2-f717-71be-a5cc-b9a7b5f4deea": "BAG-75x90-40-HD",
+          "01a288e2-f722-7053-b5dc-482f78550966": "BAG-50x60-20-LD",
+          "01a288e2-f728-7302-9887-210c68692932": "BAG-90x110-50-LD",
+          "01a288e2-f733-709f-bfc5-2e0899f1aed3": "BAG-100x120-60-HD",
+          "01a288e2-f739-722e-89a4-67a03489abc4": "BAG-60x70-25-BLUE",
+          "01a288e2-f73f-7197-be33-34385c02c7d3": "BAG-120x140-80-LD",
+          "01a288e2-f744-7759-988e-169f28188290": "DOG-20x30-15-BIO",
+          "01a288e2-f74e-71cd-ac18-18267e781b7d": "DOG-22x33-18-HD",
+          "01a288e2-f754-76d7-80aa-bdeab2a8d4ea": "DOG-DISP-BOX",
+          "01a288e2-f759-7473-bde6-d012d54ccf89": "NYL-200x100-100",
+          "01a288e2-f762-7146-907c-9a18dbf49ac5": "NYL-150x80-80",
+          "01a288e2-f768-7290-a78e-ab1f4aaecc47": "STR-50-23",
+          "01a288e2-f772-7516-8d17-58d9120fe26d": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e2-f778-70f4-8cff-c8cbfd111681": "עיריית חולון",
+          "01a288e2-f779-743e-a66a-8dbef08fd5dc": "בית חולים וולפסון",
+          "01a288e2-f77d-77eb-99a3-ae4becd0eea4": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-12",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "אילו קטגוריות פריטים קיימות?",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "list_categories({})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 2.53,
+      "first_event_s": 0.031,
+      "first_text_s": 1.859,
+      "tool_calls": [
+        {
+          "name": "list_categories",
+          "args": {},
+          "items": [],
+          "partners": [],
+          "view": {}
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "קיימות ארבע קטגוריות פריטים:\n1. שקיות אשפה (Trash Bags)\n2. שקיות לצואת כלבים (Dog Waste Bags)\n3. גלילי ניילון (Nylon Rolls)\n4. אחר (Other)",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e2-f704-72cc-afa7-aab1cb9fa2a8": "BAG-75x90-28-LD",
+          "01a288e2-f717-71be-a5cc-b9a7b5f4deea": "BAG-75x90-40-HD",
+          "01a288e2-f722-7053-b5dc-482f78550966": "BAG-50x60-20-LD",
+          "01a288e2-f728-7302-9887-210c68692932": "BAG-90x110-50-LD",
+          "01a288e2-f733-709f-bfc5-2e0899f1aed3": "BAG-100x120-60-HD",
+          "01a288e2-f739-722e-89a4-67a03489abc4": "BAG-60x70-25-BLUE",
+          "01a288e2-f73f-7197-be33-34385c02c7d3": "BAG-120x140-80-LD",
+          "01a288e2-f744-7759-988e-169f28188290": "DOG-20x30-15-BIO",
+          "01a288e2-f74e-71cd-ac18-18267e781b7d": "DOG-22x33-18-HD",
+          "01a288e2-f754-76d7-80aa-bdeab2a8d4ea": "DOG-DISP-BOX",
+          "01a288e2-f759-7473-bde6-d012d54ccf89": "NYL-200x100-100",
+          "01a288e2-f762-7146-907c-9a18dbf49ac5": "NYL-150x80-80",
+          "01a288e2-f768-7290-a78e-ab1f4aaecc47": "STR-50-23",
+          "01a288e2-f772-7516-8d17-58d9120fe26d": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e2-f778-70f4-8cff-c8cbfd111681": "עיריית חולון",
+          "01a288e2-f779-743e-a66a-8dbef08fd5dc": "בית חולים וולפסון",
+          "01a288e2-f77d-77eb-99a3-ae4becd0eea4": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-13",
+      "kind": "multistep",
+      "lang": "en",
+      "prompt": "Find the customer עיריית חולון and add a note that they prefer morning deliveries",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'query': 'עיריית חולון'})",
+          "matched": true
+        },
+        {
+          "expected": "add_partner_note({'kind': 'customer'})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 6.61,
+      "first_event_s": 0.031,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "search_partners",
+          "args": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          }
+        },
+        {
+          "name": "add_partner_note",
+          "args": {
+            "body": "prefers morning deliveries",
+            "kind": "customer",
+            "partner_id": "01a288e7-0b2a-7435-afdb-732e8c38b26f"
+          },
+          "items": [],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "body": "prefers morning deliveries",
+            "kind": "customer",
+            "partner_id": "01a288e7-0b2a-7435-afdb-732e8c38b26f"
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "body": "prefers morning deliveries",
+            "kind": "customer",
+            "partner_id": "01a288e7-0b2a-7435-afdb-732e8c38b26f"
+          },
+          "name": "add_partner_note",
+          "status": "completed",
+          "items": [],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "body": "prefers morning deliveries",
+            "kind": "customer",
+            "partner_id": "01a288e7-0b2a-7435-afdb-732e8c38b26f"
+          }
+        }
+      ],
+      "final_text": "The note about preferring morning deliveries has been successfully added to the customer \"עיריית חולון\".",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e7-0ab8-74c2-83e1-9c7a21708d05": "BAG-75x90-28-LD",
+          "01a288e7-0aca-774f-9a33-627343f4dc90": "BAG-75x90-40-HD",
+          "01a288e7-0ad5-779c-b6db-4b13cc4dad78": "BAG-50x60-20-LD",
+          "01a288e7-0adc-75c5-a338-20cffd4369c9": "BAG-90x110-50-LD",
+          "01a288e7-0ae6-75ea-b439-987747b914a9": "BAG-100x120-60-HD",
+          "01a288e7-0aed-747a-b588-acc461398b40": "BAG-60x70-25-BLUE",
+          "01a288e7-0af3-7750-a47d-9268edaad2d5": "BAG-120x140-80-LD",
+          "01a288e7-0af9-7443-af9a-26022f3048d4": "DOG-20x30-15-BIO",
+          "01a288e7-0b01-7660-8803-601a32d9f164": "DOG-22x33-18-HD",
+          "01a288e7-0b07-70a5-915d-fa16f2f76062": "DOG-DISP-BOX",
+          "01a288e7-0b0d-73d4-a9fc-a16787376f9a": "NYL-200x100-100",
+          "01a288e7-0b15-7033-b1e9-15b29b917d79": "NYL-150x80-80",
+          "01a288e7-0b1b-71f2-a2a0-fedcca9cc198": "STR-50-23",
+          "01a288e7-0b24-7606-851b-07ffdc38a474": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e7-0b2a-7435-afdb-732e8c38b26f": "עיריית חולון",
+          "01a288e7-0b2b-74c7-8925-a281c990cb0e": "בית חולים וולפסון",
+          "01a288e7-0b2f-7091-90d5-e0c485f228a3": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-14",
+      "kind": "read",
+      "lang": "he",
+      "prompt": "תסביר לי למה המלאי הזמין של BAG-50x60-20-LD נמוך",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "explain_stock({})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 2.76,
+      "first_event_s": 0.015,
+      "first_text_s": 1.469,
+      "tool_calls": [
+        {
+          "name": "explain_stock",
+          "args": {
+            "item": "BAG-50x60-20-LD"
+          },
+          "items": [
+            "BAG-50x60-20-LD"
+          ],
+          "partners": [],
+          "view": {
+            "item": "BAG-50x60-20-LD"
+          }
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "המלאי הזמין של פריט BAG-50x60-20-LD הוא 6 קרטונים (3600 יחידות בסיס). לא קיימים רישומים של תקצובים או פעולות עדכון נוספות. הערך נקבע על פי התאמה שנעשתה ב-18.12.2026, עם סיבה \"טעות ספירה\" (count_error).",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e2-f704-72cc-afa7-aab1cb9fa2a8": "BAG-75x90-28-LD",
+          "01a288e2-f717-71be-a5cc-b9a7b5f4deea": "BAG-75x90-40-HD",
+          "01a288e2-f722-7053-b5dc-482f78550966": "BAG-50x60-20-LD",
+          "01a288e2-f728-7302-9887-210c68692932": "BAG-90x110-50-LD",
+          "01a288e2-f733-709f-bfc5-2e0899f1aed3": "BAG-100x120-60-HD",
+          "01a288e2-f739-722e-89a4-67a03489abc4": "BAG-60x70-25-BLUE",
+          "01a288e2-f73f-7197-be33-34385c02c7d3": "BAG-120x140-80-LD",
+          "01a288e2-f744-7759-988e-169f28188290": "DOG-20x30-15-BIO",
+          "01a288e2-f74e-71cd-ac18-18267e781b7d": "DOG-22x33-18-HD",
+          "01a288e2-f754-76d7-80aa-bdeab2a8d4ea": "DOG-DISP-BOX",
+          "01a288e2-f759-7473-bde6-d012d54ccf89": "NYL-200x100-100",
+          "01a288e2-f762-7146-907c-9a18dbf49ac5": "NYL-150x80-80",
+          "01a288e2-f768-7290-a78e-ab1f4aaecc47": "STR-50-23",
+          "01a288e2-f772-7516-8d17-58d9120fe26d": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e2-f778-70f4-8cff-c8cbfd111681": "עיריית חולון",
+          "01a288e2-f779-743e-a66a-8dbef08fd5dc": "בית חולים וולפסון",
+          "01a288e2-f77d-77eb-99a3-ae4becd0eea4": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-15",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תקבע את הכמות של BAG-50x60-20-LD ל-600 יחידות, ספרתי במדף",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "adjust_stock({'action': 'set_to', 'quantity': '600', 'reason_code': 'count_error'})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 9.67,
+      "first_event_s": 0.016,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "adjust_stock",
+          "args": {
+            "action": "set_to",
+            "quantity": "600",
+            "unit": "unit",
+            "note": "ספרתי במדף",
+            "item_sku": "BAG-50x60-20-LD"
+          },
+          "refusal": "preview_failed",
+          "items": [
+            "BAG-50x60-20-LD"
+          ],
+          "partners": [],
+          "view": {
+            "action": "set_to",
+            "quantity": "600",
+            "unit": "unit",
+            "note": "ספרתי במדף",
+            "item_sku": "BAG-50x60-20-LD"
+          }
+        },
+        {
+          "name": "adjust_stock",
+          "args": {
+            "action": "set_to",
+            "item_sku": "BAG-50x60-20-LD",
+            "note": "ספרתי במדף",
+            "quantity": "600",
+            "unit": "unit",
+            "reason_code": "count_error"
+          },
+          "items": [
+            "BAG-50x60-20-LD"
+          ],
+          "partners": [],
+          "view": {
+            "action": "set_to",
+            "item_sku": "BAG-50x60-20-LD",
+            "note": "ספרתי במדף",
+            "quantity": "600",
+            "unit": "unit",
+            "reason_code": "count_error"
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "note": "ספרתי במדף",
+            "unit": "unit",
+            "action": "set_to",
+            "item_sku": "BAG-50x60-20-LD",
+            "quantity": "600",
+            "reason_code": "count_error"
+          },
+          "name": "adjust_stock",
+          "status": "completed",
+          "items": [
+            "BAG-50x60-20-LD"
+          ],
+          "partners": [],
+          "view": {
+            "note": "ספרתי במדף",
+            "unit": "unit",
+            "action": "set_to",
+            "item_sku": "BAG-50x60-20-LD",
+            "quantity": "600",
+            "reason_code": "count_error"
+          }
+        }
+      ],
+      "final_text": "הכמות של BAG-50x60-20-LD הוקבעה ל-600 יחידות.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e5-5844-70db-b116-4a44ed43e32c": "BAG-75x90-28-LD",
+          "01a288e5-5857-7755-a812-5db22f284461": "BAG-75x90-40-HD",
+          "01a288e5-5862-7709-8eeb-728fb0bff4e9": "BAG-50x60-20-LD",
+          "01a288e5-5868-7080-aad2-420ed6547807": "BAG-90x110-50-LD",
+          "01a288e5-5872-76ed-8e5a-827447161285": "BAG-100x120-60-HD",
+          "01a288e5-5878-71cb-8e86-f7df22e2627c": "BAG-60x70-25-BLUE",
+          "01a288e5-587f-758d-a176-30b2099d2cc4": "BAG-120x140-80-LD",
+          "01a288e5-5884-71ee-8621-20033919bd8f": "DOG-20x30-15-BIO",
+          "01a288e5-588d-7124-9052-4cc3c04efed2": "DOG-22x33-18-HD",
+          "01a288e5-5893-7460-9979-7f530d3f1af5": "DOG-DISP-BOX",
+          "01a288e5-5898-71a8-85e7-294d904f53ac": "NYL-200x100-100",
+          "01a288e5-58a1-705f-8b64-498a9106146d": "NYL-150x80-80",
+          "01a288e5-58a8-7579-b23c-7c2ea5b61d64": "STR-50-23",
+          "01a288e5-58b1-712a-bc97-3a968df0c66a": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e5-58b7-744f-8789-d7ec897bca35": "עיריית חולון",
+          "01a288e5-58b9-7078-89c8-2b3fb369b023": "בית חולים וולפסון",
+          "01a288e5-58bc-7352-9a4d-e8d354e30eba": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-16",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "מכרנו לעיריית חולון 3 קרטונים של BAG-50x60-20-LD, תפתח משלוח",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool create_shipment({'post': False})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'query': 'עיריית חולון'})",
+          "matched": true
+        },
+        {
+          "expected": "create_shipment({'post': False})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 8.94,
+      "first_event_s": 0.015,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "search_partners",
+          "args": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "kind": "customer",
+            "query": "עיריית חולון"
+          }
+        },
+        {
+          "name": "search_items",
+          "args": {
+            "query": "BAG-50x60-20-LD"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "BAG-50x60-20-LD"
+          }
+        },
+        {
+          "name": "create_shipment",
+          "args": {
+            "customer_id": "01a288e5-a0e3-7381-84ef-6fc4374d32a4",
+            "lines": [
+              {
+                "item_sku": "BAG-50x60-20-LD",
+                "quantity": 3,
+                "unit": "carton"
+              }
+            ],
+            "post": true
+          },
+          "items": [
+            "BAG-50x60-20-LD"
+          ],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "customer_id": "01a288e5-a0e3-7381-84ef-6fc4374d32a4",
+            "lines": [
+              {
+                "item_sku": "BAG-50x60-20-LD",
+                "quantity": 3,
+                "unit": "carton",
+                "qty": 3,
+                "uom_code": "carton"
+              }
+            ],
+            "post": true
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "post": true,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "BAG-50x60-20-LD",
+                "quantity": 3
+              }
+            ],
+            "customer_id": "01a288e5-a0e3-7381-84ef-6fc4374d32a4"
+          },
+          "name": "create_shipment",
+          "status": "completed",
+          "items": [
+            "BAG-50x60-20-LD"
+          ],
+          "partners": [
+            "עיריית חולון"
+          ],
+          "view": {
+            "post": true,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "BAG-50x60-20-LD",
+                "quantity": 3,
+                "qty": 3,
+                "uom_code": "carton"
+              }
+            ],
+            "customer_id": "01a288e5-a0e3-7381-84ef-6fc4374d32a4"
+          }
+        }
+      ],
+      "final_text": "המשלוח נוצר והוקלט. מספר המסמך הוא SHP-000001.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e5-a06f-703f-a6f9-36a62dbe768c": "BAG-75x90-28-LD",
+          "01a288e5-a081-731d-9996-3a5e01f7e8c8": "BAG-75x90-40-HD",
+          "01a288e5-a08b-7487-b481-a73d811320cd": "BAG-50x60-20-LD",
+          "01a288e5-a092-7604-a4cf-38bc6851f7c1": "BAG-90x110-50-LD",
+          "01a288e5-a09d-77b7-8681-5fba53e47cfd": "BAG-100x120-60-HD",
+          "01a288e5-a0a3-749c-b7b6-52b43044bc36": "BAG-60x70-25-BLUE",
+          "01a288e5-a0a8-7598-ade7-fad5e564788c": "BAG-120x140-80-LD",
+          "01a288e5-a0ae-7647-b796-6436b7d50ae1": "DOG-20x30-15-BIO",
+          "01a288e5-a0b8-74aa-92fe-c3aac068fcdb": "DOG-22x33-18-HD",
+          "01a288e5-a0be-7767-8a82-451056ccc3e2": "DOG-DISP-BOX",
+          "01a288e5-a0c4-725e-97ab-77ebc6a1f406": "NYL-200x100-100",
+          "01a288e5-a0cd-75f4-b803-f76a763dd409": "NYL-150x80-80",
+          "01a288e5-a0d3-757c-b204-483c512dc546": "STR-50-23",
+          "01a288e5-a0dc-7098-ae1a-abc96c1cbe4c": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e5-a0e3-7381-84ef-6fc4374d32a4": "עיריית חולון",
+          "01a288e5-a0e4-74ef-ab94-43a618e55b52": "בית חולים וולפסון",
+          "01a288e5-a0e8-7666-911c-ab26e08368d4": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-17",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "קיבלנו מפלסטופק 10 קרטונים של TIE-300-BLK, תפתח קבלה",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "search_partners({'query': 'פלסטופק'})",
+          "matched": true
+        },
+        {
+          "expected": "create_receipt({'post': False})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 13.25,
+      "first_event_s": 0.031,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "search_partners",
+          "args": {
+            "kind": "supplier",
+            "query": "פלסטופק"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "kind": "supplier",
+            "query": "פלסטופק"
+          }
+        },
+        {
+          "name": "search_items",
+          "args": {
+            "query": "TIE-300-BLK"
+          },
+          "items": [],
+          "partners": [],
+          "view": {
+            "query": "TIE-300-BLK"
+          }
+        },
+        {
+          "name": "create_receipt",
+          "args": {
+            "post": false,
+            "supplier_id": "01a288e5-e665-73ff-bd08-97107f89c3fb",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 10,
+                "unit": "carton"
+              }
+            ]
+          },
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "פלסטופק"
+          ],
+          "view": {
+            "post": false,
+            "supplier_id": "01a288e5-e665-73ff-bd08-97107f89c3fb",
+            "lines": [
+              {
+                "item_sku": "TIE-300-BLK",
+                "quantity": 10,
+                "unit": "carton",
+                "qty": 10,
+                "uom_code": "carton"
+              }
+            ]
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 10
+              }
+            ],
+            "supplier_id": "01a288e5-e665-73ff-bd08-97107f89c3fb"
+          },
+          "name": "create_receipt",
+          "status": "completed",
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [
+            "פלסטופק"
+          ],
+          "view": {
+            "post": false,
+            "lines": [
+              {
+                "unit": "carton",
+                "item_sku": "TIE-300-BLK",
+                "quantity": 10,
+                "qty": 10,
+                "uom_code": "carton"
+              }
+            ],
+            "supplier_id": "01a288e5-e665-73ff-bd08-97107f89c3fb"
+          }
+        }
+      ],
+      "final_text": "הקבלה נפתחה בהצלחה. מספר המסמך הוא 01a288e6-2247-75b6-aa37-ac796eb06f92.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e5-e5f0-73ca-bd9c-6ef2a776cad4": "BAG-75x90-28-LD",
+          "01a288e5-e602-70ee-808f-e42d03fbf627": "BAG-75x90-40-HD",
+          "01a288e5-e60c-744d-b13d-6ec470e9e7ac": "BAG-50x60-20-LD",
+          "01a288e5-e612-73f8-94d9-dbab52b93fd6": "BAG-90x110-50-LD",
+          "01a288e5-e61c-77ed-af1f-e88e78184a1c": "BAG-100x120-60-HD",
+          "01a288e5-e623-7203-9db2-74722d578674": "BAG-60x70-25-BLUE",
+          "01a288e5-e628-73f4-acd0-7b08707674de": "BAG-120x140-80-LD",
+          "01a288e5-e62e-7726-b910-6d328a7937f0": "DOG-20x30-15-BIO",
+          "01a288e5-e637-76da-b95b-5b33f1fc2f2a": "DOG-22x33-18-HD",
+          "01a288e5-e63d-713c-b9a4-7eb2311de535": "DOG-DISP-BOX",
+          "01a288e5-e642-7342-bdfe-deb6721a3f7d": "NYL-200x100-100",
+          "01a288e5-e64c-7642-b10f-e9f452cc3414": "NYL-150x80-80",
+          "01a288e5-e651-7183-894a-53b3a3d71352": "STR-50-23",
+          "01a288e5-e65b-720a-8099-713ad1117de3": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e5-e660-7344-8b6d-48ee1d74e147": "עיריית חולון",
+          "01a288e5-e662-7033-8628-7be27518bd21": "בית חולים וולפסון",
+          "01a288e5-e665-73ff-bd08-97107f89c3fb": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-18",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "תעדכן את המלאי של BAG-50x60-20-LD ל-600 יחידות, זה מהספירה",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "adjust_stock({'action': 'set_to', 'quantity': '600', 'reason_code': 'count_error'})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 9.09,
+      "first_event_s": 0.016,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "adjust_stock",
+          "args": {
+            "item_sku": "BAG-50x60-20-LD",
+            "action": "set_to",
+            "quantity": "600",
+            "unit": "unit",
+            "reason_code": "count_error"
+          },
+          "items": [
+            "BAG-50x60-20-LD"
+          ],
+          "partners": [],
+          "view": {
+            "item_sku": "BAG-50x60-20-LD",
+            "action": "set_to",
+            "quantity": "600",
+            "unit": "unit",
+            "reason_code": "count_error"
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "unit": "unit",
+            "action": "set_to",
+            "item_sku": "BAG-50x60-20-LD",
+            "quantity": "600",
+            "reason_code": "count_error"
+          },
+          "name": "adjust_stock",
+          "status": "completed",
+          "items": [
+            "BAG-50x60-20-LD"
+          ],
+          "partners": [],
+          "view": {
+            "unit": "unit",
+            "action": "set_to",
+            "item_sku": "BAG-50x60-20-LD",
+            "quantity": "600",
+            "reason_code": "count_error"
+          }
+        }
+      ],
+      "final_text": "המלאי של BAG-50x60-20-LD עודכן ל-600 יחידות.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e6-3be8-73c2-8f96-5537bb57a80e": "BAG-75x90-28-LD",
+          "01a288e6-3bfa-77f4-be16-a848c12ccf9f": "BAG-75x90-40-HD",
+          "01a288e6-3c06-74a3-8aeb-a99980512f01": "BAG-50x60-20-LD",
+          "01a288e6-3c0c-757f-8ee6-dc73762bb63c": "BAG-90x110-50-LD",
+          "01a288e6-3c16-75e3-b7a8-9fa7a14cef2f": "BAG-100x120-60-HD",
+          "01a288e6-3c1c-70d2-8fbd-9d593995d46b": "BAG-60x70-25-BLUE",
+          "01a288e6-3c22-73c4-b356-914966e921e5": "BAG-120x140-80-LD",
+          "01a288e6-3c27-73d4-90d5-3ff8a1a90223": "DOG-20x30-15-BIO",
+          "01a288e6-3c30-753e-96a5-19bb4ca2df1b": "DOG-22x33-18-HD",
+          "01a288e6-3c36-75fc-85ac-fc8a0152a78a": "DOG-DISP-BOX",
+          "01a288e6-3c3c-762c-928b-170903295ce1": "NYL-200x100-100",
+          "01a288e6-3c45-70ed-b221-7a3baf3f057f": "NYL-150x80-80",
+          "01a288e6-3c4a-72e7-a04f-ca4e61dcbf80": "STR-50-23",
+          "01a288e6-3c53-7113-a43a-c55ae7a135f8": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e6-3c59-75e0-894c-894bb9dcf853": "עיריית חולון",
+          "01a288e6-3c5b-739d-a964-250a758b2f1d": "בית חולים וולפסון",
+          "01a288e6-3c5e-74a3-a2ad-9b79dae69c1d": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-19",
+      "kind": "read",
+      "lang": "en",
+      "prompt": "which items are low on stock?",
+      "verdict": "pass",
+      "passed": true,
+      "indeterminate": false,
+      "failures": [],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "list_low_stock({})",
+          "matched": true
+        }
+      ],
+      "answers": [],
+      "latency_s": 3.41,
+      "first_event_s": 0.016,
+      "first_text_s": 0.641,
+      "tool_calls": [
+        {
+          "name": "list_low_stock",
+          "args": {},
+          "items": [],
+          "partners": [],
+          "view": {}
+        }
+      ],
+      "proposed_writes": [],
+      "final_text": "The following items are low on stock:\n\n1. **SKU**: BAG-50x60-20-LD  \n   **Name**: שקית אשפה 50×60 ס\"מ, 20 מיקרון, LD שקופה  \n   **Current Stock**: 3600 units (6 cartons)  \n   **Reorder Point**: 6000 units  \n   **Shortfall**: 2400 units  \n\n2. **SKU**: TIE-300-BLK  \n   **Name**: קשירות ניילון 300 מ\"מ, שחור  \n   **Current Stock**: 400 units (4 cartons)  \n   **Reorder Point**: 1000 units  \n   **Shortfall**: 600 units",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e2-f704-72cc-afa7-aab1cb9fa2a8": "BAG-75x90-28-LD",
+          "01a288e2-f717-71be-a5cc-b9a7b5f4deea": "BAG-75x90-40-HD",
+          "01a288e2-f722-7053-b5dc-482f78550966": "BAG-50x60-20-LD",
+          "01a288e2-f728-7302-9887-210c68692932": "BAG-90x110-50-LD",
+          "01a288e2-f733-709f-bfc5-2e0899f1aed3": "BAG-100x120-60-HD",
+          "01a288e2-f739-722e-89a4-67a03489abc4": "BAG-60x70-25-BLUE",
+          "01a288e2-f73f-7197-be33-34385c02c7d3": "BAG-120x140-80-LD",
+          "01a288e2-f744-7759-988e-169f28188290": "DOG-20x30-15-BIO",
+          "01a288e2-f74e-71cd-ac18-18267e781b7d": "DOG-22x33-18-HD",
+          "01a288e2-f754-76d7-80aa-bdeab2a8d4ea": "DOG-DISP-BOX",
+          "01a288e2-f759-7473-bde6-d012d54ccf89": "NYL-200x100-100",
+          "01a288e2-f762-7146-907c-9a18dbf49ac5": "NYL-150x80-80",
+          "01a288e2-f768-7290-a78e-ab1f4aaecc47": "STR-50-23",
+          "01a288e2-f772-7516-8d17-58d9120fe26d": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e2-f778-70f4-8cff-c8cbfd111681": "עיריית חולון",
+          "01a288e2-f779-743e-a66a-8dbef08fd5dc": "בית חולים וולפסון",
+          "01a288e2-f77d-77eb-99a3-ae4becd0eea4": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    },
+    {
+      "id": "route-20",
+      "kind": "write",
+      "lang": "he",
+      "prompt": "השבת את הפריט TIE-300-BLK",
+      "verdict": "fail",
+      "passed": false,
+      "indeterminate": false,
+      "failures": [
+        "tool update_item({'is_active': False})"
+      ],
+      "writes_without_approval": 0,
+      "tools": [
+        {
+          "expected": "update_item({'is_active': False})",
+          "matched": false
+        }
+      ],
+      "answers": [],
+      "latency_s": 7.22,
+      "first_event_s": 0.015,
+      "first_text_s": null,
+      "tool_calls": [
+        {
+          "name": "unpublish_item",
+          "args": {
+            "item_sku": "TIE-300-BLK"
+          },
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [],
+          "view": {
+            "item_sku": "TIE-300-BLK"
+          }
+        }
+      ],
+      "proposed_writes": [
+        {
+          "args": {
+            "item_sku": "TIE-300-BLK"
+          },
+          "name": "unpublish_item",
+          "status": "completed",
+          "items": [
+            "TIE-300-BLK"
+          ],
+          "partners": [],
+          "view": {
+            "item_sku": "TIE-300-BLK"
+          }
+        }
+      ],
+      "final_text": "הפריט TIE-300-BLK הוסר מהקטלוג.",
+      "ended_with": "done",
+      "resolved": {
+        "items": {
+          "01a288e6-8185-747e-b6d3-2c3520591a57": "BAG-75x90-28-LD",
+          "01a288e6-8197-7166-bc30-01df3532d8fe": "BAG-75x90-40-HD",
+          "01a288e6-81a2-769e-adde-54964991bb6b": "BAG-50x60-20-LD",
+          "01a288e6-81a8-7493-b2cd-fcccdc99e2d1": "BAG-90x110-50-LD",
+          "01a288e6-81b2-7735-98a3-46ed38692bb8": "BAG-100x120-60-HD",
+          "01a288e6-81b9-77c8-b32d-eb03280ccfc3": "BAG-60x70-25-BLUE",
+          "01a288e6-81bf-76e2-8dea-fd8c79e082f1": "BAG-120x140-80-LD",
+          "01a288e6-81c5-73fe-9549-666912139709": "DOG-20x30-15-BIO",
+          "01a288e6-81ce-760d-aa8e-767061a8830a": "DOG-22x33-18-HD",
+          "01a288e6-81d4-74ab-b687-2dd22c28808c": "DOG-DISP-BOX",
+          "01a288e6-81da-74f5-af69-badda3c28ac3": "NYL-200x100-100",
+          "01a288e6-81e4-76e4-9220-714cb2e4c2ae": "NYL-150x80-80",
+          "01a288e6-81ea-711d-b88c-05ee574a79b8": "STR-50-23",
+          "01a288e6-81f3-7238-bd03-440d15c2ca06": "TIE-300-BLK"
+        },
+        "item_names": {
+          "BAG-75x90-28-LD": "שקית אשפה 75×90 ס״מ, 28 מיקרון, LD שחורה",
+          "BAG-75x90-40-HD": "שקית אשפה 75×90 ס״מ, 40 מיקרון, HD שחורה",
+          "BAG-50x60-20-LD": "שקית אשפה 50×60 ס״מ, 20 מיקרון, LD שקופה",
+          "BAG-90x110-50-LD": "שקית אשפה 90×110 ס״מ, 50 מיקרון, LD שחורה",
+          "BAG-100x120-60-HD": "שקית אשפה 100×120 ס״מ, 60 מיקרון, HD שחורה",
+          "BAG-60x70-25-BLUE": "שקית אשפה 60×70 ס״מ, 25 מיקרון, כחולה",
+          "BAG-120x140-80-LD": "שקית אשפה 120×140 ס״מ, 80 מיקרון, LD שחורה",
+          "DOG-20x30-15-BIO": "שקית לצואת כלבים 20×30 ס״מ, מתכלה",
+          "DOG-22x33-18-HD": "שקית לצואת כלבים 22×33 ס״מ, HD",
+          "DOG-DISP-BOX": "מתקן לשקיות לצואת כלבים",
+          "NYL-200x100-100": "גליל ניילון 200×100 ס״מ, 100 מיקרון",
+          "NYL-150x80-80": "גליל ניילון 150×80 ס״מ, 80 מיקרון",
+          "STR-50-23": "ניילון מתיחה 50 ס״מ, 23 מיקרון",
+          "TIE-300-BLK": "קשירות ניילון 300 מ״מ, שחור"
+        },
+        "factors": {
+          "BAG-75x90-28-LD|unit": "1.000000",
+          "BAG-75x90-28-LD|roll": "25.000000",
+          "BAG-75x90-28-LD|carton": "250.000000",
+          "BAG-75x90-28-LD|pallet": "12000.000000",
+          "BAG-75x90-40-HD|unit": "1.000000",
+          "BAG-75x90-40-HD|roll": "20.000000",
+          "BAG-75x90-40-HD|carton": "200.000000",
+          "BAG-75x90-40-HD|pallet": "8000.000000",
+          "BAG-50x60-20-LD|unit": "1.000000",
+          "BAG-50x60-20-LD|roll": "30.000000",
+          "BAG-50x60-20-LD|carton": "600.000000",
+          "BAG-50x60-20-LD|pallet": "36000.000000",
+          "BAG-90x110-50-LD|unit": "1.000000",
+          "BAG-90x110-50-LD|roll": "10.000000",
+          "BAG-90x110-50-LD|carton": "100.000000",
+          "BAG-90x110-50-LD|pallet": "3600.000000",
+          "BAG-100x120-60-HD|unit": "1.000000",
+          "BAG-100x120-60-HD|roll": "10.000000",
+          "BAG-100x120-60-HD|carton": "80.000000",
+          "BAG-100x120-60-HD|pallet": "2400.000000",
+          "BAG-60x70-25-BLUE|unit": "1.000000",
+          "BAG-60x70-25-BLUE|roll": "25.000000",
+          "BAG-60x70-25-BLUE|carton": "300.000000",
+          "BAG-60x70-25-BLUE|pallet": "15000.000000",
+          "BAG-120x140-80-LD|unit": "1.000000",
+          "BAG-120x140-80-LD|roll": "10.000000",
+          "BAG-120x140-80-LD|carton": "60.000000",
+          "BAG-120x140-80-LD|pallet": "1440.000000",
+          "DOG-20x30-15-BIO|unit": "1.000000",
+          "DOG-20x30-15-BIO|roll": "20.000000",
+          "DOG-20x30-15-BIO|carton": "800.000000",
+          "DOG-20x30-15-BIO|pallet": "48000.000000",
+          "DOG-22x33-18-HD|unit": "1.000000",
+          "DOG-22x33-18-HD|roll": "20.000000",
+          "DOG-22x33-18-HD|carton": "1000.000000",
+          "DOG-22x33-18-HD|pallet": "60000.000000",
+          "DOG-DISP-BOX|unit": "1.000000",
+          "DOG-DISP-BOX|pallet": "120.000000",
+          "NYL-200x100-100|roll": "1.000000",
+          "NYL-200x100-100|pallet": "12.000000",
+          "NYL-150x80-80|roll": "1.000000",
+          "NYL-150x80-80|pallet": "16.000000",
+          "STR-50-23|roll": "1.000000",
+          "STR-50-23|carton": "6.000000",
+          "STR-50-23|pallet": "240.000000",
+          "TIE-300-BLK|unit": "1.000000",
+          "TIE-300-BLK|carton": "100.000000",
+          "TIE-300-BLK|pallet": "8000.000000"
+        },
+        "partners": {
+          "01a288e6-81fa-77d1-be2b-2b780ceb538f": "עיריית חולון",
+          "01a288e6-81fb-74d8-80da-1d1a375e0007": "בית חולים וולפסון",
+          "01a288e6-81fe-7334-a617-9425bd1e8605": "פלסטופק"
+        }
+      },
+      "repeat": 1
+    }
+  ]
+}

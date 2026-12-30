@@ -1,0 +1,44 @@
+{
+  "barcode": null,
+  "base_uom_code": "unit",
+  "category_id": "018f0000-0000-7000-8000-000000000101",
+  "created_at": "2026-12-10T08:30:00Z",
+  "display_uom_code": "carton",
+  "id": "018f0000-0000-7000-8000-000000000001",
+  "is_active": true,
+  "is_published": true,
+  "lead_time_days": 1,
+  "name_en": null,
+  "name_he": "שקית 50×60 ״כבדה״",
+  "price_tiers": [],
+  "published_at": "2026-12-10T08:30:00Z",
+  "reorder_point": "5000.000",
+  "reorder_policy": "min_max",
+  "safety_stock": "0",
+  "sector_tags": [],
+  "sku": "BAG-5060-H",
+  "spec": {},
+  "stat": {
+    "available": "12000.000",
+    "available_display": "12000.000",
+    "display_uom_code": "carton",
+    "low_since": "2026-12-10T08:30:00Z",
+    "on_hand": "12000.000",
+    "on_hand_display": "12000.000",
+    "reserved": "0",
+    "reserved_display": "x"
+  },
+  "tracks_lots": true,
+  "units": [
+    {
+      "factor_to_base": "x",
+      "factor_to_parent": "x",
+      "parent_uom_code": "x",
+      "rounding": "nearest",
+      "sort": 1,
+      "uom_code": "x"
+    }
+  ],
+  "updated_at": "2026-12-10T08:30:00Z",
+  "version": 1
+}

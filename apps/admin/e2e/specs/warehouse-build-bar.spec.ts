@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * Build bar and placement ghost (src/features/warehouse/build/build-bar.tsx). The ghost is WebGL;
  * the tests drive it through the status chip by the cursor, from the top view where the floor maps

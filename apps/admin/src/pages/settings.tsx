@@ -8,7 +8,7 @@ import { ProfileTab } from '@/features/settings/profile-tab';
 import { ReasonsTab } from '@/features/settings/reasons-tab';
 import { RulesTab } from '@/features/settings/rules-tab';
 import { SettingsNav, useAnchorFlash } from '@/features/settings/settings-nav';
-import { UsersTab } from '@/features/settings/users-tab';
+import { UsersTab } from '@/features/users/users-tab';
 import { SETTINGS_TABS, type SettingsTab } from '@/lib/settings-index';
 
 export function SettingsPage() {

@@ -76,9 +76,10 @@ describe('ShortcutsDialog', () => {
 describe('useGlobalShortcuts', () => {
   let openPalette = vi.fn<() => void>();
   let openHelp = vi.fn<() => void>();
+  let toggleAssistant = vi.fn<() => void>();
 
   function Harness() {
-    useGlobalShortcuts({ openPalette, openHelp });
+    useGlobalShortcuts({ openPalette, openHelp, toggleAssistant });
     const loc = useLocation();
     return <div data-testid="path">{loc.pathname}</div>;
   }
@@ -94,6 +95,7 @@ describe('useGlobalShortcuts', () => {
   beforeEach(() => {
     openPalette = vi.fn<() => void>();
     openHelp = vi.fn<() => void>();
+    toggleAssistant = vi.fn<() => void>();
     vi.useFakeTimers({ shouldAdvanceTime: true });
   });
   afterEach(() => {
@@ -107,6 +109,22 @@ describe('useGlobalShortcuts', () => {
     expect(openPalette).toHaveBeenCalledTimes(1);
     key('k', 'KeyK', { metaKey: true });
     expect(openPalette).toHaveBeenCalledTimes(2);
+  });
+
+  it('Alt+J toggles the assistant (also while typing, and the browser default is prevented); Ctrl+J and Ctrl+Alt+J do not', () => {
+    mount();
+    const ev = new KeyboardEvent('keydown', { key: 'j', code: 'KeyJ', altKey: true, bubbles: true, cancelable: true });
+    window.dispatchEvent(ev);
+    expect(toggleAssistant).toHaveBeenCalledTimes(1);
+    expect(ev.defaultPrevented).toBe(true);
+    const input = document.body.appendChild(document.createElement('input'));
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', code: 'KeyJ', altKey: true, bubbles: true, cancelable: true }));
+    expect(toggleAssistant).toHaveBeenCalledTimes(2);
+    key('j', 'KeyJ', { ctrlKey: true });
+    key('j', 'KeyJ', { ctrlKey: true, altKey: true });
+    key('j', 'KeyJ', { altKey: true, metaKey: true });
+    key('j', 'KeyJ');
+    expect(toggleAssistant).toHaveBeenCalledTimes(2);
   });
 
   it('Ctrl+Alt+K is not the palette', () => {

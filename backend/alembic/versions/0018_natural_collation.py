@@ -1,7 +1,7 @@
 """Natural-order collation for sorting the items list (backlog IF5).
 
-Revision ID: 0012
-Revises: 0011
+Revision ID: 0018
+Revises: 0017
 Create Date: 2026-12-04
 
 Hand-written. `GET /items?sort=name|sku|category` must order rows the way the admin list
@@ -20,8 +20,8 @@ from collections.abc import Sequence
 
 from alembic import op
 
-revision: str = "0012"
-down_revision: str | None = "0011"
+revision: str = "0018"
+down_revision: str | None = "0017"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

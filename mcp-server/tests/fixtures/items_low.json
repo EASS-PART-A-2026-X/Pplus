@@ -1,0 +1,39 @@
+{
+  "items": [
+    {
+      "barcode": null,
+      "base_uom_code": "unit",
+      "category_id": "018f0000-0000-7000-8000-000000000100",
+      "created_at": "2026-12-10T08:30:00Z",
+      "display_uom_code": "carton",
+      "id": "018f0000-0000-7000-8000-000000000002",
+      "is_active": true,
+      "is_published": true,
+      "lead_time_days": 1,
+      "name_en": null,
+      "name_he": "שקית 30×40 דקה",
+      "price_tiers": [],
+      "published_at": "2026-12-10T08:30:00Z",
+      "reorder_point": "2000.000",
+      "reorder_policy": "min_max",
+      "safety_stock": "0",
+      "sector_tags": [],
+      "sku": "BAG-3040-L",
+      "spec": {},
+      "stat": {
+        "available": "800.000",
+        "available_display": "800.000",
+        "display_uom_code": "carton",
+        "low_since": "2026-12-10T08:30:00Z",
+        "on_hand": "800.000",
+        "on_hand_display": "800.000",
+        "reserved": "0",
+        "reserved_display": "x"
+      },
+      "tracks_lots": true,
+      "updated_at": "2026-12-10T08:30:00Z",
+      "version": 1
+    }
+  ],
+  "next_cursor": null
+}

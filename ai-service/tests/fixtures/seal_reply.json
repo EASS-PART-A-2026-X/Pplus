@@ -1,0 +1,46 @@
+{
+  "canonical_system": null,
+  "conversation_id": null,
+  "duration": null,
+  "failed_attempts": null,
+  "finish_reason": null,
+  "history_digest": null,
+  "kind": "response",
+  "metadata": null,
+  "model_id": null,
+  "model_name": null,
+  "parts": [
+    {
+      "citations": null,
+      "content": "לא הצלחתי לענות הפעם.",
+      "id": null,
+      "part_kind": "text",
+      "provider_details": null,
+      "provider_name": null
+    }
+  ],
+  "pricing_provider": null,
+  "provider_details": null,
+  "provider_name": null,
+  "provider_response_id": null,
+  "provider_url": null,
+  "request_timestamp": null,
+  "run_id": null,
+  "state": "complete",
+  "timestamp": "2026-12-11T10:00:00Z",
+  "usage": {
+    "audio_seconds": 0.0,
+    "cache_audio_read_tokens": 0,
+    "cache_read_tokens": 0,
+    "cache_write_1h_tokens": 0,
+    "cache_write_tokens": 0,
+    "cost": null,
+    "details": {},
+    "input_audio_tokens": 0,
+    "input_tokens": 0,
+    "output_audio_tokens": 0,
+    "output_reasoning_tokens": 0,
+    "output_tokens": 0
+  },
+  "workspace_ref": null
+}

@@ -1,0 +1,23 @@
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /backend
+    schedule: { interval: weekly }
+  - package-ecosystem: uv
+    directory: /ai-service
+    schedule: { interval: weekly }
+  - package-ecosystem: uv
+    directory: /mcp-server
+    schedule: { interval: weekly }
+  - package-ecosystem: npm
+    directory: /apps/admin
+    schedule: { interval: weekly }
+  - package-ecosystem: npm
+    directory: /apps/web
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: docker
+    directories: [/backend, /ai-service, /mcp-server]
+    schedule: { interval: weekly }

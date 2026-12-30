@@ -36,6 +36,7 @@ from app.modules.documents.schemas import AdjustmentIn, AdjustmentLineIn, Reason
 from app.modules.documents.service import DocumentService
 from app.modules.fleet.schemas import VehicleFilters, VehicleIn
 from app.modules.fleet.service import VehicleService
+from app.modules.identity.passwords import hash_password
 from app.modules.identity.schemas import Actor, UserSeed
 from app.modules.identity.service import IdentityService
 from app.modules.ledger.service import LocationService
@@ -59,6 +60,9 @@ SECTIONS: frozenset[str] = frozenset(
 )
 # The opening adjustment's `document.source`; its presence marks the opening as done (D21).
 SEED_SOURCE = "seed"
+# Password of every seeded user, set only by `python -m app.seed` outside production (and only
+# for a user that has none), so a fresh dev database can be logged into. Documented in the README.
+DEV_SEED_PASSWORD = "pplus-dev-password"  # noqa: S105
 
 
 class TenantFile(BaseModel):
@@ -297,19 +301,33 @@ def _sections(only: set[str] | None) -> frozenset[str]:
     return frozenset(only)
 
 
-async def load(engine_url: str, data_dir: Path, *, only: set[str] | None = None) -> SeedReport:
+async def load(
+    engine_url: str,
+    data_dir: Path,
+    *,
+    only: set[str] | None = None,
+    user_password: str | None = None,
+) -> SeedReport:
     """Seed from `data_dir` through a short-lived engine on `engine_url` (pplus_app)."""
     engine = create_async_engine(engine_url, poolclass=NullPool, hide_parameters=True)
     try:
-        return await load_with_engine(engine, data_dir, only=only)
+        return await load_with_engine(engine, data_dir, only=only, user_password=user_password)
     finally:
         await engine.dispose()
 
 
 async def load_with_engine(
-    engine: AsyncEngine, data_dir: Path, *, only: set[str] | None = None
+    engine: AsyncEngine,
+    data_dir: Path,
+    *,
+    only: set[str] | None = None,
+    user_password: str | None = None,
 ) -> SeedReport:
-    """`load` on an existing engine (the test suite reuses its pplus_app engine)."""
+    """`load` on an existing engine (the test suite reuses its pplus_app engine).
+
+    `user_password` (hashed once, Argon2id) becomes the password of seeded users without one.
+    """
+    password_hash = hash_password(user_password) if user_password else None
     sections = _sections(only)
     spec = read_tenant_file(data_dir)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
@@ -328,7 +346,12 @@ async def load_with_engine(
             await TenantService.ensure(uow, spec.tenant)
             for user in spec.users:
                 await IdentityService.ensure_user(
-                    uow, tenant_id, user.email, user.display_name, user.role
+                    uow,
+                    tenant_id,
+                    user.email,
+                    user.display_name,
+                    user.role,
+                    password_hash=password_hash,
                 )
             report.counts["tenant"] = 1
             report.counts["users"] = len(spec.users)

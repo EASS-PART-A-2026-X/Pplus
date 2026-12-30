@@ -1,0 +1,14 @@
+# Pplus scheduled backup & maintenance crontab (UTC, executed by supercronic).
+# See docs/design/03-backend.md §9-10 and ops/backups/README.md.
+
+# Nightly encrypted off-host PostgreSQL backup (02:00 UTC)
+0 2 * * * /usr/local/bin/maintenance.sh backup
+
+# Nightly ledger rebuild drift check via API (02:30 UTC)
+30 2 * * * /usr/local/bin/maintenance.sh ledger-check
+
+# Daily assistant conversation & ai_call retention purge (03:00 UTC)
+0 3 * * * /usr/local/bin/maintenance.sh assistant-purge
+
+# Daily expired idempotency key cleanup via API (03:15 UTC)
+15 3 * * * /usr/local/bin/maintenance.sh idempotency-purge

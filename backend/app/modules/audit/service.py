@@ -82,6 +82,8 @@ class AuditService:
                 diff=diff,
                 user_id=principal.user_id,
                 request_id=None if actor.request_id is None else str(actor.request_id),
+                via=principal.via,
+                conversation_id=principal.conversation_id,
             )
         )
         await uow.session.flush()

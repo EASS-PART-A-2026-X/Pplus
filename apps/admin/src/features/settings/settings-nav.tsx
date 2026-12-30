@@ -24,13 +24,8 @@ export function SettingsNav({ tab }: { tab: SettingsTab }) {
   const [q, setQ] = useState('');
   const navigate = useNavigate();
   const query = q.trim();
-  /* "Users and permissions" only lists what is coming later, so nav and search skip it; its link still works, and it shows while open. */
-  const hits = useMemo(() => (query ? searchSettings(query).filter((h) => h.tab !== 'users') : []), [query]);
-  const tabs = SETTINGS_TABS.filter(
-    (t) =>
-      (t.id !== 'users' || tab === 'users') &&
-      (!query || matchesSearch(`${t.label} ${t.kw}`, query) || hits.some((h) => h.tab === t.id)),
-  );
+  const hits = useMemo(() => (query ? searchSettings(query) : []), [query]);
+  const tabs = SETTINGS_TABS.filter((t) => !query || matchesSearch(`${t.label} ${t.kw}`, query) || hits.some((h) => h.tab === t.id));
   const go = (to: string) => {
     navigate(to);
     setQ('');

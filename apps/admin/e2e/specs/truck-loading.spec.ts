@@ -2,6 +2,9 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 import type { MockApi } from '../mock/server';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * Loading a truck from the warehouse map: pick an open shipment (or tap its ramp), the camera flies
  * into the truck, the panel lists the products, and a pallet added is on the shipment at once
@@ -92,6 +95,8 @@ test.describe('loading a truck from the warehouse map', () => {
   });
 
   test('a second truck joins the shipment at the first free ramp, and leaves again with its ramp freed', async ({ app, api, page }) => {
+    // Two trucks, two fly-ins and a fly-out of the 3D scene: on a runner with no GPU this outgrows 30 s.
+    test.slow();
     fleet(api);
     await app.goto('/warehouse');
     await openFirstShipment(page);

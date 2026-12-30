@@ -1,0 +1,121 @@
+# Alertmanager configuration for Pplus production monitoring.
+#
+# Secret handling matches ops/prometheus/prometheus.yml: credentials are read from
+# git-ignored files mounted under /etc/alertmanager/secrets/ (mode 0600), never
+# committed inline. See ops/alertmanager/README.md for wiring Telegram, Slack,
+# Webhook, or Email receivers.
+
+global:
+  resolve_timeout: 5m
+  # Optional SMTP defaults when enabling email_configs below:
+  # smtp_smarthost: "smtp.example.com:587"
+  # smtp_from: "alerts@pplus.example.com"
+  # smtp_auth_username: "alerts@pplus.example.com"
+  # smtp_auth_password_file: "/etc/alertmanager/secrets/smtp_password"
+  # smtp_require_tls: true
+
+route:
+  receiver: ops-webhook
+  group_by: ["alertname", "severity", "service"]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    # Ledger drift and backup staleness page immediately with short repeat interval.
+    - matchers:
+        - alertname=~"PplusLedgerDriftDetected|PplusBackupStale"
+      receiver: ops-critical
+      group_wait: 10s
+      group_interval: 2m
+      repeat_interval: 1h
+      continue: false
+
+    # All other critical alerts (target down, high 5xx, circuit breaker open, unknown outcomes).
+    - matchers:
+        - severity="critical"
+      receiver: ops-critical
+      group_wait: 15s
+      group_interval: 3m
+      repeat_interval: 1h
+      continue: false
+
+    # Warning alerts batch calmly into the ops channel.
+    - matchers:
+        - severity="warning"
+      receiver: ops-warning
+      group_wait: 1m
+      group_interval: 10m
+      repeat_interval: 6h
+      continue: false
+
+inhibit_rules:
+  # Suppress warning alerts when a critical alert for the same alertname/service is already firing.
+  - source_matchers:
+      - severity="critical"
+    target_matchers:
+      - severity="warning"
+    equal: ["alertname", "service"]
+
+  # Suppress downstream API/DB symptom alerts while the target itself is unreachable.
+  - source_matchers:
+      - alertname="PplusTargetDown"
+    target_matchers:
+      - alertname=~"PplusApiHigh5xxRate|PplusApiHighLatencyP95|PplusDbPoolSaturated"
+    equal: ["job"]
+
+receivers:
+  # Default generic webhook receiver (works with custom relays, n8n, PagerDuty bridges, etc.).
+  - name: ops-webhook
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/webhook_url
+        send_resolved: true
+        max_alerts: 20
+
+  # Critical paging receiver: enable one or more channels below and mount the matching secret file.
+  - name: ops-critical
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/critical_webhook_url
+        send_resolved: true
+        max_alerts: 20
+    # --- Telegram (uncomment & mount /etc/alertmanager/secrets/telegram_bot_token) ---
+    # telegram_configs:
+    #   - bot_token_file: /etc/alertmanager/secrets/telegram_bot_token
+    #     chat_id: 0  # replace with ops group/user chat_id
+    #     parse_mode: HTML
+    #     send_resolved: true
+    #     message: >-
+    #       <b>[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}</b>
+    #       Severity: {{ .CommonLabels.severity }} | Service: {{ .CommonLabels.service }}
+    #       {{ range .Alerts }}• {{ .Annotations.summary }} (runbook: {{ .Annotations.runbook }})
+    #       {{ end }}
+    # --- Slack (uncomment & mount /etc/alertmanager/secrets/slack_webhook_url) ---
+    # slack_configs:
+    #   - api_url_file: /etc/alertmanager/secrets/slack_webhook_url
+    #     channel: "#pplus-alerts-critical"
+    #     send_resolved: true
+    #     title: "[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}"
+    #     text: >-
+    #       {{ range .Alerts }}*{{ .Annotations.summary }}*
+    #       Runbook: `{{ .Annotations.runbook }}`
+    #       {{ end }}
+    # --- Email (uncomment & configure global smtp_* above) ---
+    # email_configs:
+    #   - to: "oncall@pplus.example.com"
+    #     send_resolved: true
+    #     headers:
+    #       Subject: "[Pplus {{ .Status | toUpper }}] {{ .CommonLabels.alertname }}"
+
+  # Warning receiver: lower-urgency notifications (Slack / Telegram / webhook).
+  - name: ops-warning
+    webhook_configs:
+      - url_file: /etc/alertmanager/secrets/warning_webhook_url
+        send_resolved: true
+        max_alerts: 20
+    # slack_configs:
+    #   - api_url_file: /etc/alertmanager/secrets/slack_webhook_url
+    #     channel: "#pplus-alerts"
+    #     send_resolved: true
+    #     title: "[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}"
+    #     text: >-
+    #       {{ range .Alerts }}{{ .Annotations.summary }} (runbook: `{{ .Annotations.runbook }}`)
+    #       {{ end }}

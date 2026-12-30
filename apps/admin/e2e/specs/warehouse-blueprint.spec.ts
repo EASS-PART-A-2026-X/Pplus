@@ -1,6 +1,9 @@
 import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * Build module "blueprint": editing the building directly on the map. From above (מבט־על) the
  * floor maps to the screen by one scale and offset, read off the wall grips the module draws at

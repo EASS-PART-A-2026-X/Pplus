@@ -1,7 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fakeApiClient, setFixtures } from '@/test/fakeApi';
+import { fake, fakeApiClient, setFixtures } from '@/test/fakeApi';
 import { renderAt } from '@/test/render';
 import { ItemsPage, NewItemPage } from '@/pages/items';
 
@@ -93,5 +93,30 @@ describe('new item form', () => {
     await user.click(await screen.findByRole('button', { name: 'קרטון' }));
     expect(screen.getByLabelText('יחידה 2')).toHaveValue('carton');
     expect(add).not.toBeInTheDocument();
+  });
+});
+
+describe('items list over more than one server page (IF6)', () => {
+  const dataRows = () => document.querySelectorAll('tr[data-row]').length;
+  beforeEach(() => {
+    fake.fixtures.items = Array.from({ length: 60 }, (_, i) => mk(`p${i}`, `שקית ${i + 1}`, `P-${i + 1}`, '50', { micron: '28' }));
+  });
+
+  it('loads 50 rows, and "הצג עוד" adds the rest', async () => {
+    const user = userEvent.setup();
+    renderAt('/items', <ItemsPage />);
+    await waitFor(() => expect(dataRows()).toBe(50));
+    await user.click(await screen.findByRole('button', { name: 'הצג עוד 10' }));
+    await waitFor(() => expect(dataRows()).toBe(60));
+    expect(screen.queryByRole('button', { name: /הצג עוד/ })).not.toBeInTheDocument();
+  });
+
+  it('"select all" on an option takes every match, loaded or not', async () => {
+    const user = userEvent.setup();
+    renderAt('/items', <ItemsPage />);
+    await waitFor(() => expect(dataRows()).toBe(50));
+    await user.click(await screen.findByRole('button', { name: /^עובי/ }));
+    await user.click(await screen.findByRole('button', { name: 'בחר את כל המוצרים: בינוני' }));
+    expect(await screen.findByRole('toolbar', { name: 'פעולות על הבחירה' })).toHaveTextContent('60');
   });
 });

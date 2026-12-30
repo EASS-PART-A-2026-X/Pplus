@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "code": "unit",
+      "is_weight": true,
+      "name_en": "x",
+      "name_he": "יחידה",
+      "precision": 1
+    }
+  ],
+  "next_cursor": null
+}

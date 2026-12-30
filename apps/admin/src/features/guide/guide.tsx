@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { useAllItems } from '@/api/hooks';
 import { Button, IconButton, Kbd } from '@/components/ui';
 import { cx } from '@/lib/cx';
+import { toastUndo } from '@/lib/undo';
 import { CHAPTERS, ORDER, STEPS, type GuideScreen } from './content';
 import { progress, readStored, reduce, STORAGE_KEY, writeStored, type GuideAction, type GuideState } from './state';
 
@@ -22,6 +23,9 @@ type GuideApi = {
 };
 
 const Ctx = createContext<GuideApi | null>(null);
+
+/** Under "המדריך הוסתר" when hiding can be undone (G-3: the shared undo toast, so "בטל" stays as long as everywhere else). */
+const HIDDEN_NOTE = 'ההתקדמות נשמרה. אפשר להציג אותו שוב בהגדרות ← מדריך.';
 
 export function useGuide() {
   const g = useContext(Ctx);
@@ -192,10 +196,7 @@ function ResumePill() {
         className="rounded-full"
         onClick={() => {
           act({ type: 'hide' });
-          toast('המדריך הוסתר', {
-            description: 'ההתקדמות נשמרה. אפשר להציג אותו שוב בהגדרות ← מדריך.',
-            action: { label: 'בטל', onClick: () => act({ type: 'show' }) },
-          });
+          toastUndo({ message: 'המדריך הוסתר', description: HIDDEN_NOTE, undo: () => act({ type: 'show' }), undoneMessage: false });
         }}
       >
         <X className="size-4" />
@@ -322,10 +323,7 @@ function GuideCard() {
             label="הסתר את המדריך"
             onClick={() => {
               act({ type: 'hide' });
-              toast('המדריך הוסתר', {
-                description: 'ההתקדמות נשמרה. אפשר להציג אותו שוב בהגדרות ← מדריך.',
-                action: { label: 'בטל', onClick: () => act({ type: 'resume' }) },
-              });
+              toastUndo({ message: 'המדריך הוסתר', description: HIDDEN_NOTE, undo: () => act({ type: 'resume' }), undoneMessage: false });
             }}
           >
             <X className="size-4" />

@@ -96,10 +96,10 @@ async def test_dev_principal_resolves_seeded_admin(
     assert body["tenant_id"] == str(await _pplus_id(app_engine))
 
 
-async def test_session_auth_mode_returns_501(client_factory: ClientFactory) -> None:
+async def test_session_auth_mode_without_cookie_is_401(client_factory: ClientFactory) -> None:
     c = client_factory(auth_mode="session")
     r = await c.get("/api/v1/_probe/principal")
-    assert_problem(r, 501, "auth.not_implemented")
+    assert_problem(r, 401, "auth.unauthenticated")
 
 
 @pytest.mark.parametrize(

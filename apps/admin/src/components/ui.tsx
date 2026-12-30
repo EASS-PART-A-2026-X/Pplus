@@ -510,6 +510,7 @@ export function PageHeader({
       {phone && phoneFab && primary && (
         <button
           type="button"
+          data-page-fab
           aria-label={primary.label}
           title={primary.label}
           disabled={primary.disabled || primary.loading}

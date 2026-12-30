@@ -133,6 +133,9 @@ jobs:
           python-version: "3.12"
       - run: uv sync --frozen
       - run: uv run alembic upgrade head && uv run alembic downgrade base && uv run alembic upgrade head
+      # Latest migration round trip: its downgrade must undo exactly its upgrade.
+      - name: Round-trip the latest migration
+        run: uv run alembic upgrade head && uv run alembic downgrade -1 && uv run alembic upgrade head
 
   docker:
     needs: lock-check
@@ -192,7 +195,9 @@ jobs:
           python-version: "3.12"
       - run: uv sync --frozen
       - run: uv export --frozen --no-dev --no-hashes --format requirements-txt -o requirements.txt
-      - run: uv run pip-audit -r requirements.txt --strict
+      # CVE-2026-137940 (GHSA-rr9w-vmjp-9cg9): crash in Pillow's ImageMath divide/modulo, which the
+      # app does not use. No fixed release yet (13.0.0 is the latest); remove this skip once one ships.
+      - run: uv run pip-audit -r requirements.txt --strict --ignore-vuln CVE-2026-137940
 
   openapi:
     needs: lock-check
@@ -209,3 +214,82 @@ jobs:
           python-version: "3.12"
       - run: uv sync --frozen
       - run: make openapi-check
+
+  ai-service:
+    needs: lock-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ai-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            ai-service/pyproject.toml
+            ai-service/uv.lock
+          python-version: "3.12"
+      - run: python3 ../backend/scripts/check_lock.py uv.lock
+      - run: uv sync --frozen
+      - run: make check
+
+  mcp-server:
+    needs: lock-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: mcp-server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            mcp-server/pyproject.toml
+            mcp-server/uv.lock
+          python-version: "3.12"
+      - run: python3 ../backend/scripts/check_lock.py uv.lock
+      - run: uv sync --frozen
+      - run: make check
+
+  # Builds the whole compose stack with the scripted AI_MODE=test model and drives the assistant
+  # end to end (scripts/stack_smoke.py, standard library only, so no uv here). It generates its
+  # own throwaway secrets and runs under its own compose project.
+  stack-smoke:
+    needs: lock-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 scripts/stack_smoke.py
+
+  # The scripted-model evaluation end to end (ai-service/evals): builds the compose stack under
+  # its own project (`pplus-eval`), seeds it, adds the hostile records through the REST API and
+  # runs every case against the scripted `AI_MODE=test` model. Pass rates are meaningless; the job
+  # proves the runner, the SSE parsing, the database fingerprint and the eval seed against a real
+  # backend. It fails when a write happens before approval or any harness step breaks.
+  eval-test:
+    needs: lock-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: ai-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+          cache-dependency-glob: |
+            ai-service/pyproject.toml
+            ai-service/uv.lock
+          python-version: "3.12"
+      - run: python3 ../backend/scripts/check_lock.py uv.lock
+      - run: uv sync --frozen
+      - run: make eval-test

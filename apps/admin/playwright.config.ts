@@ -16,7 +16,10 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
-  workers: process.env.CI ? 2 : undefined,
+  // CI runners have 2 vCPUs and no GPU: two browsers rendering the 3D map in software starve each
+  // other (clicks of 10 s+, toasts expiring before they are pressed), so CI runs one browser per
+  // shard and splits the suite into more shards instead (.github/workflows/frontend-ci.yml).
+  workers: process.env.CI ? 1 : undefined,
   timeout: 30_000,
   expect: { timeout: 7_000 },
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],

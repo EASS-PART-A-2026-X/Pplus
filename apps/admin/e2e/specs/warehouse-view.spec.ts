@@ -1,5 +1,8 @@
 import { expect, test } from '../fixtures';
 
+// Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
+test.slow();
+
 /*
  * The map's view mode (roadmap WH-1, WH-3, WH-4, WH-5): looking is search, one lens, a legend and
  * the figures; building tools appear only after "ערוך פריסה". Seed plan as in warehouse.spec.ts:

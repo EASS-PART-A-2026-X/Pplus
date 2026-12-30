@@ -1,0 +1,18 @@
+{
+  "items": [
+    {
+      "contacts": [
+        {
+          "name": "x"
+        }
+      ],
+      "created_at": "2026-12-10T08:30:00Z",
+      "id": "018f0000-0000-7000-8000-000000000030",
+      "is_active": true,
+      "lead_time_days": 1,
+      "name": "פלסטיק הצפון",
+      "updated_at": "2026-12-10T08:30:00Z"
+    }
+  ],
+  "next_cursor": null
+}
