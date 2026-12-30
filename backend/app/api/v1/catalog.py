@@ -13,9 +13,11 @@ from app.modules.catalog.schemas import (
     CategoryIn,
     CategoryOut,
     CategoryPatch,
+    ItemFacetsOut,
     ItemFilters,
     ItemIn,
     ItemOut,
+    ItemPageParams,
     ItemPatch,
     ItemSummaryOut,
     UnitNodeOut,
@@ -165,21 +167,41 @@ async def delete_uom(code: UomCode, uow: UowDep, actor: ActorDep) -> Response:
     response_model=Page[ItemSummaryOut],
     summary="List items",
     description=(
-        "Cursor-paginated items with stock figures. Filters: free text, barcode, "
-        "category, active/published, below reorder point. The total match count is in"
-        " the `X-Total-Count` header."
+        "Items with stock figures, ascending by id. Filters: free text, barcode, category,"
+        " active/published, below reorder point, and the admin facets `size`, `thickness`"
+        " (`thin` ≤ 25 µm, `mid` ≤ 50, `thick`), `color` (swatch name) and `stock_state`"
+        " (`out`, `low`, `ok`); repeat a facet key to match any of its values. Page with"
+        " `cursor` or with a 1-based `page` (not both). The total match count is in the"
+        " `X-Total-Count` header."
     ),
-    responses=problems(422),
+    responses=problems(400, 422),
 )
 async def list_items(
     uow: UowDep,
     filters: Annotated[ItemFilters, Query()],
-    page: Annotated[PageParams, Query()],
+    page: Annotated[ItemPageParams, Query()],
     response: Response,
 ) -> Page[ItemSummaryOut]:
     out, total = await ItemService.list(uow, filters, page)
     response.headers["X-Total-Count"] = str(total)
     return out
+
+
+@router.get(
+    "/items/facets",
+    status_code=200,
+    response_model=ItemFacetsOut,
+    summary="Count items per facet option",
+    description=(
+        "For each facet (category, size, thickness, color, stock_state, is_published): the"
+        " options that occur among the items matching `q`, `barcode`, `is_active` and"
+        " `below_reorder_point`, each with how many items it would leave given every *other*"
+        " active facet. Takes the same filters as `GET /items`."
+    ),
+    responses=problems(422),
+)
+async def item_facets(uow: UowDep, filters: Annotated[ItemFilters, Query()]) -> ItemFacetsOut:
+    return await ItemService.facets(uow, filters)
 
 
 @router.post(

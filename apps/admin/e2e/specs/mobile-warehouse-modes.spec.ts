@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
+import { settled, tap } from '../touch';
 
 // Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
 test.slow();
@@ -29,13 +30,10 @@ async function open(page: Page, app: { goto: (p: string) => Promise<void> }, siz
   return errors;
 }
 
-/** A real touch tap on the middle of an element (the map's labels let it through to the rack). */
-async function tap(page: Page, l: Locator) {
-  const b = (await l.boundingBox())!;
-  const cdp = await page.context().newCDPSession(page);
-  const p = { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ ...p, id: 0 }] });
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+/** A real touch tap on the middle of a rack's label (it lets the tap through to the rack), once the camera is still. */
+async function tapRack(page: Page, name: string) {
+  const at = await settled(page, name);
+  await tap(await page.context().newCDPSession(page), at);
 }
 
 /** The share of the screen where the map itself is topmost (sampled every 6 px). */
@@ -90,7 +88,7 @@ for (const size of SIZES) {
 
     test('a tap on a rack opens the sheet, which stays inside the window, and the menu still opens', async ({ app, page }, info) => {
       await open(page, app, size);
-      await tap(page, page.locator('.wh-rack', { hasText: 'B-03' }));
+      await tapRack(page, 'B-03');
       const sheet = page.getByRole('complementary', { name: 'פרטים' });
       await expect(sheet.getByRole('heading', { level: 2 }).first()).toHaveText(/B-03/);
       await page.waitForTimeout(450);

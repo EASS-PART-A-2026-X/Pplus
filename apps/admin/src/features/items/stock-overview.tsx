@@ -37,8 +37,11 @@ export function runningOut(rows: readonly StockRow[], coverage: Map<string, Cove
 }
 
 export function StockStatus({
-  rows,
-  coverage,
+  counts,
+  soon,
+  forecast,
+  collecting,
+  onRetry,
   catSlug,
   active,
   reorderActive,
@@ -47,9 +50,15 @@ export function StockStatus({
   onOpen,
   onReceipt,
 }: {
-  /** Every product in the searched list (before the facets), with its stock state. */
-  rows: readonly StockRow[];
-  coverage: Map<string, Coverage> | null;
+  /** Products per state in the searched list, before the facets (`GET /items/facets`). */
+  counts: Readonly<Record<StockState, number>>;
+  /** `runningOut` of every healthy product in the searched list. */
+  soon: readonly { it: Item; days: number }[];
+  /** Whether `soon` is known. Until it is, the receipt would miss products, so it cannot be made. */
+  forecast: 'loading' | 'ready' | 'failed';
+  /** The receipt's products are being fetched. */
+  collecting: boolean;
+  onRetry: () => void;
   catSlug: Map<string, string>;
   /** The stock facet as it stands. */
   active: ReadonlySet<StockState>;
@@ -58,22 +67,20 @@ export function StockStatus({
   onReorder: () => void;
   onSelect: (key: StockState) => void;
   onOpen: (it: Item) => void;
-  onReceipt: (ids: string[]) => void;
+  /** One receipt for what needs ordering and what runs out soon (the page gathers the ids). */
+  onReceipt: () => void;
 }) {
-  const total = rows.length;
+  const total = counts.out + counts.low + counts.ok;
   if (!total) return null;
-  const counts = { out: 0, low: 0, ok: 0 } as Record<StockState, number>;
-  for (const r of rows) counts[r.stock] += 1;
   const only = active.size === 1 ? [...active][0] : null;
-  const need = rows.filter((r) => r.stock !== 'ok').map((r) => r.row.id);
-  const soon = runningOut(rows, coverage);
-  const order = [...need, ...soon.map((s) => s.it.id)];
+  const need = counts.out + counts.low;
+  const order = need + soon.length;
   const when = (d: number) => (Math.round(d) <= 1 ? 'עוד יום' : `עוד ${fmtNum(Math.round(d))} ימים`);
 
   return (
     <section aria-label="מצב המלאי" className="mb-3 rounded-m border border-line bg-paper" data-stock-health="">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-2.5 py-2">
-        <FilterChip active={reorderActive} count={need.length} onClick={onReorder}>
+        <FilterChip active={reorderActive} count={need} onClick={onReorder}>
           צריך להזמין
         </FilterChip>
         <div className="flex items-center gap-0.5" role="group" aria-label="סינון לפי מצב מלאי">
@@ -116,13 +123,21 @@ export function StockStatus({
             ) : null,
           )}
         </div>
-        {order.length > 0 && (
-          <Button size="s" variant="quiet" icon={<ArrowDownToLine className="size-3.5" />} onClick={() => onReceipt(order)}>
-            {order.length === 1 ? 'צור קבלה למוצר' : `צור קבלה ל־${fmtNum(order.length)} המוצרים`}
+        {order > 0 && (
+          <Button size="s" variant="quiet" icon={<ArrowDownToLine className="size-3.5" />} loading={collecting || forecast === 'loading'} disabled={forecast === 'failed'} onClick={onReceipt}>
+            {forecast !== 'ready' ? 'צור קבלה' : order === 1 ? 'צור קבלה למוצר' : `צור קבלה ל־${fmtNum(order)} המוצרים`}
           </Button>
         )}
       </div>
-      {soon.length > 0 && (
+      {forecast === 'failed' && (
+        <div role="alert" className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line px-3 py-1.5 text-[13px] text-danger">
+          לא ניתן לחשב מה ייגמר בשבועיים הקרובים, ולכן אי אפשר ליצור קבלה לכל המוצרים.
+          <Button size="s" variant="quiet" onClick={onRetry}>
+            נסה שוב
+          </Button>
+        </div>
+      )}
+      {forecast !== 'failed' && soon.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line px-3 py-1.5" data-runway="">
           <span className="inline-flex items-center gap-1.5 text-[13px] text-ink-2">
             <CalendarClock className="size-4 text-signal" aria-hidden />

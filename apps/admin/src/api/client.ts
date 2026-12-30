@@ -4,6 +4,8 @@ import type { components, paths } from './schema';
 export type Schemas = components['schemas'];
 export type Item = Schemas['ItemSummaryOut'];
 export type ItemFull = Schemas['ItemOut'];
+export type ItemFacets = Schemas['ItemFacetsOut'];
+export type FacetOption = Schemas['FacetOption'];
 export type ItemStat = Schemas['ItemStatOut'];
 export type UnitNode = Schemas['UnitNodeOut'];
 export type Move = Schemas['app__modules__ledger__schemas__StockMoveOut'];

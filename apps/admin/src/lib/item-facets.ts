@@ -2,13 +2,16 @@
  * The items list's icon filters (ITM-8): what each product *is* for every facet, the facets in the
  * URL, and live counts. Pure and unit-tested (e2e/unit/item-facets.spec.ts).
  *
- * Every facet is filtered on the client over the searched list, so each option can show how many
- * products it would leave (faceted counts: all the *other* facets applied, not its own).
+ * The server filters, counts and sorts (backlog IF1–IF5): `facetQuery` turns the URL's facets
+ * into `GET /items` params, and `optionCount` reads an option's count off `GET /items/facets`
+ * (faceted counts: all the *other* facets applied, not its own). `factsOf` is the definition the
+ * server's SQL follows; the fakes use it to answer the same way.
  *
  * URL: `category=<id>` (single, as before), `size=75×90,50×60`, `mic=thin,mid`, `color=שחור`,
  * `stock=out,low`, `web=1`. The older `filter=low` / `filter=published` links (saved views, the
  * "today" page) still work: they read as `stock=out,low` / `web=1`.
  */
+import type { ItemFacets } from '@/api/client';
 import { dimsFor, iconFor, isHex, swatchFor, type IconKind } from './product-look';
 import type { StockState } from './stock';
 
@@ -183,4 +186,40 @@ export function sizesOf<T>(rows: readonly { row: T; facts: Facts }[]): { size: s
 export function colorsOf(rows: readonly { facts: Facts }[], order: readonly string[]): string[] {
   const seen = new Set(rows.map((r) => r.facts.color).filter((c): c is string => Boolean(c)));
   return order.filter((c) => seen.has(c));
+}
+
+/** Each facet's field in `GET /items/facets`. */
+export const FACET_FIELD = {
+  category: 'category',
+  size: 'size',
+  band: 'thickness',
+  color: 'color',
+  stock: 'stock_state',
+  web: 'is_published',
+} as const satisfies Record<FacetKey, Exclude<keyof ItemFacets, 'total'>>;
+
+/** The facets as `GET /items` / `GET /items/facets` query params. */
+export function facetQuery(f: Facets) {
+  return {
+    category_id: f.category ?? undefined,
+    is_published: f.web ? true : undefined,
+    size: f.size.size ? [...f.size] : undefined,
+    thickness: f.band.size ? [...f.band] : undefined,
+    color: f.color.size ? [...f.color] : undefined,
+    stock_state: f.stock.size ? [...f.stock] : undefined,
+  };
+}
+
+/** The query for the rows one option leaves: every other facet, and this option alone for its own. */
+export function optionQuery(f: Facets, key: FacetKey, value: string) {
+  const one = new Set([value]);
+  const only: Facets =
+    key === 'web' ? { ...f, web: true } : key === 'category' ? { ...f, category: value } : ({ ...f, [key]: one } as Facets);
+  return facetQuery(only);
+}
+
+/** How many products an option leaves (0 when the server lists no such option). */
+export function optionCount(data: ItemFacets, key: FacetKey, value: string): number {
+  const wanted = key === 'web' ? 'true' : value;
+  return data[FACET_FIELD[key]].find((o) => o.value === wanted)?.count ?? 0;
 }

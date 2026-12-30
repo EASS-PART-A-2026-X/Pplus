@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { api, ApiError, unwrap, type Item } from '@/api/client';
-import { qk, useCategories, useDisplayFactors, useItems, useLookups, useRecentMoves, type ItemFilters } from '@/api/hooks';
+import { fetchItems, qk, useCategories, useDisplayFactors, useItemFacets, useItemMatches, useItemPages, useLocations, useLookups, useRecentMoves, type ItemQuery, type ItemSort } from '@/api/hooks';
 import { BidiText } from '@/components/bidi';
 import { Sparkline, StockGauge } from '@/components/charts';
 import { DataTable, useTableState, type ActiveFilter, type Column, type Sort } from '@/components/data-table';
@@ -12,8 +12,8 @@ import { Button, Chip, IconButton, PageHeader, Skeleton, Stamp } from '@/compone
 import { BarcodeScanButton } from '@/features/barcode-scan';
 import { ItemSpecLine, Qty, shortName } from '@/features/explain';
 import { ItemPreview } from '@/features/item-preview';
-import { FacetPanel, type FacetRow } from '@/features/item-facets-panel';
-import { StockStatus } from '@/features/items/stock-overview';
+import { FacetPanel } from '@/features/item-facets-panel';
+import { runningOut, StockStatus } from '@/features/items/stock-overview';
 import { ShortcutsButton } from '@/features/items/shortcuts-button';
 import { ColumnPicker, FilterSheetButton, PreviewDrawer, ResizeHandle, SavedViews, SaveViewButton } from '@/features/items-list-parts';
 import { ProductThumb } from '@/features/product-icon';
@@ -21,17 +21,20 @@ import { cx } from '@/lib/cx';
 import { downloadCsv } from '@/lib/csv';
 import { fmtNum, fmtQty, num, unitName } from '@/lib/format';
 import { useHotkeys } from '@/lib/forms';
-import { BANDS, FACET_PARAMS, facetCount, facetParams, factsOf, matches, parseFacets, STOCKS, toggleFacet, type FacetKey, type Facets } from '@/lib/item-facets';
+import { BANDS, FACET_PARAMS, facetCount, facetParams, facetQuery, optionQuery, parseFacets, STOCKS, toggleFacet, type FacetKey, type Facets } from '@/lib/item-facets';
 import { rememberItemList } from '@/lib/item-nav';
 import { addView, applyView, COLUMNS_KEY, parseColumns, parsePreview, parseViews, PREVIEW_KEY, readStore, sameView, viewParams, VIEWS_KEY, writeStore, type SavedView } from '@/lib/items-view';
-import { sortRows, withParams, type SortValue } from '@/lib/table';
+import { serializeSort, withParams } from '@/lib/table';
 import { toastUndo } from '@/lib/undo';
 import { coverageByItem, seriesByItem, stockState } from '@/lib/stock';
 import { useMedia } from '@/lib/use-media';
 
 const WINDOW = 30;
 const DEFAULT_SORT: Sort = { key: 'state', dir: 'asc' };
-const RANK = { out: 0, low: 1, ok: 2 } as const;
+/** Rows per server page; "הצג עוד" loads the next one. */
+const PAGE = 50;
+/** The columns the server sorts by (backlog IF5). */
+const SERVER_SORTS = new Set(['name', 'sku', 'category', 'on_hand', 'reserved', 'available', 'state', 'days']);
 /** "צריך להזמין": out of stock or under the reorder point (the old `filter=low`). */
 const isReorder = (f: Facets) => f.stock.size === 2 && f.stock.has('out') && f.stock.has('low');
 
@@ -52,6 +55,7 @@ export function ItemsPage() {
   const [pref, setPref] = useState(() => parsePreview(readStore(PREVIEW_KEY)));
   const [cols, setCols] = useState(() => parseColumns(readStore(COLUMNS_KEY)));
   const [views, setViews] = useState(() => parseViews(readStore(VIEWS_KEY)));
+  const [collecting, setCollecting] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const open = Boolean(selected) && !phone;
 
@@ -101,59 +105,45 @@ export function ItemsPage() {
     return () => window.removeEventListener('keydown', on);
   }, [phone, setParams]);
 
-  // The server searches (name, SKU, barcode, "75x90"); the facets filter here, so every option can
-  // show how many products it would leave.
-  const apiFilters: ItemFilters = { q: t.query || undefined };
-  const list = useItems(apiFilters);
+  // The server searches (name, SKU, barcode, "75x90"), filters by the facets, counts every option
+  // and sorts (backlog IF1–IF5); the list loads a page at a time.
+  const base: ItemQuery = useMemo(() => ({ q: t.query || undefined }), [t.query]);
+  const query: ItemQuery = useMemo(() => ({ ...base, ...facetQuery(facets) }), [base, facets]);
+  const sortParam = t.sort && SERVER_SORTS.has(t.sort.key) ? (serializeSort(t.sort) as ItemSort) : null;
+  const list = useItemPages(query, sortParam, PAGE);
+  const rows = list.items;
+  const facetData = useItemFacets(query).data;
+  // The morning check counts the searched list before any facet.
+  const overviewData = useItemFacets(base).data;
   const categoriesData = useCategories().data;
   const categories = useMemo(() => categoriesData ?? [], [categoriesData]);
   const catName = useMemo(() => new Map(categories.map((c) => [c.id, c.name_he])), [categories]);
   const catSlug = useMemo(() => new Map(categories.map((c) => [c.id, c.slug])), [categories]);
-  const factors = useDisplayFactors(list.data?.items);
-  const moves = useRecentMoves(WINDOW).data;
+  const factors = useDisplayFactors(rows);
+  const movesQ = useRecentMoves(WINDOW);
+  const moves = movesQ.data;
+  const locationsQ = useLocations();
   const look = useLookups();
 
   const coverage = useMemo(
-    () => (list.data && moves && look.ready ? coverageByItem(moves, list.data.items, look.internal, WINDOW) : null),
-    [list.data, moves, look],
+    () => (rows && moves && look.ready ? coverageByItem(moves, rows, look.internal, WINDOW) : null),
+    [rows, moves, look],
   );
   const series = useMemo(
-    () => (list.data && moves && look.ready ? seriesByItem(moves, list.data.items, look.internal, WINDOW) : null),
-    [list.data, moves, look],
+    () => (rows && moves && look.ready ? seriesByItem(moves, rows, look.internal, WINDOW) : null),
+    [rows, moves, look],
   );
-
-  const sortValue = useCallback((it: Item, key: string): SortValue => {
-    switch (key) {
-      case 'name':
-        return it.name_he;
-      case 'sku':
-        return it.sku;
-      case 'category':
-        return catName.get(it.category_id) ?? '';
-      case 'on_hand':
-        return num(it.stat.on_hand_display);
-      case 'reserved':
-        return num(it.stat.reserved_display);
-      case 'available':
-        return num(it.stat.available_display);
-      case 'days':
-        return coverage?.get(it.id)?.daysLeft ?? null;
-      case 'state':
-        return RANK[stockState(it)] * 1e6 + Math.min(ratio(it, factors), 1e5);
-      default:
-        return null;
-    }
-  }, [catName, coverage, factors]);
-  const facetRows = useMemo<FacetRow[] | undefined>(
-    () => list.data?.items.map((it) => ({ row: it, facts: factsOf(it, stockState(it), catSlug.get(it.category_id)) })),
-    [list.data, catSlug],
-  );
-  const items = useMemo(() => facetRows?.filter((r) => matches(r.facts, facets)).map((r) => r.row), [facetRows, facets]);
-  const rows = useMemo(
-    () => (items ? sortRows(items, t.sort, sortValue) : undefined),
-    // sortValue closes over factors / coverage / categories, which arrive after the items
-    [items, t.sort, sortValue],
-  );
+  // "ייגמר בשבועיים": every healthy product of the search, measured here. `soonOf` is null until what
+  // it measures with (moves, locations) has loaded.
+  const healthy = useItemMatches({ ...base, stock_state: ['ok'] });
+  const soonOf = useMemo(() => {
+    if (!moves || !look.ready) return null;
+    return (list: Item[]) => runningOut(list.map((row) => ({ row, stock: 'ok' as const })), coverageByItem(moves, list, look.internal, WINDOW));
+  }, [moves, look]);
+  const soon = useMemo(() => (healthy.data && soonOf ? soonOf(healthy.data) : []), [healthy.data, soonOf]);
+  const forecastParts = [healthy, movesQ, locationsQ];
+  const forecast = forecastParts.some((p) => p.isError && !p.data) ? 'failed' : healthy.data && !healthy.isPlaceholderData && soonOf ? 'ready' : 'loading';
+  const retryForecast = () => forecastParts.forEach((p) => p.isError && void p.refetch());
 
   // The item page's prev/next (ITEM-5) walks this list in the order shown, whatever opens the item.
   const location = useLocation();
@@ -162,9 +152,10 @@ export function ItemsPage() {
     if (rows?.length) rememberItemList(rows.map((r) => r.id), listFrom);
   }, [rows, listFrom]);
 
-  const csvRows = (list: Item[]) =>
-    list.map((it) => {
-      const d = coverage?.get(it.id)?.daysLeft;
+  const csvRows = (list: Item[]) => {
+    const cover = moves && look.ready ? coverageByItem(moves, list, look.internal, WINDOW) : null;
+    return list.map((it) => {
+      const d = cover?.get(it.id)?.daysLeft;
       return [
         it.sku,
         it.name_he,
@@ -178,6 +169,7 @@ export function ItemsPage() {
         it.is_published ? 'כן' : 'לא',
       ];
     });
+  };
   const exportCsv = (list: Item[]) =>
     downloadCsv(
       'items',
@@ -291,7 +283,19 @@ export function ItemsPage() {
     ...[...facets.band].map((k) => ({ label: `עובי: ${bandLabel(k)}`, onRemove: remove('band', k) })),
     ...[...facets.color].map((k) => ({ label: `צבע: ${k}`, onRemove: remove('color', k) })),
   ];
+  // Picked products the list has not loaded yet, so the selection bar can act on them.
+  const pickedRows = useRef(new Map<string, Item>());
+  const selectedRowsOf = useCallback(
+    (keys: ReadonlySet<string>) => {
+      const loaded = (rows ?? []).filter((r) => keys.has(r.id));
+      const seen = new Set(loaded.map((r) => r.id));
+      const rest = [...keys].filter((k) => !seen.has(k)).map((k) => pickedRows.current.get(k));
+      return [...loaded, ...rest.filter((r): r is Item => Boolean(r))];
+    },
+    [rows],
+  );
   const pick = (hits: Item[], name: string) => {
+    for (const h of hits) pickedRows.current.set(h.id, h);
     const next = new Set([...picked, ...hits.map((h) => h.id)]);
     const added = next.size - picked.size;
     setPicked(next);
@@ -322,13 +326,18 @@ export function ItemsPage() {
     if (activeView?.id === view.id) t.setQ('');
   };
 
-  const panel = facetRows ? (
+  const pickOption = (key: FacetKey, value: string, name: string) =>
+    void fetchItems({ ...base, ...optionQuery(facets, key, value) })
+      .then((hits) => pick(hits, name))
+      .catch(() => toast.error('הבחירה נכשלה. בדוק את החיבור ונסה שוב.'));
+
+  const panel = facetData ? (
     <FacetPanel
-      rows={facetRows}
+      data={facetData}
       facets={facets}
       categories={categories}
       onToggle={toggle}
-      onPick={pick}
+      onPick={pickOption}
       trailing={
         phone ? undefined : (
           <>
@@ -346,7 +355,7 @@ export function ItemsPage() {
   const nameCol: Column<Item> = {
     id: 'name',
     header: 'מוצר',
-    sortValue: (it) => it.name_he,
+    sortable: true,
     skeleton: 'w-48',
     className: '@min-[560px]:min-w-[260px]',
     cellClassName: 'py-2',
@@ -393,7 +402,7 @@ export function ItemsPage() {
       header: 'במלאי',
       num: true,
       firstDir: 'asc',
-      sortValue: (it) => num(it.stat.on_hand_display),
+      sortable: true,
       className: 'hidden @min-[640px]:table-cell',
       cell: (it) => <Qty item={it} figure="on_hand" />,
     },
@@ -401,7 +410,7 @@ export function ItemsPage() {
       id: 'reserved',
       header: 'משוריין',
       num: true,
-      sortValue: (it) => num(it.stat.reserved_display),
+      sortable: true,
       className: 'hidden @min-[640px]:table-cell',
       cell: (it) => <Qty item={it} figure="reserved" />,
     },
@@ -410,7 +419,7 @@ export function ItemsPage() {
     id: 'available',
     header: 'זמין',
     num: true,
-    sortValue: (it) => num(it.stat.available_display),
+    sortable: true,
     cell: (it) => {
       const st = stockState(it);
       // "במלאי" only when it differs from "זמין" (ITM-2): a reservation is the exception.
@@ -438,7 +447,6 @@ export function ItemsPage() {
       id: 'state',
       header: 'מול נקודת הזמנה',
       sortable: true,
-      sortValue: (it) => sortValue(it, 'state'),
       className: 'hidden w-[180px] @min-[560px]:table-cell',
       cell: (it) => {
         const rp = num(it.reorder_point) / (factors.get(it.id) ?? 1);
@@ -470,7 +478,7 @@ export function ItemsPage() {
       id: 'days',
       header: 'מספיק ל־',
       num: true,
-      sortValue: (it) => coverage?.get(it.id)?.daysLeft ?? null,
+      sortable: true,
       className: 'hidden @min-[660px]:table-cell',
       cell: (it) => {
         const days = coverage?.get(it.id)?.daysLeft ?? null;
@@ -511,17 +519,35 @@ export function ItemsPage() {
   // Right above the table, under the filters: the morning check (what to order, how the list stands),
   // in one strip — the "צריך להזמין" filter, the split by state and one receipt for all of it.
   const toggleReorder = () => setFacets({ ...facets, stock: isReorder(facets) ? new Set() : new Set(['out', 'low'] as const) });
-  const overview = facetRows ? (
+  const stockCount = (k: 'out' | 'low' | 'ok') => overviewData?.stock_state.find((o) => o.value === k)?.count ?? 0;
+  // Both lists are read again, whole, when asked: a page that fails stops the receipt rather than shortening it.
+  const receipt = async () => {
+    if (!soonOf || collecting) return;
+    setCollecting(true);
+    try {
+      const [need, ok] = await Promise.all([fetchItems({ ...base, stock_state: ['out', 'low'] }), fetchItems({ ...base, stock_state: ['ok'] })]);
+      const ids = new Set([...need.map((n) => n.id), ...soonOf(ok).map((s) => s.it.id)]);
+      navigate(`/receipts/new?items=${[...ids].join(',')}`);
+    } catch {
+      toast.error('טעינת המוצרים נכשלה. בדוק את החיבור ונסה שוב.');
+    } finally {
+      setCollecting(false);
+    }
+  };
+  const overview = overviewData ? (
     <StockStatus
-      rows={facetRows.map((r) => ({ row: r.row, stock: r.facts.stock }))}
-      coverage={coverage}
+      counts={{ out: stockCount('out'), low: stockCount('low'), ok: stockCount('ok') }}
+      soon={soon}
+      forecast={forecast}
+      collecting={collecting}
+      onRetry={retryForecast}
       catSlug={catSlug}
       active={facets.stock}
       reorderActive={isReorder(facets)}
       onReorder={toggleReorder}
       onSelect={(k) => setFacets({ ...facets, stock: facets.stock.size === 1 && facets.stock.has(k) ? new Set() : new Set([k]) })}
       onOpen={(it) => (phone ? navigate(`/items/${it.id}`) : setSel(it.id))}
-      onReceipt={(ids) => navigate(`/receipts/new?items=${ids.join(',')}`)}
+      onReceipt={() => void receipt()}
     />
   ) : null;
   // A bar on the row's start edge (the right, in RTL) so out / low rows stand out while scrolling.
@@ -546,7 +572,7 @@ export function ItemsPage() {
           <BarcodeScanButton onScan={(code) => t.setQ(code)} />
           <FilterSheetButton active={filterCount}>
             {() =>
-              facetRows ? <FacetPanel rows={facetRows} facets={facets} categories={categories} onToggle={toggle} layout="sheet" /> : null
+              facetData ? <FacetPanel data={facetData} facets={facets} categories={categories} onToggle={toggle} layout="sheet" /> : null
             }
           </FilterSheetButton>
         </div>
@@ -569,6 +595,7 @@ export function ItemsPage() {
         rowClassName={edgeClass}
         selected={picked}
         onSelectedChange={setPicked}
+        selectedRowsOf={selectedRowsOf}
         selectCell={(it, s) => (
           <button
             type="button"
@@ -607,6 +634,14 @@ export function ItemsPage() {
         error={list.error}
         onRetry={() => list.refetch()}
         stale={list.isPlaceholderData}
+        pageSize={0}
+        total={list.total}
+        loadMore={{
+          hasMore: Boolean(list.hasNextPage),
+          loading: list.isFetchingNextPage,
+          onLoadMore: () => void list.fetchNextPage(),
+          label: `הצג עוד ${fmtNum(Math.min(PAGE, (list.total ?? 0) - (rows?.length ?? 0)))}`,
+        }}
         empty="עוד אין מוצרים. צור את הראשון."
         emptyAction={
           <Button variant="primary" icon={<Plus className="size-4" />} onClick={() => navigate('/items/new')}>
@@ -673,10 +708,19 @@ export function ItemsPage() {
       <PageHeader
         phoneFab={false}
         title="מוצרים"
-        meta={list.data ? <><span className="tnum">{fmtNum(list.data.total)}</span> מוצרים</> : 'טוען מלאי…'}
+        meta={overviewData ? <><span className="tnum">{fmtNum(overviewData.total)}</span> מוצרים</> : 'טוען מלאי…'}
         primary={{ label: 'מוצר חדש', icon: <Plus className="size-4" />, to: '/items/new' }}
         overflow={[
-          { label: 'ייצוא CSV', icon: <Download />, onSelect: () => rows && exportCsv(rows), disabled: !rows?.length },
+          {
+            label: 'ייצוא CSV',
+            icon: <Download />,
+            // Every matching product in the order shown, not only the loaded pages.
+            onSelect: () =>
+              void fetchItems(query, sortParam)
+                .then(exportCsv)
+                .catch(() => toast.error('הייצוא נכשל. בדוק את החיבור ונסה שוב.')),
+            disabled: !rows?.length,
+          },
         ]}
       />
 
@@ -709,9 +753,4 @@ function withoutNamedSize(it: Item): Item['spec'] {
   if (!w) return it.spec;
   const dims = h ? `${Number(w)}×${Number(h)}` : `${Number(w)}`;
   return shortName(it.name_he).includes(dims) ? (rest as Item['spec']) : it.spec;
-}
-
-function ratio(it: Item, factors: Map<string, number>) {
-  const rp = num(it.reorder_point) / (factors.get(it.id) ?? 1);
-  return rp > 0 ? num(it.stat.available_display) / rp : 99;
 }

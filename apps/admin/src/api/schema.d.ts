@@ -893,7 +893,7 @@ export interface paths {
         };
         /**
          * List items
-         * @description Cursor-paginated items with stock figures. Filters: free text, barcode, category, active/published, below reorder point. The total match count is in the `X-Total-Count` header.
+         * @description Items with stock figures, ascending by id. Filters: free text, barcode, category, active/published, below reorder point, and the admin facets `size`, `thickness` (`thin` ≤ 25 µm, `mid` ≤ 50, `thick`), `color` (swatch name) and `stock_state` (`out`, `low`, `ok`); repeat a facet key to match any of its values. Page with `cursor` or with a 1-based `page` (not both). The total match count is in the `X-Total-Count` header.
          */
         get: operations["list_items_api_v1_items_get"];
         put?: never;
@@ -902,6 +902,26 @@ export interface paths {
          * @description Creates a draft item. `units` is required when `display_uom_code` differs from `base_uom_code`. Requires `Idempotency-Key`.
          */
         post: operations["create_item_api_v1_items_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/facets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count items per facet option
+         * @description For each facet (category, size, thickness, color, stock_state, is_published): the options that occur among the items matching `q`, `barcode`, `is_active` and `below_reorder_point`, each with how many items it would leave given every *other* active facet. Takes the same filters as `GET /items`.
+         */
+        get: operations["item_facets_api_v1_items_facets_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2581,6 +2601,37 @@ export interface components {
             /** Qty Display */
             qty_display: string;
         };
+        /** FacetOption */
+        FacetOption: {
+            /**
+             * Area
+             * @description `size` only: the sample's width times height, to order the sizes.
+             */
+            area?: string | null;
+            /**
+             * Count
+             * @description Items the option leaves, given every *other* facet.
+             */
+            count: number;
+            /** @description `category` and `size` only. */
+            sample?: components["schemas"]["FacetSample"] | null;
+            /** Value */
+            value: string;
+        };
+        /**
+         * FacetSample
+         * @description The first item (lowest id) with the option, for drawing it.
+         */
+        FacetSample: {
+            /**
+             * Item Id
+             * Format: uuid
+             */
+            item_id: string;
+            /** Name He */
+            name_he: string;
+            spec: components["schemas"]["ItemSpec-Output"];
+        };
         /**
          * FeedbackIn
          * @description A thumbs up/down on one assistant answer, with an optional short comment.
@@ -2743,6 +2794,30 @@ export interface components {
              * @enum {string}
              */
             role: "owner" | "admin";
+        };
+        /**
+         * ItemFacetsOut
+         * @description `GET /items/facets`: options that occur among the items matching the non-facet filters
+         *     (`q`, `barcode`, `is_active`, `below_reorder_point`), each with its faceted count.
+         */
+        ItemFacetsOut: {
+            /** Category */
+            category: components["schemas"]["FacetOption"][];
+            /** Color */
+            color: components["schemas"]["FacetOption"][];
+            /** Is Published */
+            is_published: components["schemas"]["FacetOption"][];
+            /** Size */
+            size: components["schemas"]["FacetOption"][];
+            /** Stock State */
+            stock_state: components["schemas"]["FacetOption"][];
+            /** Thickness */
+            thickness: components["schemas"]["FacetOption"][];
+            /**
+             * Total
+             * @description Items matching every filter (as `X-Total-Count`).
+             */
+            total: number;
         };
         /**
          * ItemIn
@@ -7930,8 +8005,15 @@ export interface operations {
                 is_active?: boolean | null;
                 is_published?: boolean | null;
                 below_reorder_point?: boolean | null;
+                size?: string[];
+                thickness?: ("thin" | "mid" | "thick")[];
+                color?: string[];
+                stock_state?: ("out" | "low" | "ok")[];
                 cursor?: string | null;
                 limit?: number;
+                page?: number | null;
+                /** @description name | sku | category (names, natural order) | on_hand | reserved | available (display units) | state (out, low, ok, then available / reorder point) | days (days the available stock lasts at the last 30 days' shipments; none last). Prefix `-` for descending. Empty values go last either way; ties by id. */
+                sort?: ("name" | "-name" | "sku" | "-sku" | "category" | "-category" | "on_hand" | "-on_hand" | "reserved" | "-reserved" | "available" | "-available" | "state" | "-state" | "days" | "-days") | null;
             };
             header?: never;
             path?: never;
@@ -7946,6 +8028,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_ItemSummaryOut_"];
+                };
+            };
+            /** @description Malformed request (`request.malformed`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
                 };
             };
             /** @description Validation failed (`validation.failed` or a domain rule code). */
@@ -8004,6 +8095,46 @@ export interface operations {
             };
             /** @description `Idempotency-Key` header missing or not a UUID (`idempotency.required`). */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemOut"];
+                };
+            };
+        };
+    };
+    item_facets_api_v1_items_facets_get: {
+        parameters: {
+            query?: {
+                q?: string | null;
+                barcode?: string | null;
+                category_id?: string | null;
+                is_active?: boolean | null;
+                is_published?: boolean | null;
+                below_reorder_point?: boolean | null;
+                size?: string[];
+                thickness?: ("thin" | "mid" | "thick")[];
+                color?: string[];
+                stock_state?: ("out" | "low" | "ok")[];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemFacetsOut"];
+                };
+            };
+            /** @description Validation failed (`validation.failed` or a domain rule code). */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

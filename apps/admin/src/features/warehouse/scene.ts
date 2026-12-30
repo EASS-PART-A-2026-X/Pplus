@@ -1840,7 +1840,7 @@ export class WarehouseScene {
     return false;
   }
 
-  private startTouch(e: { pointerId: number; clientX: number; clientY: number }) {
+  private startTouch(e: { pointerId: number; clientX: number; clientY: number; timeStamp?: number }) {
     this.flight = null;
     this.fling = null;
     const el = this.renderer.domElement;
@@ -1855,7 +1855,7 @@ export class WarehouseScene {
     const now = performance.now();
     const t: TouchGesture = {
       pts: new Map([[e.pointerId, p]]),
-      t0: now,
+      t0: e.timeStamp ?? now,
       start: p,
       moved: false,
       maxPts: 1,
@@ -2012,19 +2012,21 @@ export class WarehouseScene {
     this.down = null;
     if (t.longFired) return;
     const now = performance.now();
-    const quick = now - t.t0 < 400;
+    // How long the finger was down, by the events' own clock: a page busy drawing handles them late,
+    // and its delay must not turn a quick tap into a slow one.
+    const quick = e.timeStamp - t.t0 < 400;
     if (!t.moved && quick && t.maxPts >= 2) {
       this.zoomAt(at.x, at.y, 1.6); // two-finger tap: zoom out
       return;
     }
     if (!t.moved && quick) {
       const last = this.lastTap;
-      if (last && now - last.t < 320 && Math.hypot(at.x - last.x, at.y - last.y) < 32) {
+      if (last && e.timeStamp - last.t < 320 && Math.hypot(at.x - last.x, at.y - last.y) < 32) {
         this.lastTap = null;
         this.zoomAt(at.x, at.y, 0.5); // double tap: zoom in where tapped
         return;
       }
-      this.lastTap = { x: at.x, y: at.y, t: now };
+      this.lastTap = { x: at.x, y: at.y, t: e.timeStamp };
       this.clickAt(e);
       return;
     }

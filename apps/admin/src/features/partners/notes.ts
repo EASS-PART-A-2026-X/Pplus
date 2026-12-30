@@ -98,7 +98,11 @@ export function usePartnerNotes(kind: Kind, id: string | undefined) {
     queryFn: () => listNotes(kind, id!),
   });
   const refresh = useCallback(async () => {
-    if (id) await qc.invalidateQueries({ queryKey: qkNotes(kind, id) });
+    if (!id) return;
+    // Invalidating does not restart a first load that is still running, and its answer may be from before
+    // the write: drop it first, so the list is always read again.
+    await qc.cancelQueries({ queryKey: qkNotes(kind, id) });
+    await qc.invalidateQueries({ queryKey: qkNotes(kind, id) });
   }, [qc, kind, id]);
 
   useEffect(() => {

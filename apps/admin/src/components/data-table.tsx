@@ -275,6 +275,8 @@ export type DataTableProps<T> = {
   /** Controlled selection (row keys), for pages that select rows from outside the table too. */
   selected?: ReadonlySet<string>;
   onSelectedChange?: (next: ReadonlySet<string>) => void;
+  /** The selected rows, for a list that loads in pages and can select rows not loaded yet. Default: the loaded rows whose key is selected. */
+  selectedRowsOf?: (keys: ReadonlySet<string>) => T[];
   /**
    * Replaces a row's checkbox with another control (the items list selects by its product icon).
    * `toggle(true)` selects the range from the last toggled row (Shift-click).
@@ -382,7 +384,11 @@ export function DataTable<T>(props: DataTableProps<T>) {
 
   const all = rows ?? [];
   const shown = pageSize > 0 ? all.slice(0, limit) : all;
-  const selectedRows = useMemo(() => all.filter((r) => selected.has(rowKey(r))), [all, selected, rowKey]);
+  const { selectedRowsOf } = props;
+  const selectedRows = useMemo(
+    () => (selectedRowsOf ? selectedRowsOf(selected) : all.filter((r) => selected.has(rowKey(r)))),
+    [all, selected, rowKey, selectedRowsOf],
+  );
   const clearSelection = useCallback(() => setSelected(new Set()), [setSelected]);
   const toggle = (key: string, range = false) => {
     const keys = shown.map(rowKey);

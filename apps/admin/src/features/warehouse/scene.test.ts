@@ -94,6 +94,27 @@ describe('pointer interaction with the map', () => {
     s.dispose();
   });
 
+  it.each([
+    { name: 'a quick tap still picks when the page was too busy to handle it at once', down: 80, handledAfter: 900, picks: 1 },
+    { name: 'a finger held past the tap limit does not pick', down: 450, handledAfter: 450, picks: 0 },
+  ])('$name', ({ down, handledAfter, picks }) => {
+    const { s, cb, host } = mount();
+    const canvas = sized(s, host);
+    s.setData(defaultLayout(), {}, items, new Set());
+    const clock = vi.spyOn(performance, 'now');
+    const at = (type: string, happened: number, handled: number) => {
+      clock.mockReturnValue(handled);
+      const e = ptr(type, 400, 300, { pointerType: 'touch' });
+      Object.defineProperty(e, 'timeStamp', { value: happened });
+      canvas.dispatchEvent(e);
+    };
+    at('pointerdown', 1000, 1000);
+    at('pointerup', 1000 + down, 1000 + handledAfter);
+    clock.mockRestore();
+    expect(cb.onPick).toHaveBeenCalledTimes(picks);
+    s.dispose();
+  });
+
   it('a touch that starts a drag on a rack in edit mode moves it with a finger', () => {
     const { s, host } = mount();
     const canvas = sized(s, host);

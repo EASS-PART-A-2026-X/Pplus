@@ -1,38 +1,27 @@
 import * as P from '@radix-ui/react-popover';
 import { AlertCircle, Check, CheckCheck, ChevronDown, Globe, X } from 'lucide-react';
 import type { ReactNode } from 'react';
-import type { Category, Item } from '@/api/client';
+import type { Category, ItemFacets } from '@/api/client';
 import { ProductIcon } from '@/features/product-icon';
 import { cx } from '@/lib/cx';
-import {
-  BANDS,
-  colorsOf,
-  optionRows,
-  sizesOf,
-  STOCKS,
-  type Band,
-  type FacetKey,
-  type Facets,
-  type Facts,
-} from '@/lib/item-facets';
+import { BANDS, optionCount, STOCKS, type Band, type FacetKey, type Facets } from '@/lib/item-facets';
 import { dimsFor, iconFor, SWATCHES } from '@/lib/product-look';
 
 /*
  * The items list's icon filters (ITM-8). Every option is a picture with the number of products it
  * would leave; options with none fade. Category is single-choice, the rest combine. Hovering an
- * option shows a small ✓ that selects all of its products at once.
+ * option shows a small ✓ that selects all of its products at once. The options, their counts and
+ * the product each is drawn by come from `GET /items/facets` (backlog IF1).
  */
 
-export type FacetRow = { row: Item; facts: Facts };
-
 type Props = {
-  /** The searched list, before any facet. */
-  rows: readonly FacetRow[];
+  /** `GET /items/facets` for the search and the facets as they stand. */
+  data: ItemFacets;
   facets: Facets;
   categories: readonly Category[];
   onToggle: (key: FacetKey, value: string) => void;
-  /** "בחר את כולם" on an option: these rows join the selection. */
-  onPick?: (rows: Item[], label: string) => void;
+  /** "בחר את כולם" on an option: the products it leaves join the selection. */
+  onPick?: (key: FacetKey, value: string, label: string) => void;
   /** `bar` (desktop): one row of filter chips, each opening its tiles in a popover. `sheet`: one column, for the phone's filter sheet. */
   layout?: 'bar' | 'sheet';
   /** Tools for the end of the `bar` row (columns, shortcuts), so filters and tools share one line. */
@@ -42,14 +31,14 @@ type Props = {
 /** Shelf drawings: this tall for the biggest size; the frame never exceeds 140 cm so small bags stay visible. */
 const SHELF_PX = 76;
 
-export function FacetPanel({ rows, facets, categories, onToggle, onPick, layout = 'bar', trailing }: Props) {
+export function FacetPanel({ data, facets, categories, onToggle, onPick, layout = 'bar', trailing }: Props) {
   const sheet = layout === 'sheet';
-  const count = (key: FacetKey, value: string) => optionRows(rows, facets, key, value);
+  const count = (key: FacetKey, value: string) => optionCount(data, key, value);
 
   const tile = (key: FacetKey, value: string, name: string, art: ReactNode, opts: { sub?: ReactNode; className?: string; ltr?: boolean } = {}) => {
     const hits = count(key, value);
     const pressed = key === 'web' ? facets.web : key === 'category' ? facets.category === value : (facets[key] as ReadonlySet<string>).has(value);
-    const off = hits.length === 0 && !pressed;
+    const off = hits === 0 && !pressed;
     return (
       <div key={`${key}:${value}`} className="group/tile relative shrink-0">
         <button
@@ -73,16 +62,16 @@ export function FacetPanel({ rows, facets, categories, onToggle, onPick, layout 
             {opts.sub}
           </span>
           <span className={cx('tnum text-[12px] leading-none', pressed ? 'font-semibold text-bag' : 'text-ink-3')}>
-            {hits.length}
-            <span className="sr-only">{hits.length === 1 ? ' מוצר' : ' מוצרים'}</span>
+            {hits}
+            <span className="sr-only">{hits === 1 ? ' מוצר' : ' מוצרים'}</span>
           </span>
         </button>
-        {onPick && hits.length > 0 && (
+        {onPick && hits > 0 && (
           <button
             type="button"
-            title={`בחר את כל ה־${hits.length}`}
+            title={`בחר את כל ה־${hits}`}
             aria-label={`בחר את כל המוצרים: ${name}`}
-            onClick={() => onPick(hits, name)}
+            onClick={() => onPick(key, value, name)}
             className="absolute start-1 top-1 grid size-6 place-items-center rounded-s border border-line bg-paper text-ink-2 opacity-0 transition-opacity group-hover/tile:opacity-100 hover:border-bag hover:bg-bag hover:text-on-accent focus-visible:opacity-100 [@media(hover:none)]:hidden"
           >
             <CheckCheck className="size-3.5" aria-hidden />
@@ -94,14 +83,16 @@ export function FacetPanel({ rows, facets, categories, onToggle, onPick, layout 
 
   /* categories, drawn by the kind of product they hold */
   const catTiles = categories.map((c) => {
-    const rep = rows.find((r) => r.facts.category === c.id);
-    const kind = rep?.facts.kind ?? iconFor({}, c.slug, c.name_he);
-    const spec = { color: rep?.row.spec.color, color_hex: rep?.row.spec.color_hex, size_w_cm: 60, size_h_cm: 70 };
+    const rep = data.category.find((o) => o.value === c.id)?.sample;
+    const kind = rep ? iconFor(rep.spec, c.slug, rep.name_he) : iconFor({}, c.slug, c.name_he);
+    const spec = { color: rep?.spec.color, color_hex: rep?.spec.color_hex, size_w_cm: 60, size_h_cm: 70 };
     return tile('category', c.id, c.name_he, <ProductIcon spec={spec} kind={kind} box={40} frameCm={80} sticker="none" crop={false} />);
   });
 
   /* sizes, to scale on one floor: only those the other facets leave (plus the chosen ones) */
-  const sizes = sizesOf(rows.filter((r) => r.facts.size && (facets.size.has(r.facts.size) || count('size', r.facts.size).length > 0)));
+  const sizes = data.size.flatMap((o) =>
+    o.sample && (facets.size.has(o.value) || o.count > 0) ? [{ size: o.value, row: o.sample }] : [],
+  );
   const frame = Math.min(
     140,
     Math.max(100, ...sizes.map((s) => dimsFor(s.row.spec, iconFor(s.row.spec, null, s.row.name_he)).h)),
@@ -141,7 +132,7 @@ export function FacetPanel({ rows, facets, categories, onToggle, onPick, layout 
   ];
 
   const bars: Record<Band, number[]> = { thin: [4, 6, 8], mid: [8, 12, 16], thick: [14, 22, 30] };
-  const bandTiles = BANDS.filter((b) => rows.some((r) => r.facts.band === b.key)).map((b) =>
+  const bandTiles = BANDS.filter((b) => data.thickness.some((o) => o.value === b.key)).map((b) =>
     tile(
       'band',
       b.key,
@@ -155,7 +146,7 @@ export function FacetPanel({ rows, facets, categories, onToggle, onPick, layout 
     ),
   );
 
-  const colorTiles = colorsOf(rows, SWATCHES.map((s) => s.name)).map((name) => {
+  const colorTiles = data.color.map(({ value: name }) => {
     const hex = SWATCHES.find((s) => s.name === name)?.hex;
     return tile(
       'color',

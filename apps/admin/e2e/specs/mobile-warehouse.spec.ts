@@ -1,5 +1,6 @@
-import type { CDPSession, Locator, Page } from '@playwright/test';
+import type { CDPSession, Page } from '@playwright/test';
 import { expect, test } from '../fixtures';
+import { type Pt, settled, tap, touch } from '../touch';
 
 // Drives the 3D map, which GPU-less CI runners draw on the CPU: these tests get three times the timeout.
 test.slow();
@@ -11,15 +12,6 @@ test.slow();
  * fingers sliding up tilt, double tap zooms in, two-finger tap zooms out, a tap selects, a long
  * press starts multi-select.
  */
-type Pt = { x: number; y: number };
-
-async function touch(cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd', pts: Pt[]) {
-  await cdp.send('Input.dispatchTouchEvent', {
-    type,
-    touchPoints: type === 'touchEnd' ? [] : pts.map((p, id) => ({ x: p.x, y: p.y, id })),
-  });
-}
-
 /** Fingers from `from` to `to` (same count), in steps, then released. */
 async function gesture(cdp: CDPSession, from: Pt[], to: Pt[], steps = 10) {
   await touch(cdp, 'touchStart', from);
@@ -30,27 +22,6 @@ async function gesture(cdp: CDPSession, from: Pt[], to: Pt[], steps = 10) {
       from.map((f, k) => ({ x: f.x + ((to[k]!.x - f.x) * i) / steps, y: f.y + ((to[k]!.y - f.y) * i) / steps })),
     );
   await touch(cdp, 'touchEnd', []);
-}
-
-async function centre(l: Locator): Promise<Pt> {
-  const b = (await l.boundingBox())!;
-  return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
-}
-
-/** Waits until the camera is still (a label stops moving), then returns that label's centre. */
-async function settled(page: Page, name: string): Promise<Pt> {
-  const l = page.locator('.wh-rack', { hasText: name });
-  let prev = await centre(l);
-  await expect
-    .poll(async () => {
-      await page.waitForTimeout(120);
-      const now = await centre(l);
-      const d = Math.hypot(now.x - prev.x, now.y - prev.y);
-      prev = now;
-      return d;
-    })
-    .toBeLessThan(0.5);
-  return prev;
 }
 
 const dist = (a: Pt, b: Pt) => Math.hypot(a.x - b.x, a.y - b.y);
@@ -163,11 +134,10 @@ test.describe('warehouse map on a phone', () => {
     const s0 = await span();
     // Both taps are sent at once, not each after the last was handled: on a slow machine (a GPU-less CI
     // runner drawing the map on the CPU) waiting for each one would stretch them past a double tap's 320 ms.
-    await Promise.all([touch(cdp, 'touchStart', [mid]), touch(cdp, 'touchEnd', []), touch(cdp, 'touchStart', [mid]), touch(cdp, 'touchEnd', [])]);
+    await Promise.all([tap(cdp, mid), tap(cdp, mid)]);
     const s1 = await span();
     expect(s1).toBeGreaterThan(s0 * 1.5);
-    await touch(cdp, 'touchStart', [{ x: mid.x - 40, y: mid.y }, { x: mid.x + 40, y: mid.y }]);
-    await touch(cdp, 'touchEnd', []);
+    await tap(cdp, { x: mid.x - 40, y: mid.y }, { x: mid.x + 40, y: mid.y });
     const s2 = await span();
     expect(s2).toBeLessThan(s1 * 0.8);
   });
@@ -177,8 +147,7 @@ test.describe('warehouse map on a phone', () => {
     const panel = page.getByRole('complementary', { name: 'פרטים' });
     // A rack's label sits just above it: touch the rack itself, a little below the label.
     const below = (p: Pt): Pt => ({ x: p.x, y: p.y + 30 });
-    await touch(cdp, 'touchStart', [below(await settled(page, 'A-04'))]);
-    await touch(cdp, 'touchEnd', []);
+    await tap(cdp, below(await settled(page, 'A-04')));
     // Choosing something opens the details sheet from the bottom.
     await expect(panel.getByRole('heading', { level: 2 }).first()).toHaveText(/A-04/);
     const sheetTop = (await panel.boundingBox())!.y;
@@ -199,8 +168,7 @@ test.describe('warehouse map on a phone', () => {
     const a2 = await settled(page, 'A-02');
     // The tap centred A-04 above the sheet, so it now stands right in front of A-02: touch A-02 just
     // under its label, above A-04.
-    await touch(cdp, 'touchStart', [{ x: a2.x, y: a2.y + 12 }]);
-    await touch(cdp, 'touchEnd', []);
+    await tap(cdp, { x: a2.x, y: a2.y + 12 });
     await expect(group).toContainText('3 מדפים נבחרו');
     await expect(group.getByRole('list', { name: 'המדפים בבחירה' }).getByRole('listitem')).toHaveCount(3);
     await page.screenshot({ path: info.outputPath('mobile-multiselect.png') });

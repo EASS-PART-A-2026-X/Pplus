@@ -36,6 +36,7 @@ ASSISTANT_ALLOWED: Final[frozenset[tuple[str, str]]] = frozenset(
                 "/health",
                 "/healthz",
                 "/items",
+                "/items/facets",
                 "/items/{item_id}",
                 "/items/{item_id}/availability",
                 "/items/{item_id}/explain",

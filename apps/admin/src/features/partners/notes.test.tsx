@@ -112,6 +112,26 @@ describe('usePartnerNotes', () => {
     expect(Object.keys(JSON.parse(localStorage.getItem(NOTES_KEY)!))).toEqual(['customer:c2']);
   });
 
+  it('shows the imported note when the first list, asked for before the import, answers after it', async () => {
+    localStorage.setItem(NOTES_KEY, JSON.stringify({ 'customer:c1': [{ id: 'l1', text: 'kept locally', at: '2025-01-01T00:00:00Z' }] }));
+    const get = fakeApiClient.GET.bind(fakeApiClient) as unknown as (...a: unknown[]) => Promise<unknown>;
+    let answer = () => {};
+    const held = new Promise<void>((r) => (answer = r));
+    // The first list is read (empty) at once, but its answer is slow to arrive.
+    const spy = vi.spyOn(fakeApiClient, 'GET').mockImplementationOnce((async (...a: unknown[]) => {
+      const early = await get(...a);
+      await held;
+      return early;
+    }) as never);
+    const { toast } = await import('sonner');
+    vi.mocked(toast.success).mockClear();
+    const { result } = hook('customer', 'c1');
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    await act(async () => answer());
+    await waitFor(() => expect(result.current.notes.map((n) => n.text)).toEqual(['kept locally']));
+    spy.mockRestore();
+  });
+
   it('a corrupt local store is ignored', async () => {
     localStorage.setItem(NOTES_KEY, '{broken');
     const { result } = hook('customer', 'c1');

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from dataclasses import dataclass
+from datetime import timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -10,8 +12,12 @@ from sqlalchemy import (
     Numeric,
     Row,
     Select,
+    SQLColumnExpression,
+    Text,
     Uuid,
     and_,
+    case,
+    cast,
     column,
     delete,
     exists,
@@ -20,12 +26,19 @@ from sqlalchemy import (
     or_,
     select,
     table,
+    type_coerce,
+    union_all,
 )
+from sqlalchemy.dialects.postgresql import ENUM, JSONB, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import aliased
+from sqlalchemy.sql.elements import ColumnElement
 
+from app.modules.catalog import facets
 from app.modules.catalog.models import Category, Item, ItemUom, Uom
-from app.modules.catalog.schemas import ItemFilters
-from app.platform.pagination import PageParams, apply_cursor
+from app.modules.catalog.schemas import ItemFilters, ItemPageParams
+from app.platform.clock import utcnow
+from app.platform.pagination import apply_cursor
 
 _QTY = Numeric(18, 6)
 
@@ -40,8 +53,20 @@ _item_stat = table(
     column("available", _QTY),
     column("low_since", DateTime(timezone=True)),
 )
-_stock_move = table("stock_move", column("item_id", Uuid))
+_stock_move = table(
+    "stock_move",
+    column("tenant_id", Uuid),
+    column("item_id", Uuid),
+    column("document_id", Uuid),
+    column("location_from_id", Uuid),
+    column("location_to_id", Uuid),
+    column("qty_base", _QTY),
+    column("occurred_at", DateTime(timezone=True)),
+)
 _document_line = table("document_line", column("item_id", Uuid))
+_document = table("document", column("tenant_id", Uuid), column("id", Uuid), column("kind", Text))
+_location = table("location", column("tenant_id", Uuid), column("id", Uuid), column("kind", Text))
+_DOCUMENT_KIND = ENUM(name="document_kind", create_type=False)
 
 
 class CategoryRepo:
@@ -107,8 +132,50 @@ def _like_escape(text: str) -> str:
     return text
 
 
-def _filtered(stmt: Select[Any], f: ItemFilters) -> Select[Any]:
-    """Apply `ItemFilters` (spec 6.3) to a select that LEFT JOINs `item_stat`.
+@dataclass(frozen=True)
+class _Facts:
+    """The faceted columns of an item, as expressions over `item` or over a `_facts` subquery."""
+
+    category: SQLColumnExpression[Any]
+    published: SQLColumnExpression[Any]
+    size: SQLColumnExpression[Any]
+    band: SQLColumnExpression[Any]
+    color: SQLColumnExpression[Any]
+    stock: SQLColumnExpression[Any]
+
+
+def _item_facts() -> _Facts:
+    spec = type_coerce(Item.spec, JSONB)
+    return _Facts(
+        category=Item.category_id,
+        published=Item.is_published,
+        size=facets.size_expr(spec, Item.name_he),
+        band=facets.band_expr(spec),
+        color=facets.color_expr(spec),
+        stock=facets.stock_expr(_zero(_item_stat.c.available), Item.reorder_point),
+    )
+
+
+def _facet_preds(c: _Facts, f: ItemFilters) -> dict[str, ColumnElement[bool]]:
+    """One predicate per active facet, keyed by its `ItemFacetsOut` field."""
+    preds: dict[str, ColumnElement[bool]] = {}
+    if f.category_id is not None:
+        preds["category"] = c.category == f.category_id
+    if f.is_published is not None:
+        preds["is_published"] = c.published.is_(f.is_published)
+    if f.size:
+        preds["size"] = c.size.in_(f.size)
+    if f.thickness:
+        preds["thickness"] = c.band.in_(f.thickness)
+    if f.color:
+        preds["color"] = c.color.in_(f.color)
+    if f.stock_state:
+        preds["stock_state"] = c.stock.in_(f.stock_state)
+    return preds
+
+
+def _base_filtered(stmt: Select[Any], f: ItemFilters) -> Select[Any]:
+    """The non-facet filters of `ItemFilters` (spec 6.3) on a select that LEFT JOINs `item_stat`.
 
     `q` is a case-insensitive substring of `search_text` or a pg_trgm word-similarity hit
     (D19); `below_reorder_point` compares base units (D14)."""
@@ -122,16 +189,107 @@ def _filtered(stmt: Select[Any], f: ItemFilters) -> Select[Any]:
         )
     if f.barcode is not None:
         stmt = stmt.where(Item.barcode == f.barcode)
-    if f.category_id is not None:
-        stmt = stmt.where(Item.category_id == f.category_id)
     if f.is_active is not None:
         stmt = stmt.where(Item.is_active.is_(f.is_active))
-    if f.is_published is not None:
-        stmt = stmt.where(Item.is_published.is_(f.is_published))
     if f.below_reorder_point is not None:
         below = _zero(_item_stat.c.available) < Item.reorder_point
         stmt = stmt.where(below if f.below_reorder_point else ~below)
     return stmt
+
+
+def _filtered(stmt: Select[Any], f: ItemFilters) -> Select[Any]:
+    """Every filter of `ItemFilters`: the base ones and the facets (backlog IF1)."""
+    return _base_filtered(stmt, f).where(*_facet_preds(_item_facts(), f).values())
+
+
+# What `sort=days` measures (IF5): the admin list's days-left column, over the same window.
+DEMAND_WINDOW_DAYS = 30
+# `sort=state` within a state: available / reorder point, capped as the admin caps it; no
+# reorder point counts as 99 (the admin's `ratio`).
+_RATIO_CAP = Decimal(100_000)
+_NO_REORDER_RATIO = Decimal(99)
+# Names and SKUs in the admin's order (`Intl.Collator('he', {numeric: true, sensitivity:
+# 'base'})`): the ICU collation of migration 0018.
+NATURAL = "natural_he"
+
+
+def _shipped_base() -> Any:
+    """Per item, base units shipped out of internal locations over the demand window, net of
+    reversals (the admin's `coverageByItem`: shipments only, a transfer nets to 0)."""
+    loc_from = aliased(_location)
+    loc_to = aliased(_location)
+    into = and_(loc_to.c.kind == "internal", loc_from.c.kind != "internal")
+    out_of = and_(loc_from.c.kind == "internal", loc_to.c.kind != "internal")
+    m = _stock_move.c
+    signed = case((out_of, m.qty_base), (into, -m.qty_base), else_=literal(Decimal(0), _QTY))
+    return (
+        select(m.item_id.label("item_id"), func.sum(signed).label("shipped"))
+        .select_from(_stock_move)
+        .join(
+            _document, and_(_document.c.tenant_id == m.tenant_id, _document.c.id == m.document_id)
+        )
+        .join(
+            loc_from, and_(loc_from.c.tenant_id == m.tenant_id, loc_from.c.id == m.location_from_id)
+        )
+        .join(loc_to, and_(loc_to.c.tenant_id == m.tenant_id, loc_to.c.id == m.location_to_id))
+        .where(
+            _document.c.kind == cast(literal("shipment"), _DOCUMENT_KIND),
+            m.occurred_at >= utcnow() - timedelta(days=DEMAND_WINDOW_DAYS),
+        )
+        .group_by(m.item_id)
+        .subquery("shipped")
+    )
+
+
+def _sorted(stmt: Select[Any], params: ItemPageParams) -> Select[Any]:
+    """`stmt` ordered by `params.sort` (IF5): empty values last in both directions, ties by id."""
+    assert params.sort_key is not None
+    key, desc = params.sort_key
+    available = _zero(_item_stat.c.available)
+    factor = func.coalesce(ItemUom.factor_to_base, literal(Decimal(1), _QTY))
+    keys: list[Any]
+    match key:
+        case "name":
+            keys = [Item.name_he.collate(NATURAL)]
+        case "sku":
+            keys = [Item.sku.collate(NATURAL)]
+        case "category":
+            cat = aliased(Category)
+            stmt = stmt.outerjoin(cat, cat.id == Item.category_id)
+            keys = [cat.name_he.collate(NATURAL)]
+        case "on_hand" | "reserved" | "available":
+            keys = [_zero(_item_stat.c[key]) / factor]
+        case "state":
+            rank = case((available <= 0, 0), (available < Item.reorder_point, 1), else_=2)
+            ratio = case(
+                (Item.reorder_point > 0, func.least(available / Item.reorder_point, _RATIO_CAP)),
+                else_=literal(_NO_REORDER_RATIO, _QTY),
+            )
+            keys = [rank, ratio]
+        case "days":
+            shipped = _shipped_base()
+            stmt = stmt.outerjoin(shipped, shipped.c.item_id == Item.id)
+            keys = [
+                case(
+                    (
+                        shipped.c.shipped > 0,
+                        available * DEMAND_WINDOW_DAYS / shipped.c.shipped,
+                    ),
+                    else_=None,
+                )
+            ]
+    ordered = [k.desc().nulls_last() if desc else k.asc().nulls_last() for k in keys]
+    return stmt.order_by(*ordered, Item.id)
+
+
+def _paged(stmt: Select[Any], params: ItemPageParams) -> Select[Any]:
+    """The cursor page (by id), or the `limit` rows after `(page - 1) * limit`, by id or by
+    `sort` (IF5; `sort` without `page` is page 1)."""
+    if params.page is None and params.sort is None:
+        return apply_cursor(stmt, Item.id, params)
+    stmt = _sorted(stmt, params) if params.sort is not None else stmt.order_by(Item.id)
+    offset = ((params.page or 1) - 1) * params.limit
+    return stmt.offset(offset).limit(params.limit + 1)
 
 
 class ItemRepo:
@@ -160,10 +318,10 @@ class ItemRepo:
 
     @staticmethod
     async def list_rows(
-        session: AsyncSession, filters: ItemFilters, params: PageParams
+        session: AsyncSession, filters: ItemFilters, params: ItemPageParams
     ) -> list[Row[Any]]:
         """One page (plus one look-ahead row) of `get_item_row`-shaped rows, by id."""
-        stmt = apply_cursor(_filtered(_item_rows(), filters), Item.id, params)
+        stmt = _paged(_filtered(_item_rows(), filters), params)
         return list((await session.execute(stmt)).all())
 
     @staticmethod
@@ -171,6 +329,70 @@ class ItemRepo:
         """Rows matching `filters`, ignoring the cursor (`X-Total-Count`)."""
         inner = _filtered(select(Item.id).outerjoin(_item_stat, _STAT_JOIN), filters).subquery()
         return int(await session.scalar(select(func.count()).select_from(inner)) or 0)
+
+    @staticmethod
+    async def facet_counts(session: AsyncSession, filters: ItemFilters) -> list[Row[Any]]:
+        """`(facet, value, count, first_id, first_area)` per option that occurs among the items
+        matching the base filters; `count` applies every active facet except its own (IF1)."""
+        raw = _item_facts()
+        spec = type_coerce(Item.spec, JSONB)
+        inner = _base_filtered(
+            select(
+                Item.id.label("id"),
+                raw.category.label("category"),
+                raw.published.label("published"),
+                raw.size.label("size"),
+                facets.size_area_expr(spec).label("area"),
+                raw.band.label("band"),
+                raw.color.label("color"),
+                raw.stock.label("stock"),
+            )
+            .select_from(Item)
+            .outerjoin(_item_stat, _STAT_JOIN),
+            filters,
+        ).subquery("facts")
+        c = _Facts(
+            category=inner.c.category,
+            published=inner.c.published,
+            size=inner.c.size,
+            band=inner.c.band,
+            color=inner.c.color,
+            stock=inner.c.stock,
+        )
+        preds = _facet_preds(c, filters)
+        by_key = {
+            "category": c.category,
+            "is_published": c.published,
+            "size": c.size,
+            "thickness": c.band,
+            "color": c.color,
+            "stock_state": c.stock,
+        }
+        parts = []
+        for key, col in by_key.items():
+            others = [p for k, p in preds.items() if k != key]
+            n = func.count()
+            parts.append(
+                select(
+                    literal(key).label("facet"),
+                    cast(col, Text).label("value"),
+                    (n.filter(and_(*others)) if others else n).label("count"),
+                    func.array_agg(aggregate_order_by(inner.c.id, inner.c.id))[1].label("first_id"),
+                    func.array_agg(aggregate_order_by(inner.c.area, inner.c.id))[1].label(
+                        "first_area"
+                    ),
+                )
+                .where(col.is_not(None))
+                .group_by(col)
+            )
+        return list((await session.execute(union_all(*parts))).all())
+
+    @staticmethod
+    async def samples(session: AsyncSession, item_ids: Iterable[UUID]) -> dict[UUID, Item]:
+        wanted = set(item_ids)
+        if not wanted:
+            return {}
+        return {i.id: i for i in await session.scalars(select(Item).where(Item.id.in_(wanted)))}
 
     @staticmethod
     async def replace_units(session: AsyncSession, item_id: UUID, rows: list[ItemUom]) -> None:
