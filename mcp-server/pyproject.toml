@@ -10,7 +10,7 @@ dependencies = [
     "pydantic>=2",
     "pydantic-settings",
     "structlog",
-    "sentry-sdk>=2.20,<3",
+    "sentry-sdk>=2.20,<4",
     "tzdata",
 ]
 
